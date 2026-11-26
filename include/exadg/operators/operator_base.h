@@ -65,7 +65,7 @@ struct OperatorBaseData
       use_matrix_based_operator_level(false),
       sparse_matrix_type(SparseMatrixType::Undefined),
       operator_is_singular(false),
-      use_cell_based_loops(false),
+      use_cell_based_face_loops(false),
       implement_block_diagonal_preconditioner_matrix_free(false),
       solver_block_diagonal(Elementwise::Solver::GMRES),
       preconditioner_block_diagonal(Elementwise::Preconditioner::InverseMassMatrix),
@@ -91,7 +91,7 @@ struct OperatorBaseData
   // Solution of linear systems of equations and preconditioning
   bool operator_is_singular;
 
-  bool use_cell_based_loops;
+  bool use_cell_based_face_loops;
 
   // block Jacobi preconditioner
   bool implement_block_diagonal_preconditioner_matrix_free;

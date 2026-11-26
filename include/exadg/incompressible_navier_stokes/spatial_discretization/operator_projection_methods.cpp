@@ -140,8 +140,8 @@ OperatorProjectionMethods<dim, Number>::initialize_laplace_operator()
                   "Consider Krylov subspace projection for the Laplace operator."));
   }
 
-  laplace_operator_data.bc                   = this->boundary_descriptor_laplace;
-  laplace_operator_data.use_cell_based_loops = this->param.use_cell_based_face_loops;
+  laplace_operator_data.bc                        = this->boundary_descriptor_laplace;
+  laplace_operator_data.use_cell_based_face_loops = this->param.use_cell_based_face_loops;
   laplace_operator_data.implement_block_diagonal_preconditioner_matrix_free =
     this->param.implement_block_diagonal_preconditioner_matrix_free;
 

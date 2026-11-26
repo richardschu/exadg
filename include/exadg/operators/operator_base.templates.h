@@ -708,7 +708,7 @@ OperatorBase<dim, Number, n_components>::add_diagonal(VectorType & diagonal) con
   // compute diagonal
   if(evaluate_face_integrals())
   {
-    if(is_dg and data.use_cell_based_loops)
+    if(is_dg and data.use_cell_based_face_loops)
     {
       matrix_free->cell_loop(&This::cell_based_loop_diagonal, this, diagonal, diagonal);
     }
@@ -740,7 +740,7 @@ OperatorBase<dim, Number, n_components>::add_block_diagonal_matrices(
 
   if(evaluate_face_integrals())
   {
-    if(data.use_cell_based_loops)
+    if(data.use_cell_based_face_loops)
     {
       matrix_free->cell_loop(&This::cell_based_loop_block_diagonal, this, matrices, matrices);
     }
@@ -750,7 +750,9 @@ OperatorBase<dim, Number, n_components>::add_block_diagonal_matrices(
         n_mpi_processes == 1,
         dealii::ExcMessage(
           "Block diagonal calculation with separate loops over cells and faces only works in serial. "
-          "Use cell based loops for parallel computations."));
+          "Use cell based loops for parallel computations.\n"
+          "Set use_cell_based_face_loops = true in the parameters. Cell based loops require a mesh "
+          "with a single cell type and without hanging nodes."));
 
       matrix_free->loop(&This::cell_loop_block_diagonal,
                         &This::face_loop_block_diagonal,
@@ -776,10 +778,13 @@ OperatorBase<dim, Number, n_components>::apply_inverse_block_diagonal(VectorType
   {
     if(evaluate_face_integrals())
     {
-      AssertThrow(data.use_cell_based_loops,
+      AssertThrow(data.use_cell_based_face_loops,
                   dealii::ExcMessage("Cell based face loops have to be activated for matrix-free "
                                      "implementation of block diagonal preconditioner, if face "
-                                     "integrals need to be evaluated."));
+                                     "integrals need to be evaluated.\n"
+                                     "Set use_cell_based_face_loops = true in the parameters. Cell "
+                                     "based loops require a mesh with a single cell type and "
+                                     "without hanging nodes."));
       AssertThrow(matrix_free->get_dof_handler(data.dof_index)
                     .get_triangulation()
                     .all_reference_cells_are_hyper_cube(),

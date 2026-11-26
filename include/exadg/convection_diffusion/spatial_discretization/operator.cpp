@@ -175,9 +175,9 @@ Operator<dim, Number>::setup_operators()
 {
   // mass operator
   MassOperatorData<dim, Number> mass_operator_data;
-  mass_operator_data.dof_index            = get_dof_index();
-  mass_operator_data.quad_index           = get_quad_index();
-  mass_operator_data.use_cell_based_loops = param.use_cell_based_face_loops;
+  mass_operator_data.dof_index                 = get_dof_index();
+  mass_operator_data.quad_index                = get_quad_index();
+  mass_operator_data.use_cell_based_face_loops = param.use_cell_based_face_loops;
   mass_operator_data.implement_block_diagonal_preconditioner_matrix_free =
     param.implement_block_diagonal_preconditioner_matrix_free;
 
@@ -212,10 +212,10 @@ Operator<dim, Number>::setup_operators()
                               false /* is_mg */);
 
     ConvectiveOperatorData<dim> convective_operator_data;
-    convective_operator_data.dof_index            = get_dof_index();
-    convective_operator_data.quad_index           = quad_index_convective;
-    convective_operator_data.bc                   = boundary_descriptor;
-    convective_operator_data.use_cell_based_loops = param.use_cell_based_face_loops;
+    convective_operator_data.dof_index                 = get_dof_index();
+    convective_operator_data.quad_index                = quad_index_convective;
+    convective_operator_data.bc                        = boundary_descriptor;
+    convective_operator_data.use_cell_based_face_loops = param.use_cell_based_face_loops;
     convective_operator_data.implement_block_diagonal_preconditioner_matrix_free =
       param.implement_block_diagonal_preconditioner_matrix_free;
     convective_operator_data.kernel_data = convective_kernel_data;
@@ -238,10 +238,10 @@ Operator<dim, Number>::setup_operators()
     diffusive_kernel->reinit(*matrix_free, diffusive_kernel_data, get_dof_index());
 
     DiffusiveOperatorData<dim> diffusive_operator_data;
-    diffusive_operator_data.dof_index            = get_dof_index();
-    diffusive_operator_data.quad_index           = get_quad_index();
-    diffusive_operator_data.bc                   = boundary_descriptor;
-    diffusive_operator_data.use_cell_based_loops = param.use_cell_based_face_loops;
+    diffusive_operator_data.dof_index                 = get_dof_index();
+    diffusive_operator_data.quad_index                = get_quad_index();
+    diffusive_operator_data.bc                        = boundary_descriptor;
+    diffusive_operator_data.use_cell_based_face_loops = param.use_cell_based_face_loops;
     diffusive_operator_data.implement_block_diagonal_preconditioner_matrix_free =
       param.implement_block_diagonal_preconditioner_matrix_free;
     diffusive_operator_data.kernel_data = diffusive_kernel_data;
@@ -265,8 +265,8 @@ Operator<dim, Number>::setup_operators()
       param.use_combined_operator == true))
   {
     CombinedOperatorData<dim> combined_operator_data;
-    combined_operator_data.bc                   = boundary_descriptor;
-    combined_operator_data.use_cell_based_loops = param.use_cell_based_face_loops;
+    combined_operator_data.bc                        = boundary_descriptor;
+    combined_operator_data.use_cell_based_face_loops = param.use_cell_based_face_loops;
     combined_operator_data.implement_block_diagonal_preconditioner_matrix_free =
       param.implement_block_diagonal_preconditioner_matrix_free;
     combined_operator_data.solver_block_diagonal         = param.solver_block_diagonal;

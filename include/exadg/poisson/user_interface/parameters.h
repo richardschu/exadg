@@ -134,7 +134,7 @@ public:
   // outer loop over all cells, e.g., preconditioners operating on the level of
   // individual cells (for example block Jacobi). With this parameter, the loop structure
   // can be changed to such an algorithm (cell_based_face_loops).
-  bool enable_cell_based_face_loops;
+  bool use_cell_based_face_loops;
 };
 
 } // namespace Poisson

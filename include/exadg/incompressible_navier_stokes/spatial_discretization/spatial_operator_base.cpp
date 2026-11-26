@@ -547,12 +547,12 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   constraint_dummy.close();
 
   ConvectiveOperatorData<dim> convective_operator_data;
-  convective_operator_data.kernel_data          = convective_kernel_data;
-  convective_operator_data.dof_index            = get_dof_index_velocity();
-  convective_operator_data.quad_index           = this->get_quad_index_velocity_linearized();
-  convective_operator_data.use_cell_based_loops = param.use_cell_based_face_loops;
-  convective_operator_data.quad_index_nonlinear = get_quad_index_velocity_overintegration();
-  convective_operator_data.bc                   = boundary_descriptor->velocity;
+  convective_operator_data.kernel_data               = convective_kernel_data;
+  convective_operator_data.dof_index                 = get_dof_index_velocity();
+  convective_operator_data.quad_index                = this->get_quad_index_velocity_linearized();
+  convective_operator_data.use_cell_based_face_loops = param.use_cell_based_face_loops;
+  convective_operator_data.quad_index_nonlinear      = get_quad_index_velocity_overintegration();
+  convective_operator_data.bc                        = boundary_descriptor->velocity;
   convective_operator.initialize(*matrix_free,
                                  constraint_dummy,
                                  convective_operator_data,
@@ -603,11 +603,11 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   // cells. Variable viscosity requires the standard rule, see
   // Parameters::check().
   ViscousOperatorData<dim> viscous_operator_data;
-  viscous_operator_data.kernel_data          = viscous_kernel_data;
-  viscous_operator_data.bc                   = boundary_descriptor->velocity;
-  viscous_operator_data.dof_index            = get_dof_index_velocity();
-  viscous_operator_data.quad_index           = get_quad_index_velocity_linearized();
-  viscous_operator_data.use_cell_based_loops = param.use_cell_based_face_loops;
+  viscous_operator_data.kernel_data               = viscous_kernel_data;
+  viscous_operator_data.bc                        = boundary_descriptor->velocity;
+  viscous_operator_data.dof_index                 = get_dof_index_velocity();
+  viscous_operator_data.quad_index                = get_quad_index_velocity_linearized();
+  viscous_operator_data.use_cell_based_face_loops = param.use_cell_based_face_loops;
   viscous_operator.initialize(*matrix_free,
                               constraint_dummy,
                               viscous_operator_data,
@@ -631,7 +631,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   data.dof_index  = get_dof_index_velocity();
   data.quad_index = get_quad_index_velocity_linearized();
 
-  data.use_cell_based_loops = param.use_cell_based_face_loops;
+  data.use_cell_based_face_loops = param.use_cell_based_face_loops;
   data.implement_block_diagonal_preconditioner_matrix_free =
     param.implement_block_diagonal_preconditioner_matrix_free;
   if(data.convective_problem)
@@ -704,13 +704,13 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
     {
       // setup projection operator
       ProjectionOperatorData<dim> data;
-      data.use_divergence_penalty = param.use_divergence_penalty;
-      data.use_continuity_penalty = param.use_continuity_penalty;
-      data.use_boundary_data      = param.continuity_penalty_use_boundary_data;
-      data.bc                     = this->boundary_descriptor->velocity;
-      data.dof_index              = get_dof_index_velocity();
-      data.quad_index             = get_quad_index_velocity_standard();
-      data.use_cell_based_loops   = param.use_cell_based_face_loops;
+      data.use_divergence_penalty    = param.use_divergence_penalty;
+      data.use_continuity_penalty    = param.use_continuity_penalty;
+      data.use_boundary_data         = param.continuity_penalty_use_boundary_data;
+      data.bc                        = this->boundary_descriptor->velocity;
+      data.dof_index                 = get_dof_index_velocity();
+      data.quad_index                = get_quad_index_velocity_standard();
+      data.use_cell_based_face_loops = param.use_cell_based_face_loops;
       data.implement_block_diagonal_preconditioner_matrix_free =
         param.implement_block_diagonal_preconditioner_matrix_free;
       data.solver_block_diagonal         = Elementwise::Solver::CG;

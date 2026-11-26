@@ -48,7 +48,7 @@ Parameters::Parameters()
     compute_performance_metrics(false),
     preconditioner(Preconditioner::Undefined),
     multigrid_data(MultigridData()),
-    enable_cell_based_face_loops(false)
+    use_cell_based_face_loops(false)
 {
 }
 
@@ -159,7 +159,7 @@ Parameters::print_parameters_numerical_parameters(dealii::ConditionalOStream con
 {
   pcout << std::endl << "Numerical parameters:" << std::endl;
 
-  print_parameter(pcout, "Enable cell-based face loops", enable_cell_based_face_loops);
+  print_parameter(pcout, "Enable cell-based face loops", use_cell_based_face_loops);
 }
 
 

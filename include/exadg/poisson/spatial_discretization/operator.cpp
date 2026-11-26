@@ -242,7 +242,7 @@ Operator<dim, n_components, Number>::setup_operators()
     laplace_operator_data.quad_index_support_points = get_quad_index_support_points();
   }
   laplace_operator_data.bc                              = boundary_descriptor;
-  laplace_operator_data.use_cell_based_loops            = param.enable_cell_based_face_loops;
+  laplace_operator_data.use_cell_based_face_loops       = param.use_cell_based_face_loops;
   laplace_operator_data.kernel_data.IP_factor           = param.IP_factor;
   laplace_operator_data.use_matrix_based_operator_level = param.use_matrix_based_operator;
   laplace_operator_data.sparse_matrix_type              = param.sparse_matrix_type;
@@ -274,7 +274,7 @@ Operator<dim, n_components, Number>::setup()
 
   fill_matrix_free_data(*mf_data);
 
-  if(param.enable_cell_based_face_loops)
+  if(param.use_cell_based_face_loops)
     Categorization::do_cell_based_loops(*grid->triangulation, mf_data->data);
   mf->reinit(*get_mapping(),
              mf_data->get_dof_handler_vector(),
