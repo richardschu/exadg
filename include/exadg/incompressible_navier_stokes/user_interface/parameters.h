@@ -420,6 +420,16 @@ public:
   // type of penalty parameter (see enum declaration for more information)
   TypePenaltyParameter type_penalty_parameter;
 
+  // Coefficient gamma of the grad-div term, which is added to the momentum
+  // operator of the coupled solver if gamma > 0, see GradDivKernel. It
+  // enables the augmented Lagrangian approximation -S^{-1} ~ (nu + gamma)
+  // M_p^{-1} of the Schur complement (SchurComplementPreconditioner::
+  // InverseMassMatrix and CahouetChabard). Same unit as the viscosity.
+  double grad_div_coefficient;
+
+  // factor of the penalty parameter of the normal jumps in the grad-div term
+  double grad_div_penalty_factor;
+
   /**************************************************************************************/
   /*                                                                                    */
   /*                            Variable viscosity models                               */

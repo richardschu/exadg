@@ -150,6 +150,16 @@ public:
       prm.add_parameter("TreatmentOfConvectiveTerm",
                         treatment_of_convective_term,
                         "Treatment of the convective term.");
+      prm.add_parameter("Viscosity", viscosity, "Kinematic viscosity, Re = 1 / viscosity.");
+      prm.add_parameter("GradDivCoefficient",
+                        grad_div_coefficient,
+                        "Coefficient of the grad-div term (augmented Lagrangian), 0: off.");
+      prm.add_parameter("PreconditionerPressureBlock",
+                        preconditioner_pressure_block,
+                        "Schur complement preconditioner of the coupled solver.");
+      prm.add_parameter("IterativeSolveOfVelocityBlock",
+                        iterative_solve_of_velocity_block,
+                        "Solve the velocity block of the block preconditioner iteratively.");
     }
     prm.leave_subsection();
   }
@@ -170,6 +180,10 @@ private:
     this->param.start_time = start_time;
     this->param.end_time   = end_time;
     this->param.viscosity  = viscosity;
+
+    lambda =
+      0.5 / viscosity -
+      std::pow(0.25 / std::pow(viscosity, 2.0) + 4.0 * std::pow(dealii::numbers::PI, 2.0), 0.5);
 
     // pseudo-time stepping: the end time only limits the pseudo time
     if(problem_type == ProblemType::Steady)
@@ -287,9 +301,14 @@ private:
     this->param.multigrid_data_velocity_block.coarse_problem.solver =
       MultigridCoarseGridSolver::GMRES;
 
+    // velocity block solved to a relative tolerance in the block preconditioner
+    this->param.iterative_solve_of_velocity_block = iterative_solve_of_velocity_block;
+
     // preconditioner Schur-complement block
-    this->param.preconditioner_pressure_block =
-      SchurComplementPreconditioner::PressureConvectionDiffusion;
+    this->param.preconditioner_pressure_block = preconditioner_pressure_block;
+
+    // grad-div term for augmented Lagrangian preconditioning
+    this->param.grad_div_coefficient = grad_div_coefficient;
   }
 
   void
@@ -423,10 +442,17 @@ private:
 
   FormulationViscousTerm const formulation_viscous = FormulationViscousTerm::LaplaceFormulation;
 
-  double const viscosity = 2.5e-2;
-  double const lambda =
-    0.5 / viscosity -
-    std::pow(0.25 / std::pow(viscosity, 2.0) + 4.0 * std::pow(dealii::numbers::PI, 2.0), 0.5);
+  double viscosity = 2.5e-2;
+
+  // parameter of the analytical solution, depends on the viscosity
+  double lambda = 0.0;
+
+  double grad_div_coefficient = 0.0;
+
+  SchurComplementPreconditioner preconditioner_pressure_block =
+    SchurComplementPreconditioner::PressureConvectionDiffusion;
+
+  bool iterative_solve_of_velocity_block = false;
 
   double const start_time = 0.0;
   double const end_time   = 1.0;

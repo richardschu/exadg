@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/incompressible_navier_stokes/spatial_discretization/generalized_newtonian_model.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/convective_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/grad_div_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/viscous_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/turbulence_model.h>
 #include <exadg/incompressible_navier_stokes/user_interface/viscosity_model_data.h>
@@ -39,7 +40,11 @@ template<int dim>
 struct MomentumOperatorData : public OperatorBaseData
 {
   MomentumOperatorData()
-    : OperatorBaseData(), unsteady_problem(false), convective_problem(false), viscous_problem(false)
+    : OperatorBaseData(),
+      unsteady_problem(false),
+      convective_problem(false),
+      viscous_problem(false),
+      grad_div_problem(false)
   {
   }
 
@@ -47,11 +52,15 @@ struct MomentumOperatorData : public OperatorBaseData
   bool convective_problem;
   bool viscous_problem;
 
+  // grad-div term for augmented Lagrangian preconditioning, see GradDivKernel
+  bool grad_div_problem;
+
   TurbulenceModelData           turbulence_model_data;
   GeneralizedNewtonianModelData generalized_newtonian_model_data;
 
   Operators::ConvectiveKernelData convective_kernel_data;
   Operators::ViscousKernelData    viscous_kernel_data;
+  Operators::GradDivKernelData    grad_div_kernel_data;
 
   std::shared_ptr<BoundaryDescriptorU<dim> const> bc;
 };
@@ -149,6 +158,9 @@ public:
 
 private:
   void
+  initialize_grad_div_kernel();
+
+  void
   reinit_cell_derived(IntegratorCell & integrator, unsigned int const cell) const final;
 
   void
@@ -203,6 +215,7 @@ private:
   std::shared_ptr<MassKernel<dim, Number>>                  mass_kernel;
   std::shared_ptr<Operators::ConvectiveKernel<dim, Number>> convective_kernel;
   std::shared_ptr<Operators::ViscousKernel<dim, Number>>    viscous_kernel;
+  std::shared_ptr<Operators::GradDivKernel<dim, Number>>    grad_div_kernel;
 
   // Flag signaling that the `viscous_kernel` is managed by this class.
   bool viscous_kernel_own_storage;

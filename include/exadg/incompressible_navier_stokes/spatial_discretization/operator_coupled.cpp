@@ -198,6 +198,12 @@ OperatorCoupled<dim, Number>::rhs_linear_problem(BlockVectorType &  dst,
       this->conti_penalty_operator.rhs_add(dst.block(0), time);
   }
 
+  if(this->param.grad_div_coefficient > 0.0)
+  {
+    this->grad_div_operator.set_time(time);
+    this->grad_div_operator.rhs_add(dst.block(0));
+  }
+
   if(this->param.right_hand_side == true)
     this->rhs_operator.evaluate_add(dst.block(0), time);
 
@@ -306,6 +312,12 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual(BlockVectorType &     
       this->conti_penalty_operator.evaluate_add(dst.block(0), src.block(0), time);
   }
 
+  if(this->param.grad_div_coefficient > 0.0)
+  {
+    this->grad_div_operator.set_time(time);
+    this->grad_div_operator.evaluate_add(dst.block(0), src.block(0));
+  }
+
   // gradient operator scaled by scaling_factor_continuity
   this->gradient_operator.evaluate(temp_vector, src.block(1), time);
   dst.block(0).add(scaling_factor_continuity, temp_vector);
@@ -375,6 +387,12 @@ OperatorCoupled<dim, Number>::evaluate_linearized_residual(BlockVectorType &    
       this->div_penalty_operator.apply_add(dst.block(0), src.block(0));
     if(this->param.use_continuity_penalty == true)
       this->conti_penalty_operator.evaluate_add(dst.block(0), src.block(0), time);
+  }
+
+  if(this->param.grad_div_coefficient > 0.0)
+  {
+    this->grad_div_operator.set_time(time);
+    this->grad_div_operator.evaluate_add(dst.block(0), src.block(0));
   }
 
   // gradient operator scaled by scaling_factor_continuity
@@ -457,6 +475,12 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual_steady(BlockVectorType
       this->div_penalty_operator.apply_add(dst.block(0), src.block(0));
     if(this->param.use_continuity_penalty == true)
       this->conti_penalty_operator.evaluate_add(dst.block(0), src.block(0), time);
+  }
+
+  if(this->param.grad_div_coefficient > 0.0)
+  {
+    this->grad_div_operator.set_time(time);
+    this->grad_div_operator.evaluate_add(dst.block(0), src.block(0));
   }
 
   // gradient operator scaled by scaling_factor_continuity
@@ -697,6 +721,20 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
   else
   {
     AssertThrow(type == SchurComplementPreconditioner::None, dealii::ExcNotImplemented());
+  }
+
+  if(this->param.grad_div_coefficient > 0.0 and this->param.viscosity_is_variable() and
+     (type == SchurComplementPreconditioner::InverseMassMatrix or
+      type == SchurComplementPreconditioner::CahouetChabard))
+  {
+    InverseMassOperatorData<Number> inverse_mass_grad_div_data;
+    inverse_mass_grad_div_data.dof_index  = this->get_dof_index_pressure();
+    inverse_mass_grad_div_data.quad_index = this->get_quad_index_pressure();
+    inverse_mass_grad_div_data.parameters = this->param.inverse_mass_preconditioner;
+    inverse_mass_preconditioner_grad_div =
+      std::make_shared<InverseMassPreconditioner<dim, 1, Number>>(this->get_matrix_free(),
+                                                                  inverse_mass_grad_div_data);
+    this->initialize_vector_pressure(tmp_scp_grad_div);
   }
 }
 
@@ -976,6 +1014,9 @@ OperatorCoupled<dim, Number>::update_block_preconditioner()
       inverse_mass_preconditioner_schur_complement->update();
     }
 
+    if(inverse_mass_preconditioner_grad_div)
+      inverse_mass_preconditioner_grad_div->update();
+
     if(this->param.ale_formulation)
     {
       // Laplace operator
@@ -1223,15 +1264,16 @@ OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &  
   }
   else if(type == SchurComplementPreconditioner::InverseMassMatrix)
   {
-    // - S^{-1} = nu M_p^{-1}
+    // - S^{-1} = (nu + gamma) M_p^{-1}, gamma = grad-div coefficient
     inverse_mass_preconditioner_schur_complement->vmult(dst, src);
     if(this->param.viscosity_is_variable())
     {
       // Variable viscosity is accounted for in mass operator.
+      add_grad_div_part_schur_complement(dst, src);
     }
     else
     {
-      dst *= this->param.viscosity;
+      dst *= this->param.viscosity + this->param.grad_div_coefficient;
     }
   }
   else if(type == SchurComplementPreconditioner::LaplaceOperator)
@@ -1252,15 +1294,16 @@ OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &  
     // temporary vector
     inverse_mass_preconditioner_schur_complement->vmult(tmp_scp_pressure, src);
 
-    // III. add temporary vector scaled by viscosity
+    // III. add temporary vector scaled by viscosity (+ grad-div coefficient)
     if(this->param.viscosity_is_variable())
     {
       // Variable viscosity is accounted for in mass operator.
       dst += tmp_scp_pressure;
+      add_grad_div_part_schur_complement(dst, src);
     }
     else
     {
-      dst.add(this->param.viscosity, tmp_scp_pressure);
+      dst.add(this->param.viscosity + this->param.grad_div_coefficient, tmp_scp_pressure);
     }
   }
   else if(type == SchurComplementPreconditioner::PressureConvectionDiffusion)
@@ -1299,6 +1342,20 @@ OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &  
   // complement.
   double inverse_scaling_factor = 1.0 / scaling_factor_continuity;
   dst *= inverse_scaling_factor * inverse_scaling_factor;
+}
+
+template<int dim, typename Number>
+void
+OperatorCoupled<dim, Number>::add_grad_div_part_schur_complement(VectorType &       dst,
+                                                                 VectorType const & src) const
+{
+  if(this->param.grad_div_coefficient > 0.0)
+  {
+    // gamma M_p^{-1} with constant coefficient, since the inverse mass operator
+    // of the Schur complement contains the variable viscosity
+    inverse_mass_preconditioner_grad_div->vmult(tmp_scp_grad_div, src);
+    dst.add(this->param.grad_div_coefficient, tmp_scp_grad_div);
+  }
 }
 
 template<int dim, typename Number>

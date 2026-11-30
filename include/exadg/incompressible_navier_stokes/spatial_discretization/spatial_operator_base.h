@@ -37,6 +37,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/generalized_newtonian_model.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/convective_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/divergence_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/grad_div_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/gradient_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/momentum_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/projection_operator.h>
@@ -602,6 +603,9 @@ protected:
 
   DivergencePenaltyOperator<dim, Number> div_penalty_operator;
   ContinuityPenaltyOperator<dim, Number> conti_penalty_operator;
+
+  // inhomogeneous boundary terms of the grad-div term, see MomentumOperator
+  GradDivOperator<dim, Number> grad_div_operator;
 
   /*
    * Linear(ized) momentum operator.

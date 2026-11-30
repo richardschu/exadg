@@ -133,6 +133,8 @@ Parameters::Parameters()
     continuity_penalty_components(ContinuityPenaltyComponents::Normal),
     continuity_penalty_use_boundary_data(false),
     type_penalty_parameter(TypePenaltyParameter::ConvectiveTerm),
+    grad_div_coefficient(0.0),
+    grad_div_penalty_factor(1.0),
 
     // VARIABLE VISCOSITY MODELS
     treatment_of_variable_viscosity(TreatmentOfVariableViscosity::Undefined),
@@ -446,6 +448,20 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
   {
     AssertThrow(type_penalty_parameter != TypePenaltyParameter::Undefined,
                 dealii::ExcMessage("Parameter must be defined"));
+  }
+
+  AssertThrow(grad_div_coefficient >= 0.0,
+              dealii::ExcMessage("The grad-div coefficient must not be negative."));
+  if(grad_div_coefficient > 0.0)
+  {
+    AssertThrow(temporal_discretization == TemporalDiscretization::BDFCoupledSolution,
+                dealii::ExcMessage("The grad-div term is only implemented for the coupled "
+                                   "solver (TemporalDiscretization::BDFCoupledSolution)."));
+    AssertThrow(spatial_discretization == SpatialDiscretization::L2,
+                dealii::ExcMessage("The grad-div term is only implemented for "
+                                   "SpatialDiscretization::L2."));
+    AssertThrow(grad_div_penalty_factor > 0.0,
+                dealii::ExcMessage("The grad-div penalty factor must be positive."));
   }
 
   if(solver_type == SolverType::Steady)
@@ -1122,6 +1138,12 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
   if(use_divergence_penalty == true or use_continuity_penalty == true)
   {
     print_parameter(pcout, "Type of penalty parameter", type_penalty_parameter);
+  }
+
+  if(grad_div_coefficient > 0.0)
+  {
+    print_parameter(pcout, "Grad-div coefficient", grad_div_coefficient);
+    print_parameter(pcout, "Grad-div penalty factor", grad_div_penalty_factor);
   }
 }
 

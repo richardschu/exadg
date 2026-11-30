@@ -99,6 +99,23 @@ MomentumOperator<dim, Number>::initialize(
       this->integrator_flags | this->convective_kernel->get_integrator_flags();
   if(operator_data.viscous_problem)
     this->integrator_flags = this->integrator_flags | this->viscous_kernel->get_integrator_flags();
+
+  initialize_grad_div_kernel();
+}
+
+template<int dim, typename Number>
+void
+MomentumOperator<dim, Number>::initialize_grad_div_kernel()
+{
+  if(operator_data.grad_div_problem)
+  {
+    grad_div_kernel = std::make_shared<Operators::GradDivKernel<dim, Number>>();
+    grad_div_kernel->reinit(this->get_matrix_free(),
+                            operator_data.dof_index,
+                            operator_data.grad_div_kernel_data);
+
+    this->integrator_flags = this->integrator_flags | grad_div_kernel->get_integrator_flags();
+  }
 }
 
 template<int dim, typename Number>
@@ -139,6 +156,8 @@ MomentumOperator<dim, Number>::initialize(
       this->integrator_flags | this->convective_kernel->get_integrator_flags();
   if(operator_data.viscous_problem)
     this->integrator_flags = this->integrator_flags | this->viscous_kernel->get_integrator_flags();
+
+  initialize_grad_div_kernel();
 }
 
 template<int dim, typename Number>
@@ -192,6 +211,10 @@ MomentumOperator<dim, Number>::update_after_grid_motion()
   if(operator_data.viscous_problem)
     viscous_kernel->calculate_penalty_parameter(this->get_matrix_free(),
                                                 this->get_data().dof_index);
+
+  if(operator_data.grad_div_problem)
+    grad_div_kernel->calculate_penalty_parameter(this->get_matrix_free(),
+                                                 this->get_data().dof_index);
 }
 
 template<int dim, typename Number>
@@ -338,6 +361,9 @@ MomentumOperator<dim, Number>::reinit_face_derived(IntegratorFace &   integrator
 
   if(operator_data.viscous_problem)
     viscous_kernel->reinit_face(integrator_m, integrator_p, operator_data.dof_index);
+
+  if(operator_data.grad_div_problem)
+    grad_div_kernel->reinit_face(integrator_m, integrator_p);
 }
 
 template<int dim, typename Number>
@@ -350,6 +376,9 @@ MomentumOperator<dim, Number>::reinit_boundary_face_derived(IntegratorFace &   i
 
   if(operator_data.viscous_problem)
     viscous_kernel->reinit_boundary_face(integrator_m, operator_data.dof_index);
+
+  if(operator_data.grad_div_problem)
+    grad_div_kernel->reinit_boundary_face(integrator_m);
 }
 
 template<int dim, typename Number>
@@ -369,6 +398,9 @@ MomentumOperator<dim, Number>::reinit_face_cell_based_derived(
                                            integrator_m,
                                            integrator_p,
                                            operator_data.dof_index);
+
+  if(operator_data.grad_div_problem)
+    grad_div_kernel->reinit_face_cell_based(boundary_id, integrator_m, integrator_p);
 }
 
 template<int dim, typename Number>
@@ -415,6 +447,11 @@ MomentumOperator<dim, Number>::do_cell_integral(IntegratorCell & integrator) con
     {
       scalar viscosity = viscous_kernel->get_viscosity_cell(integrator.get_current_cell_index(), q);
       gradient_flux += viscous_kernel->get_volume_flux(gradient, viscosity);
+    }
+
+    if(operator_data.grad_div_problem)
+    {
+      gradient_flux += grad_div_kernel->get_volume_flux(gradient);
     }
 
     if(this->integrator_flags.cell_integrate & dealii::EvaluationFlags::values)
@@ -470,6 +507,13 @@ MomentumOperator<dim, Number>::do_face_integral(IntegratorFace & integrator_m,
       value_flux_p += value_flux; // + sign since n⁺ = -n⁻
     }
 
+    if(operator_data.grad_div_problem)
+    {
+      vector const flux = grad_div_kernel->calculate_flux(value_m, value_p, normal_m);
+      value_flux_m += flux;
+      value_flux_p -= flux;
+    }
+
     integrator_m.submit_value(value_flux_m, q);
     integrator_p.submit_value(value_flux_p, q);
 
@@ -521,6 +565,11 @@ MomentumOperator<dim, Number>::do_face_int_integral(IntegratorFace & integrator_
         normal_gradient_m, normal_gradient_p, value_m, value_p, normal_m, average_viscosity);
 
       value_flux_m += -value_flux;
+    }
+
+    if(operator_data.grad_div_problem)
+    {
+      value_flux_m += grad_div_kernel->calculate_flux(value_m, value_p, normal_m);
     }
 
     integrator_m.submit_value(value_flux_m, q);
@@ -579,6 +628,11 @@ MomentumOperator<dim, Number>::do_face_int_integral_cell_based(IntegratorFace & 
       value_flux_m += -value_flux;
     }
 
+    if(operator_data.grad_div_problem)
+    {
+      value_flux_m += grad_div_kernel->calculate_flux(value_m, value_p, normal_m);
+    }
+
     integrator_m.submit_value(value_flux_m, q);
 
     if(operator_data.viscous_problem)
@@ -631,6 +685,12 @@ MomentumOperator<dim, Number>::do_face_ext_integral(IntegratorFace & integrator_
         normal_gradient_p, normal_gradient_m, value_p, value_m, normal_p, average_viscosity);
 
       value_flux_p += -value_flux;
+    }
+
+    if(operator_data.grad_div_problem)
+    {
+      // the sign of the normal vector does not matter for this flux
+      value_flux_p += grad_div_kernel->calculate_flux(value_p, value_m, normal_p);
     }
 
     integrator_p.submit_value(value_flux_p, q);
@@ -755,6 +815,20 @@ MomentumOperator<dim, Number>::do_boundary_integral(
         normal_gradient_m, normal_gradient_p, value_m, value_p, normal_m, viscosity);
 
       value_flux_m += -value_flux;
+    }
+
+    if(operator_data.grad_div_problem)
+    {
+      // mirror principle as for the viscous term
+      vector const value_p_grad_div = calculate_exterior_value(value_m,
+                                                               q,
+                                                               integrator,
+                                                               operator_type,
+                                                               boundary_type,
+                                                               boundary_id,
+                                                               operator_data.bc,
+                                                               this->time);
+      value_flux_m += grad_div_kernel->calculate_flux(value_m, value_p_grad_div, normal_m);
     }
 
     integrator.submit_value(value_flux_m, q);

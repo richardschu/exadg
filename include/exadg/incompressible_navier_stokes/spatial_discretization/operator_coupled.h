@@ -388,6 +388,11 @@ private:
   void
   apply_inverse_negative_laplace_operator(VectorType & dst, VectorType const & src) const;
 
+  // adds gamma M_p^{-1} src (grad-div part of the Schur complement
+  // approximation) if the viscosity is variable
+  void
+  add_grad_div_part_schur_complement(VectorType & dst, VectorType const & src) const;
+
   /*
    * Newton-Krylov solver for (non-)linear problem
    */
@@ -427,6 +432,11 @@ private:
   // preconditioner pressure/Schur-complement block
   std::shared_ptr<PreconditionerBase<Number>> multigrid_preconditioner_schur_complement;
   std::shared_ptr<PreconditionerBase<Number>> inverse_mass_preconditioner_schur_complement;
+
+  // constant-coefficient inverse pressure mass matrix for the grad-div part of
+  // the Schur complement approximation if the viscosity is variable
+  std::shared_ptr<PreconditionerBase<Number>> inverse_mass_preconditioner_grad_div;
+  VectorType mutable tmp_scp_grad_div;
 
   std::shared_ptr<ConvDiff::CombinedOperator<dim, Number>> pressure_conv_diff_operator;
 
