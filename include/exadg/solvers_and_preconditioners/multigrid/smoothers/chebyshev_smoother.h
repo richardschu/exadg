@@ -31,6 +31,7 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/additive_schwarz_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch_preconditioner.h>
 
 namespace ExaDG
 {
@@ -91,6 +92,8 @@ public:
   typedef dealii::
     PreconditionChebyshev<Operator, VectorType, AdditiveSchwarzPreconditioner<Operator>>
       ChebyshevAdditiveSchwarz;
+  typedef dealii::PreconditionChebyshev<Operator, VectorType, VertexPatchPreconditioner<Operator>>
+    ChebyshevVertexPatch;
 
   ChebyshevSmoother() : underlying_operator(nullptr)
   {
@@ -151,6 +154,10 @@ public:
     {
       chebyshev_additive_schwarz->vmult(dst, src);
     }
+    else if(data.preconditioner == PreconditionerSmoother::VertexPatch)
+    {
+      chebyshev_vertex_patch->vmult(dst, src);
+    }
     else
     {
       AssertThrow(false, dealii::ExcNotImplemented());
@@ -174,6 +181,10 @@ public:
     else if(data.preconditioner == PreconditionerSmoother::AdditiveSchwarz)
     {
       chebyshev_additive_schwarz->step(dst, src);
+    }
+    else if(data.preconditioner == PreconditionerSmoother::VertexPatch)
+    {
+      chebyshev_vertex_patch->step(dst, src);
     }
     else
     {
@@ -203,6 +214,11 @@ public:
       preconditioner_additive_schwarz->update();
       chebyshev_additive_schwarz->initialize(*underlying_operator,
                                              additional_data_additive_schwarz);
+    }
+    else if(data.preconditioner == PreconditionerSmoother::VertexPatch)
+    {
+      preconditioner_vertex_patch->update();
+      chebyshev_vertex_patch->initialize(*underlying_operator, additional_data_vertex_patch);
     }
     else
     {
@@ -289,6 +305,22 @@ public:
         chebyshev_additive_schwarz->initialize(*underlying_operator,
                                                additional_data_additive_schwarz);
     }
+    else if(data.preconditioner == PreconditionerSmoother::VertexPatch)
+    {
+      preconditioner_vertex_patch =
+        std::make_shared<VertexPatchPreconditioner<Operator>>(*underlying_operator,
+                                                              initialize_preconditioner);
+
+      additional_data_vertex_patch.preconditioner      = preconditioner_vertex_patch;
+      additional_data_vertex_patch.smoothing_range     = data.smoothing_range;
+      additional_data_vertex_patch.degree              = data.degree;
+      additional_data_vertex_patch.eig_cg_n_iterations = data.iterations_eigenvalue_estimation;
+
+      chebyshev_vertex_patch = std::make_shared<ChebyshevVertexPatch>();
+
+      if(initialize_preconditioner)
+        chebyshev_vertex_patch->initialize(*underlying_operator, additional_data_vertex_patch);
+    }
     else
     {
       AssertThrow(false, dealii::ExcNotImplemented());
@@ -317,16 +349,19 @@ private:
                                             chebyshev_point_jacobi_without_fused_operations;
   std::shared_ptr<ChebyshevBlockJacobi>     chebyshev_block_jacobi;
   std::shared_ptr<ChebyshevAdditiveSchwarz> chebyshev_additive_schwarz;
+  std::shared_ptr<ChebyshevVertexPatch>     chebyshev_vertex_patch;
 
   std::shared_ptr<dealii::DiagonalMatrix<VectorType>>      preconditioner_point_jacobi;
   std::shared_ptr<BlockJacobiPreconditioner<Operator>>     preconditioner_block_jacobi;
   std::shared_ptr<AdditiveSchwarzPreconditioner<Operator>> preconditioner_additive_schwarz;
+  std::shared_ptr<VertexPatchPreconditioner<Operator>>     preconditioner_vertex_patch;
 
   typename ChebyshevPointJacobi::AdditionalData additional_data_point;
   typename ChebyshevPointJacobiWithoutFusedOperations::AdditionalData
                                                     additional_data_point_without_fused_operations;
   typename ChebyshevBlockJacobi::AdditionalData     additional_data_block;
   typename ChebyshevAdditiveSchwarz::AdditionalData additional_data_additive_schwarz;
+  typename ChebyshevVertexPatch::AdditionalData     additional_data_vertex_patch;
 };
 
 } // namespace ExaDG

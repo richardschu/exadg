@@ -2191,6 +2191,51 @@ OperatorBase<dim, Number, n_components>::internal_compute_factorized_additive_sc
 
 template<int dim, typename Number, int n_components>
 void
+OperatorBase<dim, Number, n_components>::compute_patch_matrices(
+  std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+  std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const
+{
+#ifdef DEAL_II_WITH_TRILINOS
+  internal_compute_patch_matrices<dealii::TrilinosWrappers::SparseMatrix>(patch_dof_indices,
+                                                                          patch_matrices);
+#elif defined(DEAL_II_WITH_PETSC)
+  internal_compute_patch_matrices<dealii::PETScWrappers::MPI::SparseMatrix>(patch_dof_indices,
+                                                                            patch_matrices);
+#else
+  AssertThrow(
+    n_mpi_processes == 1,
+    dealii::ExcMessage(
+      "If you want to use this function in parallel you have to compile deal.II with either "
+      "Trilinos or Petsc support for distributed sparse matrices."));
+  internal_compute_patch_matrices<dealii::SparseMatrix>(patch_dof_indices, patch_matrices);
+#endif
+}
+
+template<int dim, typename Number, int n_components>
+template<typename SparseMatrix>
+void
+OperatorBase<dim, Number, n_components>::internal_compute_patch_matrices(
+  std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+  std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const
+{
+  dealii::DoFHandler<dim> const & dof_handler =
+    this->matrix_free->get_dof_handler(this->data.dof_index);
+
+  SparseMatrix                   system_matrix;
+  dealii::DynamicSparsityPattern dsp;
+  internal_init_system_matrix(system_matrix, dsp, dof_handler.get_mpi_communicator());
+  internal_calculate_system_matrix(system_matrix);
+
+  dealii::SparseMatrixTools::restrict_to_full_matrices<SparseMatrix,
+                                                       dealii::DynamicSparsityPattern,
+                                                       Number>(system_matrix,
+                                                               dsp,
+                                                               patch_dof_indices,
+                                                               patch_matrices);
+}
+
+template<int dim, typename Number, int n_components>
+void
 OperatorBase<dim, Number, n_components>::apply_inverse_additive_schwarz_matrices(
   VectorType &       dst,
   VectorType const & src) const

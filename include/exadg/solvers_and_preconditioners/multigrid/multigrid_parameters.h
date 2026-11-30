@@ -146,7 +146,9 @@ enum class PreconditionerSmoother
   None,
   PointJacobi,
   BlockJacobi,
-  AdditiveSchwarz
+  AdditiveSchwarz,
+  // additive Schwarz on vertex patches, see VertexPatchPreconditioner
+  VertexPatch
 };
 
 struct SmootherData

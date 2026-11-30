@@ -427,6 +427,17 @@ public:
   void
   apply_inverse_additive_schwarz_matrices(VectorType & dst, VectorType const & src) const;
 
+  /*
+   * Patch matrices for Schwarz-type preconditioners: cuts the rows and columns
+   * of the given global degrees of freedom (e.g., of all cells around a
+   * vertex) out of the assembled system matrix. The degrees of freedom may
+   * belong to other processes.
+   */
+  void
+  compute_patch_matrices(
+    std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+    std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const;
+
 protected:
   void
   reinit(dealii::MatrixFree<dim, Number> const &   matrix_free,
@@ -756,6 +767,15 @@ private:
   template<typename SparseMatrix>
   void
   internal_compute_factorized_additive_schwarz_matrices() const;
+
+  /*
+   * Compute patch matrices, see compute_patch_matrices().
+   */
+  template<typename SparseMatrix>
+  void
+  internal_compute_patch_matrices(
+    std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+    std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const;
 
   /*
    * Data structure containing all operator-specific data.

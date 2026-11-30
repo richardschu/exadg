@@ -28,6 +28,7 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/additive_schwarz_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch_preconditioner.h>
 
 namespace ExaDG
 {
@@ -95,6 +96,11 @@ public:
     {
       preconditioner = new AdditiveSchwarzPreconditioner<Operator>(*underlying_operator,
                                                                    initialize_preconditioner);
+    }
+    else if(data.preconditioner == PreconditionerSmoother::VertexPatch)
+    {
+      preconditioner =
+        new VertexPatchPreconditioner<Operator>(*underlying_operator, initialize_preconditioner);
     }
     else
     {

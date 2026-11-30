@@ -162,6 +162,14 @@ public:
     pde_operator->compute_factorized_additive_schwarz_matrices();
   }
 
+  void
+  compute_patch_matrices(
+    std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+    std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const final
+  {
+    pde_operator->compute_patch_matrices(patch_dof_indices, patch_matrices);
+  }
+
 #ifdef DEAL_II_WITH_TRILINOS
   void
   init_system_matrix(dealii::TrilinosWrappers::SparseMatrix & system_matrix,

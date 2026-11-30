@@ -24,6 +24,7 @@
 
 // deal.II
 #include <deal.II/lac/affine_constraints.h>
+#include <deal.II/lac/full_matrix.h>
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/lac/petsc_sparse_matrix.h>
 #include <deal.II/lac/trilinos_sparse_matrix.h>
@@ -104,6 +105,11 @@ public:
 
   virtual void
   compute_factorized_additive_schwarz_matrices() const = 0;
+
+  virtual void
+  compute_patch_matrices(
+    std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+    std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const = 0;
 
 #ifdef DEAL_II_WITH_TRILINOS
   virtual void

@@ -30,6 +30,7 @@
 #include <exadg/solvers_and_preconditioners/multigrid/smoothers/smoother_base.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch_preconditioner.h>
 
 namespace ExaDG
 {
@@ -85,6 +86,11 @@ public:
     {
       preconditioner =
         new BlockJacobiPreconditioner<Operator>(*underlying_operator, initialize_preconditioner);
+    }
+    else if(data.preconditioner == PreconditionerSmoother::VertexPatch)
+    {
+      preconditioner =
+        new VertexPatchPreconditioner<Operator>(*underlying_operator, initialize_preconditioner);
     }
     else
     {

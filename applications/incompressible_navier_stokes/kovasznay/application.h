@@ -160,6 +160,12 @@ public:
       prm.add_parameter("IterativeSolveOfVelocityBlock",
                         iterative_solve_of_velocity_block,
                         "Solve the velocity block of the block preconditioner iteratively.");
+      prm.add_parameter("SmootherVelocityBlock",
+                        smoother_velocity_block,
+                        "Multigrid smoother of the velocity block.");
+      prm.add_parameter("SmootherPreconditionerVelocityBlock",
+                        smoother_preconditioner_velocity_block,
+                        "Preconditioner of the multigrid smoother of the velocity block.");
     }
     prm.leave_subsection();
   }
@@ -292,10 +298,9 @@ private:
     this->param.preconditioner_velocity_block = MomentumPreconditioner::Multigrid;
     this->param.multigrid_operator_type_velocity_block =
       MultigridOperatorType::ReactionConvectionDiffusion;
-    this->param.multigrid_data_velocity_block.smoother_data.smoother =
-      MultigridSmoother::Jacobi; // Jacobi; //Chebyshev; //GMRES;
+    this->param.multigrid_data_velocity_block.smoother_data.smoother = smoother_velocity_block;
     this->param.multigrid_data_velocity_block.smoother_data.preconditioner =
-      PreconditionerSmoother::BlockJacobi; // PointJacobi; //BlockJacobi;
+      smoother_preconditioner_velocity_block;
     this->param.multigrid_data_velocity_block.smoother_data.iterations        = 5;
     this->param.multigrid_data_velocity_block.smoother_data.relaxation_factor = 0.7;
     this->param.multigrid_data_velocity_block.coarse_problem.solver =
@@ -453,6 +458,10 @@ private:
     SchurComplementPreconditioner::PressureConvectionDiffusion;
 
   bool iterative_solve_of_velocity_block = false;
+
+  MultigridSmoother      smoother_velocity_block = MultigridSmoother::Jacobi;
+  PreconditionerSmoother smoother_preconditioner_velocity_block =
+    PreconditionerSmoother::BlockJacobi;
 
   double const start_time = 0.0;
   double const end_time   = 1.0;
