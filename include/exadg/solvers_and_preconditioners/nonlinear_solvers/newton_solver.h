@@ -152,11 +152,11 @@ public:
 
       // omega was halved after the last trial
       if(print)
-        std::cout << "  Newton iteration " << newton_iterations + 1 << ": residual "
-                  << norm_r_damp << ", relative " << norm_r_damp / norm_r_0 << ", damping "
-                  << 2.0 * omega << ", linear iterations " << n_iter_linear
-                  << ", wall time preconditioner " << time_preconditioner << " s, linear solver "
-                  << time_linear << " s" << std::endl;
+        std::cout << "  Newton iteration " << newton_iterations + 1 << ": residual " << norm_r_damp
+                  << ", relative " << norm_r_damp / norm_r_0 << ", damping " << 2.0 * omega
+                  << ", linear iterations " << n_iter_linear << ", wall time preconditioner "
+                  << time_preconditioner << " s, linear solver " << time_linear << " s"
+                  << std::endl;
 
       if(norm_r_damp >= (1.0 - tau * omega) * norm_r)
       {

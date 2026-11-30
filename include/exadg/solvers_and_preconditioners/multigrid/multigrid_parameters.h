@@ -147,7 +147,6 @@ enum class PreconditionerSmoother
   PointJacobi,
   BlockJacobi,
   AdditiveSchwarz,
-  // additive Schwarz on vertex patches, see VertexPatchPreconditioner
   VertexPatch
 };
 

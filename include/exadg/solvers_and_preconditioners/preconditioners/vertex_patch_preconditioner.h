@@ -62,9 +62,7 @@ namespace ExaDG
  * finite element (discontinuous or continuous), on active meshes and on
  * multigrid levels. The patch matrices are cut out of the assembled sparse
  * matrix of the operator, see Operator::compute_patch_matrices(), and
- * inverted by LU factorization, which is only feasible for moderate patch
- * sizes (low dimension or polynomial degree). Matrix-free variants with fast
- * diagonalization or inexact local solvers are not implemented.
+ * inverted by LU factorization.
  *
  * In parallel, the patch of a vertex is treated by the process that owns the
  * cell with the smallest CellId among the cells of the patch. The values of
