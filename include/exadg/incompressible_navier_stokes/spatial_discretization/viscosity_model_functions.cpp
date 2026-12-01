@@ -182,6 +182,14 @@ wale_model(dealii::VectorizedArray<Number> const &                         filte
 
   scalar S_d_norm_square = scalar_product(S_d, S_d);
 
+  // A two-dimensional flow is a three-dimensional flow without the third
+  // velocity component and without derivatives in the third direction, where
+  // S^{d}_33 = - 1/3 * trace(g^{2}) contributes to S^{d}:S^{d}.
+  if constexpr(dim == 2)
+  {
+    S_d_norm_square += isotropic_tensor[0][0] * isotropic_tensor[0][0];
+  }
+
   scalar D = dealii::make_vectorized_array<Number>(0.0);
 
   for(unsigned int i = 0; i < dealii::VectorizedArray<Number>::size(); i++)
