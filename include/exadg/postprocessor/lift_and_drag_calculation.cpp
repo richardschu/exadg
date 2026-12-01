@@ -157,6 +157,9 @@ LiftAndDragCalculator<dim, Number>::setup(dealii::DoFHandler<dim> const & dof_ha
 
   time_control.setup(data_in.time_control_data, restarted_simulation);
 
+  // A restarted simulation appends to the files of the previous simulation.
+  clear_files = not restarted_simulation;
+
   if(data_in.boundary_IDs.size() > 0)
     create_directories(data.directory, mpi_comm);
 }
