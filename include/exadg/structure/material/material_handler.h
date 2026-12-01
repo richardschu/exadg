@@ -181,7 +181,11 @@ public:
                   dealii::ExcMessage("You have to categorize cells according to their materials!"));
 #endif
 
-    material = material_map[mid];
+    auto const it = material_map.find(mid);
+    AssertThrow(it != material_map.end(),
+                dealii::ExcMessage("No material is defined for material_id " + std::to_string(mid) +
+                                   "."));
+    material = it->second;
   }
 
   std::shared_ptr<Material<dim, Number>>
