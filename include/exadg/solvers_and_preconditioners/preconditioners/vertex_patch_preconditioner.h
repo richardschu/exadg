@@ -118,7 +118,7 @@ public:
 
   ~VertexPatchPreconditioner()
   {
-    if(data.solver != VertexPatchSolver::Direct and n_applications > 0)
+    if(n_applications > 0)
     {
       dealii::ConditionalOStream pcout(std::cout,
                                        dealii::Utilities::MPI::this_mpi_process(
@@ -126,8 +126,11 @@ public:
                                            .get_dof_handler(underlying_operator.get_dof_index())
                                            .get_mpi_communicator()) == 0);
       pcout << "Vertex patch solver (" << underlying_operator.m() << " dofs): " << n_applications
-            << " applications, average of max patch iterations "
-            << double(n_inner_iterations) / double(n_applications) << std::endl;
+            << " applications";
+      if(data.solver != VertexPatchSolver::Direct)
+        pcout << ", average of max patch iterations "
+              << double(n_inner_iterations) / double(n_applications);
+      pcout << std::endl;
     }
   }
 
@@ -147,6 +150,8 @@ public:
     src_extended.copy_locally_owned_data_from(src);
     src_extended.update_ghost_values();
     dst_extended = 0.0;
+
+    ++n_applications;
 
     dealii::Vector<Number> local_vector;
     for(unsigned int p = 0; p < patch_local_indices.size(); ++p)

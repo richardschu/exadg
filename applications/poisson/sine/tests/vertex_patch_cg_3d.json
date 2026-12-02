@@ -1,0 +1,33 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "3",
+        "RefineSpaceMin": "2",
+        "RefineSpaceMax": "2"
+    },
+    "Application": {
+        "MeshType": "Cartesian",
+        "MultigridCoarseGridPreconditioner": "PointJacobi",
+        "LinearSolver": "FGMRES",
+        "RelativeTolerance": "1e-8",
+        "MultigridType": "phMG",
+        "Smoother": "Jacobi",
+        "SmootherPreconditioner": "VertexPatch",
+        "SmootherIterations": "1",
+        "SmootherRelaxationFactor": "1.0",
+        "PatchSolver": "CG",
+        "PatchPreconditioner": "PointJacobi",
+        "PatchRelativeTolerance": "1e-6",
+        "PatchMaxIterations": "500"
+    },
+    "Output": {
+        "OutputDirectory": "results/poisson/sine/",
+        "OutputName": "test",
+        "WriteOutput": "false"
+    }
+}

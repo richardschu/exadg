@@ -22,7 +22,12 @@
 #ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_ADDITIVE_SCHWARZ_PRECONDITIONER_H_
 #define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_ADDITIVE_SCHWARZ_PRECONDITIONER_H_
 
+// C/C++
+#include <iostream>
+
 // deal.II
+#include <deal.II/base/conditional_ostream.h>
+#include <deal.II/base/mpi.h>
 #include <deal.II/lac/sparse_matrix.h>
 
 // ExaDG
@@ -45,6 +50,20 @@ public:
     }
   }
 
+  ~AdditiveSchwarzPreconditioner()
+  {
+    if(n_applications > 0)
+    {
+      dealii::ConditionalOStream pcout(std::cout,
+                                       dealii::Utilities::MPI::this_mpi_process(
+                                         underlying_operator.get_matrix_free()
+                                           .get_dof_handler(underlying_operator.get_dof_index())
+                                           .get_mpi_communicator()) == 0);
+      pcout << "Additive Schwarz preconditioner (" << underlying_operator.m()
+            << " dofs): " << n_applications << " applications" << std::endl;
+    }
+  }
+
   /*
    *  This function applies the additive Schwarz preconditioner.
    *  Make sure that the additive Schwarz preconditioner has been
@@ -59,6 +78,8 @@ public:
         "Additive Schwarz preconditioner can not be applied because it needs to be updated."));
 
     underlying_operator.apply_inverse_additive_schwarz_matrices(dst, src);
+
+    ++n_applications;
   }
 
   /*
@@ -75,6 +96,8 @@ public:
 
 private:
   Operator const & underlying_operator;
+
+  mutable unsigned int n_applications = 0;
 };
 
 } // namespace ExaDG

@@ -1,0 +1,20 @@
+Deformed: dim = 2, components = 1, degree = 3, cells = 16, dofs = 256
+  Laplace
+    matrix-free, CG + None                   ok
+    matrix-free, CG + PointJacobi            ok
+    matrix-free, CG + InverseMassMatrix      ok
+  ConvectionDiffusion
+    matrix-free, GMRES + None                ok
+    matrix-free, GMRES + PointJacobi         ok
+    matrix-free, GMRES + InverseMassMatrix   ok
+
+Cartesian: dim = 3, components = 1, degree = 2, cells = 64, dofs = 1728
+  Laplace
+    matrix-free, CG + None                   ok
+    matrix-free, CG + PointJacobi            ok
+    matrix-free, CG + InverseMassMatrix      ok
+  ConvectionDiffusion
+    matrix-free, GMRES + None                ok
+    matrix-free, GMRES + PointJacobi         ok
+    matrix-free, GMRES + InverseMassMatrix   ok
+

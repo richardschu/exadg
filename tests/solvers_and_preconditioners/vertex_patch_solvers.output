@@ -1,0 +1,160 @@
+Deformed: dim = 2, components = 1, degree = 3, cells = 16, dofs = 256
+  Laplace (double)
+    CG + None                            ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 64
+    CG + PointJacobi                     ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 51
+    CG + BlockJacobi                     ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 35
+    CG + Multigrid                       ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 14
+    GMRES + None                         ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 53.5
+    GMRES + PointJacobi                  ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 50
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 35
+    GMRES + Multigrid                    ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 14
+    Multigrid x 30, coarse Direct        difference 1.1e-05
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 30
+    Multigrid x 30, coarse GMRES         difference 1.1e-05
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 30
+    Multigrid x 30, coarse CG            difference 1.1e-05
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 30
+Vertex patch solver (256 dofs): 2 applications
+  ConvectionDiffusion (double)
+    GMRES + None                         ok
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 51.3333
+    GMRES + PointJacobi                  ok
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 48.6667
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 35
+    GMRES + Multigrid                    ok
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 14
+    Multigrid x 30, coarse Direct        difference 2.3e-06
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 30
+    Multigrid x 30, coarse GMRES         difference 2.3e-06
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 30
+Vertex patch solver (256 dofs): 3 applications
+
+Deformed: dim = 2, components = 1, degree = 3, cells = 16, dofs = 256
+  Laplace (float)
+    CG + None                            ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 46.5
+    CG + PointJacobi                     ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 38
+    CG + BlockJacobi                     ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 32
+    CG + Multigrid                       ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 8
+    GMRES + None                         ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 40.5
+    GMRES + PointJacobi                  ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 37
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 31.5
+    GMRES + Multigrid                    ok
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 8
+    Multigrid x 12, coarse Direct        difference 6.2e-03
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 12
+    Multigrid x 12, coarse GMRES         difference 6.2e-03
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 12
+    Multigrid x 12, coarse CG            difference 6.2e-03
+Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 12
+Vertex patch solver (256 dofs): 2 applications
+  ConvectionDiffusion (float)
+    GMRES + None                         ok
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 38
+    GMRES + PointJacobi                  ok
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 33.6667
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 29.3333
+    GMRES + Multigrid                    ok
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 8
+    Multigrid x 12, coarse Direct        difference 3.9e-03
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 12
+    Multigrid x 12, coarse GMRES         difference 3.9e-03
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 12
+Vertex patch solver (256 dofs): 3 applications
+
+Cartesian: dim = 3, components = 1, degree = 2, cells = 64, dofs = 1728
+  Laplace (double)
+    CG + None                            ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 111.5
+    CG + PointJacobi                     ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 78
+    CG + BlockJacobi                     ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 64.5
+    CG + Multigrid                       ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 18
+    GMRES + None                         ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 97
+    GMRES + PointJacobi                  ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 76
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 63.5
+    GMRES + Multigrid                    ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 18
+    Multigrid x 30, coarse Direct        difference 6.0e-05
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 30
+    Multigrid x 30, coarse GMRES         difference 6.0e-05
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 30
+    Multigrid x 30, coarse CG            difference 6.0e-05
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 30
+Vertex patch solver (1728 dofs): 2 applications
+  ConvectionDiffusion (double)
+    GMRES + None                         ok
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 94.3333
+    GMRES + PointJacobi                  ok
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 72.3333
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 61
+    GMRES + Multigrid                    ok
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 16.6667
+    Multigrid x 30, coarse Direct        difference 5.4e-06
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 30
+    Multigrid x 30, coarse GMRES         difference 5.4e-06
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 30
+Vertex patch solver (1728 dofs): 3 applications
+
+Cartesian: dim = 3, components = 1, degree = 2, cells = 64, dofs = 1728
+  Laplace (float)
+    CG + None                            ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 72.5
+    CG + PointJacobi                     ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 45.5
+    CG + BlockJacobi                     ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 39.5
+    CG + Multigrid                       ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 10
+    GMRES + None                         ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 66
+    GMRES + PointJacobi                  ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 43
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 38.5
+    GMRES + Multigrid                    ok
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 10
+    Multigrid x 12, coarse Direct        difference 1.0e-02
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 12
+    Multigrid x 12, coarse GMRES         difference 1.0e-02
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 12
+    Multigrid x 12, coarse CG            difference 1.0e-02
+Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 12
+Vertex patch solver (1728 dofs): 2 applications
+  ConvectionDiffusion (float)
+    GMRES + None                         ok
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 63
+    GMRES + PointJacobi                  ok
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 42
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 36.3333
+    GMRES + Multigrid                    ok
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 9
+    Multigrid x 12, coarse Direct        difference 3.5e-03
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 12
+    Multigrid x 12, coarse GMRES         difference 3.5e-03
+Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 12
+Vertex patch solver (1728 dofs): 3 applications
+

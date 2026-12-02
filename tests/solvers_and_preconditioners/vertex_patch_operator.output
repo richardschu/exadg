@@ -1,0 +1,56 @@
+Cartesian: dim = 2, components = 1, degree = 2, cells = 16, dofs = 144
+  Laplace              patches: 25    error: ok
+  ConvectionDiffusion  patches: 25    error: ok
+  Mass                 patches: 25    error: ok
+Cartesian: dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
+  Laplace vector       patches: 25    error: ok
+
+Deformed: dim = 2, components = 1, degree = 3, cells = 16, dofs = 256
+  Laplace              patches: 25    error: ok
+  ConvectionDiffusion  patches: 25    error: ok
+  Mass                 patches: 25    error: ok
+Deformed: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
+  Laplace vector       patches: 25    error: ok
+
+NonStandardOrientation: dim = 2, components = 1, degree = 2, cells = 5, dofs = 45
+  Laplace              patches: 12    error: ok
+  ConvectionDiffusion  patches: 12    error: ok
+  Mass                 patches: 12    error: ok
+NonStandardOrientation: dim = 2, components = 2, degree = 2, cells = 5, dofs = 90
+  Laplace vector       patches: 12    error: ok
+
+Cartesian: dim = 2, components = 1, degree = 2, cells = 64, dofs = 144, multigrid level 1
+  Laplace              patches: 25    error: ok
+  ConvectionDiffusion  patches: 25    error: ok
+  Mass                 patches: 25    error: ok
+Cartesian: dim = 2, components = 2, degree = 2, cells = 64, dofs = 288, multigrid level 1
+  Laplace vector       patches: 25    error: ok
+
+Cartesian: dim = 3, components = 1, degree = 2, cells = 64, dofs = 1728
+  Laplace              patches: 125   error: ok
+  ConvectionDiffusion  patches: 125   error: ok
+  Mass                 patches: 125   error: ok
+Cartesian: dim = 3, components = 3, degree = 2, cells = 64, dofs = 5184
+  Laplace vector       patches: 125   error: ok
+
+Deformed: dim = 3, components = 1, degree = 2, cells = 64, dofs = 1728
+  Laplace              patches: 125   error: ok
+  ConvectionDiffusion  patches: 125   error: ok
+  Mass                 patches: 125   error: ok
+Deformed: dim = 3, components = 3, degree = 2, cells = 64, dofs = 5184
+  Laplace vector       patches: 125   error: ok
+
+NonStandardOrientation: dim = 3, components = 1, degree = 2, cells = 16, dofs = 432
+  Laplace              patches: 45    error: ok
+  ConvectionDiffusion  patches: 45    error: ok
+  Mass                 patches: 45    error: ok
+NonStandardOrientation: dim = 3, components = 3, degree = 2, cells = 16, dofs = 1296
+  Laplace vector       patches: 45    error: ok
+
+Cartesian: dim = 3, components = 1, degree = 1, cells = 512, dofs = 512, multigrid level 1
+  Laplace              patches: 125   error: ok
+  ConvectionDiffusion  patches: 125   error: ok
+  Mass                 patches: 125   error: ok
+Cartesian: dim = 3, components = 3, degree = 1, cells = 512, dofs = 1536, multigrid level 1
+  Laplace vector       patches: 125   error: ok
+

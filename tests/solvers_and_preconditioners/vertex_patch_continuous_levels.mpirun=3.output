@@ -1,0 +1,53 @@
+Deformed: dim = 2, components = 1, degree = 4, cells = 16, dofs = 400
+  Laplace
+    level degree 1: slots    25, diagonal ok, transfer to discontinuous ok
+    level degree 2: slots   169, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+    level degree 4: slots   841, diagonal ok, transfer to discontinuous ok, transfer to degree 2 ok
+  ConvectionDiffusion
+    level degree 1: slots    25, diagonal ok, transfer to discontinuous ok
+    level degree 2: slots   169, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+    level degree 4: slots   841, diagonal ok, transfer to discontinuous ok, transfer to degree 2 ok
+
+Deformed: dim = 2, components = 2, degree = 4, cells = 16, dofs = 800
+  Laplace
+    level degree 1: slots    50, diagonal ok, transfer to discontinuous ok
+    level degree 2: slots   338, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+    level degree 4: slots  1682, diagonal ok, transfer to discontinuous ok, transfer to degree 2 ok
+
+Cartesian: dim = 2, components = 1, degree = 3, cells = 16, dofs = 256
+  Laplace
+    level degree 1: slots    25, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   441, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+  ConvectionDiffusion
+    level degree 1: slots    25, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   441, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
+NonStandardOrientation: dim = 2, components = 1, degree = 3, cells = 5, dofs = 80
+  Laplace
+    level degree 1: slots    12, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   156, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+  ConvectionDiffusion
+    level degree 1: slots    12, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   156, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
+Cartesian: dim = 3, components = 1, degree = 3, cells = 8, dofs = 512
+  Laplace
+    level degree 1: slots    27, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots  1331, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+  ConvectionDiffusion
+    level degree 1: slots    27, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots  1331, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
+Deformed: dim = 3, components = 3, degree = 2, cells = 8, dofs = 648
+  Laplace
+    level degree 1: slots    81, diagonal ok, transfer to discontinuous ok
+    level degree 2: slots  1029, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
+NonStandardOrientation: dim = 3, components = 1, degree = 2, cells = 16, dofs = 432
+  Laplace
+    level degree 1: slots    45, diagonal ok, transfer to discontinuous ok
+    level degree 2: slots   637, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+  ConvectionDiffusion
+    level degree 1: slots    45, diagonal ok, transfer to discontinuous ok
+    level degree 2: slots   637, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
