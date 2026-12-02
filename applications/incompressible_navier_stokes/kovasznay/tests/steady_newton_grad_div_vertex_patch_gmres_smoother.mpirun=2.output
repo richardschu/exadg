@@ -316,9 +316,9 @@ Calculate error for pressure for initial data:
 Solve steady state problem:
 
 Calculate error for velocity for solution data:
-  Relative error (L2-norm): 4.71997e-03
+  Relative error (L2-norm): 4.71995e-03
 
 Calculate error for pressure for solution data:
-  Relative error (L2-norm): 5.44216e-03
-Vertex patch solver (200 dofs): 228 applications
-Vertex patch solver (800 dofs): 228 applications
+  Relative error (L2-norm): 5.44298e-03
+Vertex patch solver (200 dofs): 144 applications
+Vertex patch solver (800 dofs): 144 applications

@@ -86,6 +86,7 @@ template<int dim, typename Number>
 class LinearOperatorCoupled : public dealii::EnableObserverPointer
 {
 private:
+  typedef dealii::LinearAlgebra::distributed::Vector<Number>      VectorType;
   typedef dealii::LinearAlgebra::distributed::BlockVector<Number> BlockVectorType;
 
   typedef OperatorCoupled<dim, Number> PDEOperator;
@@ -108,7 +109,12 @@ public:
   void
   set_solution_linearization(BlockVectorType const & solution_linearization) const
   {
-    pde_operator->set_velocity_ptr(solution_linearization.block(0));
+    // The linearized operators read the velocity of the linearization point
+    // including the ghost values at process boundaries, while the ghost
+    // values of solution_linearization are not up to date in general.
+    velocity_linearization = solution_linearization.block(0);
+    velocity_linearization.update_ghost_values();
+    pde_operator->set_velocity_ptr(velocity_linearization);
   }
 
 
@@ -124,6 +130,8 @@ public:
 
 private:
   PDEOperator const * pde_operator;
+
+  mutable VectorType velocity_linearization;
 };
 
 template<int dim, typename Number>
