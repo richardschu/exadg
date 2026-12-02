@@ -166,6 +166,28 @@ public:
       prm.add_parameter("SmootherPreconditionerVelocityBlock",
                         smoother_preconditioner_velocity_block,
                         "Preconditioner of the multigrid smoother of the velocity block.");
+      prm.add_parameter("PatchSolver",
+                        patch_data.solver,
+                        "Solver of the vertex patch problems (SmootherPreconditioner"
+                        "VelocityBlock = VertexPatch).");
+      prm.add_parameter("PatchPreconditioner",
+                        patch_data.preconditioner,
+                        "Preconditioner of the iterative vertex patch solver.");
+      prm.add_parameter("PatchMaxIterations",
+                        patch_data.solver_data.max_iter,
+                        "Maximum iterations of the iterative vertex patch solver.");
+      prm.add_parameter("PatchRelativeTolerance",
+                        patch_data.solver_data.rel_tol,
+                        "Relative tolerance of the iterative vertex patch solver.");
+      prm.add_parameter("PatchMultigridSmootherIterations",
+                        patch_data.multigrid.smoother_iterations,
+                        "Chebyshev degree of the patch multigrid smoother.");
+      prm.add_parameter("PatchMultigridCoarseSolver",
+                        patch_data.multigrid.coarse_solver,
+                        "Coarse solver of the patch multigrid method.");
+      prm.add_parameter("PatchMultigridCycles",
+                        patch_data.multigrid.n_cycles,
+                        "Number of patch multigrid cycles (PatchSolver = Multigrid).");
     }
     prm.leave_subsection();
   }
@@ -303,6 +325,7 @@ private:
       smoother_preconditioner_velocity_block;
     this->param.multigrid_data_velocity_block.smoother_data.iterations        = 5;
     this->param.multigrid_data_velocity_block.smoother_data.relaxation_factor = 0.7;
+    this->param.multigrid_data_velocity_block.smoother_data.vertex_patch      = patch_data;
     this->param.multigrid_data_velocity_block.coarse_problem.solver =
       MultigridCoarseGridSolver::GMRES;
 
@@ -462,6 +485,8 @@ private:
   MultigridSmoother      smoother_velocity_block = MultigridSmoother::Jacobi;
   PreconditionerSmoother smoother_preconditioner_velocity_block =
     PreconditionerSmoother::BlockJacobi;
+
+  VertexPatchData patch_data;
 
   double const start_time = 0.0;
   double const end_time   = 1.0;

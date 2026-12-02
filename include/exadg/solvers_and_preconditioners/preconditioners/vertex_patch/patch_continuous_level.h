@@ -94,14 +94,16 @@ apply_tensor_product(dealii::FullMatrix<double> const & matrix,
   for(unsigned int d = 0; d < dim; ++d)
     extents[d] = n_in;
 
-  std::vector<Number> buffer_in(in, in + dealii::Utilities::pow(n_in, dim)), buffer_out;
+  // scratch memory, reused between calls
+  static thread_local std::vector<Number> buffer_in, buffer_out;
+  buffer_in.assign(in, in + dealii::Utilities::pow(n_in, dim));
 
   for(unsigned int d = 0; d < dim; ++d)
   {
     std::array<unsigned int, 3> new_extents = extents;
     new_extents[d]                          = n_out;
 
-    buffer_out.assign(new_extents[0] * new_extents[1] * new_extents[2], Number(0.0));
+    buffer_out.resize(new_extents[0] * new_extents[1] * new_extents[2]);
 
     unsigned int const stride = (d == 0) ? 1 : (d == 1 ? extents[0] : extents[0] * extents[1]);
     unsigned int const new_stride =
@@ -278,8 +280,7 @@ public:
                           VectorType &            dst,
                           VectorType const &      src) const
   {
-    dealii::FullMatrix<double> const embedding =
-      lagrange_values(coarse.degree, gauss_lobatto_points(degree));
+    dealii::FullMatrix<double> const & embedding = get_embedding_from(coarse);
 
     src.update_ghost_values();
     if(temp.size() == 0)
@@ -326,8 +327,7 @@ public:
                       VectorType &            dst,
                       VectorType const &      src) const
   {
-    dealii::FullMatrix<double> const embedding =
-      lagrange_values(coarse.degree, gauss_lobatto_points(degree));
+    dealii::FullMatrix<double> const & embedding = get_embedding_from(coarse);
 
     src.update_ghost_values();
     dst.zero_out_ghost_values();
@@ -360,6 +360,18 @@ public:
 
     src.zero_out_ghost_values();
     dst.compress(dealii::VectorOperation::add);
+  }
+
+  /*
+   * Interpolation matrix from the 1d basis of the coarser level `coarse`
+   * to the 1d support points of this level.
+   */
+  dealii::FullMatrix<double> const &
+  get_embedding_from(ContinuousLevel const & coarse) const
+  {
+    if(embedding_from_coarser.m() == 0 or embedding_from_coarser.n() != coarse.degree + 1)
+      embedding_from_coarser = lagrange_values(coarse.degree, gauss_lobatto_points(degree));
+    return embedding_from_coarser;
   }
 
   /*
@@ -781,6 +793,8 @@ private:
   std::vector<unsigned int> dg_positions;
 
   dealii::FullMatrix<double> embedding_to_dg;
+
+  mutable dealii::FullMatrix<double> embedding_from_coarser;
 
   dealii::DoFHandler<dim> dof_handler;
 
