@@ -109,6 +109,7 @@ Linear solver:
   Preconditioner smoother:                   VertexPatch
   Iterations smoother:                       5
   Relaxation factor:                         7.0000e-01
+  Vertex patch solver:                       Direct
   Coarse grid solver:                        GMRES
   Coarse grid preconditioner:                PointJacobi
   Maximum number of iterations:              10000
@@ -269,6 +270,7 @@ Linear solver:
   Preconditioner smoother:                   VertexPatch
   Iterations smoother:                       5
   Relaxation factor:                         7.0000e-01
+  Vertex patch solver:                       Direct
   Coarse grid solver:                        GMRES
   Coarse grid preconditioner:                PointJacobi
   Maximum number of iterations:              10000
