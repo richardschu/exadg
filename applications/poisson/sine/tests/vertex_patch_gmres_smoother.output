@@ -93,10 +93,10 @@ Calculate error for all fields for initial data:
 
 Calculate error for all fields for solution data:
   Relative error (L2-norm): 1.09179e-02
-Vertex patch solver (64 dofs): 30 applications, average of max patch iterations 9.90000e+00
-Vertex patch solver (256 dofs): 30 applications, average of max patch iterations 1.02000e+01
-Vertex patch solver (1024 dofs): 30 applications, average of max patch iterations 9.93333e+00
-Vertex patch solver (2304 dofs): 30 applications, average of max patch iterations 1.53667e+01
+Vertex patch solver (64 dofs): 20 applications, average of max patch iterations 9.75000e+00
+Vertex patch solver (256 dofs): 20 applications, average of max patch iterations 1.01000e+01
+Vertex patch solver (1024 dofs): 20 applications, average of max patch iterations 9.95000e+00
+Vertex patch solver (2304 dofs): 20 applications, average of max patch iterations 1.54000e+01
 
 
 
@@ -192,10 +192,10 @@ Calculate error for all fields for initial data:
 
 Calculate error for all fields for solution data:
   Relative error (L2-norm): 8.47638e-04
-Vertex patch solver (64 dofs): 30 applications, average of max patch iterations 9.96667e+00
-Vertex patch solver (256 dofs): 30 applications, average of max patch iterations 1.03000e+01
-Vertex patch solver (1024 dofs): 30 applications, average of max patch iterations 1.00333e+01
-Vertex patch solver (4096 dofs): 30 applications, average of max patch iterations 2.05333e+01
+Vertex patch solver (64 dofs): 20 applications, average of max patch iterations 9.90000e+00
+Vertex patch solver (256 dofs): 20 applications, average of max patch iterations 1.01500e+01
+Vertex patch solver (1024 dofs): 20 applications, average of max patch iterations 1.00000e+01
+Vertex patch solver (4096 dofs): 20 applications, average of max patch iterations 2.05000e+01
 
 
 
@@ -291,8 +291,8 @@ Calculate error for all fields for initial data:
 
 Calculate error for all fields for solution data:
   Relative error (L2-norm): 4.62005e-05
-Vertex patch solver (64 dofs): 30 applications, average of max patch iterations 9.93333e+00
-Vertex patch solver (256 dofs): 30 applications, average of max patch iterations 1.01667e+01
-Vertex patch solver (1024 dofs): 30 applications, average of max patch iterations 1.01667e+01
-Vertex patch solver (2304 dofs): 30 applications, average of max patch iterations 1.45000e+01
-Vertex patch solver (6400 dofs): 30 applications, average of max patch iterations 2.25333e+01
+Vertex patch solver (64 dofs): 20 applications, average of max patch iterations 9.80000e+00
+Vertex patch solver (256 dofs): 20 applications, average of max patch iterations 1.01500e+01
+Vertex patch solver (1024 dofs): 20 applications, average of max patch iterations 1.00000e+01
+Vertex patch solver (2304 dofs): 20 applications, average of max patch iterations 1.46000e+01
+Vertex patch solver (6400 dofs): 20 applications, average of max patch iterations 2.23000e+01
