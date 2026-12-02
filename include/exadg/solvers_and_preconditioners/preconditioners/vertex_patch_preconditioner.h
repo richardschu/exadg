@@ -72,8 +72,8 @@ namespace ExaDG
  *
  * - The matrix-free solvers (discontinuous elements on conforming hypercube
  *   meshes) solve the problems of all patches at once: each cell holds one
- *   copy of its degrees of freedom per vertex, see VertexPatch::Topology and
- *   Operator::apply_vertex_patch_operator(). With W = diag(1/sqrt(2^dim)),
+ *   copy of its degrees of freedom per vertex, see VertexPatch::PatchLayout
+ *   and Operator::apply_patch_operator(). With W = diag(1/sqrt(2^dim)),
  *   the preconditioner is P^{-1} r = W sum_i x_i, where the copies x_i solve
  *   the patch problems with right-hand side W r. Krylov methods
  *   (VertexPatchSolver::CG, VertexPatchSolver::GMRES) use separate scalars
@@ -204,15 +204,13 @@ public:
   }
 
 private:
-  static unsigned int const n_vertices = VertexPatch::Topology<dim, Number>::n_vertices;
-
   typedef VertexPatch::PatchSpace<BlockVectorType> Space;
 
   void
   initialize_dg_vector(BlockVectorType & vector) const
   {
-    vector.reinit(n_vertices);
-    for(unsigned int i = 0; i < n_vertices; ++i)
+    vector.reinit(layout->n_copies);
+    for(unsigned int i = 0; i < layout->n_copies; ++i)
       underlying_operator.initialize_dof_vector(vector.block(i));
     vector.collect_sizes();
   }
@@ -220,21 +218,28 @@ private:
   void
   setup_matrix_free()
   {
-    topology = std::make_unique<VertexPatch::Topology<dim, Number>>();
-    topology->reinit(underlying_operator.get_matrix_free(), underlying_operator.get_dof_index());
+    layout = std::make_unique<VertexPatch::PatchLayout<dim, Number>>();
+    layout->reinit(underlying_operator.get_matrix_free(),
+                   underlying_operator.get_dof_index(),
+                   VertexPatch::PatchType::Vertex);
+    AssertThrow(layout->has_copies(),
+                dealii::ExcMessage("Matrix-free vertex patch solvers are only implemented for "
+                                   "discontinuous elements."));
+
+    unsigned int const n_copies = layout->n_copies;
 
     std::vector<typename Space::Segment> segments;
-    for(unsigned int cell = 0; cell < topology->n_cells; ++cell)
-      if(topology->is_cell_valid(cell))
-        for(unsigned int i = 0; i < n_vertices; ++i)
+    for(unsigned int cell = 0; cell < layout->n_cells; ++cell)
+      if(layout->is_cell_valid(cell))
+        for(unsigned int i = 0; i < n_copies; ++i)
           segments.push_back({i,
-                              topology->cell_dof_start[cell],
-                              topology->dofs_per_cell,
-                              topology->cell_patch[cell * n_vertices + i]});
+                              layout->cell_dof_start[cell],
+                              layout->dofs_per_cell,
+                              layout->cell_patch[cell * n_copies + i]});
 
     auto const initialize_vector = [&](BlockVectorType & vector) { initialize_dg_vector(vector); };
 
-    space.reinit(topology->reduction, segments, initialize_vector);
+    space.reinit(layout->reduction, segments, initialize_vector);
 
     initialize_dg_vector(rhs);
     initialize_dg_vector(solution);
@@ -254,7 +259,7 @@ private:
        (krylov_solver and data.preconditioner == VertexPatchSolverPreconditioner::Multigrid))
     {
       multigrid = std::make_unique<VertexPatch::PatchMultigrid<Operator>>();
-      multigrid->reinit(underlying_operator, *topology, data.multigrid, initialize_vector);
+      multigrid->reinit(underlying_operator, *layout, data.multigrid, initialize_vector);
     }
   }
 
@@ -277,7 +282,7 @@ private:
   void
   apply_patch_operator(BlockVectorType & dst, BlockVectorType const & src) const
   {
-    underlying_operator.apply_vertex_patch_operator(dst, src, topology->face_couplings);
+    underlying_operator.apply_patch_operator(dst, src, *layout);
   }
 
   void
@@ -289,14 +294,14 @@ private:
         dst = src;
         break;
       case VertexPatchSolverPreconditioner::PointJacobi:
-        for(unsigned int i = 0; i < n_vertices; ++i)
+        for(unsigned int i = 0; i < layout->n_copies; ++i)
         {
           dst.block(i) = src.block(i);
           dst.block(i).scale(inverse_diagonal);
         }
         break;
       case VertexPatchSolverPreconditioner::BlockJacobi:
-        for(unsigned int i = 0; i < n_vertices; ++i)
+        for(unsigned int i = 0; i < layout->n_copies; ++i)
           underlying_operator.apply_inverse_block_diagonal(dst.block(i), src.block(i));
         break;
       case VertexPatchSolverPreconditioner::Multigrid:
@@ -310,9 +315,10 @@ private:
   void
   vmult_matrix_free(VectorType & dst, VectorType const & src) const
   {
-    Number const weight = 1.0 / std::sqrt(double(n_vertices));
+    unsigned int const n_copies = layout->n_copies;
+    Number const       weight   = 1.0 / std::sqrt(double(n_copies));
 
-    for(unsigned int i = 0; i < n_vertices; ++i)
+    for(unsigned int i = 0; i < n_copies; ++i)
     {
       rhs.block(i).copy_locally_owned_data_from(src);
       rhs.block(i) *= weight;
@@ -346,7 +352,7 @@ private:
     n_inner_iterations += iterations;
 
     dst = 0.0;
-    for(unsigned int i = 0; i < n_vertices; ++i)
+    for(unsigned int i = 0; i < n_copies; ++i)
       dst.add(weight, solution.block(i));
   }
 
@@ -497,7 +503,7 @@ private:
   VertexPatchData const data;
 
   // matrix-free solvers
-  std::unique_ptr<VertexPatch::Topology<dim, Number>>    topology;
+  std::unique_ptr<VertexPatch::PatchLayout<dim, Number>> layout;
   Space                                                  space;
   std::unique_ptr<BatchedKrylov::SolverBase<Space>>      krylov_solver;
   std::unique_ptr<VertexPatch::PatchMultigrid<Operator>> multigrid;

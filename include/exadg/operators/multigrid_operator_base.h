@@ -32,7 +32,7 @@
 #include <deal.II/matrix_free/matrix_free.h>
 
 // ExaDG
-#include <exadg/operators/vertex_patch_face_coupling.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_layout.h>
 
 namespace ExaDG
 {
@@ -118,10 +118,9 @@ public:
     std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const = 0;
 
   virtual void
-  apply_vertex_patch_operator(
-    BlockVectorType &                            dst,
-    BlockVectorType const &                      src,
-    std::vector<VertexPatchFaceCoupling> const & face_couplings) const = 0;
+  apply_patch_operator(BlockVectorType &                             dst,
+                       BlockVectorType const &                       src,
+                       VertexPatch::PatchLayout<dim, Number> const & layout) const = 0;
 
   virtual void
   compute_cell_quadratic_forms(unsigned int const               cell,

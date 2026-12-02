@@ -173,12 +173,11 @@ public:
   }
 
   void
-  apply_vertex_patch_operator(
-    BlockVectorType &                            dst,
-    BlockVectorType const &                      src,
-    std::vector<VertexPatchFaceCoupling> const & face_couplings) const final
+  apply_patch_operator(BlockVectorType &                             dst,
+                       BlockVectorType const &                       src,
+                       VertexPatch::PatchLayout<dim, Number> const & layout) const final
   {
-    pde_operator->apply_vertex_patch_operator(dst, src, face_couplings);
+    pde_operator->apply_patch_operator(dst, src, layout);
   }
 
   void

@@ -43,6 +43,7 @@
 
 #include <exadg/solvers_and_preconditioners/preconditioners/elementwise_preconditioners.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/enum_types.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_layout.h>
 #include <exadg/solvers_and_preconditioners/solvers/enum_types.h>
 #include <exadg/solvers_and_preconditioners/solvers/wrapper_elementwise_solvers.h>
 #include <exadg/solvers_and_preconditioners/utilities/invert_diagonal.h>
@@ -54,7 +55,6 @@
 #include <exadg/operators/integrator_flags.h>
 #include <exadg/operators/mapping_flags.h>
 #include <exadg/operators/operator_type.h>
-#include <exadg/operators/vertex_patch_face_coupling.h>
 
 namespace ExaDG
 {
@@ -443,18 +443,17 @@ public:
     std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const;
 
   /*
-   * Matrix-free vertex patch operator (DG only): block i of the vectors holds
-   * the copy of the degrees of freedom of each cell that belongs to the
-   * patch around the cell's vertex i, see VertexPatchFaceCoupling. The
-   * operator is the homogeneous operator restricted to each patch, i.e.,
-   * with zero values outside the patch, and applied to all patches at once.
-   * `face_couplings` describes the couplings of each batch of interior
-   * faces.
+   * Matrix-free patch operator (DG only): block i of the vectors holds the
+   * copy i of the degrees of freedom of each cell, i.e., the copy that
+   * belongs to the patch of degree of freedom i of the patch element on the
+   * cell, see VertexPatch::PatchLayout. The operator is the homogeneous
+   * operator restricted to each patch, i.e., with zero values outside the
+   * patch, and applied to all patches at once.
    */
   void
-  apply_vertex_patch_operator(BlockVectorType &                            dst,
-                              BlockVectorType const &                      src,
-                              std::vector<VertexPatchFaceCoupling> const & face_couplings) const;
+  apply_patch_operator(BlockVectorType &                             dst,
+                       BlockVectorType const &                       src,
+                       VertexPatch::PatchLayout<dim, Number> const & layout) const;
 
   /*
    * Quadratic forms v^T A_K v of the local operators (DG only), computed

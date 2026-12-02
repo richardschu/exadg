@@ -158,13 +158,17 @@ public:
    * freedom.
    */
   void
-  reinit(Topology<dim, Number> const &     topology_in,
+  reinit(PatchLayout<dim, Number> const &  layout_in,
          unsigned int const                degree_in,
          unsigned int const                n_components_in,
          std::vector<double> const &       dg_points,
          std::vector<unsigned int> const & dg_positions_in)
   {
-    topology     = &topology_in;
+    AssertThrow(layout_in.type == PatchType::Vertex and layout_in.n_copies == n_vertices,
+                dealii::ExcMessage("Continuous patch levels require vertex patches on "
+                                   "hypercube cells."));
+
+    layout       = &layout_in;
     degree       = degree_in;
     n_components = n_components_in;
     n_q          = dealii::Utilities::pow(degree + 1, dim);
@@ -205,12 +209,12 @@ public:
     src.update_ghost_values();
 
     std::vector<Number> in(n_q), out(n_dg);
-    for(unsigned int cell = 0; cell < topology->n_cells; ++cell)
+    for(unsigned int cell = 0; cell < layout->n_cells; ++cell)
     {
-      if(not topology->is_cell_valid(cell))
+      if(not layout->is_cell_valid(cell))
         continue;
 
-      unsigned int const start = topology->cell_dof_start[cell];
+      unsigned int const start = layout->cell_dof_start[cell];
       for(unsigned int i = 0; i < n_vertices; ++i)
       {
         Number * dst_ptr = dst.block(i).begin() + start;
@@ -243,12 +247,12 @@ public:
     dst.zero_out_ghost_values();
 
     std::vector<Number> in(n_dg), out(n_q);
-    for(unsigned int cell = 0; cell < topology->n_cells; ++cell)
+    for(unsigned int cell = 0; cell < layout->n_cells; ++cell)
     {
-      if(not topology->is_cell_valid(cell))
+      if(not layout->is_cell_valid(cell))
         continue;
 
-      unsigned int const start = topology->cell_dof_start[cell];
+      unsigned int const start = layout->cell_dof_start[cell];
       for(unsigned int i = 0; i < n_vertices; ++i)
       {
         Number const * src_ptr = src.block(i).begin() + start;
@@ -287,9 +291,9 @@ public:
       initialize_dof_vector(temp);
 
     std::vector<Number> in(coarse.n_q), out(n_q);
-    for(unsigned int cell = 0; cell < topology->n_cells; ++cell)
+    for(unsigned int cell = 0; cell < layout->n_cells; ++cell)
     {
-      if(not topology->is_cell_valid(cell))
+      if(not layout->is_cell_valid(cell))
         continue;
 
       for(unsigned int i = 0; i < n_vertices; ++i)
@@ -333,9 +337,9 @@ public:
     dst.zero_out_ghost_values();
 
     std::vector<Number> in(n_q), out(coarse.n_q);
-    for(unsigned int cell = 0; cell < topology->n_cells; ++cell)
+    for(unsigned int cell = 0; cell < layout->n_cells; ++cell)
     {
-      if(not topology->is_cell_valid(cell))
+      if(not layout->is_cell_valid(cell))
         continue;
 
       for(unsigned int i = 0; i < n_vertices; ++i)
@@ -386,7 +390,7 @@ public:
   {
     initialize_dof_vector(diagonal);
 
-    auto const &       matrix_free = topology->get_matrix_free();
+    auto const &       matrix_free = layout->get_matrix_free();
     LocalVector        forms;
     unsigned int const n_basis = n_components * n_q;
 
@@ -430,7 +434,7 @@ public:
 
       op.compute_inner_face_quadratic_forms(face, vectors_m, vectors_p, forms);
 
-      auto const & coupling = topology->face_couplings[face];
+      auto const & coupling = layout->face_couplings[face];
       auto const & info     = matrix_free.get_face_info(face);
       for(unsigned int lane = 0; lane < matrix_free.n_active_entries_per_face_batch(face); ++lane)
       {
@@ -502,10 +506,10 @@ private:
   void
   setup_slots()
   {
-    auto const &       tria     = topology->dof_handler_vertices.get_triangulation();
-    bool const         on_level = topology->on_level;
-    unsigned int const level    = topology->level;
-    MPI_Comm const     comm     = topology->patch_partitioner->get_mpi_communicator();
+    auto const &       tria     = layout->dof_handler_patches.get_triangulation();
+    bool const         on_level = layout->on_level;
+    unsigned int const level    = layout->level;
+    MPI_Comm const     comm     = layout->patch_partitioner->get_mpi_communicator();
 
     dof_handler.reinit(tria);
     dof_handler.distribute_dofs(dealii::FE_Q<dim>(degree));
@@ -523,15 +527,15 @@ private:
       dealii::FETools::lexicographic_to_hierarchic_numbering<dim>(degree);
 
     // per cell and lexicographic dof: global dof, vertex mask of the entity
-    unsigned int const                           n_cells = topology->n_cells;
+    unsigned int const                           n_cells = layout->n_cells;
     std::vector<dealii::types::global_dof_index> cell_dofs(n_cells * n_q,
                                                            dealii::numbers::invalid_dof_index);
     std::vector<dealii::types::global_dof_index> hierarchic_dofs;
     for(unsigned int cell = 0; cell < n_cells; ++cell)
     {
-      if(not topology->is_cell_valid(cell))
+      if(not layout->is_cell_valid(cell))
         continue;
-      auto const [tria_level, tria_index] = topology->cell_level_index[cell];
+      auto const [tria_level, tria_index] = layout->cell_level_index[cell];
       get_dof_indices(dof_handler, on_level, tria_level, tria_index, hierarchic_dofs);
       for(unsigned int a = 0; a < n_q; ++a)
         cell_dofs[cell * n_q + a] = hierarchic_dofs[lexicographic_to_hierarchic[a]];
@@ -576,7 +580,7 @@ private:
     // number of slots of each owned dof, global offsets
     std::vector<unsigned int> n_slots_owned(owned_dofs.n_elements(), 0);
     for(unsigned int cell = 0; cell < n_cells; ++cell)
-      if(topology->is_cell_valid(cell))
+      if(layout->is_cell_valid(cell))
         for(unsigned int a = 0; a < n_q; ++a)
         {
           dealii::types::global_dof_index const g = cell_dofs[cell * n_q + a];
@@ -621,10 +625,10 @@ private:
         if(std::find(compatible.begin(), compatible.end(), i) == compatible.end())
           return dealii::numbers::invalid_dof_index;
 
-        dealii::types::global_dof_index const v = topology->cell_vertex_dofs[cell * n_vertices + i];
+        dealii::types::global_dof_index const v    = layout->cell_patch_dofs[cell * n_vertices + i];
         unsigned int                          rank = 0;
         for(unsigned int const ii : compatible)
-          if(topology->cell_vertex_dofs[cell * n_vertices + ii] < v)
+          if(layout->cell_patch_dofs[cell * n_vertices + ii] < v)
             ++rank;
 
         dealii::types::global_dof_index const g = cell_dofs[cell * n_q + a];
@@ -640,7 +644,7 @@ private:
     owned_slots.compress();
 
     for(unsigned int cell = 0; cell < n_cells; ++cell)
-      if(topology->is_cell_valid(cell))
+      if(layout->is_cell_valid(cell))
         for(unsigned int i = 0; i < n_vertices; ++i)
           for(unsigned int a = 0; a < n_q; ++a)
           {
@@ -666,7 +670,7 @@ private:
     std::vector<unsigned int> owned_slot_patch(partitioner->locally_owned_size(),
                                                dealii::numbers::invalid_unsigned_int);
     for(unsigned int cell = 0; cell < n_cells; ++cell)
-      if(topology->is_cell_valid(cell))
+      if(layout->is_cell_valid(cell))
         for(unsigned int i = 0; i < n_vertices; ++i)
           for(unsigned int a = 0; a < n_q; ++a)
           {
@@ -679,7 +683,7 @@ private:
               unsigned int const local = partitioner->global_to_local(s * n_components + c);
               cell_slots[((cell * n_vertices + i) * n_components + c) * n_q + a] = local;
               if(local < owned_slot_patch.size())
-                owned_slot_patch[local] = topology->cell_patch[cell * n_vertices + i];
+                owned_slot_patch[local] = layout->cell_patch[cell * n_vertices + i];
             }
           }
 
@@ -707,7 +711,7 @@ private:
       else
         segments.push_back({0, k, 1, owned_slot_patch[k]});
     }
-    space.reinit(topology->reduction, segments, [&](VectorType & v) { initialize_dof_vector(v); });
+    space.reinit(layout->reduction, segments, [&](VectorType & v) { initialize_dof_vector(v); });
 
     temp.reinit(0);
   }
@@ -715,8 +719,8 @@ private:
   void
   setup_face_pairs()
   {
-    auto const & matrix_free = topology->get_matrix_free();
-    bool const   on_level    = topology->on_level;
+    auto const & matrix_free = layout->get_matrix_free();
+    bool const   on_level    = layout->on_level;
 
     std::vector<unsigned int> const lexicographic_to_hierarchic =
       dealii::FETools::lexicographic_to_hierarchic_numbering<dim>(degree);
@@ -735,9 +739,9 @@ private:
       for(unsigned int lane = 0; lane < matrix_free.n_active_entries_per_face_batch(face); ++lane)
       {
         auto const [cell_m, face_m] =
-          matrix_free.get_face_iterator(face, lane, true, topology->get_dof_index());
+          matrix_free.get_face_iterator(face, lane, true, layout->get_dof_index());
         auto const [cell_p, face_p] =
-          matrix_free.get_face_iterator(face, lane, false, topology->get_dof_index());
+          matrix_free.get_face_iterator(face, lane, false, layout->get_dof_index());
         (void)face_p;
 
         std::vector<dealii::types::global_dof_index> const dofs_m = lexicographic_dofs(cell_m);
@@ -783,7 +787,7 @@ private:
       }
   }
 
-  Topology<dim, Number> const * topology = nullptr;
+  PatchLayout<dim, Number> const * layout = nullptr;
 
   unsigned int degree       = 1;
   unsigned int n_components = 1;

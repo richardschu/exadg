@@ -31,7 +31,7 @@
 #include "vertex_patch_test_utilities.h"
 
 #include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_continuous_level.h>
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_topology.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_layout.h>
 
 using namespace ExaDG;
 using namespace ExaDG::VertexPatchTest;
@@ -48,8 +48,8 @@ check_levels(Operator const &                   op,
 {
   pcout << "  " << name << std::endl;
 
-  VertexPatch::Topology<dim, double> topology;
-  topology.reinit(setup.matrix_free, op.get_dof_index());
+  VertexPatch::PatchLayout<dim, double> layout;
+  layout.reinit(setup.matrix_free, op.get_dof_index(), VertexPatch::PatchType::Vertex);
 
   unsigned int const n_copies = 1 << dim;
   unsigned int const rank     = dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD);
@@ -94,7 +94,7 @@ check_levels(Operator const &                   op,
   for(unsigned int const level_degree : degrees)
   {
     levels.push_back(std::make_unique<VertexPatch::ContinuousLevel<dim, double>>());
-    levels.back()->reinit(topology, level_degree, n_components, dg_points, dg_positions);
+    levels.back()->reinit(layout, level_degree, n_components, dg_points, dg_positions);
   }
 
   BlockVectorType dg_src, dg_dst;
@@ -120,7 +120,7 @@ check_levels(Operator const &                   op,
 
       dg_src = 0.0;
       level.prolongate_to_dg(dg_src, probe);
-      op.apply_vertex_patch_operator(dg_dst, dg_src, topology.face_couplings);
+      op.apply_patch_operator(dg_dst, dg_src, layout);
       result = 0.0;
       level.restrict_from_dg(result, dg_dst);
 

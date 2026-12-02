@@ -19,10 +19,12 @@
  *  ______________________________________________________________________
  */
 
-#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_TOPOLOGY_H_
-#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_TOPOLOGY_H_
+#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_LAYOUT_H_
+#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_LAYOUT_H_
 
 // C/C++
+#include <algorithm>
+#include <array>
 #include <map>
 #include <memory>
 #include <vector>
@@ -31,12 +33,10 @@
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/partitioner.h>
 #include <deal.II/dofs/dof_handler.h>
+#include <deal.II/fe/fe_dgq.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/matrix_free/matrix_free.h>
-
-// ExaDG
-#include <exadg/operators/vertex_patch_face_coupling.h>
 
 namespace ExaDG
 {
@@ -76,7 +76,7 @@ get_dof_indices(dealii::DoFHandler<dim> const &                dof_handler,
 }
 
 /*
- * Sums values given per patch over all processes, see Topology. The values
+ * Sums values given per patch over all processes, see PatchLayout. The values
  * are stored for the local patches (owned and ghost entries of the patch
  * partitioner), with m values per patch.
  */
@@ -171,57 +171,117 @@ private:
 };
 
 /*
- * Topology of the vertex patches of a discontinuous Galerkin operator: each
- * cell holds one copy of its degrees of freedom per vertex, copy i belonging
- * to the patch around vertex i of the cell. The patches are numbered by the
- * degrees of freedom of a linear continuous element on the same
- * triangulation (or multigrid level), which gives a numbering that is
- * consistent between processes.
+ * Kinds of patches: a patch per cell (block Jacobi, overlapping for
+ * continuous elements) or a patch per vertex (all cells sharing the vertex).
+ */
+enum class PatchType
+{
+  Cell,
+  Vertex
+};
+
+/*
+ * Copies of the degrees of freedom of a discontinuous element: each cell
+ * holds one copy per patch containing the cell, copy i belonging to the patch
+ * given by degree of freedom i of the patch element on the cell, see
+ * PatchLayout. Across an interior face, copy i of the interior cell is
+ * coupled to copy j of the exterior cell if both belong to the same patch.
+ * All other copies only see their own side of the face, as the patch
+ * operator has zero values outside the patch.
+ *
+ * This struct describes these couplings for one batch of interior faces.
+ */
+struct PatchFaceCoupling
+{
+  // pairs (copy index in interior cell, copy index in exterior cell)
+  std::vector<std::array<unsigned int, 2>> coupled;
+
+  // copies of the interior cell without a partner in the exterior cell
+  std::vector<unsigned int> uncoupled_interior;
+
+  // copies of the exterior cell without a partner in the interior cell
+  std::vector<unsigned int> uncoupled_exterior;
+};
+
+/*
+ * A cell of a patch, given by its triangulation level and index, and the
+ * index of the copy of the cell that belongs to the patch.
+ */
+struct PatchCell
+{
+  int          tria_level;
+  int          tria_index;
+  unsigned int copy;
+};
+
+/*
+ * Layout of the patches of an operator on a triangulation (or multigrid
+ * level). The patches are numbered by the degrees of freedom of a patch
+ * element on the same triangulation, which gives a numbering that is
+ * consistent between processes:
+ * - PatchType::Cell: constant discontinuous element, one patch per cell,
+ * - PatchType::Vertex: linear continuous element, one patch per vertex.
+ * A cell belongs to the patches of the degrees of freedom of the patch
+ * element on the cell, i.e., n_copies = dofs per cell of the patch element.
+ *
+ * The layout provides
+ * - the cells of the locally owned patches, see compute_patch_cells(), for
+ *   any element,
+ * - for discontinuous elements, the copies of the degrees of freedom of the
+ *   locally owned cells, one per patch containing the cell, and their
+ *   couplings across interior faces, which define the matrix-free patch
+ *   operator, see OperatorBase::apply_patch_operator().
  */
 template<int dim, typename Number>
-class Topology
+class PatchLayout
 {
 public:
-  static unsigned int const n_vertices = 1 << dim;
-
   static unsigned int const n_lanes = dealii::VectorizedArray<Number>::size();
 
   void
-  reinit(dealii::MatrixFree<dim, Number> const & matrix_free_in, unsigned int const dof_index_in)
+  reinit(dealii::MatrixFree<dim, Number> const & matrix_free_in,
+         unsigned int const                      dof_index_in,
+         PatchType const                         type_in)
   {
     matrix_free = &matrix_free_in;
     dof_index   = dof_index_in;
+    type        = type_in;
 
     dealii::DoFHandler<dim> const & dof_handler = matrix_free->get_dof_handler(dof_index);
     auto const &                    tria        = dof_handler.get_triangulation();
 
     AssertThrow(tria.all_reference_cells_are_hyper_cube(),
-                dealii::ExcMessage("Vertex patches are only implemented for hypercube cells."));
-    AssertThrow(dof_handler.get_fe().n_dofs_per_vertex() == 0 and
-                  dof_handler.get_fe().n_dofs_per_face() == 0,
-                dealii::ExcMessage("Matrix-free vertex patch solvers are only implemented for "
-                                   "discontinuous elements."));
+                dealii::ExcMessage("Patches are only implemented for hypercube cells."));
+
+    is_dg =
+      dof_handler.get_fe().n_dofs_per_vertex() == 0 and dof_handler.get_fe().n_dofs_per_face() == 0;
 
     level    = matrix_free->get_mg_level();
     on_level = (level != dealii::numbers::invalid_unsigned_int);
 
     dofs_per_cell = dof_handler.get_fe().n_dofs_per_cell();
 
-    // linear continuous element numbering the vertices (= patches)
-    dof_handler_vertices.reinit(tria);
-    dof_handler_vertices.distribute_dofs(dealii::FE_Q<dim>(1));
+    if(type == PatchType::Vertex)
+      fe_patch = std::make_unique<dealii::FE_Q<dim>>(1);
+    else
+      fe_patch = std::make_unique<dealii::FE_DGQ<dim>>(0);
+
+    n_copies = fe_patch->n_dofs_per_cell();
+
+    dof_handler_patches.reinit(tria);
+    dof_handler_patches.distribute_dofs(*fe_patch);
     if(on_level)
-      dof_handler_vertices.distribute_mg_dofs();
+      dof_handler_patches.distribute_mg_dofs();
 
     // cells: triangulation level/index, first local DG index, patches
     n_cells = matrix_free->n_cell_batches() * n_lanes;
     cell_level_index.assign(n_cells, {-1, -1});
     cell_dof_start.assign(n_cells, dealii::numbers::invalid_unsigned_int);
-    cell_vertex_dofs.assign(n_cells * n_vertices, dealii::numbers::invalid_dof_index);
+    cell_patch_dofs.assign(n_cells * n_copies, dealii::numbers::invalid_dof_index);
 
     auto const & dg_partitioner = matrix_free->get_vector_partitioner(dof_index);
 
-    std::vector<dealii::types::global_dof_index> dof_indices, vertex_indices;
+    std::vector<dealii::types::global_dof_index> dof_indices, patch_indices;
     for(unsigned int batch = 0; batch < matrix_free->n_cell_batches(); ++batch)
     {
       for(unsigned int lane = 0; lane < matrix_free->n_active_entries_per_cell_batch(batch); ++lane)
@@ -231,49 +291,52 @@ public:
 
         cell_level_index[cell] = {cell_it->level(), cell_it->index()};
 
-        get_dof_indices(dof_handler, on_level, cell_it->level(), cell_it->index(), dof_indices);
-        for(unsigned int i = 1; i < dof_indices.size(); ++i)
-          AssertThrow(dof_indices[i] == dof_indices[0] + i,
-                      dealii::ExcMessage("Degrees of freedom of a cell are not contiguous."));
-        cell_dof_start[cell] = dg_partitioner->global_to_local(dof_indices[0]);
+        if(is_dg)
+        {
+          get_dof_indices(dof_handler, on_level, cell_it->level(), cell_it->index(), dof_indices);
+          for(unsigned int i = 1; i < dof_indices.size(); ++i)
+            AssertThrow(dof_indices[i] == dof_indices[0] + i,
+                        dealii::ExcMessage("Degrees of freedom of a cell are not contiguous."));
+          cell_dof_start[cell] = dg_partitioner->global_to_local(dof_indices[0]);
+        }
 
         get_dof_indices(
-          dof_handler_vertices, on_level, cell_it->level(), cell_it->index(), vertex_indices);
-        for(unsigned int i = 0; i < n_vertices; ++i)
-          cell_vertex_dofs[cell * n_vertices + i] = vertex_indices[i];
+          dof_handler_patches, on_level, cell_it->level(), cell_it->index(), patch_indices);
+        for(unsigned int i = 0; i < n_copies; ++i)
+          cell_patch_dofs[cell * n_copies + i] = patch_indices[i];
       }
     }
 
-    // patch partitioner: owned vertices and vertices of owned cells
-    dealii::IndexSet const & owned_vertices = on_level ?
-                                                dof_handler_vertices.locally_owned_mg_dofs(level) :
-                                                dof_handler_vertices.locally_owned_dofs();
+    // patch partitioner: owned patches and patches of owned cells
+    dealii::IndexSet const & owned_patches = get_owned_patches();
 
-    dealii::IndexSet ghost_vertices(owned_vertices.size());
+    dealii::IndexSet ghost_patches(owned_patches.size());
     {
       std::vector<dealii::types::global_dof_index> ghosts;
-      for(auto const v : cell_vertex_dofs)
-        if(v != dealii::numbers::invalid_dof_index and not owned_vertices.is_element(v))
-          ghosts.push_back(v);
+      for(auto const p : cell_patch_dofs)
+        if(p != dealii::numbers::invalid_dof_index and not owned_patches.is_element(p))
+          ghosts.push_back(p);
       std::sort(ghosts.begin(), ghosts.end());
       ghosts.erase(std::unique(ghosts.begin(), ghosts.end()), ghosts.end());
-      ghost_vertices.add_indices(ghosts.begin(), ghosts.end());
-      ghost_vertices.compress();
+      ghost_patches.add_indices(ghosts.begin(), ghosts.end());
+      ghost_patches.compress();
     }
 
     patch_partitioner =
-      std::make_shared<dealii::Utilities::MPI::Partitioner>(owned_vertices,
-                                                            ghost_vertices,
+      std::make_shared<dealii::Utilities::MPI::Partitioner>(owned_patches,
+                                                            ghost_patches,
                                                             dof_handler.get_mpi_communicator());
 
     reduction.reinit(patch_partitioner);
 
-    cell_patch.assign(n_cells * n_vertices, dealii::numbers::invalid_unsigned_int);
-    for(unsigned int i = 0; i < cell_vertex_dofs.size(); ++i)
-      if(cell_vertex_dofs[i] != dealii::numbers::invalid_dof_index)
-        cell_patch[i] = patch_partitioner->global_to_local(cell_vertex_dofs[i]);
+    cell_patch.assign(n_cells * n_copies, dealii::numbers::invalid_unsigned_int);
+    for(unsigned int i = 0; i < cell_patch_dofs.size(); ++i)
+      if(cell_patch_dofs[i] != dealii::numbers::invalid_dof_index)
+        cell_patch[i] = patch_partitioner->global_to_local(cell_patch_dofs[i]);
 
-    setup_face_couplings();
+    face_couplings.clear();
+    if(is_dg)
+      setup_face_couplings();
   }
 
   dealii::MatrixFree<dim, Number> const &
@@ -288,23 +351,85 @@ public:
     return dof_index;
   }
 
+  /*
+   * Whether the layout provides the copies of the degrees of freedom and
+   * their face couplings, i.e., whether the element is discontinuous.
+   */
+  bool
+  has_copies() const
+  {
+    return is_dg;
+  }
+
   bool
   is_cell_valid(unsigned int const cell) const
   {
-    return cell_dof_start[cell] != dealii::numbers::invalid_unsigned_int;
+    return cell_level_index[cell].first >= 0;
   }
 
-  // matrix-free object and DG degrees of freedom
+  /*
+   * Returns the cells (locally owned or ghost) of each locally owned patch,
+   * in the order of the locally owned range of the patch partitioner. A
+   * patch is owned by the process that owns its degree of freedom of the
+   * patch element. This requires the ghost layer to contain all cells that
+   * share a vertex with a locally owned cell, which is the case for deal.II's
+   * distributed triangulations.
+   */
+  std::vector<std::vector<PatchCell>>
+  compute_patch_cells() const
+  {
+    dealii::IndexSet const & owned_patches = get_owned_patches();
+
+    std::vector<std::vector<PatchCell>> patch_cells(owned_patches.n_elements());
+
+    std::vector<dealii::types::global_dof_index> patch_indices(n_copies);
+
+    auto const add_cell = [&](auto const & cell) {
+      if(on_level)
+        cell->get_mg_dof_indices(patch_indices);
+      else
+        cell->get_dof_indices(patch_indices);
+
+      for(unsigned int i = 0; i < n_copies; ++i)
+        if(owned_patches.is_element(patch_indices[i]))
+          patch_cells[owned_patches.index_within_set(patch_indices[i])].push_back(
+            {cell->level(), cell->index(), i});
+    };
+
+    if(on_level)
+    {
+      for(auto const & cell : dof_handler_patches.mg_cell_iterators_on_level(level))
+        if(cell->is_locally_owned_on_level() or cell->is_ghost_on_level())
+          add_cell(cell);
+    }
+    else
+    {
+      for(auto const & cell : dof_handler_patches.active_cell_iterators())
+        if(cell->is_locally_owned() or cell->is_ghost())
+          add_cell(cell);
+    }
+
+    return patch_cells;
+  }
+
+  // matrix-free object and degrees of freedom of the operator
   dealii::MatrixFree<dim, Number> const * matrix_free   = nullptr;
   unsigned int                            dof_index     = 0;
   unsigned int                            dofs_per_cell = 0;
+  bool                                    is_dg         = false;
+
+  PatchType type = PatchType::Vertex;
+
+  // number of patches containing a cell = dofs per cell of the patch element
+  unsigned int n_copies = 0;
 
   // multigrid level of the matrix-free object (or invalid_unsigned_int)
   unsigned int level    = dealii::numbers::invalid_unsigned_int;
   bool         on_level = false;
 
-  // linear continuous element: global numbering of vertices = patches
-  dealii::DoFHandler<dim> dof_handler_vertices;
+  // patch element and its global numbering of the patches
+  std::unique_ptr<dealii::FiniteElement<dim>> fe_patch;
+  dealii::DoFHandler<dim>                     dof_handler_patches;
 
   std::shared_ptr<dealii::Utilities::MPI::Partitioner const> patch_partitioner;
 
@@ -316,19 +441,26 @@ public:
   // triangulation level and index of each locally owned cell
   std::vector<std::pair<int, int>> cell_level_index;
 
-  // local index of the first DG degree of freedom of each cell
+  // local index of the first DG degree of freedom of each cell (DG only)
   std::vector<unsigned int> cell_dof_start;
 
-  // global vertex numbers (dofs of dof_handler_vertices), cell * n_vertices + i
-  std::vector<dealii::types::global_dof_index> cell_vertex_dofs;
+  // global patch numbers (dofs of dof_handler_patches), cell * n_copies + i
+  std::vector<dealii::types::global_dof_index> cell_patch_dofs;
 
-  // local patch index of copy i of each cell, cell * n_vertices + i
+  // local patch index of copy i of each cell, cell * n_copies + i
   std::vector<unsigned int> cell_patch;
 
-  // couplings of the copies across each batch of interior faces
-  std::vector<VertexPatchFaceCoupling> face_couplings;
+  // couplings of the copies across each batch of interior faces (DG only)
+  std::vector<PatchFaceCoupling> face_couplings;
 
 private:
+  dealii::IndexSet const &
+  get_owned_patches() const
+  {
+    return on_level ? dof_handler_patches.locally_owned_mg_dofs(level) :
+                      dof_handler_patches.locally_owned_dofs();
+  }
+
   void
   setup_face_couplings()
   {
@@ -336,6 +468,7 @@ private:
 
     face_couplings.resize(n_inner_faces);
 
+    std::vector<dealii::types::global_dof_index> patches_m, patches_p;
     for(unsigned int face = 0; face < n_inner_faces; ++face)
     {
       for(unsigned int lane = 0; lane < matrix_free->n_active_entries_per_face_batch(face); ++lane)
@@ -346,32 +479,29 @@ private:
         AssertThrow(matrix_free->get_face_info(face).cells_interior[lane] < n_cells,
                     dealii::ExcMessage("The interior cell of a face batch is not locally owned."));
 
-        AssertThrow(not cell_m->has_periodic_neighbor(face_m),
+        // cell patches couple no copies, so periodic faces are not a problem
+        AssertThrow(type == PatchType::Cell or not cell_m->has_periodic_neighbor(face_m),
                     dealii::ExcMessage(
                       "The matrix-free vertex patch solvers (VertexPatchSolver::CG, "
                       "VertexPatchSolver::GMRES, VertexPatchSolver::Multigrid) do not support "
                       "periodic boundary conditions. Use VertexPatchSolver::Direct."));
 
-        VertexPatchFaceCoupling coupling;
-        unsigned int            n_matches = 0;
-        for(unsigned int i = 0; i < n_vertices; ++i)
+        (void)face_p;
+
+        get_dof_indices(dof_handler_patches, on_level, cell_m->level(), cell_m->index(), patches_m);
+        get_dof_indices(dof_handler_patches, on_level, cell_p->level(), cell_p->index(), patches_p);
+
+        PatchFaceCoupling coupling;
+        std::vector<bool> exterior_coupled(n_copies, false);
+        for(unsigned int i = 0; i < n_copies; ++i)
         {
-          unsigned int const vertex = cell_m->vertex_index(i);
+          unsigned int const j =
+            std::find(patches_p.begin(), patches_p.end(), patches_m[i]) - patches_p.begin();
 
-          bool on_face = false;
-          for(unsigned int k = 0; k < cell_m->face(face_m)->n_vertices(); ++k)
-            if(cell_m->face(face_m)->vertex_index(k) == vertex)
-              on_face = true;
-
-          unsigned int j = dealii::numbers::invalid_unsigned_int;
-          for(unsigned int jj = 0; jj < n_vertices; ++jj)
-            if(cell_p->vertex_index(jj) == vertex)
-              j = jj;
-
-          if(on_face and j != dealii::numbers::invalid_unsigned_int)
+          if(j < n_copies)
           {
             coupling.coupled.push_back({{i, j}});
-            ++n_matches;
+            exterior_coupled[j] = true;
           }
           else
           {
@@ -379,22 +509,15 @@ private:
           }
         }
 
-        // exterior copies whose vertex is not shared with the interior cell
-        for(unsigned int j = 0; j < n_vertices; ++j)
-        {
-          bool found = false;
-          for(auto const & pair : coupling.coupled)
-            if(pair[1] == j)
-              found = true;
-          if(not found)
+        for(unsigned int j = 0; j < n_copies; ++j)
+          if(not exterior_coupled[j])
             coupling.uncoupled_exterior.push_back(j);
-        }
 
-        AssertThrow(n_matches == n_vertices / 2,
-                    dealii::ExcMessage("Vertex patches require conforming meshes "
+        // on conforming meshes, the cells share exactly the patches of the
+        // degrees of freedom of the patch element on the face
+        AssertThrow(coupling.coupled.size() == fe_patch->n_dofs_per_face(face_m),
+                    dealii::ExcMessage("Patches require conforming meshes "
                                        "(no hanging nodes)."));
-
-        (void)face_p;
 
         if(lane == 0)
         {
@@ -405,7 +528,7 @@ private:
           AssertThrow(coupling.coupled == face_couplings[face].coupled and
                         coupling.uncoupled_interior == face_couplings[face].uncoupled_interior and
                         coupling.uncoupled_exterior == face_couplings[face].uncoupled_exterior,
-                      dealii::ExcMessage("The vertex couplings differ within a face batch."));
+                      dealii::ExcMessage("The patch couplings differ within a face batch."));
         }
       }
     }
@@ -415,4 +538,4 @@ private:
 } // namespace VertexPatch
 } // namespace ExaDG
 
-#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_TOPOLOGY_H_ */
+#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_LAYOUT_H_ */

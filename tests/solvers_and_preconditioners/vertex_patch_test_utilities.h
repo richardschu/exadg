@@ -65,6 +65,7 @@
 #include <exadg/operators/mass_operator.h>
 #include <exadg/operators/quadrature.h>
 #include <exadg/poisson/spatial_discretization/laplace_operator.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_layout.h>
 
 namespace ExaDG
 {
@@ -329,60 +330,42 @@ fill_random(VectorType & vector, unsigned int const seed)
 }
 
 /*
- * Reference for the vertex patch operator: the dense patch matrices
- * R_P A R_P^T of the patches treated by this process (patch of a vertex =
- * all cells around the vertex, treated by the owner of the cell with the
- * smallest CellId), cut out of the assembled operator.
+ * Reference for the patch operator: the dense patch matrices R_P A R_P^T of
+ * the patches treated by this process, cut out of the assembled operator.
+ * The patches are given as lists of cells and copy indices, either
+ * - vertex patches collected here independently of VertexPatch::PatchLayout
+ *   (patch of a vertex = all cells around the vertex, copy = vertex index in
+ *   the cell, treated by the owner of the cell with the smallest CellId),
+ * - cell patches (each locally owned cell, copy 0), or
+ * - the cells of the locally owned patches of a VertexPatch::PatchLayout.
  */
 template<int dim>
 class PatchReference
 {
 public:
+  typedef typename dealii::DoFHandler<dim>::cell_iterator CellIterator;
+
   template<typename Number, int n_components>
   void
-  reinit(OperatorBase<dim, Number, n_components> const & op)
+  reinit_vertex_patches(OperatorBase<dim, Number, n_components> const & op)
   {
-    auto const &       matrix_free = op.get_matrix_free();
-    unsigned int const dof_index   = op.get_dof_index();
-
-    dealii::DoFHandler<dim> const & dof_handler = matrix_free.get_dof_handler(dof_index);
+    dealii::DoFHandler<dim> const & dof_handler = get_dof_handler(op);
     auto const &                    tria        = dof_handler.get_triangulation();
-
-    unsigned int const level    = matrix_free.get_mg_level();
-    bool const         on_level = (level != dealii::numbers::invalid_unsigned_int);
-
-    typedef typename dealii::DoFHandler<dim>::cell_iterator CellIterator;
 
     std::vector<std::vector<std::pair<CellIterator, unsigned int>>> vertex_to_cells(
       tria.n_vertices());
     std::vector<bool> vertex_of_owned_cell(tria.n_vertices(), false);
 
-    auto const add_cell = [&](CellIterator const & cell, bool const is_owned) {
+    for_each_relevant_cell(op, [&](CellIterator const & cell, bool const is_owned) {
       for(unsigned int const v : cell->vertex_indices())
       {
         vertex_to_cells[cell->vertex_index(v)].emplace_back(cell, v);
         if(is_owned)
           vertex_of_owned_cell[cell->vertex_index(v)] = true;
       }
-    };
+    });
 
-    if(on_level)
-    {
-      for(auto const & cell : dof_handler.mg_cell_iterators_on_level(level))
-        if(cell->is_locally_owned_on_level() or cell->is_ghost_on_level())
-          add_cell(cell, cell->is_locally_owned_on_level());
-    }
-    else
-    {
-      for(auto const & cell : dof_handler.active_cell_iterators())
-        if(cell->is_locally_owned() or cell->is_ghost())
-          add_cell(cell, cell->is_locally_owned());
-    }
-
-    std::vector<dealii::types::global_dof_index> cell_dofs(dof_handler.get_fe().n_dofs_per_cell());
-
-    patch_dofs.clear();
-    patch_copies.clear();
+    std::vector<std::vector<std::pair<CellIterator, unsigned int>>> patches;
     for(unsigned int v = 0; v < tria.n_vertices(); ++v)
     {
       if(not vertex_of_owned_cell[v])
@@ -393,45 +376,46 @@ public:
         *std::min_element(cells.begin(), cells.end(), [](auto const & a, auto const & b) {
           return a.first->id() < b.first->id();
         });
-      if(not(on_level ? first.first->is_locally_owned_on_level() : first.first->is_locally_owned()))
-        continue;
-
-      std::vector<dealii::types::global_dof_index> dofs;
-      std::vector<unsigned int>                    copies;
-      for(auto const & [cell, vertex] : cells)
-      {
-        if(on_level)
-          cell->get_mg_dof_indices(cell_dofs);
-        else
-          cell->get_dof_indices(cell_dofs);
-        dofs.insert(dofs.end(), cell_dofs.begin(), cell_dofs.end());
-        copies.insert(copies.end(), cell_dofs.size(), vertex);
-      }
-      patch_dofs.push_back(dofs);
-      patch_copies.push_back(copies);
+      if(is_owned(op, first.first))
+        patches.push_back(cells);
     }
 
-    std::vector<dealii::FullMatrix<Number>> matrices;
-    op.compute_patch_matrices(patch_dofs, matrices);
-    patch_matrices.resize(matrices.size());
-    for(unsigned int p = 0; p < matrices.size(); ++p)
-      patch_matrices[p] = matrices[p];
+    reinit(op, patches);
+  }
 
-    // vector layout with all patch degrees of freedom as ghosts
-    dealii::IndexSet const & owned =
-      on_level ? dof_handler.locally_owned_mg_dofs(level) : dof_handler.locally_owned_dofs();
-    dealii::IndexSet ghosts(owned.size());
-    for(auto const & dofs : patch_dofs)
+  template<typename Number, int n_components>
+  void
+  reinit_cell_patches(OperatorBase<dim, Number, n_components> const & op)
+  {
+    std::vector<std::vector<std::pair<CellIterator, unsigned int>>> patches;
+    for_each_relevant_cell(op, [&](CellIterator const & cell, bool const is_owned) {
+      if(is_owned)
+        patches.push_back({{cell, 0}});
+    });
+
+    reinit(op, patches);
+  }
+
+  template<typename Number, int n_components>
+  void
+  reinit_layout_patches(OperatorBase<dim, Number, n_components> const &          op,
+                        std::vector<std::vector<VertexPatch::PatchCell>> const & patch_cells)
+  {
+    dealii::DoFHandler<dim> const & dof_handler = get_dof_handler(op);
+
+    std::vector<std::vector<std::pair<CellIterator, unsigned int>>> patches;
+    for(auto const & cells : patch_cells)
     {
-      std::vector<dealii::types::global_dof_index> sorted = dofs;
-      std::sort(sorted.begin(), sorted.end());
-      ghosts.add_indices(sorted.begin(), sorted.end());
+      patches.emplace_back();
+      for(auto const & cell : cells)
+        patches.back().emplace_back(CellIterator(&dof_handler.get_triangulation(),
+                                                 cell.tria_level,
+                                                 cell.tria_index,
+                                                 &dof_handler),
+                                    cell.copy);
     }
-    ghosts.subtract_set(owned);
-    partitioner =
-      std::make_shared<dealii::Utilities::MPI::Partitioner>(owned,
-                                                            ghosts,
-                                                            dof_handler.get_mpi_communicator());
+
+    reinit(op, patches);
   }
 
   unsigned int
@@ -492,6 +476,103 @@ public:
   }
 
 private:
+  template<typename Number, int n_components>
+  static dealii::DoFHandler<dim> const &
+  get_dof_handler(OperatorBase<dim, Number, n_components> const & op)
+  {
+    return op.get_matrix_free().get_dof_handler(op.get_dof_index());
+  }
+
+  template<typename Number, int n_components>
+  static bool
+  is_owned(OperatorBase<dim, Number, n_components> const & op, CellIterator const & cell)
+  {
+    if(op.get_matrix_free().get_mg_level() != dealii::numbers::invalid_unsigned_int)
+      return cell->is_locally_owned_on_level();
+    else
+      return cell->is_locally_owned();
+  }
+
+  /*
+   * Calls `function(cell, is_owned)` for the locally owned and ghost cells
+   * of the active mesh or the multigrid level of the operator.
+   */
+  template<typename Number, int n_components, typename Function>
+  static void
+  for_each_relevant_cell(OperatorBase<dim, Number, n_components> const & op,
+                         Function const &                                function)
+  {
+    dealii::DoFHandler<dim> const & dof_handler = get_dof_handler(op);
+    unsigned int const              level       = op.get_matrix_free().get_mg_level();
+
+    if(level != dealii::numbers::invalid_unsigned_int)
+    {
+      for(auto const & cell : dof_handler.mg_cell_iterators_on_level(level))
+        if(cell->is_locally_owned_on_level() or cell->is_ghost_on_level())
+          function(cell, cell->is_locally_owned_on_level());
+    }
+    else
+    {
+      for(auto const & cell : dof_handler.active_cell_iterators())
+        if(cell->is_locally_owned() or cell->is_ghost())
+          function(cell, cell->is_locally_owned());
+    }
+  }
+
+  template<typename Number, int n_components>
+  void
+  reinit(OperatorBase<dim, Number, n_components> const &                         op,
+         std::vector<std::vector<std::pair<CellIterator, unsigned int>>> const & patches)
+  {
+    dealii::DoFHandler<dim> const & dof_handler = get_dof_handler(op);
+
+    unsigned int const level    = op.get_matrix_free().get_mg_level();
+    bool const         on_level = (level != dealii::numbers::invalid_unsigned_int);
+
+    std::vector<dealii::types::global_dof_index> cell_dofs(dof_handler.get_fe().n_dofs_per_cell());
+
+    patch_dofs.clear();
+    patch_copies.clear();
+    for(auto const & cells : patches)
+    {
+      std::vector<dealii::types::global_dof_index> dofs;
+      std::vector<unsigned int>                    copies;
+      for(auto const & [cell, copy] : cells)
+      {
+        if(on_level)
+          cell->get_mg_dof_indices(cell_dofs);
+        else
+          cell->get_dof_indices(cell_dofs);
+        dofs.insert(dofs.end(), cell_dofs.begin(), cell_dofs.end());
+        copies.insert(copies.end(), cell_dofs.size(), copy);
+      }
+      patch_dofs.push_back(dofs);
+      patch_copies.push_back(copies);
+    }
+
+    std::vector<dealii::FullMatrix<Number>> matrices;
+    op.compute_patch_matrices(patch_dofs, matrices);
+    patch_matrices.resize(matrices.size());
+    for(unsigned int p = 0; p < matrices.size(); ++p)
+      patch_matrices[p] = matrices[p];
+
+    // vector layout with all patch degrees of freedom as ghosts
+    dealii::IndexSet const & owned =
+      on_level ? dof_handler.locally_owned_mg_dofs(level) : dof_handler.locally_owned_dofs();
+    dealii::IndexSet ghosts(owned.size());
+    for(auto const & dofs : patch_dofs)
+    {
+      std::vector<dealii::types::global_dof_index> sorted = dofs;
+      std::sort(sorted.begin(), sorted.end());
+      ghosts.add_indices(sorted.begin(), sorted.end());
+    }
+    ghosts.subtract_set(owned);
+    partitioner =
+      std::make_shared<dealii::Utilities::MPI::Partitioner>(owned,
+                                                            ghosts,
+                                                            dof_handler.get_mpi_communicator());
+  }
+
   std::vector<std::vector<dealii::types::global_dof_index>>  patch_dofs;
   std::vector<std::vector<unsigned int>>                     patch_copies;
   std::vector<dealii::FullMatrix<double>>                    patch_matrices;

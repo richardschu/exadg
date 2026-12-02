@@ -32,7 +32,7 @@
 #include <deal.II/lac/la_parallel_vector.h>
 
 // ExaDG
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_topology.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_layout.h>
 #include <exadg/solvers_and_preconditioners/solvers/batched_krylov_solvers.h>
 
 namespace ExaDG

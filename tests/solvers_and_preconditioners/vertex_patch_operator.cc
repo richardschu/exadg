@@ -20,8 +20,10 @@
  */
 
 /*
- * The matrix-free vertex patch operator applied to random copies equals
- * R_P A R_P^T of the assembled operator on every vertex patch. Laplace (1
+ * The matrix-free patch operator applied to random copies equals
+ * R_P A R_P^T of the assembled operator on every vertex patch and every cell
+ * patch, with the patches collected independently of
+ * VertexPatch::PatchLayout and from its patch -> cells data. Laplace (1
  * and dim components), convection-diffusion (non-symmetric) and mass
  * operator (no face integrals); Cartesian, deformed and non-standard
  * orientation meshes; active mesh and multigrid level.
@@ -29,7 +31,6 @@
 
 #include "vertex_patch_test_utilities.h"
 
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_topology.h>
 
 using namespace ExaDG;
 using namespace ExaDG::VertexPatchTest;
@@ -43,31 +44,52 @@ check_operator(Operator const &                   op,
 {
   typedef dealii::LinearAlgebra::distributed::BlockVector<double> BlockVectorType;
 
-  VertexPatch::Topology<dim, double> topology;
-  topology.reinit(setup.matrix_free, op.get_dof_index());
+  unsigned int const rank = dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD);
 
-  unsigned int const n_copies = 1 << dim;
-  unsigned int const rank     = dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD);
-
-  BlockVectorType src(n_copies), dst(n_copies);
-  for(unsigned int i = 0; i < n_copies; ++i)
+  for(auto const type : {VertexPatch::PatchType::Vertex, VertexPatch::PatchType::Cell})
   {
-    op.initialize_dof_vector(src.block(i));
-    op.initialize_dof_vector(dst.block(i));
-    fill_random(src.block(i), 17 * rank + i);
+    VertexPatch::PatchLayout<dim, double> layout;
+    layout.reinit(setup.matrix_free, op.get_dof_index(), type);
+
+    unsigned int const n_copies = layout.n_copies;
+
+    BlockVectorType src(n_copies), dst(n_copies);
+    for(unsigned int i = 0; i < n_copies; ++i)
+    {
+      op.initialize_dof_vector(src.block(i));
+      op.initialize_dof_vector(dst.block(i));
+      fill_random(src.block(i), 17 * rank + i);
+    }
+    src.collect_sizes();
+    dst.collect_sizes();
+
+    op.apply_patch_operator(dst, src, layout);
+
+    // reference independent of the layout
+    PatchReference<dim> reference;
+    if(type == VertexPatch::PatchType::Vertex)
+      reference.reinit_vertex_patches(op);
+    else
+      reference.reinit_cell_patches(op);
+
+    // reference from the cells of the patches of the layout
+    PatchReference<dim> reference_layout;
+    reference_layout.reinit_layout_patches(op, layout.compute_patch_cells());
+
+    unsigned int const n_patches =
+      dealii::Utilities::MPI::sum(reference.n_patches(), MPI_COMM_WORLD);
+    unsigned int const n_patches_layout =
+      dealii::Utilities::MPI::sum(reference_layout.n_patches(), MPI_COMM_WORLD);
+
+    pcout << "  " << std::left << std::setw(20) << name << std::setw(7)
+          << (type == VertexPatch::PatchType::Vertex ? "vertex" : "cell")
+          << " patches: " << std::setw(5) << n_patches
+          << " error: " << check(reference.relative_error(dst, src), 1e-12) << ", layout cells: "
+          << (n_patches_layout == n_patches ?
+                check(reference_layout.relative_error(dst, src), 1e-12) :
+                "patch count " + std::to_string(n_patches_layout))
+          << std::endl;
   }
-  src.collect_sizes();
-  dst.collect_sizes();
-
-  op.apply_vertex_patch_operator(dst, src, topology.face_couplings);
-
-  PatchReference<dim> reference;
-  reference.reinit(op);
-
-  unsigned int const n_patches = dealii::Utilities::MPI::sum(reference.n_patches(), MPI_COMM_WORLD);
-
-  pcout << "  " << std::left << std::setw(20) << name << " patches: " << std::setw(5) << n_patches
-        << " error: " << check(reference.relative_error(dst, src), 1e-12) << std::endl;
 }
 
 template<int dim>

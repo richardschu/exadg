@@ -50,21 +50,21 @@ public:
   typedef dealii::LinearAlgebra::distributed::BlockVector<Number> VectorType;
   static unsigned int const                                       dim = Operator::dimension;
 
-  DiscontinuousLevelMatrix(Operator const & op_in, Topology<dim, Number> const & topology_in)
-    : op(op_in), topology(topology_in)
+  DiscontinuousLevelMatrix(Operator const & op_in, PatchLayout<dim, Number> const & layout_in)
+    : op(op_in), layout(layout_in)
   {
   }
 
   void
   vmult(VectorType & dst, VectorType const & src) const
   {
-    op.apply_vertex_patch_operator(dst, src, topology.face_couplings);
+    op.apply_patch_operator(dst, src, layout);
   }
 
   dealii::types::global_dof_index
   m() const
   {
-    return op.m() * Topology<dim, Number>::n_vertices;
+    return op.m() * layout.n_copies;
   }
 
   Number
@@ -75,8 +75,8 @@ public:
   }
 
 private:
-  Operator const &              op;
-  Topology<dim, Number> const & topology;
+  Operator const &                 op;
+  PatchLayout<dim, Number> const & layout;
 };
 
 /*
@@ -92,10 +92,10 @@ public:
   static unsigned int const                                       dim = Operator::dimension;
 
   ContinuousLevelMatrix(Operator const &                               op_in,
-                        Topology<dim, Number> const &                  topology_in,
+                        PatchLayout<dim, Number> const &               layout_in,
                         ContinuousLevel<dim, Number> const &           level_in,
                         std::function<void(BlockVectorType &)> const & initialize_dg_vector)
-    : op(op_in), topology(topology_in), level(level_in)
+    : op(op_in), layout(layout_in), level(level_in)
   {
     initialize_dg_vector(dg_src);
     initialize_dg_vector(dg_dst);
@@ -105,7 +105,7 @@ public:
   vmult(VectorType & dst, VectorType const & src) const
   {
     level.prolongate_to_dg(dg_src, src);
-    op.apply_vertex_patch_operator(dg_dst, dg_src, topology.face_couplings);
+    op.apply_patch_operator(dg_dst, dg_src, layout);
     dst = 0.0;
     level.restrict_from_dg(dst, dg_dst);
   }
@@ -131,7 +131,7 @@ public:
 
 private:
   Operator const &                     op;
-  Topology<dim, Number> const &        topology;
+  PatchLayout<dim, Number> const &     layout;
   ContinuousLevel<dim, Number> const & level;
 
   mutable BlockVectorType                 dg_src, dg_dst;
@@ -167,19 +167,19 @@ public:
 
   void
   reinit(Operator const &                               op_in,
-         Topology<dim, Number> const &                  topology_in,
+         PatchLayout<dim, Number> const &               layout_in,
          VertexPatchMultigridData const &               data_in,
          std::function<void(BlockVectorType &)> const & initialize_dg_vector_in)
   {
     op                   = &op_in;
-    topology             = &topology_in;
+    layout               = &layout_in;
     data                 = data_in;
     initialize_dg_vector = initialize_dg_vector_in;
 
     // discontinuous element: degree, 1d support points, positions of the
     // component-wise lexicographic values within the cell
     dealii::FiniteElement<dim> const & fe =
-      topology->get_matrix_free().get_dof_handler(topology->get_dof_index()).get_fe();
+      layout->get_matrix_free().get_dof_handler(layout->get_dof_index()).get_fe();
     dealii::FiniteElement<dim> const & fe_base = fe.base_element(0);
     AssertThrow(fe_base.has_support_points(),
                 dealii::ExcMessage("The patch multigrid method requires a nodal element."));
@@ -233,12 +233,12 @@ public:
     for(unsigned int const level_degree : degrees)
     {
       levels.push_back(std::make_unique<ContinuousLevel<dim, Number>>());
-      levels.back()->reinit(*topology, level_degree, n_components, dg_points, dg_positions);
+      levels.back()->reinit(*layout, level_degree, n_components, dg_points, dg_positions);
       matrices.push_back(
-        std::make_unique<CGMatrix>(*op, *topology, *levels.back(), initialize_dg_vector));
+        std::make_unique<CGMatrix>(*op, *layout, *levels.back(), initialize_dg_vector));
     }
 
-    dg_matrix = std::make_unique<DGMatrix>(*op, *topology);
+    dg_matrix = std::make_unique<DGMatrix>(*op, *layout);
 
     unsigned int const n_levels = levels.size();
     defects.resize(n_levels);
@@ -446,9 +446,9 @@ private:
     }
   }
 
-  Operator const *              op       = nullptr;
-  Topology<dim, Number> const * topology = nullptr;
-  VertexPatchMultigridData      data;
+  Operator const *                 op     = nullptr;
+  PatchLayout<dim, Number> const * layout = nullptr;
+  VertexPatchMultigridData         data;
 
   std::function<void(BlockVectorType &)> initialize_dg_vector;
 

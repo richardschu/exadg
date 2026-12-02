@@ -2236,14 +2236,17 @@ OperatorBase<dim, Number, n_components>::internal_compute_patch_matrices(
 
 template<int dim, typename Number, int n_components>
 void
-OperatorBase<dim, Number, n_components>::apply_vertex_patch_operator(
-  BlockVectorType &                            dst,
-  BlockVectorType const &                      src,
-  std::vector<VertexPatchFaceCoupling> const & face_couplings) const
+OperatorBase<dim, Number, n_components>::apply_patch_operator(
+  BlockVectorType &                             dst,
+  BlockVectorType const &                       src,
+  VertexPatch::PatchLayout<dim, Number> const & layout) const
 {
-  AssertThrow(is_dg, dealii::ExcMessage("Vertex patch operators are only implemented for DG."));
+  AssertThrow(is_dg and layout.has_copies(),
+              dealii::ExcMessage("Matrix-free patch operators are only implemented for DG."));
 
-  unsigned int const n_copies = src.n_blocks();
+  unsigned int const n_copies = layout.n_copies;
+  AssertDimension(src.n_blocks(), n_copies);
+  AssertDimension(dst.n_blocks(), n_copies);
 
   auto const cell_operation = [&](dealii::MatrixFree<dim, Number> const & matrix_free,
                                   BlockVectorType &                       dst,
@@ -2275,7 +2278,7 @@ OperatorBase<dim, Number, n_components>::apply_vertex_patch_operator(
     {
       this->reinit_face(integrator_m, integrator_p, face);
 
-      VertexPatchFaceCoupling const & coupling = face_couplings[face];
+      VertexPatch::PatchFaceCoupling const & coupling = layout.face_couplings[face];
 
       // copies of the same patch on both sides of the face
       for(auto const & [i, j] : coupling.coupled)
@@ -2329,7 +2332,7 @@ OperatorBase<dim, Number, n_components>::apply_vertex_patch_operator(
 
   if(evaluate_face_integrals())
   {
-    AssertThrow(face_couplings.size() == matrix_free->n_inner_face_batches(),
+    AssertThrow(layout.face_couplings.size() == matrix_free->n_inner_face_batches(),
                 dealii::ExcMessage("Face couplings do not match the interior faces."));
 
     matrix_free->template loop<BlockVectorType, BlockVectorType>(
