@@ -166,6 +166,12 @@ public:
       prm.add_parameter("SmootherPreconditionerVelocityBlock",
                         smoother_preconditioner_velocity_block,
                         "Preconditioner of the multigrid smoother of the velocity block.");
+      prm.add_parameter("SmootherIterations",
+                        smoother_iterations_velocity_block,
+                        "Multigrid smoother iterations of the velocity block.");
+      prm.add_parameter("SmootherRelaxationFactor",
+                        smoother_relaxation_factor_velocity_block,
+                        "Relaxation factor of the Jacobi smoother of the velocity block.");
       prm.add_parameter("PatchSolver",
                         patch_data.solver,
                         "Solver of the vertex patch problems (SmootherPreconditioner"
@@ -323,9 +329,11 @@ private:
     this->param.multigrid_data_velocity_block.smoother_data.smoother = smoother_velocity_block;
     this->param.multigrid_data_velocity_block.smoother_data.preconditioner =
       smoother_preconditioner_velocity_block;
-    this->param.multigrid_data_velocity_block.smoother_data.iterations        = 5;
-    this->param.multigrid_data_velocity_block.smoother_data.relaxation_factor = 0.7;
-    this->param.multigrid_data_velocity_block.smoother_data.vertex_patch      = patch_data;
+    this->param.multigrid_data_velocity_block.smoother_data.iterations =
+      smoother_iterations_velocity_block;
+    this->param.multigrid_data_velocity_block.smoother_data.relaxation_factor =
+      smoother_relaxation_factor_velocity_block;
+    this->param.multigrid_data_velocity_block.smoother_data.vertex_patch = patch_data;
     this->param.multigrid_data_velocity_block.coarse_problem.solver =
       MultigridCoarseGridSolver::GMRES;
 
@@ -485,6 +493,8 @@ private:
   MultigridSmoother      smoother_velocity_block = MultigridSmoother::Jacobi;
   PreconditionerSmoother smoother_preconditioner_velocity_block =
     PreconditionerSmoother::BlockJacobi;
+  unsigned int smoother_iterations_velocity_block        = 5;
+  double       smoother_relaxation_factor_velocity_block = 0.7;
 
   VertexPatchData patch_data;
 
