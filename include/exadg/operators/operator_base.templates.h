@@ -859,8 +859,9 @@ OperatorBase<dim, Number, n_components>::initialize_block_diagonal_preconditione
   }
 
   Elementwise::IterativeSolverData iterative_solver_data;
-  iterative_solver_data.solver_type = data.solver_block_diagonal;
-  iterative_solver_data.solver_data = data.solver_data_block_diagonal;
+  iterative_solver_data.solver_type            = data.solver_block_diagonal;
+  iterative_solver_data.solver_data            = data.solver_data_block_diagonal;
+  iterative_solver_data.throw_if_not_converged = data.throw_if_block_diagonal_solver_not_converged;
 
   elementwise_solver = std::make_shared<ElementwiseSolver>(
     *std::dynamic_pointer_cast<ElementwiseOperator>(elementwise_operator),

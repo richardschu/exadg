@@ -42,13 +42,19 @@ namespace Elementwise
  */
 struct IterativeSolverData
 {
-  IterativeSolverData() : solver_type(Elementwise::Solver::CG), solver_data(SolverData())
+  IterativeSolverData()
+    : solver_type(Elementwise::Solver::CG), solver_data(SolverData()), throw_if_not_converged(false)
   {
   }
 
   Solver solver_type;
 
   SolverData solver_data;
+
+  // Throw if a cell problem does not reach the tolerance within
+  // solver_data.max_iter iterations. Off by default, since a block Jacobi
+  // preconditioner may stop at max_iter.
+  bool throw_if_not_converged;
 };
 
 template<int dim,
@@ -141,6 +147,13 @@ private:
 
       // call iterative solver and solve on current cell
       solver->solve(&op, solution.begin(), integrator.begin_dof_values(), &preconditioner);
+
+      AssertThrow(not iterative_solver_data.throw_if_not_converged or solver->n_unconverged() == 0,
+                  dealii::ExcMessage(
+                    "The elementwise Krylov solver did not reach the tolerance within "
+                    "max_iter = " +
+                    std::to_string(iterative_solver_data.solver_data.max_iter) + " iterations on " +
+                    std::to_string(solver->n_unconverged()) + " cell(s) of a cell batch."));
 
       // write solution on current element to global dof vector
       for(unsigned int j = 0; j < dofs_per_cell; ++j)

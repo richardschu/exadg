@@ -482,11 +482,17 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
                 [](auto g) {
                   return g <= dealii::internal::MatrixFreeFunctions::GeometryType::affine;
                 });
-  // the mapping does not remain affine in case of a moving mesh
+  // the mapping does not remain affine in case of a moving mesh; the cell-wise
+  // inverse follows the choice for the velocity
+  InverseMassType const cellwise_type =
+    param.inverse_mass_operator.implementation_type == InverseMassType::ElementwiseKrylovSolver ?
+      InverseMassType::ElementwiseKrylovSolver :
+      InverseMassType::BlockMatrices;
   inverse_mass_operator_data_velocity_scalar.parameters.implementation_type =
     inverse_mass_operator_data_velocity_scalar.get_optimal_inverse_mass_type(
       matrix_free->get_dof_handler(get_dof_index_velocity_scalar()).get_fe(),
-      cartesian_or_affine_mapping and not(param.ale_formulation));
+      cartesian_or_affine_mapping and not(param.ale_formulation),
+      cellwise_type);
   inverse_mass_velocity_scalar.initialize(*matrix_free, inverse_mass_operator_data_velocity_scalar);
 
   // body force operator

@@ -162,6 +162,8 @@ InverseMassOperator<dim, n_components, Number>::initialize(
         mass_operator_data.preconditioner_block_diagonal = Elementwise::Preconditioner::PointJacobi;
       }
       mass_operator_data.solver_data_block_diagonal = data.solver_data;
+      // the result is used as the inverse, not as a preconditioner
+      mass_operator_data.throw_if_block_diagonal_solver_not_converged = true;
     }
 
     // Use constraints if provided.

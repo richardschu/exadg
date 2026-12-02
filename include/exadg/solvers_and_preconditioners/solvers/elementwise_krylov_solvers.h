@@ -76,6 +76,11 @@ public:
         value_type *           solution,
         value_type const *     rhs,
         Preconditioner const * preconditioner) = 0;
+
+  // number of problems (lanes) that did not reach the tolerance in the last
+  // call of solve()
+  virtual unsigned int
+  n_unconverged() const = 0;
 };
 
 /*
@@ -123,6 +128,12 @@ public:
       zero_initial_guess);
 
     std::copy(x.begin(), x.end(), solution);
+  }
+
+  unsigned int
+  n_unconverged() const final
+  {
+    return solver.n_unconverged();
   }
 
 private:

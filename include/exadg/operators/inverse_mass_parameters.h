@@ -57,7 +57,7 @@ struct InverseMassParameters
   InverseMassParameters()
     : implementation_type(InverseMassType::MatrixfreeOperator),
       preconditioner(PreconditionerMass::PointJacobi),
-      solver_data(SolverData(1e3, 1e-20, 1e-6, LinearSolver::CG)),
+      solver_data(SolverData(1e3, 0.0, 1e-6, LinearSolver::CG)),
       amg_data(AMGData())
   {
   }
@@ -72,6 +72,11 @@ struct InverseMassParameters
 
   // solver data for iterative solver in case of implementation type
   // `InverseMassType::ElementwiseKrylovSolver` or `InverseMassType::GlobalKrylovSolver`.
+  // The default has no absolute tolerance: the solution scales with the
+  // right-hand side, so any absolute tolerance sets a physical scale below
+  // which the result loses accuracy (e.g., a projected viscosity on a
+  // millimeter-sized geometry). Solves with zero right-hand side still stop
+  // immediately.
   SolverData solver_data;
 
   // Configuration of AMG settings for `PreconditionerMass::AMG`.

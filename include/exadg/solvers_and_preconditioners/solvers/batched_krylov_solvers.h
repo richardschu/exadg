@@ -112,6 +112,16 @@ public:
         Operation const &  apply_P,
         bool const         zero_initial_guess) const = 0;
 
+  /*
+   * Returns the number of problems of the batch that did not reach the
+   * tolerance in the last call of solve(), i.e., that stopped at max_iter.
+   */
+  unsigned int
+  n_unconverged() const
+  {
+    return n_unconverged_problems;
+  }
+
 protected:
   /*
    * r = b - A x, or x = 0 and r = b if `zero_initial_guess` is true.
@@ -161,6 +171,8 @@ protected:
   SolverData solver_data;
 
   mutable std::vector<double> one, minus_one;
+
+  mutable unsigned int n_unconverged_problems = 0;
 };
 
 /*
@@ -298,6 +310,8 @@ public:
 
       batch.sadd(p, beta.data(), this->one.data(), z);
     }
+
+    this->n_unconverged_problems = std::count(active.begin(), active.end(), true);
 
     return batch.max(this->max_of(iterations));
   }
@@ -512,6 +526,8 @@ public:
       this->compute_residual(basis[0], x, b, apply_A, false);
       batch.dots(&basis_pointers[0], &basis_pointers[0], 1, values);
     }
+
+    this->n_unconverged_problems = std::count(converged.begin(), converged.end(), false);
 
     return batch.max(this->max_of(iterations));
   }

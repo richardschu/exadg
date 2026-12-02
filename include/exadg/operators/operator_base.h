@@ -71,7 +71,8 @@ struct OperatorBaseData
       implement_block_diagonal_preconditioner_matrix_free(false),
       solver_block_diagonal(Elementwise::Solver::GMRES),
       preconditioner_block_diagonal(Elementwise::Preconditioner::InverseMassMatrix),
-      solver_data_block_diagonal(SolverData(1000, 1.e-12, 1.e-2, LinearSolver::Undefined, 1000))
+      solver_data_block_diagonal(SolverData(1000, 1.e-12, 1.e-2, LinearSolver::Undefined, 1000)),
+      throw_if_block_diagonal_solver_not_converged(false)
   {
   }
 
@@ -102,6 +103,9 @@ struct OperatorBaseData
   Elementwise::Solver         solver_block_diagonal;
   Elementwise::Preconditioner preconditioner_block_diagonal;
   SolverData                  solver_data_block_diagonal;
+
+  // see Elementwise::IterativeSolverData::throw_if_not_converged
+  bool throw_if_block_diagonal_solver_not_converged;
 };
 
 template<int dim, typename Number, int n_components = 1>

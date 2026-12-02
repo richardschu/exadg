@@ -53,11 +53,25 @@ struct InverseMassOperatorData
 
   // Get optimal in the sense of (most likely) fastest implementation type of the inverse mass
   // operator depending on the approximation space.
+  // For L2-conforming elements on non-hypercube cells with a non-affine
+  // mapping, where the matrix-free inverse is not available, the cell-wise
+  // inverse is `cellwise_type`, by default the exact
+  // `InverseMassType::BlockMatrices`. The alternative
+  // `InverseMassType::ElementwiseKrylovSolver` needs no matrices, but its
+  // result depends on the solver tolerances.
   template<int dim>
   static InverseMassType
-  get_optimal_inverse_mass_type(dealii::FiniteElement<dim> const & fe,
-                                bool const                         use_affine_mapping)
+  get_optimal_inverse_mass_type(
+    dealii::FiniteElement<dim> const & fe,
+    bool const                         use_affine_mapping,
+    InverseMassType const              cellwise_type = InverseMassType::BlockMatrices)
   {
+    AssertThrow(cellwise_type == InverseMassType::BlockMatrices or
+                  cellwise_type == InverseMassType::ElementwiseKrylovSolver,
+                dealii::ExcMessage("The cell-wise inverse mass type has to be "
+                                   "InverseMassType::BlockMatrices or "
+                                   "InverseMassType::ElementwiseKrylovSolver."));
+
     if(fe.conforms(dealii::FiniteElementData<dim>::L2))
     {
       if(fe.reference_cell().is_hyper_cube() || use_affine_mapping)
@@ -66,7 +80,7 @@ struct InverseMassOperatorData
       }
       else
       {
-        return InverseMassType::ElementwiseKrylovSolver;
+        return cellwise_type;
       }
     }
     else
