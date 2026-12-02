@@ -24,6 +24,7 @@
 
 // C/C++
 #include <functional>
+#include <memory>
 #include <vector>
 
 // deal.II
@@ -32,6 +33,7 @@
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_topology.h>
+#include <exadg/solvers_and_preconditioners/solvers/batched_krylov_solvers.h>
 
 namespace ExaDG
 {
@@ -73,10 +75,11 @@ get_block(dealii::LinearAlgebra::distributed::Vector<Number> const & vector, uns
 /*
  * A vector space that is a direct sum of patch spaces: each locally owned
  * vector entry belongs to exactly one patch. The entries are described by
- * segments (block, first local index, length, local patch index). The
- * operations of this class act on each patch separately, i.e., they
- * provide the patch-wise scalar products and vector updates of Krylov
- * methods that solve the problems of all patches at once.
+ * segments (block, first local index, length, local patch index). This
+ * class is the batch of BatchedKrylov for the problems of all patches, i.e.,
+ * it provides the patch-wise scalar products and vector updates. Scalar
+ * products of patches shared between processes are summed over the
+ * processes, see PatchReduction.
  */
 template<typename VectorType_>
 class PatchSpace
@@ -84,6 +87,8 @@ class PatchSpace
 public:
   typedef VectorType_                     VectorType;
   typedef typename VectorType::value_type Number;
+
+  static constexpr bool reductions_are_cheap = false;
 
   struct Segment
   {
@@ -98,41 +103,39 @@ public:
          std::vector<Segment> const &              segments_in,
          std::function<void(VectorType &)> const & initialize_vector_in)
   {
-    reduction         = &reduction_in;
-    segments          = segments_in;
-    initialize_vector = initialize_vector_in;
+    reduction                  = &reduction_in;
+    segments                   = segments_in;
+    initialize_vector_function = initialize_vector_in;
   }
 
   void
-  initialize_dof_vector(VectorType & vector) const
+  initialize_vector(VectorType & vector) const
   {
-    initialize_vector(vector);
+    initialize_vector_function(vector);
+  }
+
+  void
+  set_zero(VectorType & vector) const
+  {
+    vector = 0.0;
   }
 
   unsigned int
-  n_patches() const
+  n_problems() const
   {
     return reduction->n_local_patches();
   }
 
-  PatchReduction const &
-  get_reduction() const
-  {
-    return *reduction;
-  }
-
   /*
-   * result[p * m + r] = (x[r], y[r]) on patch p, m = x.size().
+   * result[p * m + r] = (x[r], y[r]) on patch p.
    */
   void
-  dots(std::vector<VectorType const *> const & x,
-       std::vector<VectorType const *> const & y,
-       std::vector<double> &                   result) const
+  dots(VectorType const * const * x,
+       VectorType const * const * y,
+       unsigned int const         m,
+       std::vector<double> &      result) const
   {
-    AssertDimension(x.size(), y.size());
-    unsigned int const m = x.size();
-
-    result.assign(n_patches() * m, 0.0);
+    result.assign(n_problems() * m, 0.0);
 
     for(auto const & segment : segments)
     {
@@ -156,10 +159,7 @@ public:
    * y = a_p * y + b_p * x on each patch p.
    */
   void
-  sadd(VectorType &                y,
-       std::vector<double> const & a,
-       std::vector<double> const & b,
-       VectorType const &          x) const
+  sadd(VectorType & y, double const * a, double const * b, VectorType const & x) const
   {
     for(auto const & segment : segments)
     {
@@ -174,15 +174,14 @@ public:
   }
 
   /*
-   * y += sum_r c[p * m + r] x[r] on each patch p, m = x.size().
+   * y += sum_r c[p * m + r] x[r] on each patch p.
    */
   void
-  add_combination(VectorType &                            y,
-                  std::vector<double> const &             c,
-                  std::vector<VectorType const *> const & x) const
+  add_combination(VectorType &               y,
+                  double const *             c,
+                  VectorType const * const * x,
+                  unsigned int const         m) const
   {
-    unsigned int const m = x.size();
-
     for(auto const & segment : segments)
     {
       Number * y_ptr = get_block(y, segment.block).begin() + segment.start;
@@ -197,13 +196,48 @@ public:
     }
   }
 
+  bool
+  all(bool const flag) const
+  {
+    return reduction->all(flag);
+  }
+
+  unsigned int
+  max(unsigned int const value) const
+  {
+    return dealii::Utilities::MPI::max(value, reduction->get_mpi_communicator());
+  }
+
 private:
   PatchReduction const * reduction = nullptr;
 
   std::vector<Segment> segments;
 
-  std::function<void(VectorType &)> initialize_vector;
+  std::function<void(VectorType &)> initialize_vector_function;
 };
+
+/*
+ * Krylov solver (CG or GMRES) for the problems of all patches of `space`.
+ * GMRES does not restart, i.e., its Krylov space grows up to
+ * solver_data.max_iter.
+ */
+template<typename Space>
+std::unique_ptr<BatchedKrylov::SolverBase<Space>>
+create_krylov_solver(bool const use_gmres, Space const & space, SolverData solver_data)
+{
+  std::unique_ptr<BatchedKrylov::SolverBase<Space>> solver;
+  if(use_gmres)
+  {
+    solver_data.max_krylov_size = solver_data.max_iter;
+    solver                      = std::make_unique<BatchedKrylov::SolverGMRES<Space>>();
+  }
+  else
+  {
+    solver = std::make_unique<BatchedKrylov::SolverCG<Space>>();
+  }
+  solver->reinit(space, solver_data);
+  return solver;
+}
 
 } // namespace VertexPatch
 } // namespace ExaDG

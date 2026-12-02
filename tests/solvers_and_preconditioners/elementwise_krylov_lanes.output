@@ -1,22 +1,22 @@
 CG (double), relative tolerance 1e-08
-  system 0: scalar matrix-vector products  27, residual scalar ok, residual batched ok, batched = scalar yes
-  system 1: scalar matrix-vector products  29, residual scalar ok, residual batched ok, batched = scalar yes
-  system 2: scalar matrix-vector products  30, residual scalar ok, residual batched ok, batched = scalar yes
-  system 3: scalar matrix-vector products  31, residual scalar ok, residual batched ok, batched = scalar yes
-  system 4: scalar matrix-vector products  30, residual scalar ok, residual batched ok, batched = scalar yes
-  system 5: scalar matrix-vector products  30, residual scalar ok, residual batched ok, batched = scalar yes
-  system 6: scalar matrix-vector products  31, residual scalar ok, residual batched ok, batched = scalar yes
-  system 7: scalar matrix-vector products  31, residual scalar ok, residual batched ok, batched = scalar yes
+  system 0: scalar matrix-vector products  26, residual scalar ok, residual batched ok, batched = scalar yes
+  system 1: scalar matrix-vector products  28, residual scalar ok, residual batched ok, batched = scalar yes
+  system 2: scalar matrix-vector products  29, residual scalar ok, residual batched ok, batched = scalar yes
+  system 3: scalar matrix-vector products  30, residual scalar ok, residual batched ok, batched = scalar yes
+  system 4: scalar matrix-vector products  29, residual scalar ok, residual batched ok, batched = scalar yes
+  system 5: scalar matrix-vector products  29, residual scalar ok, residual batched ok, batched = scalar yes
+  system 6: scalar matrix-vector products  30, residual scalar ok, residual batched ok, batched = scalar yes
+  system 7: scalar matrix-vector products  30, residual scalar ok, residual batched ok, batched = scalar yes
 
 CG (float), relative tolerance 0.0001
-  system 0: scalar matrix-vector products  17, residual scalar ok, residual batched ok, batched = scalar yes
-  system 1: scalar matrix-vector products  19, residual scalar ok, residual batched ok, batched = scalar yes
-  system 2: scalar matrix-vector products  20, residual scalar ok, residual batched ok, batched = scalar yes
-  system 3: scalar matrix-vector products  20, residual scalar ok, residual batched ok, batched = scalar yes
-  system 4: scalar matrix-vector products  20, residual scalar ok, residual batched ok, batched = scalar yes
-  system 5: scalar matrix-vector products  20, residual scalar ok, residual batched ok, batched = scalar yes
-  system 6: scalar matrix-vector products  20, residual scalar ok, residual batched ok, batched = scalar yes
-  system 7: scalar matrix-vector products  19, residual scalar ok, residual batched ok, batched = scalar yes
+  system 0: scalar matrix-vector products  16, residual scalar ok, residual batched ok, batched = scalar yes
+  system 1: scalar matrix-vector products  18, residual scalar ok, residual batched ok, batched = scalar yes
+  system 2: scalar matrix-vector products  19, residual scalar ok, residual batched ok, batched = scalar yes
+  system 3: scalar matrix-vector products  19, residual scalar ok, residual batched ok, batched = scalar yes
+  system 4: scalar matrix-vector products  19, residual scalar ok, residual batched ok, batched = scalar yes
+  system 5: scalar matrix-vector products  19, residual scalar ok, residual batched ok, batched = scalar yes
+  system 6: scalar matrix-vector products  19, residual scalar ok, residual batched ok, batched = scalar yes
+  system 7: scalar matrix-vector products  18, residual scalar ok, residual batched ok, batched = scalar yes
 
 GMRES (double), relative tolerance 1e-08
   system 0: scalar matrix-vector products  27, residual scalar ok, residual batched ok, batched = scalar yes

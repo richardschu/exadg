@@ -227,6 +227,7 @@ struct VertexPatchMultigridData
   VertexPatchCoarseSolver coarse_solver;
 
   // only for VertexPatchCoarseSolver::CG and VertexPatchCoarseSolver::GMRES
+  // (GMRES does not restart, max_krylov_size is ignored)
   SolverData coarse_solver_data;
 
   // number of cycles for VertexPatchSolver::Multigrid
@@ -251,7 +252,8 @@ struct VertexPatchData
   VertexPatchSolverPreconditioner preconditioner;
 
   // maximum number of iterations and tolerances of each patch, only for
-  // VertexPatchSolver::CG and VertexPatchSolver::GMRES
+  // VertexPatchSolver::CG and VertexPatchSolver::GMRES (GMRES does not
+  // restart, max_krylov_size is ignored)
   SolverData solver_data;
 
   // for VertexPatchSolver::Multigrid and

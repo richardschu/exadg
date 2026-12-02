@@ -39,7 +39,6 @@
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_krylov.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_multigrid.h>
 
 namespace ExaDG
@@ -78,7 +77,7 @@ namespace ExaDG
  *   the preconditioner is P^{-1} r = W sum_i x_i, where the copies x_i solve
  *   the patch problems with right-hand side W r. Krylov methods
  *   (VertexPatchSolver::CG, VertexPatchSolver::GMRES) use separate scalars
- *   for each patch, see VertexPatch::PatchCG. They make the preconditioner
+ *   for each patch, see BatchedKrylov. They make the preconditioner
  *   nonlinear unless the patch problems are solved accurately, so the outer
  *   solver should be flexible. VertexPatchSolver::Multigrid applies a fixed
  *   number of cycles of the patch multigrid method, see
@@ -241,14 +240,11 @@ private:
     initialize_dg_vector(solution);
     initialize_dg_vector(temp);
 
-    if(data.solver == VertexPatchSolver::CG)
-      krylov_solver = std::make_unique<VertexPatch::PatchCG<Space>>();
-    else if(data.solver == VertexPatchSolver::GMRES)
-      krylov_solver = std::make_unique<VertexPatch::PatchGMRES<Space>>();
-
-    if(krylov_solver)
+    if(data.solver == VertexPatchSolver::CG or data.solver == VertexPatchSolver::GMRES)
     {
-      krylov_solver->reinit(space, data.solver_data);
+      krylov_solver = VertexPatch::create_krylov_solver(data.solver == VertexPatchSolver::GMRES,
+                                                        space,
+                                                        data.solver_data);
 
       if(data.preconditioner == VertexPatchSolverPreconditioner::BlockJacobi)
         underlying_operator.initialize_block_diagonal_preconditioner(false);
@@ -329,7 +325,8 @@ private:
         solution,
         rhs,
         [&](BlockVectorType & d, BlockVectorType const & s) { apply_patch_operator(d, s); },
-        [&](BlockVectorType & d, BlockVectorType const & s) { apply_patch_preconditioner(d, s); });
+        [&](BlockVectorType & d, BlockVectorType const & s) { apply_patch_preconditioner(d, s); },
+        true /* zero initial guess */);
     }
     else
     {
@@ -502,7 +499,7 @@ private:
   // matrix-free solvers
   std::unique_ptr<VertexPatch::Topology<dim, Number>>    topology;
   Space                                                  space;
-  std::unique_ptr<VertexPatch::PatchKrylovBase<Space>>   krylov_solver;
+  std::unique_ptr<BatchedKrylov::SolverBase<Space>>      krylov_solver;
   std::unique_ptr<VertexPatch::PatchMultigrid<Operator>> multigrid;
   VectorType                                             inverse_diagonal;
   mutable BlockVectorType                                rhs, solution, temp, correction;

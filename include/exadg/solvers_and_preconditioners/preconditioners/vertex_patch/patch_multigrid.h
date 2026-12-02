@@ -33,7 +33,6 @@
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_continuous_level.h>
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_krylov.h>
 
 namespace ExaDG
 {
@@ -253,12 +252,11 @@ public:
     }
     initialize_dg_vector(dg_temp);
 
-    if(data.coarse_solver == VertexPatchCoarseSolver::CG)
-      coarse_krylov = std::make_unique<PatchCG<PatchSpace<VectorType>>>();
-    else if(data.coarse_solver == VertexPatchCoarseSolver::GMRES)
-      coarse_krylov = std::make_unique<PatchGMRES<PatchSpace<VectorType>>>();
-    if(coarse_krylov)
-      coarse_krylov->reinit(levels[0]->get_space(), data.coarse_solver_data);
+    coarse_krylov.reset();
+    if(data.coarse_solver != VertexPatchCoarseSolver::Direct)
+      coarse_krylov = create_krylov_solver(data.coarse_solver == VertexPatchCoarseSolver::GMRES,
+                                           levels[0]->get_space(),
+                                           data.coarse_solver_data);
   }
 
   /*
@@ -399,7 +397,8 @@ private:
         [&](VectorType & dst, VectorType const & src) {
           dst = src;
           dst.scale(inverse_diagonal);
-        });
+        },
+        true /* zero initial guess */);
     }
   }
 
@@ -460,9 +459,9 @@ private:
   std::unique_ptr<DGSmoother>              dg_smoother;
   std::vector<std::unique_ptr<CGSmoother>> cg_smoothers;
 
-  std::shared_ptr<dealii::DiagonalMatrix<VectorType>>      coarse_inverse_diagonal;
-  std::vector<double>                                      coarse_blocks;
-  std::unique_ptr<PatchKrylovBase<PatchSpace<VectorType>>> coarse_krylov;
+  std::shared_ptr<dealii::DiagonalMatrix<VectorType>>                coarse_inverse_diagonal;
+  std::vector<double>                                                coarse_blocks;
+  std::unique_ptr<BatchedKrylov::SolverBase<PatchSpace<VectorType>>> coarse_krylov;
 
   mutable std::vector<VectorType> defects, solutions, temps;
   mutable BlockVectorType         dg_temp;

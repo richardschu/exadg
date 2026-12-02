@@ -70,7 +70,7 @@ public:
   }
 
   void
-  vmult(dealii::VectorizedArray<Number> * dst, dealii::VectorizedArray<Number> * src) const
+  vmult(dealii::VectorizedArray<Number> * dst, dealii::VectorizedArray<Number> const * src) const
   {
     // set dst vector to zero
     Elementwise::vector_init(dst, problem_size);

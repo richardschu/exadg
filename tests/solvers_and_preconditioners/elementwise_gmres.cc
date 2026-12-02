@@ -123,7 +123,7 @@ public:
   }
 
   void
-  vmult(value_type * dst, value_type * src) const
+  vmult(value_type * dst, value_type const * src) const
   {
     for(unsigned int i = 0; i < M; ++i)
     {
