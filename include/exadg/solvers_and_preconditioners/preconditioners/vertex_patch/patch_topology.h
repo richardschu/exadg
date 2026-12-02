@@ -346,6 +346,12 @@ private:
         AssertThrow(matrix_free->get_face_info(face).cells_interior[lane] < n_cells,
                     dealii::ExcMessage("The interior cell of a face batch is not locally owned."));
 
+        AssertThrow(not cell_m->has_periodic_neighbor(face_m),
+                    dealii::ExcMessage(
+                      "The matrix-free vertex patch solvers (VertexPatchSolver::CG, "
+                      "VertexPatchSolver::GMRES, VertexPatchSolver::Multigrid) do not support "
+                      "periodic boundary conditions. Use VertexPatchSolver::Direct."));
+
         VertexPatchFaceCoupling coupling;
         unsigned int            n_matches = 0;
         for(unsigned int i = 0; i < n_vertices; ++i)
@@ -374,7 +380,6 @@ private:
         }
 
         // exterior copies whose vertex is not shared with the interior cell
-        // (all, e.g., for periodic faces)
         for(unsigned int j = 0; j < n_vertices; ++j)
         {
           bool found = false;
@@ -385,7 +390,7 @@ private:
             coupling.uncoupled_exterior.push_back(j);
         }
 
-        AssertThrow(n_matches == 0 or n_matches == n_vertices / 2,
+        AssertThrow(n_matches == n_vertices / 2,
                     dealii::ExcMessage("Vertex patches require conforming meshes "
                                        "(no hanging nodes)."));
 

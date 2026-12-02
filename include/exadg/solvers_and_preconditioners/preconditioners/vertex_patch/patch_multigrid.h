@@ -177,11 +177,6 @@ public:
     data                 = data_in;
     initialize_dg_vector = initialize_dg_vector_in;
 
-    for(auto const & coupling : topology->face_couplings)
-      AssertThrow(not coupling.coupled.empty(),
-                  dealii::ExcMessage("The patch multigrid method does not support periodic "
-                                     "faces."));
-
     // discontinuous element: degree, 1d support points, positions of the
     // component-wise lexicographic values within the cell
     dealii::FiniteElement<dim> const & fe =
