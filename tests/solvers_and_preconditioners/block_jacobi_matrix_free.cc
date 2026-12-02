@@ -27,7 +27,9 @@
  * implementation with cell based loops. Laplace (elementwise CG) and
  * convection-diffusion (elementwise GMRES). The additive Schwarz
  * preconditioner on cell patches (dense LU of the cell blocks of the
- * assembled matrix) gives the same result for discontinuous elements.
+ * assembled matrix) gives the same result for discontinuous elements, with
+ * a double LU exactly and with AdditiveSchwarzPreconditioner (float LU) up
+ * to float accuracy.
  */
 
 // ExaDG
@@ -115,11 +117,22 @@ check_variants(std::function<std::shared_ptr<Operator>(OperatorBaseData const &)
   }
 
   {
-    AdditiveSchwarzPreconditioner<Operator> additive_schwarz(*reference_operator, true);
+    VertexPatchData data;
+    data.solver = VertexPatchSolver::Direct;
+    SchwarzPreconditioner<Operator, double> additive_schwarz(
+      *reference_operator, true, Schwarz::PatchType::Cell, data, "Additive Schwarz (double LU)");
     additive_schwarz.vmult(dst, src);
     dst -= reference;
     pcout << "    " << std::left << std::setw(40) << "additive Schwarz (cell patches)"
           << " " << check(dst.linfty_norm() / reference.linfty_norm(), 1e-9) << std::endl;
+  }
+
+  {
+    AdditiveSchwarzPreconditioner<Operator> additive_schwarz(*reference_operator, true);
+    additive_schwarz.vmult(dst, src);
+    dst -= reference;
+    pcout << "    " << std::left << std::setw(40) << "AdditiveSchwarzPreconditioner (float LU)"
+          << " " << check(dst.linfty_norm() / reference.linfty_norm(), 1e-4) << std::endl;
   }
 }
 

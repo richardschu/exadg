@@ -32,18 +32,20 @@ namespace ExaDG
  * Additive Schwarz preconditioner on cell patches with direct patch solvers,
  * see SchwarzPreconditioner: the patch matrices are the cell blocks of the
  * assembled matrix. For discontinuous elements, this is a block Jacobi
- * preconditioner; for continuous elements, the cell patches overlap.
+ * preconditioner; for continuous elements, the cell patches overlap. The LU
+ * factorizations of the patch matrices use single precision (float), also
+ * for double operators.
  */
 template<typename Operator>
-class AdditiveSchwarzPreconditioner : public SchwarzPreconditioner<Operator>
+class AdditiveSchwarzPreconditioner : public SchwarzPreconditioner<Operator, float>
 {
 public:
   AdditiveSchwarzPreconditioner(Operator const & underlying_operator, bool const initialize)
-    : SchwarzPreconditioner<Operator>(underlying_operator,
-                                      initialize,
-                                      Schwarz::PatchType::Cell,
-                                      direct_solver_data(),
-                                      "Additive Schwarz preconditioner")
+    : SchwarzPreconditioner<Operator, float>(underlying_operator,
+                                             initialize,
+                                             Schwarz::PatchType::Cell,
+                                             direct_solver_data(),
+                                             "Additive Schwarz preconditioner")
   {
   }
 
