@@ -123,6 +123,7 @@ public:
     prm.enter_subsection("Application");
     {
       prm.add_parameter("MeshType", mesh_type, "Type of mesh (Cartesian versus curvilinear).");
+      prm.add_parameter("ElementType", element_type, "Element type: Hypercube or Simplex.");
       prm.add_parameter("MultigridCoarseGridPreconditioner",
                         multigrid_coarse_grid_preconditioner,
                         "Preconditioner for the linear system on the coarse grid.");
@@ -173,7 +174,7 @@ private:
     this->param.right_hand_side = true;
 
     // SPATIAL DISCRETIZATION
-    this->param.grid.element_type = ElementType::Hypercube; // Simplex;
+    this->param.grid.element_type = element_type;
     if(this->param.grid.element_type == ElementType::Simplex)
     {
       this->param.grid.triangulation_type     = TriangulationType::FullyDistributed;
@@ -422,7 +423,8 @@ private:
 
   bool const read_external_grid = false;
 
-  MeshType                          mesh_type = MeshType::Cartesian;
+  MeshType                          mesh_type    = MeshType::Cartesian;
+  ElementType                       element_type = ElementType::Hypercube;
   MultigridCoarseGridPreconditioner multigrid_coarse_grid_preconditioner =
     MultigridCoarseGridPreconditioner::PointJacobi;
 

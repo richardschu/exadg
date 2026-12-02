@@ -86,3 +86,69 @@ Cartesian: dim = 3, components = 3, degree = 1, cells = 512, dofs = 1536, multig
   Laplace vector      vertex  patches: 125   error: ok, layout cells: ok
   Laplace vector      cell    patches: 64    error: ok, layout cells: ok
 
+Cartesian: simplex, dim = 2, components = 1, degree = 2, cells = 32, dofs = 192
+  Laplace             vertex  patches: 25    error: ok, layout cells: ok
+  Laplace             cell    patches: 32    error: ok, layout cells: ok
+  ConvectionDiffusion vertex  patches: 25    error: ok, layout cells: ok
+  ConvectionDiffusion cell    patches: 32    error: ok, layout cells: ok
+  Mass                vertex  patches: 25    error: ok, layout cells: ok
+  Mass                cell    patches: 32    error: ok, layout cells: ok
+Cartesian: simplex, dim = 2, components = 2, degree = 2, cells = 32, dofs = 384
+  Laplace vector      vertex  patches: 25    error: ok, layout cells: ok
+  Laplace vector      cell    patches: 32    error: ok, layout cells: ok
+
+Deformed: simplex, dim = 2, components = 1, degree = 3, cells = 32, dofs = 320
+  Laplace             vertex  patches: 25    error: ok, layout cells: ok
+  Laplace             cell    patches: 32    error: ok, layout cells: ok
+  ConvectionDiffusion vertex  patches: 25    error: ok, layout cells: ok
+  ConvectionDiffusion cell    patches: 32    error: ok, layout cells: ok
+  Mass                vertex  patches: 25    error: ok, layout cells: ok
+  Mass                cell    patches: 32    error: ok, layout cells: ok
+Deformed: simplex, dim = 2, components = 2, degree = 3, cells = 32, dofs = 640
+  Laplace vector      vertex  patches: 25    error: ok, layout cells: ok
+  Laplace vector      cell    patches: 32    error: ok, layout cells: ok
+
+NonStandardOrientation: simplex, dim = 2, components = 1, degree = 2, cells = 32, dofs = 192
+  Laplace             vertex  patches: 25    error: ok, layout cells: ok
+  Laplace             cell    patches: 32    error: ok, layout cells: ok
+  ConvectionDiffusion vertex  patches: 25    error: ok, layout cells: ok
+  ConvectionDiffusion cell    patches: 32    error: ok, layout cells: ok
+  Mass                vertex  patches: 25    error: ok, layout cells: ok
+  Mass                cell    patches: 32    error: ok, layout cells: ok
+NonStandardOrientation: simplex, dim = 2, components = 2, degree = 2, cells = 32, dofs = 384
+  Laplace vector      vertex  patches: 25    error: ok, layout cells: ok
+  Laplace vector      cell    patches: 32    error: ok, layout cells: ok
+
+Cartesian: simplex, dim = 3, components = 1, degree = 2, cells = 320, dofs = 3200
+  Laplace             vertex  patches: 117   error: ok, layout cells: ok
+  Laplace             cell    patches: 320   error: ok, layout cells: ok
+  ConvectionDiffusion vertex  patches: 117   error: ok, layout cells: ok
+  ConvectionDiffusion cell    patches: 320   error: ok, layout cells: ok
+  Mass                vertex  patches: 117   error: ok, layout cells: ok
+  Mass                cell    patches: 320   error: ok, layout cells: ok
+Cartesian: simplex, dim = 3, components = 3, degree = 2, cells = 320, dofs = 9600
+  Laplace vector      vertex  patches: 117   error: ok, layout cells: ok
+  Laplace vector      cell    patches: 320   error: ok, layout cells: ok
+
+Deformed: simplex, dim = 3, components = 1, degree = 2, cells = 320, dofs = 3200
+  Laplace             vertex  patches: 117   error: ok, layout cells: ok
+  Laplace             cell    patches: 320   error: ok, layout cells: ok
+  ConvectionDiffusion vertex  patches: 117   error: ok, layout cells: ok
+  ConvectionDiffusion cell    patches: 320   error: ok, layout cells: ok
+  Mass                vertex  patches: 117   error: ok, layout cells: ok
+  Mass                cell    patches: 320   error: ok, layout cells: ok
+Deformed: simplex, dim = 3, components = 3, degree = 2, cells = 320, dofs = 9600
+  Laplace vector      vertex  patches: 117   error: ok, layout cells: ok
+  Laplace vector      cell    patches: 320   error: ok, layout cells: ok
+
+NonStandardOrientation: simplex, dim = 3, components = 1, degree = 2, cells = 320, dofs = 3200
+  Laplace             vertex  patches: 117   error: ok, layout cells: ok
+  Laplace             cell    patches: 320   error: ok, layout cells: ok
+  ConvectionDiffusion vertex  patches: 117   error: ok, layout cells: ok
+  ConvectionDiffusion cell    patches: 320   error: ok, layout cells: ok
+  Mass                vertex  patches: 117   error: ok, layout cells: ok
+  Mass                cell    patches: 320   error: ok, layout cells: ok
+NonStandardOrientation: simplex, dim = 3, components = 3, degree = 2, cells = 320, dofs = 9600
+  Laplace vector      vertex  patches: 117   error: ok, layout cells: ok
+  Laplace vector      cell    patches: 320   error: ok, layout cells: ok
+

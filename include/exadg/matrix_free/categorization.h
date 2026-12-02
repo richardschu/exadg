@@ -53,6 +53,10 @@ do_cell_based_loops(dealii::Triangulation<dim> const & tria,
   AssertThrow(tria.get_reference_cells().size() == 1,
               dealii::ExcMessage("No mixed meshes allowed."));
 
+  AssertThrow(tria.all_reference_cells_are_hyper_cube(),
+              dealii::ExcMessage("Cell based face loops are only implemented for hypercube "
+                                 "cells. Set use_cell_based_face_loops = false for simplices."));
+
   AssertThrow(not tria.has_hanging_nodes(),
               dealii::ExcMessage("Cell based face loops do not support locally refined meshes."));
 

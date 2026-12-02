@@ -47,6 +47,8 @@
 #include <deal.II/base/partitioner.h>
 #include <deal.II/distributed/fully_distributed_tria.h>
 #include <deal.II/dofs/dof_handler.h>
+#include <deal.II/fe/fe_simplex_p.h>
+#include <deal.II/fe/mapping_fe.h>
 #include <deal.II/fe/mapping_q.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/grid/grid_tools.h>
@@ -114,19 +116,77 @@ set_boundary_ids(dealii::Triangulation<dim> & tria)
 }
 
 /*
- * Cartesian and Deformed: [-1,1]^dim with 2^dim coarse cells. Deformed moves
- * the interior vertices by a smooth function, which gives non-affine cells.
- * NonStandardOrientation: dealii::GridGenerator::non_standard_orientation_mesh
- * (2d: rotated middle square, 3d: face with flipped orientation, flip and
- * rotation).
+ * Replaces the coarse simplex mesh `tria` by the same mesh with the vertices
+ * of each cell reordered by an even permutation (which keeps the sign of the
+ * volume), chosen by the cell index, so that faces get non-default
+ * orientations.
+ */
+template<int dim>
+void
+reorder_simplex_vertices(dealii::Triangulation<dim> & tria)
+{
+  // even permutations of the vertices of a triangle / tetrahedron
+  std::vector<std::vector<unsigned int>> permutations;
+  if constexpr(dim == 2)
+    permutations = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}};
+  else
+    permutations = {{0, 1, 2, 3},
+                    {0, 2, 3, 1},
+                    {0, 3, 1, 2},
+                    {1, 0, 3, 2},
+                    {1, 2, 0, 3},
+                    {1, 3, 2, 0},
+                    {2, 0, 1, 3},
+                    {2, 1, 3, 0},
+                    {2, 3, 0, 1},
+                    {3, 0, 2, 1},
+                    {3, 1, 0, 2},
+                    {3, 2, 1, 0}};
+
+  std::vector<dealii::CellData<dim>> cells;
+  for(auto const & cell : tria.cell_iterators_on_level(0))
+  {
+    auto const & permutation = permutations[cell->index() % permutations.size()];
+
+    dealii::CellData<dim> cell_data(dim + 1);
+    for(unsigned int v = 0; v < dim + 1; ++v)
+      cell_data.vertices[v] = cell->vertex_index(permutation[v]);
+    cells.push_back(cell_data);
+  }
+
+  std::vector<dealii::Point<dim>> const vertices = tria.get_vertices();
+
+  tria.clear();
+  tria.create_triangulation(vertices, cells, dealii::SubCellData());
+}
+
+/*
+ * Hypercubes:
+ * - Cartesian and Deformed: [-1,1]^dim with 2^dim coarse cells. Deformed
+ *   moves the interior vertices by a smooth function, which gives non-affine
+ *   cells.
+ * - NonStandardOrientation:
+ *   dealii::GridGenerator::non_standard_orientation_mesh (2d: rotated middle
+ *   square, 3d: face with flipped orientation, flip and rotation).
+ * Simplices: the 2^dim cubes of [-1,1]^dim split into simplices. Deformed
+ * moves the vertices as for hypercubes (cells stay affine with a linear
+ * mapping). NonStandardOrientation reorders the vertices of each coarse
+ * cell, see reorder_simplex_vertices().
  */
 template<int dim>
 void
 create_mesh(dealii::Triangulation<dim> & tria,
             MeshType const               mesh_type,
-            unsigned int const           n_refinements)
+            unsigned int const           n_refinements,
+            ElementType const            element_type = ElementType::Hypercube)
 {
-  if(mesh_type == MeshType::NonStandardOrientation)
+  if(element_type == ElementType::Simplex)
+  {
+    dealii::GridGenerator::subdivided_hyper_cube_with_simplices(tria, 2, -1.0, 1.0);
+    if(mesh_type == MeshType::NonStandardOrientation)
+      reorder_simplex_vertices(tria);
+  }
+  else if(mesh_type == MeshType::NonStandardOrientation)
   {
     if constexpr(dim == 2)
       dealii::GridGenerator::non_standard_orientation_mesh(tria, 1);
@@ -161,7 +221,8 @@ create_mesh(dealii::Triangulation<dim> & tria,
  * DG discretization of degree `degree` with `n_components` components on a
  * fully distributed mesh (created from a serial mesh, which keeps the cell
  * orientations of create_mesh()), MatrixFree on the active mesh or on a
- * multigrid level.
+ * multigrid level. Multigrid levels for hypercubes only (ExaDG's h-multigrid
+ * for simplices uses separate coarse triangulations).
  */
 template<int dim, typename Number>
 class Setup
@@ -172,27 +233,56 @@ public:
         unsigned int const degree,
         unsigned int const n_components,
         unsigned int const level            = dealii::numbers::invalid_unsigned_int,
-        bool const         cell_based_loops = false)
-    : tria(MPI_COMM_WORLD), mapping(1), level(level), cell_based_loops(cell_based_loops)
+        bool const         cell_based_loops = false,
+        ElementType const  element_type     = ElementType::Hypercube)
+    : tria(MPI_COMM_WORLD),
+      element_type(element_type),
+      level(level),
+      cell_based_loops(cell_based_loops)
   {
+    bool const is_simplex = (element_type == ElementType::Simplex);
+    AssertThrow(not is_simplex or level == dealii::numbers::invalid_unsigned_int,
+                dealii::ExcMessage("Multigrid levels are only set up for hypercubes."));
+
     {
       dealii::Triangulation<dim> serial_tria(
-        dealii::Triangulation<dim>::limit_level_difference_at_vertices);
-      create_mesh(serial_tria, mesh_type, n_refinements);
+        is_simplex ? dealii::Triangulation<dim>::none :
+                     dealii::Triangulation<dim>::limit_level_difference_at_vertices);
+      create_mesh(serial_tria, mesh_type, n_refinements, element_type);
+
+      // simplices: the active cells become the coarse cells, so that the
+      // fully distributed triangulation has exactly the cells of serial_tria,
+      // also for MeshType::Deformed (vertices moved after the refinement)
+      if(is_simplex)
+      {
+        dealii::Triangulation<dim> refined_tria;
+        refined_tria.copy_triangulation(serial_tria);
+        serial_tria.clear();
+        dealii::GridGenerator::flatten_triangulation(refined_tria, serial_tria);
+      }
+
       dealii::GridTools::partition_triangulation_zorder(
         dealii::Utilities::MPI::n_mpi_processes(MPI_COMM_WORLD), serial_tria);
-      dealii::GridTools::partition_multigrid_levels(serial_tria);
+      if(not is_simplex)
+        dealii::GridTools::partition_multigrid_levels(serial_tria);
       tria.create_triangulation(
         dealii::TriangulationDescription::Utilities::create_description_from_triangulation(
           serial_tria,
           MPI_COMM_WORLD,
-          dealii::TriangulationDescription::Settings::construct_multigrid_hierarchy));
+          is_simplex ? dealii::TriangulationDescription::Settings::default_setting :
+                       dealii::TriangulationDescription::Settings::construct_multigrid_hierarchy));
     }
 
-    fe = create_finite_element<dim>(ElementType::Hypercube, true, n_components, degree);
+    if(is_simplex)
+      mapping = std::make_shared<dealii::MappingFE<dim>>(dealii::FE_SimplexP<dim>(1));
+    else
+      mapping = std::make_shared<dealii::MappingQ<dim>>(1);
+
+    fe = create_finite_element<dim>(element_type, true, n_components, degree);
     dof_handler.reinit(tria);
     dof_handler.distribute_dofs(*fe);
-    dof_handler.distribute_mg_dofs();
+    if(not is_simplex)
+      dof_handler.distribute_mg_dofs();
 
     constraints.close();
 
@@ -207,14 +297,13 @@ public:
 
     matrix_free_data.insert_dof_handler(&dof_handler, "dof");
     matrix_free_data.insert_constraint(&constraints, "dof");
-    matrix_free_data.insert_quadrature(*create_quadrature<dim>(ElementType::Hypercube, degree + 1),
-                                       "quad");
+    matrix_free_data.insert_quadrature(*create_quadrature<dim>(element_type, degree + 1), "quad");
 
     matrix_free_data.data.mg_level = level;
     if(cell_based_loops)
       Categorization::do_cell_based_loops(tria, matrix_free_data.data, level);
 
-    matrix_free.reinit(mapping,
+    matrix_free.reinit(*mapping,
                        matrix_free_data.get_dof_handler_vector(),
                        matrix_free_data.get_constraint_vector(),
                        matrix_free_data.get_quadrature_vector(),
@@ -225,7 +314,8 @@ public:
   describe() const
   {
     std::ostringstream str;
-    str << "dim = " << dim << ", components = " << fe->n_components() << ", degree = " << fe->degree
+    str << (element_type == ElementType::Simplex ? "simplex, " : "") << "dim = " << dim
+        << ", components = " << fe->n_components() << ", degree = " << fe->degree
         << ", cells = " << tria.n_global_active_cells() << ", dofs = "
         << (level == dealii::numbers::invalid_unsigned_int ? dof_handler.n_dofs() :
                                                              dof_handler.n_dofs(level));
@@ -235,7 +325,8 @@ public:
   }
 
   dealii::parallel::fullydistributed::Triangulation<dim> tria;
-  dealii::MappingQ<dim>                                  mapping;
+  ElementType const                                      element_type;
+  std::shared_ptr<dealii::Mapping<dim>>                  mapping;
   std::shared_ptr<dealii::FiniteElement<dim>>            fe;
   dealii::DoFHandler<dim>                                dof_handler;
   dealii::AffineConstraints<Number>                      constraints;

@@ -158,3 +158,131 @@ Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations
 Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 12
 Vertex patch solver (1728 dofs): 3 applications
 
+Deformed: simplex, dim = 2, components = 1, degree = 3, cells = 32, dofs = 320
+  Laplace (double)
+    CG + None                            ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 67
+    CG + PointJacobi                     ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 60
+    CG + BlockJacobi                     ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 50
+    CG + Multigrid                       throws (not implemented for simplices)
+    GMRES + None                         ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 56
+    GMRES + PointJacobi                  ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 56
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 50
+    GMRES + Multigrid                    throws (not implemented for simplices)
+    Multigrid x 30, coarse Direct        throws (not implemented for simplices)
+    Multigrid x 30, coarse GMRES         throws (not implemented for simplices)
+    Multigrid x 30, coarse CG            throws (not implemented for simplices)
+Vertex patch solver (320 dofs): 2 applications
+  ConvectionDiffusion (double)
+    GMRES + None                         ok
+Vertex patch solver (320 dofs): 3 applications, average of max patch iterations 55
+    GMRES + PointJacobi                  ok
+Vertex patch solver (320 dofs): 3 applications, average of max patch iterations 54.3333
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (320 dofs): 3 applications, average of max patch iterations 50
+    GMRES + Multigrid                    throws (not implemented for simplices)
+    Multigrid x 30, coarse Direct        throws (not implemented for simplices)
+    Multigrid x 30, coarse GMRES         throws (not implemented for simplices)
+Vertex patch solver (320 dofs): 3 applications
+
+Deformed: simplex, dim = 2, components = 1, degree = 3, cells = 32, dofs = 320
+  Laplace (float)
+    CG + None                            ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 51.5
+    CG + PointJacobi                     ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 45.5
+    CG + BlockJacobi                     ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 38.5
+    CG + Multigrid                       throws (not implemented for simplices)
+    GMRES + None                         ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 43.5
+    GMRES + PointJacobi                  ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 41
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 37
+    GMRES + Multigrid                    throws (not implemented for simplices)
+    Multigrid x 12, coarse Direct        throws (not implemented for simplices)
+    Multigrid x 12, coarse GMRES         throws (not implemented for simplices)
+    Multigrid x 12, coarse CG            throws (not implemented for simplices)
+Vertex patch solver (320 dofs): 2 applications
+  ConvectionDiffusion (float)
+    GMRES + None                         ok
+Vertex patch solver (320 dofs): 3 applications, average of max patch iterations 41.6667
+    GMRES + PointJacobi                  ok
+Vertex patch solver (320 dofs): 3 applications, average of max patch iterations 39.3333
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (320 dofs): 3 applications, average of max patch iterations 35.6667
+    GMRES + Multigrid                    throws (not implemented for simplices)
+    Multigrid x 12, coarse Direct        throws (not implemented for simplices)
+    Multigrid x 12, coarse GMRES         throws (not implemented for simplices)
+Vertex patch solver (320 dofs): 3 applications
+
+NonStandardOrientation: simplex, dim = 3, components = 1, degree = 2, cells = 320, dofs = 3200
+  Laplace (double)
+    CG + None                            ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 127.5
+    CG + PointJacobi                     ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 108
+    CG + BlockJacobi                     ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 90
+    CG + Multigrid                       throws (not implemented for simplices)
+    GMRES + None                         ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 112
+    GMRES + PointJacobi                  ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 99.5
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 89
+    GMRES + Multigrid                    throws (not implemented for simplices)
+    Multigrid x 30, coarse Direct        throws (not implemented for simplices)
+    Multigrid x 30, coarse GMRES         throws (not implemented for simplices)
+    Multigrid x 30, coarse CG            throws (not implemented for simplices)
+Vertex patch solver (3200 dofs): 2 applications
+  ConvectionDiffusion (double)
+    GMRES + None                         ok
+Vertex patch solver (3200 dofs): 3 applications, average of max patch iterations 110.333
+    GMRES + PointJacobi                  ok
+Vertex patch solver (3200 dofs): 3 applications, average of max patch iterations 98
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (3200 dofs): 3 applications, average of max patch iterations 85.6667
+    GMRES + Multigrid                    throws (not implemented for simplices)
+    Multigrid x 30, coarse Direct        throws (not implemented for simplices)
+    Multigrid x 30, coarse GMRES         throws (not implemented for simplices)
+Vertex patch solver (3200 dofs): 3 applications
+
+NonStandardOrientation: simplex, dim = 3, components = 1, degree = 2, cells = 320, dofs = 3200
+  Laplace (float)
+    CG + None                            ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 81
+    CG + PointJacobi                     ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 64.5
+    CG + BlockJacobi                     ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 51.5
+    CG + Multigrid                       throws (not implemented for simplices)
+    GMRES + None                         ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 72
+    GMRES + PointJacobi                  ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 60.5
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations 50
+    GMRES + Multigrid                    throws (not implemented for simplices)
+    Multigrid x 12, coarse Direct        throws (not implemented for simplices)
+    Multigrid x 12, coarse GMRES         throws (not implemented for simplices)
+    Multigrid x 12, coarse CG            throws (not implemented for simplices)
+Vertex patch solver (3200 dofs): 2 applications
+  ConvectionDiffusion (float)
+    GMRES + None                         ok
+Vertex patch solver (3200 dofs): 3 applications, average of max patch iterations 70.6667
+    GMRES + PointJacobi                  ok
+Vertex patch solver (3200 dofs): 3 applications, average of max patch iterations 59.3333
+    GMRES + BlockJacobi                  ok
+Vertex patch solver (3200 dofs): 3 applications, average of max patch iterations 48.6667
+    GMRES + Multigrid                    throws (not implemented for simplices)
+    Multigrid x 12, coarse Direct        throws (not implemented for simplices)
+    Multigrid x 12, coarse GMRES         throws (not implemented for simplices)
+Vertex patch solver (3200 dofs): 3 applications
+

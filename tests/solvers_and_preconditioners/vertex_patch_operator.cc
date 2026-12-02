@@ -26,7 +26,8 @@
  * VertexPatch::PatchLayout and from its patch -> cells data. Laplace (1
  * and dim components), convection-diffusion (non-symmetric) and mass
  * operator (no face integrals); Cartesian, deformed and non-standard
- * orientation meshes; active mesh and multigrid level.
+ * orientation meshes of hypercubes (active mesh and multigrid level) and of
+ * simplices (active mesh).
  */
 
 #include "vertex_patch_test_utilities.h"
@@ -97,13 +98,14 @@ void
 test(MeshType const     mesh_type,
      unsigned int const n_refinements,
      unsigned int const degree,
-     unsigned int const level = dealii::numbers::invalid_unsigned_int)
+     unsigned int const level        = dealii::numbers::invalid_unsigned_int,
+     ElementType const  element_type = ElementType::Hypercube)
 {
   dealii::ConditionalOStream pcout(std::cout,
                                    dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
 
   {
-    Setup<dim, double> setup(mesh_type, n_refinements, degree, 1, level);
+    Setup<dim, double> setup(mesh_type, n_refinements, degree, 1, level, false, element_type);
     pcout << to_string(mesh_type) << ": " << setup.describe() << std::endl;
 
     check_operator<dim>(*create_laplace_operator<dim, double, 1>(setup), setup, "Laplace", pcout);
@@ -119,7 +121,7 @@ test(MeshType const     mesh_type,
   }
 
   {
-    Setup<dim, double> setup(mesh_type, n_refinements, degree, dim, level);
+    Setup<dim, double> setup(mesh_type, n_refinements, degree, dim, level, false, element_type);
     pcout << to_string(mesh_type) << ": " << setup.describe() << std::endl;
 
     check_operator<dim>(*create_laplace_operator<dim, double, dim>(setup),
@@ -148,6 +150,15 @@ main(int argc, char * argv[])
     test<3>(MeshType::Deformed, 1, 2);
     test<3>(MeshType::NonStandardOrientation, 1, 2);
     test<3>(MeshType::Cartesian, 2, 1, 1);
+
+    unsigned int const active = dealii::numbers::invalid_unsigned_int;
+    test<2>(MeshType::Cartesian, 1, 2, active, ElementType::Simplex);
+    test<2>(MeshType::Deformed, 1, 3, active, ElementType::Simplex);
+    test<2>(MeshType::NonStandardOrientation, 1, 2, active, ElementType::Simplex);
+
+    test<3>(MeshType::Cartesian, 1, 2, active, ElementType::Simplex);
+    test<3>(MeshType::Deformed, 1, 2, active, ElementType::Simplex);
+    test<3>(MeshType::NonStandardOrientation, 1, 2, active, ElementType::Simplex);
   }
   catch(std::exception & exc)
   {

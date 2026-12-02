@@ -35,6 +35,7 @@
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/fe/fe_dgq.h>
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/matrix_free/matrix_free.h>
 
@@ -220,9 +221,11 @@ struct PatchCell
  * element on the same triangulation, which gives a numbering that is
  * consistent between processes:
  * - PatchType::Cell: constant discontinuous element, one patch per cell,
- * - PatchType::Vertex: linear continuous element, one patch per vertex.
- * A cell belongs to the patches of the degrees of freedom of the patch
- * element on the cell, i.e., n_copies = dofs per cell of the patch element.
+ * - PatchType::Vertex: linear continuous element, one patch per vertex,
+ * of the reference cell of the mesh (hypercubes or simplices, no mixed
+ * meshes). A cell belongs to the patches of the degrees of freedom of the
+ * patch element on the cell, i.e., n_copies = dofs per cell of the patch
+ * element (vertex patches: 2^dim for hypercubes, dim + 1 for simplices).
  *
  * The layout provides
  * - the cells of the locally owned patches, see compute_patch_cells(), for
@@ -250,8 +253,10 @@ public:
     dealii::DoFHandler<dim> const & dof_handler = matrix_free->get_dof_handler(dof_index);
     auto const &                    tria        = dof_handler.get_triangulation();
 
-    AssertThrow(tria.all_reference_cells_are_hyper_cube(),
-                dealii::ExcMessage("Patches are only implemented for hypercube cells."));
+    bool const is_simplex = tria.all_reference_cells_are_simplex();
+    AssertThrow(tria.all_reference_cells_are_hyper_cube() or is_simplex,
+                dealii::ExcMessage("Patches require meshes with a single type of cells, "
+                                   "hypercubes or simplices."));
 
     is_dg =
       dof_handler.get_fe().n_dofs_per_vertex() == 0 and dof_handler.get_fe().n_dofs_per_face() == 0;
@@ -262,9 +267,19 @@ public:
     dofs_per_cell = dof_handler.get_fe().n_dofs_per_cell();
 
     if(type == PatchType::Vertex)
-      fe_patch = std::make_unique<dealii::FE_Q<dim>>(1);
+    {
+      if(is_simplex)
+        fe_patch = std::make_unique<dealii::FE_SimplexP<dim>>(1);
+      else
+        fe_patch = std::make_unique<dealii::FE_Q<dim>>(1);
+    }
     else
-      fe_patch = std::make_unique<dealii::FE_DGQ<dim>>(0);
+    {
+      if(is_simplex)
+        fe_patch = std::make_unique<dealii::FE_SimplexDGP<dim>>(0);
+      else
+        fe_patch = std::make_unique<dealii::FE_DGQ<dim>>(0);
+    }
 
     n_copies = fe_patch->n_dofs_per_cell();
 

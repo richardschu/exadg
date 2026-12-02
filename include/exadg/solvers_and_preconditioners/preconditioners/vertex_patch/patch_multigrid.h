@@ -171,6 +171,15 @@ public:
          VertexPatchMultigridData const &               data_in,
          std::function<void(BlockVectorType &)> const & initialize_dg_vector_in)
   {
+    AssertThrow(layout_in.get_matrix_free()
+                  .get_dof_handler(layout_in.get_dof_index())
+                  .get_triangulation()
+                  .all_reference_cells_are_hyper_cube(),
+                dealii::ExcMessage(
+                  "The patch multigrid method (VertexPatchSolver::Multigrid, "
+                  "VertexPatchSolverPreconditioner::Multigrid) is only implemented for "
+                  "hypercube cells."));
+
     op                   = &op_in;
     layout               = &layout_in;
     data                 = data_in;

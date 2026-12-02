@@ -28,7 +28,15 @@
  * prints the remaining difference to the LU result, i.e., the convergence
  * of the cycles. Double and float. The destructor of each preconditioner
  * prints the patch iterations.
+ *
+ * Simplices: face loops instead of cell based loops, so the patch
+ * preconditioner BlockJacobi (matrix-based block diagonal) runs in serial
+ * only; the patch multigrid method is not implemented for simplices, the
+ * test checks that it throws.
  */
+
+// C/C++
+#include <cctype>
 
 #include "vertex_patch_test_utilities.h"
 
@@ -134,6 +142,7 @@ check_variants(Operator &                          op,
                std::string const &                 name,
                bool const                          symmetric,
                std::function<void(double)> const & change_operator,
+               bool const                          is_simplex,
                dealii::ConditionalOStream const &  pcout)
 {
   typedef typename Operator::value_type                      Number;
@@ -166,8 +175,47 @@ check_variants(Operator &                          op,
     change_operator(1.0);
   }
 
+  bool const is_serial = dealii::Utilities::MPI::n_mpi_processes(MPI_COMM_WORLD) == 1;
+
   for(auto const & variant : create_variants(symmetric, is_double))
   {
+    if(is_simplex and not is_serial and
+       variant.data.preconditioner == VertexPatchSolverPreconditioner::BlockJacobi)
+    {
+      pcout << "    " << std::left << std::setw(36) << variant.name
+            << " skipped (block Jacobi with face loops: serial only)" << std::endl;
+      continue;
+    }
+
+    bool const uses_multigrid =
+      variant.data.solver == VertexPatchSolver::Multigrid or
+      variant.data.preconditioner == VertexPatchSolverPreconditioner::Multigrid;
+    if(is_simplex and uses_multigrid)
+    {
+      std::string result = "does not throw";
+      try
+      {
+        VertexPatchPreconditioner<Operator> preconditioner(op, true, variant.data);
+      }
+      catch(std::exception const & exception)
+      {
+        // deal.II breaks the lines of the message, so compare without spaces
+        auto const remove_spaces = [](std::string text) {
+          text.erase(std::remove_if(text.begin(),
+                                    text.end(),
+                                    [](unsigned char const c) { return std::isspace(c); }),
+                     text.end());
+          return text;
+        };
+        bool const expected =
+          remove_spaces(exception.what())
+            .find(remove_spaces("is only implemented for hypercube cells")) != std::string::npos;
+        result = expected ? "throws (not implemented for simplices)" : "throws another exception";
+      }
+      pcout << "    " << std::left << std::setw(36) << variant.name << " " << result << std::endl;
+      continue;
+    }
+
     VertexPatchPreconditioner<Operator> preconditioner(op, true, variant.data);
 
     preconditioner.vmult(dst, src_1);
@@ -195,22 +243,32 @@ check_variants(Operator &                          op,
 
 template<int dim, typename Number>
 void
-test(MeshType const mesh_type, unsigned int const n_refinements, unsigned int const degree)
+test(MeshType const     mesh_type,
+     unsigned int const n_refinements,
+     unsigned int const degree,
+     ElementType const  element_type = ElementType::Hypercube)
 {
   dealii::ConditionalOStream pcout(std::cout,
                                    dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
 
-  // cell based loops: the matrix-based block Jacobi preconditioner of the
-  // patch problems needs them in parallel
-  Setup<dim, Number> setup(
-    mesh_type, n_refinements, degree, 1, dealii::numbers::invalid_unsigned_int, true);
+  // cell based loops (hypercubes only): the matrix-based block Jacobi
+  // preconditioner of the patch problems needs them in parallel
+  bool const is_simplex = (element_type == ElementType::Simplex);
+
+  Setup<dim, Number> setup(mesh_type,
+                           n_refinements,
+                           degree,
+                           1,
+                           dealii::numbers::invalid_unsigned_int,
+                           not is_simplex,
+                           element_type);
   pcout << to_string(mesh_type) << ": " << setup.describe() << std::endl;
 
   OperatorBaseData data;
-  data.use_cell_based_face_loops = true;
+  data.use_cell_based_face_loops = not is_simplex;
 
   auto laplace = create_laplace_operator<dim, Number, 1>(setup, data);
-  check_variants(*laplace, "Laplace", true, std::function<void(double)>(), pcout);
+  check_variants(*laplace, "Laplace", true, std::function<void(double)>(), is_simplex, pcout);
 
   auto convection_diffusion = create_convection_diffusion_operator<dim, Number>(setup, data);
   check_variants(
@@ -218,6 +276,7 @@ test(MeshType const mesh_type, unsigned int const n_refinements, unsigned int co
     "ConvectionDiffusion",
     false,
     [&](double const factor) { convection_diffusion->set_scaling_factor_mass_operator(factor); },
+    is_simplex,
     pcout);
 
   pcout << std::endl;
@@ -234,6 +293,11 @@ main(int argc, char * argv[])
     test<2, float>(MeshType::Deformed, 1, 3);
     test<3, double>(MeshType::Cartesian, 1, 2);
     test<3, float>(MeshType::Cartesian, 1, 2);
+
+    test<2, double>(MeshType::Deformed, 1, 3, ElementType::Simplex);
+    test<2, float>(MeshType::Deformed, 1, 3, ElementType::Simplex);
+    test<3, double>(MeshType::NonStandardOrientation, 1, 2, ElementType::Simplex);
+    test<3, float>(MeshType::NonStandardOrientation, 1, 2, ElementType::Simplex);
   }
   catch(std::exception & exc)
   {

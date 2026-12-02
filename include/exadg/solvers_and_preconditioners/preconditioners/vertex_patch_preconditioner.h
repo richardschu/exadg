@@ -70,14 +70,17 @@ namespace ExaDG
  *   assembled sparse matrix of the operator, see
  *   Operator::compute_patch_matrices(), and inverted by LU factorization.
  *
- * - The matrix-free solvers (discontinuous elements on conforming hypercube
- *   meshes) solve the problems of all patches at once: each cell holds one
- *   copy of its degrees of freedom per vertex, see VertexPatch::PatchLayout
- *   and Operator::apply_patch_operator(). With W = diag(1/sqrt(2^dim)),
- *   the preconditioner is P^{-1} r = W sum_i x_i, where the copies x_i solve
- *   the patch problems with right-hand side W r. Krylov methods
- *   (VertexPatchSolver::CG, VertexPatchSolver::GMRES) use separate scalars
- *   for each patch, see BatchedKrylov. They make the preconditioner
+ * - The matrix-free solvers (discontinuous elements on conforming meshes of
+ *   hypercubes or simplices; VertexPatchSolver::Multigrid and
+ *   VertexPatchSolverPreconditioner::Multigrid on hypercubes only) solve the
+ *   problems of all patches at once: each cell holds one copy of its degrees
+ *   of freedom per vertex, see VertexPatch::PatchLayout and
+ *   Operator::apply_patch_operator(). With W = diag(1/sqrt(n_v)) and the
+ *   number n_v of vertices of the reference cell, the preconditioner is
+ *   P^{-1} r = W sum_i x_i, where the copies x_i solve the patch problems
+ *   with right-hand side W r. Krylov methods (VertexPatchSolver::CG,
+ *   VertexPatchSolver::GMRES) use separate scalars for each patch, see
+ *   BatchedKrylov. They make the preconditioner
  *   nonlinear unless the patch problems are solved accurately, so the outer
  *   solver should be flexible. VertexPatchSolver::Multigrid applies a fixed
  *   number of cycles of the patch multigrid method, see
