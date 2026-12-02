@@ -34,6 +34,8 @@ public:
   typedef MultigridOperatorBase<dim, Number> Base;
   typedef typename Base::value_type          value_type;
   typedef typename Base::VectorType          VectorType;
+  typedef typename Base::BlockVectorType     BlockVectorType;
+  typedef typename Base::LocalVector         LocalVector;
 
   MultigridOperator(std::shared_ptr<Operator> op) : pde_operator(op)
   {
@@ -168,6 +170,40 @@ public:
     std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const final
   {
     pde_operator->compute_patch_matrices(patch_dof_indices, patch_matrices);
+  }
+
+  void
+  apply_vertex_patch_operator(
+    BlockVectorType &                            dst,
+    BlockVectorType const &                      src,
+    std::vector<VertexPatchFaceCoupling> const & face_couplings) const final
+  {
+    pde_operator->apply_vertex_patch_operator(dst, src, face_couplings);
+  }
+
+  void
+  compute_cell_quadratic_forms(unsigned int const               cell,
+                               std::vector<LocalVector> const & vectors,
+                               LocalVector &                    forms) const final
+  {
+    pde_operator->compute_cell_quadratic_forms(cell, vectors, forms);
+  }
+
+  void
+  compute_inner_face_quadratic_forms(unsigned int const               face,
+                                     std::vector<LocalVector> const & vectors_m,
+                                     std::vector<LocalVector> const & vectors_p,
+                                     LocalVector &                    forms) const final
+  {
+    pde_operator->compute_inner_face_quadratic_forms(face, vectors_m, vectors_p, forms);
+  }
+
+  void
+  compute_boundary_face_quadratic_forms(unsigned int const               face,
+                                        std::vector<LocalVector> const & vectors,
+                                        LocalVector &                    forms) const final
+  {
+    pde_operator->compute_boundary_face_quadratic_forms(face, vectors, forms);
   }
 
 #ifdef DEAL_II_WITH_TRILINOS

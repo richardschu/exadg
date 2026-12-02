@@ -115,6 +115,44 @@ SmootherData::print(dealii::ConditionalOStream const & pcout) const
     print_parameter(pcout, "Smoothing range", smoothing_range);
     print_parameter(pcout, "Iterations eigenvalue estimation", iterations_eigenvalue_estimation);
   }
+
+  if(preconditioner == PreconditionerSmoother::VertexPatch)
+  {
+    vertex_patch.print(pcout);
+  }
+}
+
+void
+VertexPatchMultigridData::print(dealii::ConditionalOStream const & pcout) const
+{
+  print_parameter(pcout, "Patch multigrid p-sequence", p_sequence);
+  print_parameter(pcout, "Patch multigrid smoother iterations", smoother_iterations);
+  print_parameter(pcout, "Patch multigrid smoothing range", smoothing_range);
+  print_parameter(pcout,
+                  "Patch multigrid iterations eigenvalue estimation",
+                  iterations_eigenvalue_estimation);
+  print_parameter(pcout, "Patch multigrid coarse solver", coarse_solver);
+  if(coarse_solver != VertexPatchCoarseSolver::Direct)
+    coarse_solver_data.print(pcout);
+}
+
+void
+VertexPatchData::print(dealii::ConditionalOStream const & pcout) const
+{
+  print_parameter(pcout, "Vertex patch solver", solver);
+
+  if(solver == VertexPatchSolver::CG or solver == VertexPatchSolver::GMRES)
+  {
+    print_parameter(pcout, "Vertex patch preconditioner", preconditioner);
+    solver_data.print(pcout);
+  }
+
+  if(solver == VertexPatchSolver::Multigrid)
+    print_parameter(pcout, "Patch multigrid cycles", multigrid.n_cycles);
+
+  if(solver == VertexPatchSolver::Multigrid or
+     preconditioner == VertexPatchSolverPreconditioner::Multigrid)
+    multigrid.print(pcout);
 }
 
 void

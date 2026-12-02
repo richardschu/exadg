@@ -24,7 +24,9 @@
 
 // C/C++
 #include <algorithm>
+#include <cmath>
 #include <map>
+#include <memory>
 
 // deal.II
 #include <deal.II/base/partitioner.h>
@@ -35,7 +37,10 @@
 #include <deal.II/lac/vector.h>
 
 // ExaDG
+#include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_krylov.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_multigrid.h>
 
 namespace ExaDG
 {
@@ -57,12 +62,27 @@ namespace ExaDG
  * Lagrangian) terms, see Schöberl (1999) and Arnold, Falk, and Winther (2000),
  * and for high polynomial degrees, see Pavarino (1993).
  *
- * The implementation only uses the generic interface of the operator and its
- * DoFHandler, i.e., it works for any dimension, number of components, and
- * finite element (discontinuous or continuous), on active meshes and on
- * multigrid levels. The patch matrices are cut out of the assembled sparse
- * matrix of the operator, see Operator::compute_patch_matrices(), and
- * inverted by LU factorization.
+ * The patch problems are solved by one of the solvers of VertexPatchSolver:
+ *
+ * - VertexPatchSolver::Direct uses only the generic interface of the operator
+ *   and its DoFHandler, i.e., it works for any dimension, number of
+ *   components, and finite element (discontinuous or continuous), on active
+ *   meshes and on multigrid levels. The patch matrices are cut out of the
+ *   assembled sparse matrix of the operator, see
+ *   Operator::compute_patch_matrices(), and inverted by LU factorization.
+ *
+ * - The matrix-free solvers (discontinuous elements on conforming hypercube
+ *   meshes) solve the problems of all patches at once: each cell holds one
+ *   copy of its degrees of freedom per vertex, see VertexPatch::Topology and
+ *   Operator::apply_vertex_patch_operator(). With W = diag(1/sqrt(2^dim)),
+ *   the preconditioner is P^{-1} r = W sum_i x_i, where the copies x_i solve
+ *   the patch problems with right-hand side W r. Krylov methods
+ *   (VertexPatchSolver::CG, VertexPatchSolver::GMRES) use separate scalars
+ *   for each patch, see VertexPatch::PatchCG. They make the preconditioner
+ *   nonlinear unless the patch problems are solved accurately, so the outer
+ *   solver should be flexible. VertexPatchSolver::Multigrid applies a fixed
+ *   number of cycles of the patch multigrid method, see
+ *   VertexPatch::PatchMultigrid, which is a linear operation.
  *
  * In parallel, the patch of a vertex is treated by the process that owns the
  * cell with the smallest CellId among the cells of the patch. The values of
@@ -80,13 +100,35 @@ public:
 
   static unsigned int const dim = Operator::dimension;
 
-  VertexPatchPreconditioner(Operator const & underlying_operator_in, bool const initialize)
-    : underlying_operator(underlying_operator_in)
+  typedef dealii::LinearAlgebra::distributed::BlockVector<Number> BlockVectorType;
+
+  VertexPatchPreconditioner(Operator const &        underlying_operator_in,
+                            bool const              initialize,
+                            VertexPatchData const & data_in = VertexPatchData())
+    : underlying_operator(underlying_operator_in), data(data_in)
   {
-    setup_patches();
+    if(data.solver == VertexPatchSolver::Direct)
+      setup_patches();
+    else
+      setup_matrix_free();
 
     if(initialize)
       this->update();
+  }
+
+  ~VertexPatchPreconditioner()
+  {
+    if(data.solver != VertexPatchSolver::Direct and n_applications > 0)
+    {
+      dealii::ConditionalOStream pcout(std::cout,
+                                       dealii::Utilities::MPI::this_mpi_process(
+                                         underlying_operator.get_matrix_free()
+                                           .get_dof_handler(underlying_operator.get_dof_index())
+                                           .get_mpi_communicator()) == 0);
+      pcout << "Vertex patch solver (" << underlying_operator.m() << " dofs): " << n_applications
+            << " applications, average of max patch iterations "
+            << double(n_inner_iterations) / double(n_applications) << std::endl;
+    }
   }
 
   void
@@ -95,6 +137,12 @@ public:
     AssertThrow(not this->update_needed,
                 dealii::ExcMessage("Vertex patch preconditioner can not be applied because it "
                                    "needs to be updated."));
+
+    if(data.solver != VertexPatchSolver::Direct)
+    {
+      vmult_matrix_free(dst, src);
+      return;
+    }
 
     src_extended.copy_locally_owned_data_from(src);
     src_extended.update_ghost_values();
@@ -130,6 +178,13 @@ public:
   void
   update() final
   {
+    if(data.solver != VertexPatchSolver::Direct)
+    {
+      update_matrix_free();
+      this->update_needed = false;
+      return;
+    }
+
     std::vector<dealii::FullMatrix<Number>> full_matrices;
     underlying_operator.compute_patch_matrices(patch_dof_indices, full_matrices);
 
@@ -145,6 +200,162 @@ public:
   }
 
 private:
+  static unsigned int const n_vertices = VertexPatch::Topology<dim, Number>::n_vertices;
+
+  typedef VertexPatch::PatchSpace<BlockVectorType> Space;
+
+  void
+  initialize_dg_vector(BlockVectorType & vector) const
+  {
+    vector.reinit(n_vertices);
+    for(unsigned int i = 0; i < n_vertices; ++i)
+      underlying_operator.initialize_dof_vector(vector.block(i));
+    vector.collect_sizes();
+  }
+
+  void
+  setup_matrix_free()
+  {
+    topology = std::make_unique<VertexPatch::Topology<dim, Number>>();
+    topology->reinit(underlying_operator.get_matrix_free(), underlying_operator.get_dof_index());
+
+    std::vector<typename Space::Segment> segments;
+    for(unsigned int cell = 0; cell < topology->n_cells; ++cell)
+      if(topology->is_cell_valid(cell))
+        for(unsigned int i = 0; i < n_vertices; ++i)
+          segments.push_back({i,
+                              topology->cell_dof_start[cell],
+                              topology->dofs_per_cell,
+                              topology->cell_patch[cell * n_vertices + i]});
+
+    auto const initialize_vector = [&](BlockVectorType & vector) { initialize_dg_vector(vector); };
+
+    space.reinit(topology->reduction, segments, initialize_vector);
+
+    initialize_dg_vector(rhs);
+    initialize_dg_vector(solution);
+    initialize_dg_vector(temp);
+
+    if(data.solver == VertexPatchSolver::CG)
+      krylov_solver = std::make_unique<VertexPatch::PatchCG<Space>>();
+    else if(data.solver == VertexPatchSolver::GMRES)
+      krylov_solver = std::make_unique<VertexPatch::PatchGMRES<Space>>();
+
+    if(krylov_solver)
+    {
+      krylov_solver->reinit(space, data.solver_data);
+
+      if(data.preconditioner == VertexPatchSolverPreconditioner::BlockJacobi)
+        underlying_operator.initialize_block_diagonal_preconditioner(false);
+    }
+
+    if(data.solver == VertexPatchSolver::Multigrid or
+       (krylov_solver and data.preconditioner == VertexPatchSolverPreconditioner::Multigrid))
+    {
+      multigrid = std::make_unique<VertexPatch::PatchMultigrid<Operator>>();
+      multigrid->reinit(underlying_operator, *topology, data.multigrid, initialize_vector);
+    }
+  }
+
+  void
+  update_matrix_free()
+  {
+    if(krylov_solver and data.preconditioner == VertexPatchSolverPreconditioner::PointJacobi)
+    {
+      underlying_operator.initialize_dof_vector(inverse_diagonal);
+      underlying_operator.calculate_inverse_diagonal(inverse_diagonal);
+    }
+
+    if(krylov_solver and data.preconditioner == VertexPatchSolverPreconditioner::BlockJacobi)
+      underlying_operator.update_block_diagonal_preconditioner();
+
+    if(multigrid)
+      multigrid->update();
+  }
+
+  void
+  apply_patch_operator(BlockVectorType & dst, BlockVectorType const & src) const
+  {
+    underlying_operator.apply_vertex_patch_operator(dst, src, topology->face_couplings);
+  }
+
+  void
+  apply_patch_preconditioner(BlockVectorType & dst, BlockVectorType const & src) const
+  {
+    switch(data.preconditioner)
+    {
+      case VertexPatchSolverPreconditioner::None:
+        dst = src;
+        break;
+      case VertexPatchSolverPreconditioner::PointJacobi:
+        for(unsigned int i = 0; i < n_vertices; ++i)
+        {
+          dst.block(i) = src.block(i);
+          dst.block(i).scale(inverse_diagonal);
+        }
+        break;
+      case VertexPatchSolverPreconditioner::BlockJacobi:
+        for(unsigned int i = 0; i < n_vertices; ++i)
+          underlying_operator.apply_inverse_block_diagonal(dst.block(i), src.block(i));
+        break;
+      case VertexPatchSolverPreconditioner::Multigrid:
+        multigrid->vmult(dst, src);
+        break;
+      default:
+        AssertThrow(false, dealii::ExcNotImplemented());
+    }
+  }
+
+  void
+  vmult_matrix_free(VectorType & dst, VectorType const & src) const
+  {
+    Number const weight = 1.0 / std::sqrt(double(n_vertices));
+
+    for(unsigned int i = 0; i < n_vertices; ++i)
+    {
+      rhs.block(i).copy_locally_owned_data_from(src);
+      rhs.block(i) *= weight;
+    }
+
+    unsigned int iterations = 0;
+    if(krylov_solver)
+    {
+      iterations = krylov_solver->solve(
+        solution,
+        rhs,
+        [&](BlockVectorType & d, BlockVectorType const & s) { apply_patch_operator(d, s); },
+        [&](BlockVectorType & d, BlockVectorType const & s) { apply_patch_preconditioner(d, s); });
+    }
+    else
+    {
+      // fixed number of multigrid cycles
+      multigrid->vmult(solution, rhs);
+      for(unsigned int cycle = 1; cycle < data.multigrid.n_cycles; ++cycle)
+      {
+        apply_patch_operator(temp, solution);
+        temp.sadd(-1.0, 1.0, rhs);
+        multigrid->vmult(temp_correction(), temp);
+        solution += temp_correction();
+      }
+      iterations = data.multigrid.n_cycles;
+    }
+
+    ++n_applications;
+    n_inner_iterations += iterations;
+
+    dst = 0.0;
+    for(unsigned int i = 0; i < n_vertices; ++i)
+      dst.add(weight, solution.block(i));
+  }
+
+  BlockVectorType &
+  temp_correction() const
+  {
+    if(correction.n_blocks() == 0)
+      initialize_dg_vector(correction);
+    return correction;
+  }
+
   /*
    * Collects the cells around each vertex, the patches owned by this process,
    * their degrees of freedom, the extended partitioner and the weights.
@@ -280,6 +491,18 @@ private:
   }
 
   Operator const & underlying_operator;
+
+  VertexPatchData const data;
+
+  // matrix-free solvers
+  std::unique_ptr<VertexPatch::Topology<dim, Number>>    topology;
+  Space                                                  space;
+  std::unique_ptr<VertexPatch::PatchKrylovBase<Space>>   krylov_solver;
+  std::unique_ptr<VertexPatch::PatchMultigrid<Operator>> multigrid;
+  VectorType                                             inverse_diagonal;
+  mutable BlockVectorType                                rhs, solution, temp, correction;
+  mutable unsigned int                                   n_applications     = 0;
+  mutable unsigned long long                             n_inner_iterations = 0;
 
   // global indices of the degrees of freedom of the patches of this process
   std::vector<std::vector<dealii::types::global_dof_index>> patch_dof_indices;

@@ -25,10 +25,14 @@
 // deal.II
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/full_matrix.h>
+#include <deal.II/lac/la_parallel_block_vector.h>
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/lac/petsc_sparse_matrix.h>
 #include <deal.II/lac/trilinos_sparse_matrix.h>
 #include <deal.II/matrix_free/matrix_free.h>
+
+// ExaDG
+#include <exadg/operators/vertex_patch_face_coupling.h>
 
 namespace ExaDG
 {
@@ -36,8 +40,10 @@ template<int dim, typename Number>
 class MultigridOperatorBase : public dealii::EnableObserverPointer
 {
 public:
-  typedef Number                                             value_type;
-  typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
+  typedef Number                                                  value_type;
+  typedef dealii::LinearAlgebra::distributed::Vector<Number>      VectorType;
+  typedef dealii::LinearAlgebra::distributed::BlockVector<Number> BlockVectorType;
+  typedef dealii::AlignedVector<dealii::VectorizedArray<Number>>  LocalVector;
 
   static unsigned int const dimension = dim;
 
@@ -110,6 +116,28 @@ public:
   compute_patch_matrices(
     std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
     std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const = 0;
+
+  virtual void
+  apply_vertex_patch_operator(
+    BlockVectorType &                            dst,
+    BlockVectorType const &                      src,
+    std::vector<VertexPatchFaceCoupling> const & face_couplings) const = 0;
+
+  virtual void
+  compute_cell_quadratic_forms(unsigned int const               cell,
+                               std::vector<LocalVector> const & vectors,
+                               LocalVector &                    forms) const = 0;
+
+  virtual void
+  compute_inner_face_quadratic_forms(unsigned int const               face,
+                                     std::vector<LocalVector> const & vectors_m,
+                                     std::vector<LocalVector> const & vectors_p,
+                                     LocalVector &                    forms) const = 0;
+
+  virtual void
+  compute_boundary_face_quadratic_forms(unsigned int const               face,
+                                        std::vector<LocalVector> const & vectors,
+                                        LocalVector &                    forms) const = 0;
 
 #ifdef DEAL_II_WITH_TRILINOS
   virtual void

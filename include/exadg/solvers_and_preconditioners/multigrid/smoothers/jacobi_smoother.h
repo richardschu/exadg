@@ -66,6 +66,9 @@ public:
     // preconditioner
     PreconditionerSmoother preconditioner;
 
+    // only for PreconditionerSmoother::VertexPatch
+    VertexPatchData vertex_patch;
+
     // number of iterations per smoothing step
     unsigned int number_of_smoothing_steps;
 
@@ -99,8 +102,9 @@ public:
     }
     else if(data.preconditioner == PreconditionerSmoother::VertexPatch)
     {
-      preconditioner =
-        new VertexPatchPreconditioner<Operator>(*underlying_operator, initialize_preconditioner);
+      preconditioner = new VertexPatchPreconditioner<Operator>(*underlying_operator,
+                                                               initialize_preconditioner,
+                                                               data.vertex_patch);
     }
     else
     {

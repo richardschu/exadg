@@ -126,6 +126,41 @@ public:
       prm.add_parameter("MultigridCoarseGridPreconditioner",
                         multigrid_coarse_grid_preconditioner,
                         "Preconditioner for the linear system on the coarse grid.");
+      prm.add_parameter("LinearSolver", linear_solver, "Linear solver (CG or FGMRES).");
+      prm.add_parameter("RelativeTolerance", relative_tolerance, "Relative solver tolerance.");
+      prm.add_parameter("MultigridType", multigrid_type, "Multigrid type.");
+      prm.add_parameter("Smoother", smoother, "Multigrid smoother.");
+      prm.add_parameter("SmootherPreconditioner",
+                        smoother_preconditioner,
+                        "Preconditioner of the multigrid smoother.");
+      prm.add_parameter("SmootherIterations",
+                        smoother_iterations,
+                        "Multigrid smoother iterations.");
+      prm.add_parameter("SmootherRelaxationFactor",
+                        smoother_relaxation_factor,
+                        "Relaxation factor of the Jacobi smoother.");
+      prm.add_parameter("UseCellBasedFaceLoops",
+                        use_cell_based_face_loops,
+                        "Cell-based face loops (block Jacobi in parallel).");
+      prm.add_parameter("PatchSolver", patch_data.solver, "Solver of the vertex patch problems.");
+      prm.add_parameter("PatchPreconditioner",
+                        patch_data.preconditioner,
+                        "Preconditioner of the iterative vertex patch solver.");
+      prm.add_parameter("PatchMaxIterations",
+                        patch_data.solver_data.max_iter,
+                        "Maximum iterations of the iterative vertex patch solver.");
+      prm.add_parameter("PatchRelativeTolerance",
+                        patch_data.solver_data.rel_tol,
+                        "Relative tolerance of the iterative vertex patch solver.");
+      prm.add_parameter("PatchMultigridSmootherIterations",
+                        patch_data.multigrid.smoother_iterations,
+                        "Chebyshev degree of the patch multigrid smoother.");
+      prm.add_parameter("PatchMultigridCoarseSolver",
+                        patch_data.multigrid.coarse_solver,
+                        "Coarse solver of the patch multigrid method.");
+      prm.add_parameter("PatchMultigridCycles",
+                        patch_data.multigrid.n_cycles,
+                        "Number of patch multigrid cycles (PatchSolver = Multigrid).");
     }
     prm.leave_subsection();
   }
@@ -161,16 +196,20 @@ private:
     this->param.IP_factor              = 1.0e0;
 
     // SOLVER
-    this->param.solver_data                 = SolverData(1e4, 1e-20, 1e-10, LinearSolver::CG);
+    this->param.solver_data = SolverData(1e4, 1e-20, relative_tolerance, linear_solver);
     this->param.compute_performance_metrics = true;
     this->param.preconditioner              = Preconditioner::Multigrid;
-    this->param.multigrid_data.type         = MultigridType::cphMG;
+    this->param.multigrid_data.type         = multigrid_type;
     this->param.multigrid_data.p_sequence   = PSequenceType::Bisect;
+    this->param.use_cell_based_face_loops   = use_cell_based_face_loops;
 
     // MG smoother
-    this->param.multigrid_data.smoother_data.smoother        = MultigridSmoother::Chebyshev;
-    this->param.multigrid_data.smoother_data.iterations      = 5;
-    this->param.multigrid_data.smoother_data.smoothing_range = 20;
+    this->param.multigrid_data.smoother_data.smoother          = smoother;
+    this->param.multigrid_data.smoother_data.preconditioner    = smoother_preconditioner;
+    this->param.multigrid_data.smoother_data.iterations        = smoother_iterations;
+    this->param.multigrid_data.smoother_data.relaxation_factor = smoother_relaxation_factor;
+    this->param.multigrid_data.smoother_data.smoothing_range   = 20;
+    this->param.multigrid_data.smoother_data.vertex_patch      = patch_data;
 
     // MG coarse grid solver
     this->param.multigrid_data.coarse_problem.solver         = MultigridCoarseGridSolver::CG;
@@ -386,6 +425,16 @@ private:
   MeshType                          mesh_type = MeshType::Cartesian;
   MultigridCoarseGridPreconditioner multigrid_coarse_grid_preconditioner =
     MultigridCoarseGridPreconditioner::PointJacobi;
+
+  LinearSolver           linear_solver              = LinearSolver::CG;
+  double                 relative_tolerance         = 1.e-10;
+  MultigridType          multigrid_type             = MultigridType::cphMG;
+  MultigridSmoother      smoother                   = MultigridSmoother::Chebyshev;
+  PreconditionerSmoother smoother_preconditioner    = PreconditionerSmoother::PointJacobi;
+  unsigned int           smoother_iterations        = 5;
+  double                 smoother_relaxation_factor = 0.8;
+  bool                   use_cell_based_face_loops  = false;
+  VertexPatchData        patch_data;
 };
 
 } // namespace Poisson

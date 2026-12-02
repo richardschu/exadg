@@ -116,6 +116,9 @@ public:
     // preconditioner
     PreconditionerSmoother preconditioner;
 
+    // only for PreconditionerSmoother::VertexPatch
+    VertexPatchData vertex_patch;
+
     // sets the smoothing range (range of eigenvalues to be smoothed)
     double smoothing_range;
 
@@ -309,7 +312,8 @@ public:
     {
       preconditioner_vertex_patch =
         std::make_shared<VertexPatchPreconditioner<Operator>>(*underlying_operator,
-                                                              initialize_preconditioner);
+                                                              initialize_preconditioner,
+                                                              data.vertex_patch);
 
       additional_data_vertex_patch.preconditioner      = preconditioner_vertex_patch;
       additional_data_vertex_patch.smoothing_range     = data.smoothing_range;

@@ -872,6 +872,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_smoother(
         data.smoother_data.iterations_eigenvalue_estimation;
       // fused vector operations only for DG, see ChebyshevSmoother
       smoother_data.use_fused_operations = level_info[level].is_dg();
+      smoother_data.vertex_patch         = data.smoother_data.vertex_patch;
 
       std::shared_ptr<Chebyshev> smoother = std::dynamic_pointer_cast<Chebyshev>(smoothers[level]);
       smoother->setup(mg_operator, initialize_preconditioner, smoother_data);
@@ -885,6 +886,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_smoother(
       typename GMRES::AdditionalData smoother_data;
       smoother_data.preconditioner       = data.smoother_data.preconditioner;
       smoother_data.number_of_iterations = data.smoother_data.iterations;
+      smoother_data.vertex_patch         = data.smoother_data.vertex_patch;
 
       std::shared_ptr<GMRES> smoother = std::dynamic_pointer_cast<GMRES>(smoothers[level]);
       smoother->setup(mg_operator, initialize_preconditioner, smoother_data);
@@ -898,6 +900,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_smoother(
       typename CG::AdditionalData smoother_data;
       smoother_data.preconditioner       = data.smoother_data.preconditioner;
       smoother_data.number_of_iterations = data.smoother_data.iterations;
+      smoother_data.vertex_patch         = data.smoother_data.vertex_patch;
 
       std::shared_ptr<CG> smoother = std::dynamic_pointer_cast<CG>(smoothers[level]);
       smoother->setup(mg_operator, initialize_preconditioner, smoother_data);
@@ -912,6 +915,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_smoother(
       smoother_data.preconditioner            = data.smoother_data.preconditioner;
       smoother_data.number_of_smoothing_steps = data.smoother_data.iterations;
       smoother_data.damping_factor            = data.smoother_data.relaxation_factor;
+      smoother_data.vertex_patch              = data.smoother_data.vertex_patch;
 
       std::shared_ptr<Jacobi> smoother = std::dynamic_pointer_cast<Jacobi>(smoothers[level]);
       smoother->setup(mg_operator, initialize_preconditioner, smoother_data);

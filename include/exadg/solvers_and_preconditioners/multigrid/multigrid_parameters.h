@@ -150,6 +150,115 @@ enum class PreconditionerSmoother
   VertexPatch
 };
 
+/*
+ * Solver for the local problems of PreconditionerSmoother::VertexPatch, see
+ * VertexPatchPreconditioner. Direct factorizes the patch matrices cut out of
+ * the assembled sparse matrix. The other solvers are matrix-free and solve
+ * the problems of all patches simultaneously, with separate scalars (step
+ * lengths, convergence checks) for each patch.
+ */
+enum class VertexPatchSolver
+{
+  Direct,
+  CG,
+  GMRES,
+  Multigrid
+};
+
+/*
+ * Preconditioner of the iterative patch solvers VertexPatchSolver::CG and
+ * VertexPatchSolver::GMRES. Multigrid applies one cycle of the patch
+ * multigrid method, see VertexPatchMultigridData.
+ */
+enum class VertexPatchSolverPreconditioner
+{
+  None,
+  PointJacobi,
+  BlockJacobi,
+  Multigrid
+};
+
+/*
+ * Coarse-level solver of the patch multigrid method. The coarse level holds
+ * one continuous linear degree of freedom per patch and vector component,
+ * i.e., the coarse problems are block diagonal with one block of size
+ * n_components per patch. Direct inverts these blocks, CG and GMRES are
+ * preconditioned by point Jacobi.
+ */
+enum class VertexPatchCoarseSolver
+{
+  Direct,
+  CG,
+  GMRES
+};
+
+/*
+ * Patch multigrid method (cp-multigrid on each patch): the discontinuous
+ * patch space of degree k, the continuous patch spaces of degrees
+ * k, k_1, ..., 1 (p-sequence) with zero values on the patch boundary, and a
+ * coarse solver on degree 1. The operators on the continuous levels are the
+ * Galerkin operators of the discontinuous patch operator.
+ */
+struct VertexPatchMultigridData
+{
+  VertexPatchMultigridData()
+    : p_sequence(PSequenceType::Bisect),
+      smoother_iterations(2),
+      smoothing_range(20),
+      iterations_eigenvalue_estimation(20),
+      coarse_solver(VertexPatchCoarseSolver::Direct),
+      coarse_solver_data(SolverData(100, 1.e-12, 1.e-6)),
+      n_cycles(1)
+  {
+  }
+
+  void
+  print(dealii::ConditionalOStream const & pcout) const;
+
+  PSequenceType p_sequence;
+
+  // degree of the Chebyshev smoother (point Jacobi) on all smoothing levels
+  unsigned int smoother_iterations;
+
+  double smoothing_range;
+
+  unsigned int iterations_eigenvalue_estimation;
+
+  VertexPatchCoarseSolver coarse_solver;
+
+  // only for VertexPatchCoarseSolver::CG and VertexPatchCoarseSolver::GMRES
+  SolverData coarse_solver_data;
+
+  // number of cycles for VertexPatchSolver::Multigrid
+  unsigned int n_cycles;
+};
+
+struct VertexPatchData
+{
+  VertexPatchData()
+    : solver(VertexPatchSolver::Direct),
+      preconditioner(VertexPatchSolverPreconditioner::PointJacobi),
+      solver_data(SolverData(100, 1.e-12, 1.e-2))
+  {
+  }
+
+  void
+  print(dealii::ConditionalOStream const & pcout) const;
+
+  VertexPatchSolver solver;
+
+  // only for VertexPatchSolver::CG and VertexPatchSolver::GMRES
+  VertexPatchSolverPreconditioner preconditioner;
+
+  // maximum number of iterations and tolerances of each patch, only for
+  // VertexPatchSolver::CG and VertexPatchSolver::GMRES
+  SolverData solver_data;
+
+  // for VertexPatchSolver::Multigrid and
+  // VertexPatchSolverPreconditioner::Multigrid
+  VertexPatchMultigridData multigrid;
+};
+
 struct SmootherData
 {
   SmootherData()
@@ -182,6 +291,9 @@ struct SmootherData
 
   // Chebyshev smoother: number of CG iterations for estimation of eigenvalues
   unsigned int iterations_eigenvalue_estimation;
+
+  // only for PreconditionerSmoother::VertexPatch
+  VertexPatchData vertex_patch;
 };
 
 struct CoarseGridData

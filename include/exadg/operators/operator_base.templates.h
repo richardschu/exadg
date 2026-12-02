@@ -2236,6 +2236,216 @@ OperatorBase<dim, Number, n_components>::internal_compute_patch_matrices(
 
 template<int dim, typename Number, int n_components>
 void
+OperatorBase<dim, Number, n_components>::apply_vertex_patch_operator(
+  BlockVectorType &                            dst,
+  BlockVectorType const &                      src,
+  std::vector<VertexPatchFaceCoupling> const & face_couplings) const
+{
+  AssertThrow(is_dg, dealii::ExcMessage("Vertex patch operators are only implemented for DG."));
+
+  unsigned int const n_copies = src.n_blocks();
+
+  auto const cell_operation = [&](dealii::MatrixFree<dim, Number> const & matrix_free,
+                                  BlockVectorType &                       dst,
+                                  BlockVectorType const &                 src,
+                                  Range const &                           range) {
+    IntegratorCell integrator(matrix_free, this->data.dof_index, this->data.quad_index);
+
+    for(unsigned int cell = range.first; cell < range.second; ++cell)
+    {
+      this->reinit_cell(integrator, cell);
+
+      for(unsigned int i = 0; i < n_copies; ++i)
+      {
+        integrator.gather_evaluate(src.block(i), integrator_flags.cell_evaluate);
+        this->do_cell_integral(integrator);
+        integrator.integrate_scatter(integrator_flags.cell_integrate, dst.block(i));
+      }
+    }
+  };
+
+  auto const face_operation = [&](dealii::MatrixFree<dim, Number> const & matrix_free,
+                                  BlockVectorType &                       dst,
+                                  BlockVectorType const &                 src,
+                                  Range const &                           range) {
+    IntegratorFace integrator_m(matrix_free, true, this->data.dof_index, this->data.quad_index);
+    IntegratorFace integrator_p(matrix_free, false, this->data.dof_index, this->data.quad_index);
+
+    for(unsigned int face = range.first; face < range.second; ++face)
+    {
+      this->reinit_face(integrator_m, integrator_p, face);
+
+      VertexPatchFaceCoupling const & coupling = face_couplings[face];
+
+      // copies of the same patch on both sides of the face
+      for(auto const & [i, j] : coupling.coupled)
+      {
+        integrator_m.gather_evaluate(src.block(i), integrator_flags.face_evaluate);
+        integrator_p.gather_evaluate(src.block(j), integrator_flags.face_evaluate);
+
+        this->do_face_integral(integrator_m, integrator_p);
+
+        integrator_m.integrate_scatter(integrator_flags.face_integrate, dst.block(i));
+        integrator_p.integrate_scatter(integrator_flags.face_integrate, dst.block(j));
+      }
+
+      // copies whose patch ends at the face: zero values on the other side
+      for(unsigned int const i : coupling.uncoupled_interior)
+      {
+        integrator_m.gather_evaluate(src.block(i), integrator_flags.face_evaluate);
+        this->do_face_int_integral(integrator_m, integrator_p);
+        integrator_m.integrate_scatter(integrator_flags.face_integrate, dst.block(i));
+      }
+
+      for(unsigned int const j : coupling.uncoupled_exterior)
+      {
+        integrator_p.gather_evaluate(src.block(j), integrator_flags.face_evaluate);
+        this->do_face_ext_integral(integrator_m, integrator_p);
+        integrator_p.integrate_scatter(integrator_flags.face_integrate, dst.block(j));
+      }
+    }
+  };
+
+  auto const boundary_operation = [&](dealii::MatrixFree<dim, Number> const & matrix_free,
+                                      BlockVectorType &                       dst,
+                                      BlockVectorType const &                 src,
+                                      Range const &                           range) {
+    IntegratorFace integrator_m(matrix_free, true, this->data.dof_index, this->data.quad_index);
+
+    for(unsigned int face = range.first; face < range.second; ++face)
+    {
+      this->reinit_boundary_face(integrator_m, face);
+
+      for(unsigned int i = 0; i < n_copies; ++i)
+      {
+        integrator_m.gather_evaluate(src.block(i), integrator_flags.face_evaluate);
+        do_boundary_integral(integrator_m,
+                             OperatorType::homogeneous,
+                             matrix_free.get_boundary_id(face));
+        integrator_m.integrate_scatter(integrator_flags.face_integrate, dst.block(i));
+      }
+    }
+  };
+
+  if(evaluate_face_integrals())
+  {
+    AssertThrow(face_couplings.size() == matrix_free->n_inner_face_batches(),
+                dealii::ExcMessage("Face couplings do not match the interior faces."));
+
+    matrix_free->template loop<BlockVectorType, BlockVectorType>(
+      cell_operation, face_operation, boundary_operation, dst, src, true /* zero_dst_vector */);
+  }
+  else
+  {
+    matrix_free->template cell_loop<BlockVectorType, BlockVectorType>(cell_operation,
+                                                                      dst,
+                                                                      src,
+                                                                      true /* zero_dst_vector */);
+  }
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::compute_cell_quadratic_forms(
+  unsigned int const               cell,
+  std::vector<LocalVector> const & vectors,
+  LocalVector &                    forms) const
+{
+  IntegratorCell integrator(*matrix_free, this->data.dof_index, this->data.quad_index);
+
+  this->reinit_cell(integrator, cell);
+
+  forms.resize_fast(vectors.size());
+  for(unsigned int b = 0; b < vectors.size(); ++b)
+  {
+    AssertDimension(vectors[b].size(), integrator.dofs_per_cell);
+
+    for(unsigned int i = 0; i < integrator.dofs_per_cell; ++i)
+      integrator.begin_dof_values()[i] = vectors[b][i];
+
+    integrator.evaluate(integrator_flags.cell_evaluate);
+    this->do_cell_integral(integrator);
+    integrator.integrate(integrator_flags.cell_integrate);
+
+    dealii::VectorizedArray<Number> form = 0.0;
+    for(unsigned int i = 0; i < integrator.dofs_per_cell; ++i)
+      form += vectors[b][i] * integrator.begin_dof_values()[i];
+    forms[b] = form;
+  }
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::compute_inner_face_quadratic_forms(
+  unsigned int const               face,
+  std::vector<LocalVector> const & vectors_m,
+  std::vector<LocalVector> const & vectors_p,
+  LocalVector &                    forms) const
+{
+  AssertDimension(vectors_m.size(), vectors_p.size());
+
+  IntegratorFace integrator_m(*matrix_free, true, this->data.dof_index, this->data.quad_index);
+  IntegratorFace integrator_p(*matrix_free, false, this->data.dof_index, this->data.quad_index);
+
+  this->reinit_face(integrator_m, integrator_p, face);
+
+  forms.resize_fast(vectors_m.size());
+  for(unsigned int b = 0; b < vectors_m.size(); ++b)
+  {
+    for(unsigned int i = 0; i < integrator_m.dofs_per_cell; ++i)
+      integrator_m.begin_dof_values()[i] = vectors_m[b][i];
+    for(unsigned int i = 0; i < integrator_p.dofs_per_cell; ++i)
+      integrator_p.begin_dof_values()[i] = vectors_p[b][i];
+
+    integrator_m.evaluate(integrator_flags.face_evaluate);
+    integrator_p.evaluate(integrator_flags.face_evaluate);
+
+    this->do_face_integral(integrator_m, integrator_p);
+
+    integrator_m.integrate(integrator_flags.face_integrate);
+    integrator_p.integrate(integrator_flags.face_integrate);
+
+    dealii::VectorizedArray<Number> form = 0.0;
+    for(unsigned int i = 0; i < integrator_m.dofs_per_cell; ++i)
+      form += vectors_m[b][i] * integrator_m.begin_dof_values()[i];
+    for(unsigned int i = 0; i < integrator_p.dofs_per_cell; ++i)
+      form += vectors_p[b][i] * integrator_p.begin_dof_values()[i];
+    forms[b] = form;
+  }
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::compute_boundary_face_quadratic_forms(
+  unsigned int const               face,
+  std::vector<LocalVector> const & vectors,
+  LocalVector &                    forms) const
+{
+  IntegratorFace integrator_m(*matrix_free, true, this->data.dof_index, this->data.quad_index);
+
+  this->reinit_boundary_face(integrator_m, face);
+
+  forms.resize_fast(vectors.size());
+  for(unsigned int b = 0; b < vectors.size(); ++b)
+  {
+    for(unsigned int i = 0; i < integrator_m.dofs_per_cell; ++i)
+      integrator_m.begin_dof_values()[i] = vectors[b][i];
+
+    integrator_m.evaluate(integrator_flags.face_evaluate);
+    do_boundary_integral(integrator_m,
+                         OperatorType::homogeneous,
+                         matrix_free->get_boundary_id(face));
+    integrator_m.integrate(integrator_flags.face_integrate);
+
+    dealii::VectorizedArray<Number> form = 0.0;
+    for(unsigned int i = 0; i < integrator_m.dofs_per_cell; ++i)
+      form += vectors[b][i] * integrator_m.begin_dof_values()[i];
+    forms[b] = form;
+  }
+}
+
+template<int dim, typename Number, int n_components>
+void
 OperatorBase<dim, Number, n_components>::apply_inverse_additive_schwarz_matrices(
   VectorType &       dst,
   VectorType const & src) const

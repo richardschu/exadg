@@ -26,6 +26,7 @@
 #include <deal.II/base/subscriptor.h>
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/lac/affine_constraints.h>
+#include <deal.II/lac/la_parallel_block_vector.h>
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/lac/lapack_full_matrix.h>
 #ifdef DEAL_II_WITH_TRILINOS
@@ -53,6 +54,7 @@
 #include <exadg/operators/integrator_flags.h>
 #include <exadg/operators/mapping_flags.h>
 #include <exadg/operators/operator_type.h>
+#include <exadg/operators/vertex_patch_face_coupling.h>
 
 namespace ExaDG
 {
@@ -108,10 +110,12 @@ class OperatorBase : public dealii::EnableObserverPointer
 public:
   typedef OperatorBase<dim, Number, n_components> This;
 
-  typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
-  typedef std::pair<unsigned int, unsigned int>              Range;
-  typedef CellIntegrator<dim, n_components, Number>          IntegratorCell;
-  typedef FaceIntegrator<dim, n_components, Number>          IntegratorFace;
+  typedef dealii::LinearAlgebra::distributed::Vector<Number>      VectorType;
+  typedef dealii::LinearAlgebra::distributed::BlockVector<Number> BlockVectorType;
+  typedef std::pair<unsigned int, unsigned int>                   Range;
+  typedef CellIntegrator<dim, n_components, Number>               IntegratorCell;
+  typedef FaceIntegrator<dim, n_components, Number>               IntegratorFace;
+  typedef dealii::AlignedVector<dealii::VectorizedArray<Number>>  LocalVector;
 
   static unsigned int const dimension            = dim;
   static unsigned int const vectorization_length = dealii::VectorizedArray<Number>::size();
@@ -437,6 +441,47 @@ public:
   compute_patch_matrices(
     std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
     std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const;
+
+  /*
+   * Matrix-free vertex patch operator (DG only): block i of the vectors holds
+   * the copy of the degrees of freedom of each cell that belongs to the
+   * patch around the cell's vertex i, see VertexPatchFaceCoupling. The
+   * operator is the homogeneous operator restricted to each patch, i.e.,
+   * with zero values outside the patch, and applied to all patches at once.
+   * `face_couplings` describes the couplings of each batch of interior
+   * faces.
+   */
+  void
+  apply_vertex_patch_operator(BlockVectorType &                            dst,
+                              BlockVectorType const &                      src,
+                              std::vector<VertexPatchFaceCoupling> const & face_couplings) const;
+
+  /*
+   * Quadratic forms v^T A_K v of the local operators (DG only), computed
+   * lane by lane for vectors `vectors` of cell-local degrees of freedom
+   * (lexicographic order of the integrator, the same for all lanes):
+   * - cell integrals of cell batch `cell`,
+   * - face integrals of interior face batch `face`, where the vector is
+   *   given on both sides, [v_m; v_p]^T A_F [v_m; v_p],
+   * - homogeneous boundary face integrals of boundary face batch `face`.
+   * These are the building blocks of matrix-free diagonals of Galerkin
+   * operators.
+   */
+  void
+  compute_cell_quadratic_forms(unsigned int const               cell,
+                               std::vector<LocalVector> const & vectors,
+                               LocalVector &                    forms) const;
+
+  void
+  compute_inner_face_quadratic_forms(unsigned int const               face,
+                                     std::vector<LocalVector> const & vectors_m,
+                                     std::vector<LocalVector> const & vectors_p,
+                                     LocalVector &                    forms) const;
+
+  void
+  compute_boundary_face_quadratic_forms(unsigned int const               face,
+                                        std::vector<LocalVector> const & vectors,
+                                        LocalVector &                    forms) const;
 
 protected:
   void
