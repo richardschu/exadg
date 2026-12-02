@@ -63,8 +63,9 @@ namespace ExaDG
  *
  * - The matrix-free solvers (discontinuous elements on conforming meshes of
  *   hypercubes or simplices without periodic faces; VertexPatchSolver::
- *   Multigrid and VertexPatchSolverPreconditioner::Multigrid on hypercubes
- *   only) solve the problems of all patches at once in the number type of
+ *   Multigrid and VertexPatchSolverPreconditioner::Multigrid for nodal
+ *   elements, on simplices up to degree 3) solve the problems of all
+ *   patches at once in the number type of
  *   the operator, see Schwarz::PatchSolverKrylov (VertexPatchSolver::CG,
  *   VertexPatchSolver::GMRES) and Schwarz::PatchSolverMultigrid
  *   (VertexPatchSolver::Multigrid). Krylov methods make the preconditioner

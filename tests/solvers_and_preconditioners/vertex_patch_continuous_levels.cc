@@ -20,7 +20,8 @@
  */
 
 /*
- * Continuous levels of the patch multigrid method (p-sequence Bisect):
+ * Continuous levels of the patch multigrid method (p-sequence Bisect), on
+ * hypercubes and simplices:
  * - the diagonal of the Galerkin operator P^T A P computed from local
  *   quadratic forms equals e_i^T P^T A P e_i obtained by probing,
  * - the restrictions are the transposes of the prolongations, between the
@@ -51,7 +52,7 @@ check_levels(Operator const &                   op,
   Schwarz::PatchLayout<dim, double> layout;
   layout.reinit(setup.matrix_free, op.get_dof_index(), Schwarz::PatchType::Vertex);
 
-  unsigned int const n_copies = 1 << dim;
+  unsigned int const n_copies = layout.n_copies;
   unsigned int const rank     = dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD);
 
   auto const initialize_dg_vector = [&](BlockVectorType & vector) {
@@ -61,24 +62,8 @@ check_levels(Operator const &                   op,
     vector.collect_sizes();
   };
 
-  // 1d support points of the discontinuous element and positions of the
-  // component-wise lexicographic values within the cell
-  dealii::FiniteElement<dim> const & fe           = *setup.fe;
-  dealii::FiniteElement<dim> const & fe_base      = fe.base_element(0);
-  unsigned int const                 degree       = fe_base.degree;
-  unsigned int const                 n_components = fe.n_components();
-  unsigned int const                 n_dg         = dealii::Utilities::pow(degree + 1, dim);
-
-  std::vector<double> dg_points(degree + 1);
-  for(unsigned int q = 0; q <= degree; ++q)
-    dg_points[q] = fe_base.get_unit_support_points()[q][0];
-
-  std::vector<unsigned int> dg_positions(n_components * n_dg);
-  for(unsigned int j = 0; j < fe.n_dofs_per_cell(); ++j)
-  {
-    auto const [component, base_index]          = fe.system_to_component_index(j);
-    dg_positions[component * n_dg + base_index] = j;
-  }
+  dealii::FiniteElement<dim> const & fe     = *setup.fe;
+  unsigned int const                 degree = fe.degree;
 
   // degrees of the continuous levels (Bisect), coarse to fine
   std::vector<unsigned int> degrees;
@@ -94,7 +79,7 @@ check_levels(Operator const &                   op,
   for(unsigned int const level_degree : degrees)
   {
     levels.push_back(std::make_unique<Schwarz::ContinuousLevel<dim, double>>());
-    levels.back()->reinit(layout, level_degree, n_components, dg_points, dg_positions);
+    levels.back()->reinit(layout, level_degree, fe);
   }
 
   BlockVectorType dg_src, dg_dst;
@@ -179,12 +164,21 @@ check_levels(Operator const &                   op,
 
 template<int dim, int n_components>
 void
-test(MeshType const mesh_type, unsigned int const n_refinements, unsigned int const degree)
+test(MeshType const     mesh_type,
+     unsigned int const n_refinements,
+     unsigned int const degree,
+     ElementType const  element_type = ElementType::Hypercube)
 {
   dealii::ConditionalOStream pcout(std::cout,
                                    dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
 
-  Setup<dim, double> setup(mesh_type, n_refinements, degree, n_components);
+  Setup<dim, double> setup(mesh_type,
+                           n_refinements,
+                           degree,
+                           n_components,
+                           dealii::numbers::invalid_unsigned_int,
+                           false,
+                           element_type);
   pcout << to_string(mesh_type) << ": " << setup.describe() << std::endl;
 
   check_levels<dim>(*create_laplace_operator<dim, double, n_components>(setup),
@@ -216,6 +210,14 @@ main(int argc, char * argv[])
     test<3, 1>(MeshType::Cartesian, 0, 3);
     test<3, 3>(MeshType::Deformed, 0, 2);
     test<3, 1>(MeshType::NonStandardOrientation, 1, 2);
+
+    test<2, 1>(MeshType::Deformed, 1, 3, ElementType::Simplex);
+    test<2, 2>(MeshType::Cartesian, 1, 3, ElementType::Simplex);
+    test<2, 1>(MeshType::NonStandardOrientation, 1, 2, ElementType::Simplex);
+
+    test<3, 1>(MeshType::Cartesian, 0, 3, ElementType::Simplex);
+    test<3, 3>(MeshType::Deformed, 0, 2, ElementType::Simplex);
+    test<3, 1>(MeshType::NonStandardOrientation, 0, 3, ElementType::Simplex);
   }
   catch(std::exception & exc)
   {

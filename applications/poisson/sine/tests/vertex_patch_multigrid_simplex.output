@@ -1,0 +1,202 @@
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       1
+
+Setting up Poisson solver:
+
+List of parameters:
+
+Mathematical model:
+  Right-hand side:                           true
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Simplex
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              3
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Mapping degree coarse grids:               2
+  FE space:                                  DG
+  Polynomial degree:                         2
+  IP factor:                                 1.0000e+00
+  Use matrix-based operator:                 false
+
+Solver:
+  Solver:                                    FGMRES
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-20
+  Relative solver tolerance:                 1.0000e-08
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+  Preconditioner:                            Multigrid
+  Multigrid type:                            phMG
+  p-sequence:                                Bisect
+  Min degree matrix-free:                    1
+  Smoother:                                  Jacobi
+  Preconditioner smoother:                   VertexPatch
+  Iterations smoother:                       1
+  Relaxation factor:                         1.0000e+00
+  Vertex patch solver:                       Multigrid
+  Patch multigrid cycles:                    1
+  Patch multigrid p-sequence:                Bisect
+  Patch multigrid smoother iterations:       2
+  Patch multigrid smoothing range:           2.0000e+01
+  Patch multigrid iterations eigenvalue estimation:20
+  Patch multigrid coarse solver:             Direct
+  Coarse grid solver:                        CG
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+
+Numerical parameters:
+  Enable cell-based face loops:              false
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                3
+  Number of cells:                           512
+
+Construct Poisson operator ...
+
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   6
+  number of dofs (total):                    3072
+
+... done!
+
+Setup Poisson operator ...
+
+... done!
+
+Calculate error for all fields for initial data:
+  Relative error (L2-norm): 1.00000e+00
+
+Calculate error for all fields for solution data:
+  Relative error (L2-norm): 2.30851e-02
+Vertex patch solver (96 dofs): 22 applications, average of max patch iterations 1.00000e+00
+Vertex patch solver (384 dofs): 22 applications, average of max patch iterations 1.00000e+00
+Vertex patch solver (1536 dofs): 22 applications, average of max patch iterations 1.00000e+00
+Vertex patch solver (3072 dofs): 22 applications, average of max patch iterations 1.00000e+00
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       1
+
+Setting up Poisson solver:
+
+List of parameters:
+
+Mathematical model:
+  Right-hand side:                           true
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Simplex
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              3
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Mapping degree coarse grids:               2
+  FE space:                                  DG
+  Polynomial degree:                         3
+  IP factor:                                 1.0000e+00
+  Use matrix-based operator:                 false
+
+Solver:
+  Solver:                                    FGMRES
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-20
+  Relative solver tolerance:                 1.0000e-08
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+  Preconditioner:                            Multigrid
+  Multigrid type:                            phMG
+  p-sequence:                                Bisect
+  Min degree matrix-free:                    1
+  Smoother:                                  Jacobi
+  Preconditioner smoother:                   VertexPatch
+  Iterations smoother:                       1
+  Relaxation factor:                         1.0000e+00
+  Vertex patch solver:                       Multigrid
+  Patch multigrid cycles:                    1
+  Patch multigrid p-sequence:                Bisect
+  Patch multigrid smoother iterations:       2
+  Patch multigrid smoothing range:           2.0000e+01
+  Patch multigrid iterations eigenvalue estimation:20
+  Patch multigrid coarse solver:             Direct
+  Coarse grid solver:                        CG
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+
+Numerical parameters:
+  Enable cell-based face loops:              false
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                3
+  Number of cells:                           512
+
+Construct Poisson operator ...
+
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  3
+  number of dofs per cell:                   10
+  number of dofs (total):                    5120
+
+... done!
+
+Setup Poisson operator ...
+
+... done!
+
+Calculate error for all fields for initial data:
+  Relative error (L2-norm): 1.00000e+00
+
+Calculate error for all fields for solution data:
+  Relative error (L2-norm): 2.93599e-03
+Vertex patch solver (96 dofs): 24 applications, average of max patch iterations 1.00000e+00
+Vertex patch solver (384 dofs): 24 applications, average of max patch iterations 1.00000e+00
+Vertex patch solver (1536 dofs): 24 applications, average of max patch iterations 1.00000e+00
+Vertex patch solver (5120 dofs): 24 applications, average of max patch iterations 1.00000e+00

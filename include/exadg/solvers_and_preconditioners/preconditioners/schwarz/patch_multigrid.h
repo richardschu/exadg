@@ -404,49 +404,23 @@ public:
          VertexPatchMultigridData const &               data_in,
          std::function<void(BlockVectorType &)> const & initialize_dg_vector_in)
   {
-    AssertThrow(layout_in.get_matrix_free()
-                  .get_dof_handler(layout_in.get_dof_index())
-                  .get_triangulation()
-                  .all_reference_cells_are_hyper_cube(),
-                dealii::ExcMessage(
-                  "The patch multigrid method (VertexPatchSolver::Multigrid, "
-                  "VertexPatchSolverPreconditioner::Multigrid) is only implemented for "
-                  "hypercube cells."));
-
     op                   = &op_in;
     layout               = &layout_in;
     data                 = data_in;
     initialize_dg_vector = initialize_dg_vector_in;
 
-    // discontinuous element: degree, 1d support points, positions of the
-    // component-wise lexicographic values within the cell
     dealii::FiniteElement<dim> const & fe =
       layout->get_matrix_free().get_dof_handler(layout->get_dof_index()).get_fe();
-    dealii::FiniteElement<dim> const & fe_base = fe.base_element(0);
-    AssertThrow(fe_base.has_support_points(),
-                dealii::ExcMessage("The patch multigrid method requires a nodal element."));
+    unsigned int const degree = fe.degree;
 
-    unsigned int const degree       = fe_base.degree;
-    unsigned int const n_components = fe.n_components();
-    unsigned int const n_dg         = dealii::Utilities::pow(degree + 1, dim);
-
-    std::vector<double> dg_points(degree + 1);
-    for(unsigned int q = 0; q <= degree; ++q)
-    {
-      dg_points[q] = fe_base.get_unit_support_points()[q][0];
-      for(unsigned int d = 1; d < dim; ++d)
-        AssertThrow(std::abs(fe_base.get_unit_support_points()[q][d] -
-                             fe_base.get_unit_support_points()[0][d]) < 1e-12,
-                    dealii::ExcMessage(
-                      "The element is expected to be numbered lexicographically."));
-    }
-
-    std::vector<unsigned int> dg_positions(n_components * n_dg);
-    for(unsigned int j = 0; j < fe.n_dofs_per_cell(); ++j)
-    {
-      auto const [component, base_index]          = fe.system_to_component_index(j);
-      dg_positions[component * n_dg + base_index] = j;
-    }
+    AssertThrow(fe.n_base_elements() == 1 and fe.base_element(0).has_support_points(),
+                dealii::ExcMessage("The patch multigrid method (VertexPatchSolver::Multigrid, "
+                                   "VertexPatchSolverPreconditioner::Multigrid) requires a "
+                                   "nodal element with a single base element."));
+    AssertThrow(not fe.reference_cell().is_simplex() or degree <= 3,
+                dealii::ExcMessage("The patch multigrid method (VertexPatchSolver::Multigrid, "
+                                   "VertexPatchSolverPreconditioner::Multigrid) is implemented "
+                                   "for simplices up to degree 3."));
 
     // degrees of the continuous levels, coarse to fine
     std::vector<unsigned int> degrees;
@@ -485,7 +459,7 @@ public:
     for(unsigned int const level_degree : degrees)
     {
       levels.push_back(std::make_unique<ContinuousLevel<dim, Number>>());
-      levels.back()->reinit(*layout, level_degree, n_components, dg_points, dg_positions);
+      levels.back()->reinit(*layout, level_degree, fe);
       level_pointers.push_back(levels.back().get());
     }
 

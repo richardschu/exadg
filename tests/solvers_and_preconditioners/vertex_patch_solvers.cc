@@ -32,12 +32,8 @@
  *
  * Simplices: face loops instead of cell based loops, so the patch
  * preconditioner BlockJacobi (matrix-based block diagonal) runs in serial
- * only; the patch multigrid method is not implemented for simplices, the
- * test checks that it throws.
+ * only.
  */
-
-// C/C++
-#include <cctype>
 
 #include "vertex_patch_test_utilities.h"
 
@@ -185,35 +181,6 @@ check_variants(Operator &                          op,
     {
       pcout << "    " << std::left << std::setw(36) << variant.name
             << " skipped (block Jacobi with face loops: serial only)" << std::endl;
-      continue;
-    }
-
-    bool const uses_multigrid =
-      variant.data.solver == VertexPatchSolver::Multigrid or
-      variant.data.preconditioner == VertexPatchSolverPreconditioner::Multigrid;
-    if(is_simplex and uses_multigrid)
-    {
-      std::string result = "does not throw";
-      try
-      {
-        VertexPatchPreconditioner<Operator> preconditioner(op, true, variant.data);
-      }
-      catch(std::exception const & exception)
-      {
-        // deal.II breaks the lines of the message, so compare without spaces
-        auto const remove_spaces = [](std::string text) {
-          text.erase(std::remove_if(text.begin(),
-                                    text.end(),
-                                    [](unsigned char const c) { return std::isspace(c); }),
-                     text.end());
-          return text;
-        };
-        bool const expected =
-          remove_spaces(exception.what())
-            .find(remove_spaces("is only implemented for hypercube cells")) != std::string::npos;
-        result = expected ? "throws (not implemented for simplices)" : "throws another exception";
-      }
-      pcout << "    " << std::left << std::setw(36) << variant.name << " " << result << std::endl;
       continue;
     }
 

@@ -25,13 +25,14 @@
 // C/C++
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <vector>
 
 // deal.II
-#include <deal.II/base/polynomial.h>
-#include <deal.II/base/quadrature_lib.h>
+#include <deal.II/base/aligned_vector.h>
+#include <deal.II/base/vectorization.h>
 #include <deal.II/fe/fe_q.h>
-#include <deal.II/fe/fe_tools.h>
+#include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/lac/full_matrix.h>
 
 // ExaDG
@@ -42,103 +43,98 @@ namespace ExaDG
 namespace Schwarz
 {
 /*
- * Values of the Lagrange polynomials on the Gauss-Lobatto points of degree
- * `degree` at the points `points`: matrix[q][a] = L_a(x_q).
+ * Interpolation of the finite element `fe` into the points `points`:
+ * matrix(q, a) = phi_a(points[q]).
  */
-inline dealii::FullMatrix<double>
-lagrange_values(unsigned int const degree, std::vector<double> const & points)
+template<int dim>
+dealii::FullMatrix<double>
+compute_interpolation_matrix(dealii::FiniteElement<dim> const &      fe,
+                             std::vector<dealii::Point<dim>> const & points)
 {
-  std::vector<dealii::Polynomials::Polynomial<double>> const basis =
-    dealii::Polynomials::generate_complete_Lagrange_basis(
-      dealii::QGaussLobatto<1>(degree + 1).get_points());
-
-  dealii::FullMatrix<double> matrix(points.size(), degree + 1);
+  dealii::FullMatrix<double> matrix(points.size(), fe.n_dofs_per_cell());
   for(unsigned int q = 0; q < points.size(); ++q)
-    for(unsigned int a = 0; a <= degree; ++a)
-      matrix(q, a) = basis[a].value(points[q]);
-
+    for(unsigned int a = 0; a < fe.n_dofs_per_cell(); ++a)
+      matrix(q, a) = fe.shape_value(a, points[q]);
   return matrix;
 }
 
-inline std::vector<double>
-gauss_lobatto_points(unsigned int const degree)
-{
-  dealii::QGaussLobatto<1> const quadrature(degree + 1);
-  std::vector<double>            points(degree + 1);
-  for(unsigned int q = 0; q <= degree; ++q)
-    points[q] = quadrature.point(q)[0];
-  return points;
-}
-
 /*
- * Applies the tensor product of the 1d matrix `matrix` (n_out x n_in) in
- * all dim directions to lexicographic values: out = (M x ... x M) in, or
- * the transpose if `transpose` is true.
+ * Dense matrix applied to the values of the cells of a cell batch, one cell
+ * per SIMD lane.
  */
-template<int dim, typename Number>
-void
-apply_tensor_product(dealii::FullMatrix<double> const & matrix,
-                     bool const                         transpose,
-                     Number const *                     in,
-                     Number *                           out)
+template<typename Number>
+class BatchMatrix
 {
-  unsigned int const n_out = transpose ? matrix.n() : matrix.m();
-  unsigned int const n_in  = transpose ? matrix.m() : matrix.n();
+public:
+  typedef dealii::VectorizedArray<Number> VectorizedArrayType;
 
-  auto const entry = [&](unsigned int const o, unsigned int const i) {
-    return transpose ? matrix(i, o) : matrix(o, i);
-  };
-
-  // extents (n_0, n_1, n_2) change from n_in to n_out direction by direction
-  std::array<unsigned int, 3> extents = {{1, 1, 1}};
-  for(unsigned int d = 0; d < dim; ++d)
-    extents[d] = n_in;
-
-  // scratch memory, reused between calls
-  static thread_local std::vector<Number> buffer_in, buffer_out;
-  buffer_in.assign(in, in + dealii::Utilities::pow(n_in, dim));
-
-  for(unsigned int d = 0; d < dim; ++d)
+  void
+  reinit(dealii::FullMatrix<double> const & matrix)
   {
-    std::array<unsigned int, 3> new_extents = extents;
-    new_extents[d]                          = n_out;
-
-    buffer_out.resize(new_extents[0] * new_extents[1] * new_extents[2]);
-
-    unsigned int const stride = (d == 0) ? 1 : (d == 1 ? extents[0] : extents[0] * extents[1]);
-    unsigned int const new_stride =
-      (d == 0) ? 1 : (d == 1 ? new_extents[0] : new_extents[0] * new_extents[1]);
-    unsigned int const n_before = stride;
-    unsigned int const n_after  = (d == 0 ? extents[1] * extents[2] : (d == 1 ? extents[2] : 1));
-
-    for(unsigned int a = 0; a < n_after; ++a)
-      for(unsigned int b = 0; b < n_before; ++b)
-        for(unsigned int o = 0; o < n_out; ++o)
-        {
-          Number sum = 0.0;
-          for(unsigned int i = 0; i < n_in; ++i)
-            sum += Number(entry(o, i)) * buffer_in[a * n_in * stride + i * stride + b];
-          buffer_out[a * n_out * new_stride + o * new_stride + b] = sum;
-        }
-
-    extents = new_extents;
-    buffer_in.swap(buffer_out);
+    n_rows = matrix.m();
+    n_cols = matrix.n();
+    values.resize(n_rows * n_cols);
+    for(unsigned int i = 0; i < n_rows; ++i)
+      for(unsigned int j = 0; j < n_cols; ++j)
+        values[i * n_cols + j] = matrix(i, j);
   }
 
-  std::copy(buffer_in.begin(), buffer_in.end(), out);
-}
+  unsigned int
+  m() const
+  {
+    return n_rows;
+  }
+
+  unsigned int
+  n() const
+  {
+    return n_cols;
+  }
+
+  // out = M in
+  void
+  vmult(VectorizedArrayType * out, VectorizedArrayType const * in) const
+  {
+    for(unsigned int i = 0; i < n_rows; ++i)
+    {
+      VectorizedArrayType sum = 0.0;
+      for(unsigned int j = 0; j < n_cols; ++j)
+        sum += values[i * n_cols + j] * in[j];
+      out[i] = sum;
+    }
+  }
+
+  // out = M^T in
+  void
+  Tvmult(VectorizedArrayType * out, VectorizedArrayType const * in) const
+  {
+    for(unsigned int j = 0; j < n_cols; ++j)
+      out[j] = 0.0;
+    for(unsigned int i = 0; i < n_rows; ++i)
+      for(unsigned int j = 0; j < n_cols; ++j)
+        out[j] += values[i * n_cols + j] * in[i];
+  }
+
+private:
+  unsigned int        n_rows = 0;
+  unsigned int        n_cols = 0;
+  std::vector<Number> values;
+};
 
 /*
- * Continuous patch space of degree k' for all patches at once: the
- * continuous functions on each patch that vanish on the patch boundary.
- * The degrees of freedom ("slots") are pairs (global degree of freedom g of
- * FE_Q(k'), patch vertex v) where the mesh entity carrying g contains v,
- * i.e., g is not on the boundary of the patch around v. Copy i of a cell
- * reads the slots (g, vertex i) of its degrees of freedom.
+ * Continuous patch space of degree k' for all vertex patches at once: the
+ * continuous functions on each patch that vanish on the patch boundary,
+ * discretized by FE_Q(k') on hypercubes or FE_SimplexP(k') on simplices
+ * (k' <= 3). The degrees of freedom ("slots") are pairs (global degree of
+ * freedom g of the continuous element, patch vertex v) where the mesh entity
+ * carrying g contains v, i.e., g is not on the boundary of the patch around
+ * v. Copy i of a cell, i.e., the copy of the patch around vertex i of the
+ * cell, reads the slots (g, vertex i) of its degrees of freedom.
  *
  * The level operator is the Galerkin operator P^T A P of the discontinuous
  * patch operator A, where P interpolates the continuous patch functions
- * into the discontinuous patch space, see prolongate_to_dg().
+ * into the discontinuous patch space, see prolongate_to_dg(). Transfers use
+ * the interpolation matrices of the elements on the reference cell.
  *
  * Level vectors are block vectors with one block, the vector type of the
  * discontinuous patch space (one block per copy).
@@ -149,40 +145,69 @@ class ContinuousLevel
 public:
   typedef dealii::LinearAlgebra::distributed::Vector<Number>      VectorType;
   typedef dealii::LinearAlgebra::distributed::BlockVector<Number> BlockVectorType;
-  typedef dealii::AlignedVector<dealii::VectorizedArray<Number>>  LocalVector;
+  typedef dealii::VectorizedArray<Number>                         VectorizedArrayType;
+  typedef dealii::AlignedVector<VectorizedArrayType>              LocalVector;
 
-  static unsigned int const n_vertices = 1 << dim;
-  static unsigned int const n_lanes    = dealii::VectorizedArray<Number>::size();
+  static unsigned int const n_lanes = VectorizedArrayType::size();
 
   /*
-   * `dg_points` are the 1d support points of the discontinuous element (of
-   * degree dg_points.size() - 1), `dg_positions[c * n_dg + q]` the position
-   * of component c and lexicographic point q within the cell's degrees of
-   * freedom.
+   * `fe_dg` is the discontinuous element of the patch operator: a nodal
+   * element, possibly with several components of the same base element.
    */
   void
-  reinit(PatchLayout<dim, Number> const &  layout_in,
-         unsigned int const                degree_in,
-         unsigned int const                n_components_in,
-         std::vector<double> const &       dg_points,
-         std::vector<unsigned int> const & dg_positions_in)
+  reinit(PatchLayout<dim, Number> const &   layout_in,
+         unsigned int const                 degree_in,
+         dealii::FiniteElement<dim> const & fe_dg)
   {
-    AssertThrow(layout_in.type == PatchType::Vertex and layout_in.n_copies == n_vertices,
-                dealii::ExcMessage("Continuous patch levels require vertex patches on "
-                                   "hypercube cells."));
+    AssertThrow(layout_in.type == PatchType::Vertex and layout_in.has_copies(),
+                dealii::ExcMessage("Continuous patch levels require vertex patches of a "
+                                   "discontinuous element."));
+    AssertThrow(fe_dg.n_base_elements() == 1,
+                dealii::ExcMessage("Continuous patch levels require an element with "
+                                   "a single base element."));
+
+    dealii::FiniteElement<dim> const & fe_base = fe_dg.base_element(0);
+    AssertThrow(fe_base.has_support_points(),
+                dealii::ExcMessage("Continuous patch levels require a nodal element."));
 
     layout       = &layout_in;
     degree       = degree_in;
-    n_components = n_components_in;
-    n_q          = dealii::Utilities::pow(degree + 1, dim);
-    n_dg         = dealii::Utilities::pow(dg_points.size(), dim);
-    dg_positions = dg_positions_in;
+    n_copies     = layout->n_copies;
+    n_components = fe_dg.n_components();
+    n_dg         = fe_base.n_dofs_per_cell();
 
-    embedding_to_dg = lagrange_values(degree, dg_points);
+    if(fe_base.reference_cell().is_simplex())
+    {
+      AssertThrow(degree >= 1 and degree <= 3,
+                  dealii::ExcMessage("Continuous patch levels on simplices are "
+                                     "implemented for degrees 1 to 3."));
+      fe = std::make_unique<dealii::FE_SimplexP<dim>>(degree);
+    }
+    else
+    {
+      fe = std::make_unique<dealii::FE_Q<dim>>(degree);
+    }
+    AssertThrow(fe->reference_cell() == fe_base.reference_cell(), dealii::ExcInternalError());
 
+    n_q = fe->n_dofs_per_cell();
+
+    // position of component c and base index q within the cell's degrees of
+    // freedom
+    dg_positions.resize(n_components * n_dg);
+    for(unsigned int j = 0; j < fe_dg.n_dofs_per_cell(); ++j)
+    {
+      auto const [component, base_index]          = fe_dg.system_to_component_index(j);
+      dg_positions[component * n_dg + base_index] = j;
+    }
+
+    dealii::FullMatrix<double> const embedding =
+      compute_interpolation_matrix(*fe, fe_base.get_unit_support_points());
+    embedding_to_dg.reinit(embedding);
+
+    setup_dof_vertices();
     setup_slots();
     setup_face_pairs();
-    setup_basis_vectors();
+    setup_basis_vectors(fe_dg, embedding);
   }
 
   unsigned int
@@ -214,31 +239,25 @@ public:
     VectorType const & src = src_level.block(0);
     src.update_ghost_values();
 
-    std::vector<Number> in(n_q), out(n_dg);
-    for(unsigned int cell = 0; cell < layout->n_cells; ++cell)
+    LocalVector in(n_q), out(n_dg);
+    for(unsigned int batch = 0; batch < n_cell_batches(); ++batch)
     {
-      if(not layout->is_cell_valid(cell))
-        continue;
-
-      unsigned int const start = layout->cell_dof_start[cell];
-      for(unsigned int i = 0; i < n_vertices; ++i)
-      {
-        Number * dst_ptr = dst.block(i).begin() + start;
+      unsigned int const n_active = n_active_lanes(batch);
+      for(unsigned int i = 0; i < n_copies; ++i)
         for(unsigned int c = 0; c < n_components; ++c)
         {
-          unsigned int const * slots =
-            &cell_slots[((cell * n_vertices + i) * n_components + c) * n_q];
-          for(unsigned int a = 0; a < n_q; ++a)
-            in[a] = slots[a] != dealii::numbers::invalid_unsigned_int ?
-                      src.local_element(slots[a]) :
-                      Number(0.0);
+          gather(src, batch, n_active, i, c, *this, in);
 
-          apply_tensor_product<dim>(embedding_to_dg, false, in.data(), out.data());
+          embedding_to_dg.vmult(out.data(), in.data());
 
-          for(unsigned int q = 0; q < n_dg; ++q)
-            dst_ptr[dg_positions[c * n_dg + q]] = out[q];
+          for(unsigned int lane = 0; lane < n_active; ++lane)
+          {
+            unsigned int const cell    = batch * n_lanes + lane;
+            Number *           dst_ptr = dst.block(i).begin() + layout->cell_dof_start[cell];
+            for(unsigned int q = 0; q < n_dg; ++q)
+              dst_ptr[dg_positions[c * n_dg + q]] = out[q][lane];
+          }
         }
-      }
     }
 
     src.zero_out_ghost_values();
@@ -253,30 +272,27 @@ public:
     VectorType & dst = dst_level.block(0);
     dst.zero_out_ghost_values();
 
-    std::vector<Number> in(n_dg), out(n_q);
-    for(unsigned int cell = 0; cell < layout->n_cells; ++cell)
+    LocalVector in(n_dg), out(n_q);
+    for(unsigned int batch = 0; batch < n_cell_batches(); ++batch)
     {
-      if(not layout->is_cell_valid(cell))
-        continue;
-
-      unsigned int const start = layout->cell_dof_start[cell];
-      for(unsigned int i = 0; i < n_vertices; ++i)
-      {
-        Number const * src_ptr = src.block(i).begin() + start;
+      unsigned int const n_active = n_active_lanes(batch);
+      for(unsigned int i = 0; i < n_copies; ++i)
         for(unsigned int c = 0; c < n_components; ++c)
         {
           for(unsigned int q = 0; q < n_dg; ++q)
-            in[q] = src_ptr[dg_positions[c * n_dg + q]];
+            in[q] = 0.0;
+          for(unsigned int lane = 0; lane < n_active; ++lane)
+          {
+            unsigned int const cell    = batch * n_lanes + lane;
+            Number const *     src_ptr = src.block(i).begin() + layout->cell_dof_start[cell];
+            for(unsigned int q = 0; q < n_dg; ++q)
+              in[q][lane] = src_ptr[dg_positions[c * n_dg + q]];
+          }
 
-          apply_tensor_product<dim>(embedding_to_dg, true, in.data(), out.data());
+          embedding_to_dg.Tvmult(out.data(), in.data());
 
-          unsigned int const * slots =
-            &cell_slots[((cell * n_vertices + i) * n_components + c) * n_q];
-          for(unsigned int a = 0; a < n_q; ++a)
-            if(slots[a] != dealii::numbers::invalid_unsigned_int)
-              dst.local_element(slots[a]) += out[a];
+          scatter_add(dst, batch, n_active, i, c, out);
         }
-      }
     }
 
     dst.compress(dealii::VectorOperation::add);
@@ -291,37 +307,32 @@ public:
                           BlockVectorType &       dst,
                           BlockVectorType const & src_level) const
   {
-    dealii::FullMatrix<double> const & embedding = get_embedding_from(coarse);
+    BatchMatrix<Number> const & embedding = get_embedding_from(coarse);
 
     VectorType const & src = src_level.block(0);
     src.update_ghost_values();
     if(temp.size() == 0)
       temp.reinit(partitioner);
 
-    std::vector<Number> in(coarse.n_q), out(n_q);
-    for(unsigned int cell = 0; cell < layout->n_cells; ++cell)
+    LocalVector in(coarse.n_q), out(n_q);
+    for(unsigned int batch = 0; batch < n_cell_batches(); ++batch)
     {
-      if(not layout->is_cell_valid(cell))
-        continue;
-
-      for(unsigned int i = 0; i < n_vertices; ++i)
+      unsigned int const n_active = n_active_lanes(batch);
+      for(unsigned int i = 0; i < n_copies; ++i)
         for(unsigned int c = 0; c < n_components; ++c)
         {
-          unsigned int const * coarse_slots =
-            &coarse.cell_slots[((cell * n_vertices + i) * n_components + c) * coarse.n_q];
-          for(unsigned int a = 0; a < coarse.n_q; ++a)
-            in[a] = coarse_slots[a] != dealii::numbers::invalid_unsigned_int ?
-                      src.local_element(coarse_slots[a]) :
-                      Number(0.0);
+          gather(src, batch, n_active, i, c, coarse, in);
 
-          apply_tensor_product<dim>(embedding, false, in.data(), out.data());
+          embedding.vmult(out.data(), in.data());
 
           // continuous functions: all cells give the same value
-          unsigned int const * slots =
-            &cell_slots[((cell * n_vertices + i) * n_components + c) * n_q];
-          for(unsigned int a = 0; a < n_q; ++a)
-            if(slots[a] != dealii::numbers::invalid_unsigned_int)
-              temp.local_element(slots[a]) = out[a];
+          for(unsigned int lane = 0; lane < n_active; ++lane)
+          {
+            unsigned int const * slots = get_slots(batch * n_lanes + lane, i, c);
+            for(unsigned int a = 0; a < n_q; ++a)
+              if(slots[a] != dealii::numbers::invalid_unsigned_int)
+                temp.local_element(slots[a]) = out[a][lane];
+          }
         }
     }
 
@@ -339,53 +350,39 @@ public:
                       BlockVectorType &       dst_level,
                       BlockVectorType const & src_level) const
   {
-    dealii::FullMatrix<double> const & embedding = get_embedding_from(coarse);
+    BatchMatrix<Number> const & embedding = get_embedding_from(coarse);
 
     VectorType &       dst = dst_level.block(0);
     VectorType const & src = src_level.block(0);
     src.update_ghost_values();
     dst.zero_out_ghost_values();
 
-    std::vector<Number> in(n_q), out(coarse.n_q);
-    for(unsigned int cell = 0; cell < layout->n_cells; ++cell)
+    LocalVector in(n_q), out(coarse.n_q);
+    for(unsigned int batch = 0; batch < n_cell_batches(); ++batch)
     {
-      if(not layout->is_cell_valid(cell))
-        continue;
-
-      for(unsigned int i = 0; i < n_vertices; ++i)
+      unsigned int const n_active = n_active_lanes(batch);
+      for(unsigned int i = 0; i < n_copies; ++i)
         for(unsigned int c = 0; c < n_components; ++c)
         {
-          unsigned int const * slots =
-            &cell_slots[((cell * n_vertices + i) * n_components + c) * n_q];
           for(unsigned int a = 0; a < n_q; ++a)
-            in[a] = slots[a] != dealii::numbers::invalid_unsigned_int ?
-                      src.local_element(slots[a]) * inverse_multiplicity.local_element(slots[a]) :
-                      Number(0.0);
+            in[a] = 0.0;
+          for(unsigned int lane = 0; lane < n_active; ++lane)
+          {
+            unsigned int const * slots = get_slots(batch * n_lanes + lane, i, c);
+            for(unsigned int a = 0; a < n_q; ++a)
+              if(slots[a] != dealii::numbers::invalid_unsigned_int)
+                in[a][lane] =
+                  src.local_element(slots[a]) * inverse_multiplicity.local_element(slots[a]);
+          }
 
-          apply_tensor_product<dim>(embedding, true, in.data(), out.data());
+          embedding.Tvmult(out.data(), in.data());
 
-          unsigned int const * coarse_slots =
-            &coarse.cell_slots[((cell * n_vertices + i) * n_components + c) * coarse.n_q];
-          for(unsigned int a = 0; a < coarse.n_q; ++a)
-            if(coarse_slots[a] != dealii::numbers::invalid_unsigned_int)
-              dst.local_element(coarse_slots[a]) += out[a];
+          coarse.scatter_add(dst, batch, n_active, i, c, out);
         }
     }
 
     src.zero_out_ghost_values();
     dst.compress(dealii::VectorOperation::add);
-  }
-
-  /*
-   * Interpolation matrix from the 1d basis of the coarser level `coarse`
-   * to the 1d support points of this level.
-   */
-  dealii::FullMatrix<double> const &
-  get_embedding_from(ContinuousLevel const & coarse) const
-  {
-    if(embedding_from_coarser.m() == 0 or embedding_from_coarser.n() != coarse.degree + 1)
-      embedding_from_coarser = lagrange_values(coarse.degree, gauss_lobatto_points(degree));
-    return embedding_from_coarser;
   }
 
   /*
@@ -413,10 +410,10 @@ public:
       for(unsigned int lane = 0; lane < matrix_free.n_active_entries_per_cell_batch(batch); ++lane)
       {
         unsigned int const cell = batch * n_lanes + lane;
-        for(unsigned int i = 0; i < n_vertices; ++i)
+        for(unsigned int i = 0; i < n_copies; ++i)
           for(unsigned int b = 0; b < n_basis; ++b)
           {
-            unsigned int const slot = cell_slots[(cell * n_vertices + i) * n_basis + b];
+            unsigned int const slot = cell_slots[(cell * n_copies + i) * n_basis + b];
             if(slot != dealii::numbers::invalid_unsigned_int)
               diagonal.local_element(slot) += forms[b][lane];
           }
@@ -454,7 +451,7 @@ public:
           for(unsigned int k = 0; k < basis_m.size(); ++k)
           {
             unsigned int const slot =
-              cell_slots[(cell * n_vertices + pair[0]) * n_basis + basis_m[k]];
+              cell_slots[(cell * n_copies + pair[0]) * n_basis + basis_m[k]];
             if(slot != dealii::numbers::invalid_unsigned_int)
               diagonal.local_element(slot) += forms[k][lane];
           }
@@ -483,10 +480,10 @@ public:
       for(unsigned int lane = 0; lane < matrix_free.n_active_entries_per_face_batch(face); ++lane)
       {
         unsigned int const cell = info.cells_interior[lane];
-        for(unsigned int i = 0; i < n_vertices; ++i)
+        for(unsigned int i = 0; i < n_copies; ++i)
           for(unsigned int k = 0; k < basis_m.size(); ++k)
           {
-            unsigned int const slot = cell_slots[(cell * n_vertices + i) * n_basis + basis_m[k]];
+            unsigned int const slot = cell_slots[(cell * n_copies + i) * n_basis + basis_m[k]];
             if(slot != dealii::numbers::invalid_unsigned_int)
               diagonal.local_element(slot) += forms[k][lane];
           }
@@ -514,6 +511,147 @@ public:
   }
 
 private:
+  unsigned int
+  n_cell_batches() const
+  {
+    return layout->get_matrix_free().n_cell_batches();
+  }
+
+  unsigned int
+  n_active_lanes(unsigned int const batch) const
+  {
+    return layout->get_matrix_free().n_active_entries_per_cell_batch(batch);
+  }
+
+  // local slot indices of component c of copy i of a cell
+  unsigned int const *
+  get_slots(unsigned int const cell, unsigned int const i, unsigned int const c) const
+  {
+    return &cell_slots[((cell * n_copies + i) * n_components + c) * n_q];
+  }
+
+  /*
+   * Values of the slots of `level` (this level or a coarser one) of copy i
+   * and component c of the cells of a cell batch, zero for slots on the
+   * patch boundary and inactive lanes.
+   */
+  static void
+  gather(VectorType const &      src,
+         unsigned int const      batch,
+         unsigned int const      n_active,
+         unsigned int const      i,
+         unsigned int const      c,
+         ContinuousLevel const & level,
+         LocalVector &           values)
+  {
+    for(unsigned int a = 0; a < level.n_q; ++a)
+      values[a] = 0.0;
+    for(unsigned int lane = 0; lane < n_active; ++lane)
+    {
+      unsigned int const * slots = level.get_slots(batch * n_lanes + lane, i, c);
+      for(unsigned int a = 0; a < level.n_q; ++a)
+        if(slots[a] != dealii::numbers::invalid_unsigned_int)
+          values[a][lane] = src.local_element(slots[a]);
+    }
+  }
+
+  /*
+   * dst += values on the slots of copy i and component c of the cells of a
+   * cell batch.
+   */
+  void
+  scatter_add(VectorType &        dst,
+              unsigned int const  batch,
+              unsigned int const  n_active,
+              unsigned int const  i,
+              unsigned int const  c,
+              LocalVector const & values) const
+  {
+    for(unsigned int lane = 0; lane < n_active; ++lane)
+    {
+      unsigned int const * slots = get_slots(batch * n_lanes + lane, i, c);
+      for(unsigned int a = 0; a < n_q; ++a)
+        if(slots[a] != dealii::numbers::invalid_unsigned_int)
+          dst.local_element(slots[a]) += values[a][lane];
+    }
+  }
+
+  /*
+   * Interpolation matrix from the element of the coarser level `coarse` to
+   * the support points of this level.
+   */
+  BatchMatrix<Number> const &
+  get_embedding_from(ContinuousLevel const & coarse) const
+  {
+    if(embedding_from_coarser_degree != coarse.degree)
+    {
+      embedding_from_coarser.reinit(
+        compute_interpolation_matrix(*coarse.fe, fe->get_unit_support_points()));
+      embedding_from_coarser_degree = coarse.degree;
+    }
+    return embedding_from_coarser;
+  }
+
+  /*
+   * Vertices of the reference cell contained in the mesh entity of each
+   * degree of freedom of the continuous element, from the element's ordering
+   * of the degrees of freedom: vertices, lines, faces (3d), interior.
+   */
+  void
+  setup_dof_vertices()
+  {
+    auto const reference_cell = fe->reference_cell();
+
+    dof_vertices.assign(n_q, {});
+    unsigned int a   = 0;
+    auto const   add = [&](unsigned int const n_dofs, std::vector<unsigned int> const & vertices) {
+      for(unsigned int k = 0; k < n_dofs; ++k)
+        dof_vertices[a++] = vertices;
+    };
+
+    for(unsigned int const v : reference_cell.vertex_indices())
+      add(fe->n_dofs_per_vertex(), {v});
+
+    for(unsigned int const line : reference_cell.line_indices())
+      add(fe->n_dofs_per_line(),
+          {reference_cell.line_to_cell_vertices(line, 0),
+           reference_cell.line_to_cell_vertices(line, 1)});
+
+    std::vector<unsigned int> all_vertices;
+    for(unsigned int const v : reference_cell.vertex_indices())
+      all_vertices.push_back(v);
+
+    if constexpr(dim == 3)
+    {
+      for(unsigned int const face : reference_cell.face_indices())
+      {
+        std::vector<unsigned int> vertices;
+        for(unsigned int const v : reference_cell.face_reference_cell(face).vertex_indices())
+          vertices.push_back(reference_cell.face_to_cell_vertices(
+            face, v, dealii::numbers::default_geometric_orientation));
+        add(fe->n_dofs_per_quad(face), vertices);
+      }
+      add(fe->n_dofs_per_hex(), all_vertices);
+    }
+    else
+    {
+      add(fe->n_dofs_per_quad(), all_vertices);
+    }
+
+    AssertThrow(a == n_q, dealii::ExcInternalError());
+
+    for(auto & vertices : dof_vertices)
+      std::sort(vertices.begin(), vertices.end());
+
+    face_dofs.resize(reference_cell.n_faces());
+    for(unsigned int const f : reference_cell.face_indices())
+    {
+      face_dofs[f].clear();
+      for(unsigned int k = 0; k < fe->n_dofs_per_face(f); ++k)
+        face_dofs[f].push_back(fe->face_to_cell_index(k, f));
+    }
+  }
+
   void
   setup_slots()
   {
@@ -523,7 +661,7 @@ private:
     MPI_Comm const     comm     = layout->patch_partitioner->get_mpi_communicator();
 
     dof_handler.reinit(tria);
-    dof_handler.distribute_dofs(dealii::FE_Q<dim>(degree));
+    dof_handler.distribute_dofs(*fe);
     if(on_level)
       dof_handler.distribute_mg_dofs();
 
@@ -534,58 +672,18 @@ private:
     dealii::types::global_dof_index const first_owned =
       owned_dofs.n_elements() > 0 ? owned_dofs.nth_index_in_set(0) : 0;
 
-    std::vector<unsigned int> const lexicographic_to_hierarchic =
-      dealii::FETools::lexicographic_to_hierarchic_numbering<dim>(degree);
-
-    // per cell and lexicographic dof: global dof, vertex mask of the entity
+    // global dofs of each cell
     unsigned int const                           n_cells = layout->n_cells;
     std::vector<dealii::types::global_dof_index> cell_dofs(n_cells * n_q,
                                                            dealii::numbers::invalid_dof_index);
-    std::vector<dealii::types::global_dof_index> hierarchic_dofs;
+    std::vector<dealii::types::global_dof_index> dofs;
     for(unsigned int cell = 0; cell < n_cells; ++cell)
     {
       if(not layout->is_cell_valid(cell))
         continue;
       auto const [tria_level, tria_index] = layout->cell_level_index[cell];
-      get_dof_indices(dof_handler, on_level, tria_level, tria_index, hierarchic_dofs);
-      for(unsigned int a = 0; a < n_q; ++a)
-        cell_dofs[cell * n_q + a] = hierarchic_dofs[lexicographic_to_hierarchic[a]];
-    }
-
-    // compatible vertices of each lexicographic dof (vertices of its entity)
-    std::vector<std::vector<unsigned int>> compatible_vertices(n_q);
-    for(unsigned int a = 0; a < n_q; ++a)
-    {
-      for(unsigned int i = 0; i < n_vertices; ++i)
-      {
-        bool         compatible = true;
-        unsigned int index      = a;
-        for(unsigned int d = 0; d < dim; ++d)
-        {
-          unsigned int const position = index % (degree + 1);
-          index /= (degree + 1);
-          unsigned int const bit = (i >> d) & 1;
-          if((position == 0 and bit == 1) or (position == degree and bit == 0))
-            compatible = false;
-        }
-        if(compatible)
-          compatible_vertices[a].push_back(i);
-      }
-    }
-
-    face_dofs.resize(2 * dim);
-    for(unsigned int f = 0; f < 2 * dim; ++f)
-    {
-      face_dofs[f].clear();
-      for(unsigned int a = 0; a < n_q; ++a)
-      {
-        unsigned int position = a;
-        for(unsigned int d = 0; d < f / 2; ++d)
-          position /= (degree + 1);
-        position %= (degree + 1);
-        if(position == ((f % 2 == 1) ? degree : 0))
-          face_dofs[f].push_back(a);
-      }
+      get_dof_indices(dof_handler, on_level, tria_level, tria_index, dofs);
+      std::copy(dofs.begin(), dofs.end(), cell_dofs.begin() + cell * n_q);
     }
 
     // number of slots of each owned dof, global offsets
@@ -596,7 +694,7 @@ private:
         {
           dealii::types::global_dof_index const g = cell_dofs[cell * n_q + a];
           if(owned_dofs.is_element(g))
-            n_slots_owned[g - first_owned] = compatible_vertices[a].size();
+            n_slots_owned[g - first_owned] = dof_vertices[a].size();
         }
 
     dealii::types::global_dof_index              local_total = 0;
@@ -610,7 +708,8 @@ private:
     auto const [shift, global_total] =
       dealii::Utilities::MPI::partial_and_total_sum(local_total, comm);
 
-    // offsets of ghost dofs via a vector over the dofs of FE_Q
+    // offsets of ghost dofs via a vector over the dofs of the continuous
+    // element
     dealii::IndexSet relevant_dofs(owned_dofs.size());
     {
       std::vector<dealii::types::global_dof_index> ghosts;
@@ -630,16 +729,16 @@ private:
     // slots of each cell copy
     auto const slot_index =
       [&](unsigned int const cell, unsigned int const a, unsigned int const i) {
-        // rank of vertex i among the compatible vertices, by global vertex
-        // number
-        auto const & compatible = compatible_vertices[a];
-        if(std::find(compatible.begin(), compatible.end(), i) == compatible.end())
+        // rank of vertex i among the vertices of the entity of dof a, by
+        // global vertex number
+        auto const & vertices = dof_vertices[a];
+        if(not std::binary_search(vertices.begin(), vertices.end(), i))
           return dealii::numbers::invalid_dof_index;
 
-        dealii::types::global_dof_index const v    = layout->cell_patch_dofs[cell * n_vertices + i];
+        dealii::types::global_dof_index const v    = layout->cell_patch_dofs[cell * n_copies + i];
         unsigned int                          rank = 0;
-        for(unsigned int const ii : compatible)
-          if(layout->cell_patch_dofs[cell * n_vertices + ii] < v)
+        for(unsigned int const ii : vertices)
+          if(layout->cell_patch_dofs[cell * n_copies + ii] < v)
             ++rank;
 
         dealii::types::global_dof_index const g = cell_dofs[cell * n_q + a];
@@ -647,7 +746,7 @@ private:
         return offset + rank;
       };
 
-    std::vector<dealii::types::global_dof_index> global_slots(n_cells * n_vertices * n_q,
+    std::vector<dealii::types::global_dof_index> global_slots(n_cells * n_copies * n_q,
                                                               dealii::numbers::invalid_dof_index);
     std::vector<dealii::types::global_dof_index> ghost_slots;
     dealii::IndexSet                             owned_slots(global_total * n_components);
@@ -656,11 +755,11 @@ private:
 
     for(unsigned int cell = 0; cell < n_cells; ++cell)
       if(layout->is_cell_valid(cell))
-        for(unsigned int i = 0; i < n_vertices; ++i)
+        for(unsigned int i = 0; i < n_copies; ++i)
           for(unsigned int a = 0; a < n_q; ++a)
           {
-            dealii::types::global_dof_index const s         = slot_index(cell, a, i);
-            global_slots[(cell * n_vertices + i) * n_q + a] = s;
+            dealii::types::global_dof_index const s       = slot_index(cell, a, i);
+            global_slots[(cell * n_copies + i) * n_q + a] = s;
             if(s != dealii::numbers::invalid_dof_index)
               for(unsigned int c = 0; c < n_components; ++c)
                 if(not owned_slots.is_element(s * n_components + c))
@@ -676,25 +775,24 @@ private:
     partitioner =
       std::make_shared<dealii::Utilities::MPI::Partitioner>(owned_slots, ghost_set, comm);
 
-    cell_slots.assign(n_cells * n_vertices * n_components * n_q,
+    cell_slots.assign(n_cells * n_copies * n_components * n_q,
                       dealii::numbers::invalid_unsigned_int);
     std::vector<unsigned int> owned_slot_patch(partitioner->locally_owned_size(),
                                                dealii::numbers::invalid_unsigned_int);
     for(unsigned int cell = 0; cell < n_cells; ++cell)
       if(layout->is_cell_valid(cell))
-        for(unsigned int i = 0; i < n_vertices; ++i)
+        for(unsigned int i = 0; i < n_copies; ++i)
           for(unsigned int a = 0; a < n_q; ++a)
           {
-            dealii::types::global_dof_index const s =
-              global_slots[(cell * n_vertices + i) * n_q + a];
+            dealii::types::global_dof_index const s = global_slots[(cell * n_copies + i) * n_q + a];
             if(s == dealii::numbers::invalid_dof_index)
               continue;
             for(unsigned int c = 0; c < n_components; ++c)
             {
               unsigned int const local = partitioner->global_to_local(s * n_components + c);
-              cell_slots[((cell * n_vertices + i) * n_components + c) * n_q + a] = local;
+              cell_slots[((cell * n_copies + i) * n_components + c) * n_q + a] = local;
               if(local < owned_slot_patch.size())
-                owned_slot_patch[local] = layout->cell_patch[cell * n_vertices + i];
+                owned_slot_patch[local] = layout->cell_patch[cell * n_copies + i];
             }
           }
 
@@ -735,16 +833,7 @@ private:
     auto const & matrix_free = layout->get_matrix_free();
     bool const   on_level    = layout->on_level;
 
-    std::vector<unsigned int> const lexicographic_to_hierarchic =
-      dealii::FETools::lexicographic_to_hierarchic_numbering<dim>(degree);
-
-    auto const lexicographic_dofs = [&](auto const & cell_it) {
-      std::vector<dealii::types::global_dof_index> hierarchic, lexicographic(n_q);
-      get_dof_indices(dof_handler, on_level, cell_it->level(), cell_it->index(), hierarchic);
-      for(unsigned int a = 0; a < n_q; ++a)
-        lexicographic[a] = hierarchic[lexicographic_to_hierarchic[a]];
-      return lexicographic;
-    };
+    std::vector<dealii::types::global_dof_index> dofs_m, dofs_p;
 
     face_pairs.assign(matrix_free.n_inner_face_batches(), {});
     for(unsigned int face = 0; face < matrix_free.n_inner_face_batches(); ++face)
@@ -757,8 +846,8 @@ private:
           matrix_free.get_face_iterator(face, lane, false, layout->get_dof_index());
         (void)face_p;
 
-        std::vector<dealii::types::global_dof_index> const dofs_m = lexicographic_dofs(cell_m);
-        std::vector<dealii::types::global_dof_index> const dofs_p = lexicographic_dofs(cell_p);
+        get_dof_indices(dof_handler, on_level, cell_m->level(), cell_m->index(), dofs_m);
+        get_dof_indices(dof_handler, on_level, cell_p->level(), cell_p->index(), dofs_p);
 
         std::vector<std::array<unsigned int, 2>> pairs;
         for(unsigned int const a : face_dofs[face_m])
@@ -775,54 +864,68 @@ private:
     }
   }
 
+  /*
+   * Values of the continuous basis functions in the discontinuous element
+   * (`embedding` = interpolation into the base element), in the order of the
+   * degrees of freedom of the cell integrator.
+   */
   void
-  setup_basis_vectors()
+  setup_basis_vectors(dealii::FiniteElement<dim> const & fe_dg,
+                      dealii::FullMatrix<double> const & embedding)
   {
-    // DG values of the continuous basis functions: E e_a in component c
-    unsigned int const dofs_per_cell = n_components * n_dg;
-    basis_vectors.resize(n_components * n_q);
+    auto const & matrix_free = layout->get_matrix_free();
 
-    std::vector<Number> in(n_q, 0.0), out(n_dg);
+    // degree of freedom of the cell read by each integrator entry
+    std::vector<unsigned int> const & integrator_to_cell =
+      matrix_free.get_shape_info(layout->get_dof_index()).lexicographic_numbering;
+    unsigned int const dofs_per_cell = fe_dg.n_dofs_per_cell();
+    AssertDimension(integrator_to_cell.size(), dofs_per_cell);
+
+    basis_vectors.resize(n_components * n_q);
     for(unsigned int c = 0; c < n_components; ++c)
       for(unsigned int a = 0; a < n_q; ++a)
       {
-        std::fill(in.begin(), in.end(), Number(0.0));
-        in[a] = 1.0;
-        apply_tensor_product<dim>(embedding_to_dg, false, in.data(), out.data());
-
-        // integrator order: component-wise lexicographic
         LocalVector & vector = basis_vectors[c * n_q + a];
         vector.resize_fast(dofs_per_cell);
         for(unsigned int k = 0; k < dofs_per_cell; ++k)
-          vector[k] = 0.0;
-        for(unsigned int q = 0; q < n_dg; ++q)
-          vector[c * n_dg + q] = out[q];
+        {
+          auto const [component, q] = fe_dg.system_to_component_index(integrator_to_cell[k]);
+          vector[k]                 = (component == c) ? Number(embedding(q, a)) : Number(0.0);
+        }
       }
   }
 
   PatchLayout<dim, Number> const * layout = nullptr;
 
   unsigned int degree       = 1;
+  unsigned int n_copies     = 0;
   unsigned int n_components = 1;
   unsigned int n_q          = 0;
   unsigned int n_dg         = 0;
 
+  // continuous element of this level
+  std::unique_ptr<dealii::FiniteElement<dim>> fe;
+
   std::vector<unsigned int> dg_positions;
 
-  dealii::FullMatrix<double> embedding_to_dg;
+  BatchMatrix<Number> embedding_to_dg;
 
-  mutable dealii::FullMatrix<double> embedding_from_coarser;
+  mutable BatchMatrix<Number> embedding_from_coarser;
+  mutable unsigned int        embedding_from_coarser_degree = 0;
+
+  // sorted vertices of the reference cell in the entity of each dof
+  std::vector<std::vector<unsigned int>> dof_vertices;
 
   dealii::DoFHandler<dim> dof_handler;
 
   std::shared_ptr<dealii::Utilities::MPI::Partitioner const> partitioner;
 
-  // local slot index, ((cell * n_vertices + i) * n_components + c) * n_q + a
+  // local slot index, ((cell * n_copies + i) * n_components + c) * n_q + a
   std::vector<unsigned int> cell_slots;
 
   VectorType inverse_multiplicity;
 
-  // lexicographic dofs on each face of the reference cell
+  // dofs of the continuous element on each face of the reference cell
   std::vector<std::vector<unsigned int>> face_dofs;
 
   // per interior face batch: (interior dof, exterior dof) of the same

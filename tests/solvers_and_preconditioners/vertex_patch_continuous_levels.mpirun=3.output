@@ -51,3 +51,45 @@ NonStandardOrientation: dim = 3, components = 1, degree = 2, cells = 16, dofs = 
     level degree 1: slots    45, diagonal ok, transfer to discontinuous ok
     level degree 2: slots   637, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
 
+Deformed: simplex, dim = 2, components = 1, degree = 3, cells = 32, dofs = 320
+  Laplace
+    level degree 1: slots    25, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   345, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+  ConvectionDiffusion
+    level degree 1: slots    25, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   345, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
+Cartesian: simplex, dim = 2, components = 2, degree = 3, cells = 32, dofs = 640
+  Laplace
+    level degree 1: slots    50, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   690, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
+NonStandardOrientation: simplex, dim = 2, components = 1, degree = 2, cells = 32, dofs = 192
+  Laplace
+    level degree 1: slots    25, diagonal ok, transfer to discontinuous ok
+    level degree 2: slots   137, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+  ConvectionDiffusion
+    level degree 1: slots    25, diagonal ok, transfer to discontinuous ok
+    level degree 2: slots   137, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
+Cartesian: simplex, dim = 3, components = 1, degree = 3, cells = 40, dofs = 800
+  Laplace
+    level degree 1: slots    27, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   699, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+  ConvectionDiffusion
+    level degree 1: slots    27, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   699, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
+Deformed: simplex, dim = 3, components = 3, degree = 2, cells = 40, dofs = 1200
+  Laplace
+    level degree 1: slots    81, diagonal ok, transfer to discontinuous ok
+    level degree 2: slots   621, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
+NonStandardOrientation: simplex, dim = 3, components = 1, degree = 3, cells = 40, dofs = 800
+  Laplace
+    level degree 1: slots    27, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   699, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+  ConvectionDiffusion
+    level degree 1: slots    27, diagonal ok, transfer to discontinuous ok
+    level degree 3: slots   699, diagonal ok, transfer to discontinuous ok, transfer to degree 1 ok
+
