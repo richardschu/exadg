@@ -32,7 +32,7 @@
 #include <deal.II/matrix_free/matrix_free.h>
 
 // ExaDG
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_layout.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
 
 namespace ExaDG
 {
@@ -107,20 +107,14 @@ public:
   apply_inverse_block_diagonal(VectorType & dst, VectorType const & src) const = 0;
 
   virtual void
-  apply_inverse_additive_schwarz_matrices(VectorType & dst, VectorType const & src) const = 0;
-
-  virtual void
-  compute_factorized_additive_schwarz_matrices() const = 0;
-
-  virtual void
   compute_patch_matrices(
     std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
     std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const = 0;
 
   virtual void
-  apply_patch_operator(BlockVectorType &                             dst,
-                       BlockVectorType const &                       src,
-                       VertexPatch::PatchLayout<dim, Number> const & layout) const = 0;
+  apply_patch_operator(BlockVectorType &                         dst,
+                       BlockVectorType const &                   src,
+                       Schwarz::PatchLayout<dim, Number> const & layout) const = 0;
 
   virtual void
   compute_cell_quadratic_forms(unsigned int const               cell,

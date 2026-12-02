@@ -30,8 +30,8 @@
 
 #include "vertex_patch_test_utilities.h"
 
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_continuous_level.h>
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_layout.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_continuous_level.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
 
 using namespace ExaDG;
 using namespace ExaDG::VertexPatchTest;
@@ -48,8 +48,8 @@ check_levels(Operator const &                   op,
 {
   pcout << "  " << name << std::endl;
 
-  VertexPatch::PatchLayout<dim, double> layout;
-  layout.reinit(setup.matrix_free, op.get_dof_index(), VertexPatch::PatchType::Vertex);
+  Schwarz::PatchLayout<dim, double> layout;
+  layout.reinit(setup.matrix_free, op.get_dof_index(), Schwarz::PatchType::Vertex);
 
   unsigned int const n_copies = 1 << dim;
   unsigned int const rank     = dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD);
@@ -90,10 +90,10 @@ check_levels(Operator const &                   op,
   }
   std::reverse(degrees.begin(), degrees.end());
 
-  std::vector<std::unique_ptr<VertexPatch::ContinuousLevel<dim, double>>> levels;
+  std::vector<std::unique_ptr<Schwarz::ContinuousLevel<dim, double>>> levels;
   for(unsigned int const level_degree : degrees)
   {
-    levels.push_back(std::make_unique<VertexPatch::ContinuousLevel<dim, double>>());
+    levels.push_back(std::make_unique<Schwarz::ContinuousLevel<dim, double>>());
     levels.back()->reinit(layout, level_degree, n_components, dg_points, dg_positions);
   }
 

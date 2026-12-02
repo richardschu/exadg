@@ -3,18 +3,26 @@ Deformed: dim = 2, components = 1, degree = 3, cells = 16, dofs = 256
     matrix-free, CG + None                   ok
     matrix-free, CG + PointJacobi            ok
     matrix-free, CG + InverseMassMatrix      ok
+    additive Schwarz (cell patches)          ok
+Additive Schwarz preconditioner (256 dofs): 1 applications
   ConvectionDiffusion
     matrix-free, GMRES + None                ok
     matrix-free, GMRES + PointJacobi         ok
     matrix-free, GMRES + InverseMassMatrix   ok
+    additive Schwarz (cell patches)          ok
+Additive Schwarz preconditioner (256 dofs): 1 applications
 
 Cartesian: dim = 3, components = 1, degree = 2, cells = 64, dofs = 1728
   Laplace
     matrix-free, CG + None                   ok
     matrix-free, CG + PointJacobi            ok
     matrix-free, CG + InverseMassMatrix      ok
+    additive Schwarz (cell patches)          ok
+Additive Schwarz preconditioner (1728 dofs): 1 applications
   ConvectionDiffusion
     matrix-free, GMRES + None                ok
     matrix-free, GMRES + PointJacobi         ok
     matrix-free, GMRES + InverseMassMatrix   ok
+    additive Schwarz (cell patches)          ok
+Additive Schwarz preconditioner (1728 dofs): 1 applications
 

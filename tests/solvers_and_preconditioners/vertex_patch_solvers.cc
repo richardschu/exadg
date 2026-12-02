@@ -27,7 +27,8 @@
  * and update(). For a fixed number of patch multigrid cycles, the test
  * prints the remaining difference to the LU result, i.e., the convergence
  * of the cycles. Double and float. The destructor of each preconditioner
- * prints the patch iterations.
+ * prints the patch iterations. For double operators, the dense LU patch
+ * solves in float give the double result up to float accuracy.
  *
  * Simplices: face loops instead of cell based loops, so the patch
  * preconditioner BlockJacobi (matrix-based block diagonal) runs in serial
@@ -238,6 +239,29 @@ check_variants(Operator &                          op,
             << std::defaultfloat << std::setprecision(6) << std::endl;
     else
       pcout << check(error, tolerance) << std::endl;
+  }
+
+  if(is_double)
+  {
+    SchwarzPreconditioner<Operator, float> direct_float(
+      op, true, Schwarz::PatchType::Vertex, VertexPatchData(), "Vertex patch solver (float LU)");
+
+    direct_float.vmult(dst, src_1);
+    double error = relative_difference<Operator>(dst, reference_1);
+    direct_float.vmult(dst, src_2);
+    error = std::max(error, relative_difference<Operator>(dst, reference_2));
+    if(change_operator)
+    {
+      change_operator(5.0);
+      direct_float.update();
+      direct_float.vmult(dst, src_1);
+      error = std::max(error, relative_difference<Operator>(dst, reference_3));
+      change_operator(1.0);
+    }
+
+    error = dealii::Utilities::MPI::max(error, MPI_COMM_WORLD);
+    pcout << "    " << std::left << std::setw(36) << "Direct, float LU"
+          << " " << check(error, 1e-4) << std::endl;
   }
 }
 

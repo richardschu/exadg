@@ -43,7 +43,7 @@
 
 #include <exadg/solvers_and_preconditioners/preconditioners/elementwise_preconditioners.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/enum_types.h>
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_layout.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
 #include <exadg/solvers_and_preconditioners/solvers/enum_types.h>
 #include <exadg/solvers_and_preconditioners/solvers/wrapper_elementwise_solvers.h>
 #include <exadg/solvers_and_preconditioners/utilities/invert_diagonal.h>
@@ -423,15 +423,6 @@ public:
                                        unsigned int const problem_size) const;
 
   /*
-   * additive Schwarz preconditioner (cellwise block-diagonal)
-   */
-  virtual void
-  compute_factorized_additive_schwarz_matrices() const;
-
-  void
-  apply_inverse_additive_schwarz_matrices(VectorType & dst, VectorType const & src) const;
-
-  /*
    * Patch matrices for Schwarz-type preconditioners: cuts the rows and columns
    * of the given global degrees of freedom (e.g., of all cells around a
    * vertex) out of the assembled system matrix. The degrees of freedom may
@@ -446,14 +437,14 @@ public:
    * Matrix-free patch operator (DG only): block i of the vectors holds the
    * copy i of the degrees of freedom of each cell, i.e., the copy that
    * belongs to the patch of degree of freedom i of the patch element on the
-   * cell, see VertexPatch::PatchLayout. The operator is the homogeneous
+   * cell, see Schwarz::PatchLayout. The operator is the homogeneous
    * operator restricted to each patch, i.e., with zero values outside the
    * patch, and applied to all patches at once.
    */
   void
-  apply_patch_operator(BlockVectorType &                             dst,
-                       BlockVectorType const &                       src,
-                       VertexPatch::PatchLayout<dim, Number> const & layout) const;
+  apply_patch_operator(BlockVectorType &                         dst,
+                       BlockVectorType const &                   src,
+                       Schwarz::PatchLayout<dim, Number> const & layout) const;
 
   /*
    * Quadratic forms v^T A_K v of the local operators (DG only), computed
@@ -806,13 +797,6 @@ protected:
 
 private:
   /*
-   * Compute factorized additive Schwarz matrices.
-   */
-  template<typename SparseMatrix>
-  void
-  internal_compute_factorized_additive_schwarz_matrices() const;
-
-  /*
    * Compute patch matrices, see compute_patch_matrices().
    */
   template<typename SparseMatrix>
@@ -836,11 +820,6 @@ private:
    * Vector of matrices for block-diagonal preconditioners.
    */
   mutable std::vector<LAPACKMatrix> matrices;
-
-  /*
-   * Vector with weights for additive Schwarz preconditioner.
-   */
-  mutable VectorType weights;
 
   unsigned int n_mpi_processes;
 

@@ -19,8 +19,8 @@
  *  ______________________________________________________________________
  */
 
-#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_MULTIGRID_H_
-#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_MULTIGRID_H_
+#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_MULTIGRID_H_
+#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_MULTIGRID_H_
 
 // C/C++
 #include <memory>
@@ -32,11 +32,11 @@
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_continuous_level.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_continuous_level.h>
 
 namespace ExaDG
 {
-namespace VertexPatch
+namespace Schwarz
 {
 /*
  * Matrix interface of the discontinuous patch operator for
@@ -476,7 +476,7 @@ private:
   mutable BlockVectorType         dg_temp;
 };
 
-} // namespace VertexPatch
+} // namespace Schwarz
 } // namespace ExaDG
 
-#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_MULTIGRID_H_ */
+#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_MULTIGRID_H_ */

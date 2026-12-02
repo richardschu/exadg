@@ -152,18 +152,6 @@ public:
     pde_operator->apply_inverse_block_diagonal(dst, src);
   }
 
-  virtual void
-  apply_inverse_additive_schwarz_matrices(VectorType & dst, VectorType const & src) const final
-  {
-    pde_operator->apply_inverse_additive_schwarz_matrices(dst, src);
-  }
-
-  virtual void
-  compute_factorized_additive_schwarz_matrices() const final
-  {
-    pde_operator->compute_factorized_additive_schwarz_matrices();
-  }
-
   void
   compute_patch_matrices(
     std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
@@ -173,9 +161,9 @@ public:
   }
 
   void
-  apply_patch_operator(BlockVectorType &                             dst,
-                       BlockVectorType const &                       src,
-                       VertexPatch::PatchLayout<dim, Number> const & layout) const final
+  apply_patch_operator(BlockVectorType &                         dst,
+                       BlockVectorType const &                   src,
+                       Schwarz::PatchLayout<dim, Number> const & layout) const final
   {
     pde_operator->apply_patch_operator(dst, src, layout);
   }

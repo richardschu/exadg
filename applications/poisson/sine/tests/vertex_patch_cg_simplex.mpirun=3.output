@@ -95,9 +95,9 @@ Calculate error for all fields for initial data:
 
 Calculate error for all fields for solution data:
   Relative error (L2-norm): 2.30851e-02
-Vertex patch solver (96 dofs): 24 applications, average of max patch iterations 2.38750e+01
-Vertex patch solver (384 dofs): 24 applications, average of max patch iterations 2.41250e+01
-Vertex patch solver (1536 dofs): 24 applications, average of max patch iterations 2.41667e+01
+Vertex patch solver (96 dofs): 24 applications, average of max patch iterations 2.40000e+01
+Vertex patch solver (384 dofs): 24 applications, average of max patch iterations 2.42500e+01
+Vertex patch solver (1536 dofs): 24 applications, average of max patch iterations 2.42083e+01
 Vertex patch solver (3072 dofs): 24 applications, average of max patch iterations 4.20000e+01
 
 
@@ -196,7 +196,7 @@ Calculate error for all fields for initial data:
 
 Calculate error for all fields for solution data:
   Relative error (L2-norm): 2.93599e-03
-Vertex patch solver (96 dofs): 26 applications, average of max patch iterations 2.35769e+01
-Vertex patch solver (384 dofs): 26 applications, average of max patch iterations 2.39615e+01
-Vertex patch solver (1536 dofs): 26 applications, average of max patch iterations 2.42692e+01
-Vertex patch solver (5120 dofs): 26 applications, average of max patch iterations 6.78077e+01
+Vertex patch solver (96 dofs): 26 applications, average of max patch iterations 2.39231e+01
+Vertex patch solver (384 dofs): 26 applications, average of max patch iterations 2.40385e+01
+Vertex patch solver (1536 dofs): 26 applications, average of max patch iterations 2.42308e+01
+Vertex patch solver (5120 dofs): 26 applications, average of max patch iterations 6.77308e+01

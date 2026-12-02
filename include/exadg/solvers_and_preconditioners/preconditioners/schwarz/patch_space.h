@@ -19,8 +19,8 @@
  *  ______________________________________________________________________
  */
 
-#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_SPACE_H_
-#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_SPACE_H_
+#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_SPACE_H_
+#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_SPACE_H_
 
 // C/C++
 #include <functional>
@@ -32,12 +32,12 @@
 #include <deal.II/lac/la_parallel_vector.h>
 
 // ExaDG
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_layout.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
 #include <exadg/solvers_and_preconditioners/solvers/batched_krylov_solvers.h>
 
 namespace ExaDG
 {
-namespace VertexPatch
+namespace Schwarz
 {
 template<typename Number>
 inline dealii::LinearAlgebra::distributed::Vector<Number> &
@@ -239,7 +239,7 @@ create_krylov_solver(bool const use_gmres, Space const & space, SolverData solve
   return solver;
 }
 
-} // namespace VertexPatch
+} // namespace Schwarz
 } // namespace ExaDG
 
-#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_SPACE_H_ */
+#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_SPACE_H_ */

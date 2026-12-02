@@ -22,82 +22,39 @@
 #ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_ADDITIVE_SCHWARZ_PRECONDITIONER_H_
 #define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_ADDITIVE_SCHWARZ_PRECONDITIONER_H_
 
-// C/C++
-#include <iostream>
-
-// deal.II
-#include <deal.II/base/conditional_ostream.h>
-#include <deal.II/base/mpi.h>
-#include <deal.II/lac/sparse_matrix.h>
-
 // ExaDG
-#include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
+#include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz_preconditioner.h>
 
 namespace ExaDG
 {
+/*
+ * Additive Schwarz preconditioner on cell patches with direct patch solvers,
+ * see SchwarzPreconditioner: the patch matrices are the cell blocks of the
+ * assembled matrix. For discontinuous elements, this is a block Jacobi
+ * preconditioner; for continuous elements, the cell patches overlap.
+ */
 template<typename Operator>
-class AdditiveSchwarzPreconditioner : public PreconditionerBase<typename Operator::value_type>
+class AdditiveSchwarzPreconditioner : public SchwarzPreconditioner<Operator>
 {
 public:
-  typedef typename PreconditionerBase<typename Operator::value_type>::VectorType VectorType;
-
-  AdditiveSchwarzPreconditioner(Operator const & underlying_operator_in, bool const initialize)
-    : underlying_operator(underlying_operator_in)
+  AdditiveSchwarzPreconditioner(Operator const & underlying_operator, bool const initialize)
+    : SchwarzPreconditioner<Operator>(underlying_operator,
+                                      initialize,
+                                      Schwarz::PatchType::Cell,
+                                      direct_solver_data(),
+                                      "Additive Schwarz preconditioner")
   {
-    if(initialize)
-    {
-      this->update();
-    }
-  }
-
-  ~AdditiveSchwarzPreconditioner()
-  {
-    if(n_applications > 0)
-    {
-      dealii::ConditionalOStream pcout(std::cout,
-                                       dealii::Utilities::MPI::this_mpi_process(
-                                         underlying_operator.get_matrix_free()
-                                           .get_dof_handler(underlying_operator.get_dof_index())
-                                           .get_mpi_communicator()) == 0);
-      pcout << "Additive Schwarz preconditioner (" << underlying_operator.m()
-            << " dofs): " << n_applications << " applications" << std::endl;
-    }
-  }
-
-  /*
-   *  This function applies the additive Schwarz preconditioner.
-   *  Make sure that the additive Schwarz preconditioner has been
-   *  updated when calling this function.
-   */
-  void
-  vmult(VectorType & dst, VectorType const & src) const final
-  {
-    AssertThrow(
-      not this->update_needed,
-      dealii::ExcMessage(
-        "Additive Schwarz preconditioner can not be applied because it needs to be updated."));
-
-    underlying_operator.apply_inverse_additive_schwarz_matrices(dst, src);
-
-    ++n_applications;
-  }
-
-  /*
-   *  This function updates the additive Schwarz preconditioner.
-   *  Make sure that the underlying operator has been updated
-   *  when calling this function.
-   */
-  void
-  update() final
-  {
-    underlying_operator.compute_factorized_additive_schwarz_matrices();
-    this->update_needed = false;
   }
 
 private:
-  Operator const & underlying_operator;
-
-  mutable unsigned int n_applications = 0;
+  static VertexPatchData
+  direct_solver_data()
+  {
+    VertexPatchData data;
+    data.solver = VertexPatchSolver::Direct;
+    return data;
+  }
 };
 
 } // namespace ExaDG

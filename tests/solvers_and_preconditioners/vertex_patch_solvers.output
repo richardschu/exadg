@@ -22,6 +22,8 @@ Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 
 Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 30
     Multigrid x 30, coarse CG            difference 1.1e-05
 Vertex patch solver (256 dofs): 2 applications, average of max patch iterations 30
+    Direct, float LU                     ok
+Vertex patch solver (float LU) (256 dofs): 2 applications
 Vertex patch solver (256 dofs): 2 applications
   ConvectionDiffusion (double)
     GMRES + None                         ok
@@ -36,6 +38,8 @@ Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 
 Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 30
     Multigrid x 30, coarse GMRES         difference 2.3e-06
 Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 30
+    Direct, float LU                     ok
+Vertex patch solver (float LU) (256 dofs): 3 applications
 Vertex patch solver (256 dofs): 3 applications
 
 Deformed: dim = 2, components = 1, degree = 3, cells = 16, dofs = 256
@@ -102,6 +106,8 @@ Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations
 Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 30
     Multigrid x 30, coarse CG            difference 6.0e-05
 Vertex patch solver (1728 dofs): 2 applications, average of max patch iterations 30
+    Direct, float LU                     ok
+Vertex patch solver (float LU) (1728 dofs): 2 applications
 Vertex patch solver (1728 dofs): 2 applications
   ConvectionDiffusion (double)
     GMRES + None                         ok
@@ -116,6 +122,8 @@ Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations
 Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 30
     Multigrid x 30, coarse GMRES         difference 5.4e-06
 Vertex patch solver (1728 dofs): 3 applications, average of max patch iterations 30
+    Direct, float LU                     ok
+Vertex patch solver (float LU) (1728 dofs): 3 applications
 Vertex patch solver (1728 dofs): 3 applications
 
 Cartesian: dim = 3, components = 1, degree = 2, cells = 64, dofs = 1728
@@ -177,6 +185,8 @@ Vertex patch solver (320 dofs): 2 applications, average of max patch iterations 
     Multigrid x 30, coarse Direct        throws (not implemented for simplices)
     Multigrid x 30, coarse GMRES         throws (not implemented for simplices)
     Multigrid x 30, coarse CG            throws (not implemented for simplices)
+    Direct, float LU                     ok
+Vertex patch solver (float LU) (320 dofs): 2 applications
 Vertex patch solver (320 dofs): 2 applications
   ConvectionDiffusion (double)
     GMRES + None                         ok
@@ -188,6 +198,8 @@ Vertex patch solver (320 dofs): 3 applications, average of max patch iterations 
     GMRES + Multigrid                    throws (not implemented for simplices)
     Multigrid x 30, coarse Direct        throws (not implemented for simplices)
     Multigrid x 30, coarse GMRES         throws (not implemented for simplices)
+    Direct, float LU                     ok
+Vertex patch solver (float LU) (320 dofs): 3 applications
 Vertex patch solver (320 dofs): 3 applications
 
 Deformed: simplex, dim = 2, components = 1, degree = 3, cells = 32, dofs = 320
@@ -241,6 +253,8 @@ Vertex patch solver (3200 dofs): 2 applications, average of max patch iterations
     Multigrid x 30, coarse Direct        throws (not implemented for simplices)
     Multigrid x 30, coarse GMRES         throws (not implemented for simplices)
     Multigrid x 30, coarse CG            throws (not implemented for simplices)
+    Direct, float LU                     ok
+Vertex patch solver (float LU) (3200 dofs): 2 applications
 Vertex patch solver (3200 dofs): 2 applications
   ConvectionDiffusion (double)
     GMRES + None                         ok
@@ -252,6 +266,8 @@ Vertex patch solver (3200 dofs): 3 applications, average of max patch iterations
     GMRES + Multigrid                    throws (not implemented for simplices)
     Multigrid x 30, coarse Direct        throws (not implemented for simplices)
     Multigrid x 30, coarse GMRES         throws (not implemented for simplices)
+    Direct, float LU                     ok
+Vertex patch solver (float LU) (3200 dofs): 3 applications
 Vertex patch solver (3200 dofs): 3 applications
 
 NonStandardOrientation: simplex, dim = 3, components = 1, degree = 2, cells = 320, dofs = 3200

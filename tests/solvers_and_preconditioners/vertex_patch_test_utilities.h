@@ -67,7 +67,7 @@
 #include <exadg/operators/mass_operator.h>
 #include <exadg/operators/quadrature.h>
 #include <exadg/poisson/spatial_discretization/laplace_operator.h>
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_layout.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
 
 namespace ExaDG
 {
@@ -424,11 +424,11 @@ fill_random(VectorType & vector, unsigned int const seed)
  * Reference for the patch operator: the dense patch matrices R_P A R_P^T of
  * the patches treated by this process, cut out of the assembled operator.
  * The patches are given as lists of cells and copy indices, either
- * - vertex patches collected here independently of VertexPatch::PatchLayout
+ * - vertex patches collected here independently of Schwarz::PatchLayout
  *   (patch of a vertex = all cells around the vertex, copy = vertex index in
  *   the cell, treated by the owner of the cell with the smallest CellId),
  * - cell patches (each locally owned cell, copy 0), or
- * - the cells of the locally owned patches of a VertexPatch::PatchLayout.
+ * - the cells of the locally owned patches of a Schwarz::PatchLayout.
  */
 template<int dim>
 class PatchReference
@@ -489,8 +489,8 @@ public:
 
   template<typename Number, int n_components>
   void
-  reinit_layout_patches(OperatorBase<dim, Number, n_components> const &          op,
-                        std::vector<std::vector<VertexPatch::PatchCell>> const & patch_cells)
+  reinit_layout_patches(OperatorBase<dim, Number, n_components> const &      op,
+                        std::vector<std::vector<Schwarz::PatchCell>> const & patch_cells)
   {
     dealii::DoFHandler<dim> const & dof_handler = get_dof_handler(op);
 

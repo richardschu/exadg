@@ -1,0 +1,505 @@
+/*  ______________________________________________________________________
+ *
+ *  ExaDG - High-Order Discontinuous Galerkin for the Exa-Scale
+ *
+ *  Copyright (C) 2026 by the ExaDG authors
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *  ______________________________________________________________________
+ */
+
+#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_SOLVERS_H_
+#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_SOLVERS_H_
+
+// C/C++
+#include <algorithm>
+#include <memory>
+#include <vector>
+
+// deal.II
+#include <deal.II/base/partitioner.h>
+#include <deal.II/dofs/dof_handler.h>
+#include <deal.II/lac/full_matrix.h>
+#include <deal.II/lac/la_parallel_block_vector.h>
+#include <deal.II/lac/la_parallel_vector.h>
+#include <deal.II/lac/lapack_full_matrix.h>
+#include <deal.II/lac/vector.h>
+
+// ExaDG
+#include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_multigrid.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_space.h>
+
+namespace ExaDG
+{
+namespace Schwarz
+{
+/*
+ * Solver for the problems of all locally owned patches of a PatchLayout:
+ *
+ *   dst = sum_P R_P^T A_P^{-1} R_P src,
+ *
+ * where R_P restricts to the degrees of freedom of the cells of patch P and
+ * A_P = R_P A R_P^T is the operator restricted to the patch, i.e., with
+ * homogeneous Dirichlet conditions on the patch boundary. Iterative solvers
+ * replace A_P^{-1} by their approximation.
+ */
+template<typename Operator>
+class PatchSolverBase
+{
+public:
+  typedef typename Operator::value_type                      Number;
+  typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
+
+  virtual ~PatchSolverBase() = default;
+
+  /*
+   * Recomputes the data of the patch problems after a change of the
+   * operator.
+   */
+  virtual void
+  update() = 0;
+
+  /*
+   * Computes dst = sum_P R_P^T A_P^{-1} R_P src. Returns the maximum number
+   * of iterations over all patches (0 for direct solvers).
+   */
+  virtual unsigned int
+  solve(VectorType & dst, VectorType const & src) const = 0;
+
+  /*
+   * Whether solve() iterates, i.e., whether its return value is meaningful.
+   */
+  virtual bool
+  is_iterative() const = 0;
+};
+
+/*
+ * Global indices of the degrees of freedom of the locally owned patches of a
+ * PatchLayout (sorted, each index once per patch, as continuous elements
+ * share degrees of freedom between cells) and a partitioner with all of them
+ * as owned or ghost entries. The degrees of freedom may belong to other
+ * processes.
+ */
+template<int dim, typename Number>
+class PatchDoFs
+{
+public:
+  void
+  reinit(PatchLayout<dim, Number> const & layout)
+  {
+    dealii::DoFHandler<dim> const & dof_handler =
+      layout.get_matrix_free().get_dof_handler(layout.get_dof_index());
+
+    std::vector<std::vector<PatchCell>> const patch_cells = layout.compute_patch_cells();
+
+    global_indices.resize(patch_cells.size());
+    std::vector<dealii::types::global_dof_index> cell_dof_indices;
+    for(unsigned int p = 0; p < patch_cells.size(); ++p)
+    {
+      std::vector<dealii::types::global_dof_index> & indices = global_indices[p];
+      indices.clear();
+      for(PatchCell const & cell : patch_cells[p])
+      {
+        get_dof_indices(
+          dof_handler, layout.on_level, cell.tria_level, cell.tria_index, cell_dof_indices);
+        indices.insert(indices.end(), cell_dof_indices.begin(), cell_dof_indices.end());
+      }
+      std::sort(indices.begin(), indices.end());
+      indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+    }
+
+    dealii::IndexSet const & locally_owned_dofs =
+      layout.on_level ? dof_handler.locally_owned_mg_dofs(layout.level) :
+                        dof_handler.locally_owned_dofs();
+
+    std::vector<dealii::types::global_dof_index> relevant_dofs;
+    for(auto const & indices : global_indices)
+      relevant_dofs.insert(relevant_dofs.end(), indices.begin(), indices.end());
+    std::sort(relevant_dofs.begin(), relevant_dofs.end());
+    relevant_dofs.erase(std::unique(relevant_dofs.begin(), relevant_dofs.end()),
+                        relevant_dofs.end());
+
+    dealii::IndexSet ghost_dofs(locally_owned_dofs.size());
+    ghost_dofs.add_indices(relevant_dofs.begin(), relevant_dofs.end());
+    ghost_dofs.subtract_set(locally_owned_dofs);
+
+    partitioner =
+      std::make_shared<dealii::Utilities::MPI::Partitioner>(locally_owned_dofs,
+                                                            ghost_dofs,
+                                                            dof_handler.get_mpi_communicator());
+
+    local_indices.resize(global_indices.size());
+    for(unsigned int p = 0; p < global_indices.size(); ++p)
+    {
+      local_indices[p].resize(global_indices[p].size());
+      for(unsigned int i = 0; i < global_indices[p].size(); ++i)
+        local_indices[p][i] = partitioner->global_to_local(global_indices[p][i]);
+    }
+  }
+
+  // global indices of the degrees of freedom of each locally owned patch
+  std::vector<std::vector<dealii::types::global_dof_index>> global_indices;
+
+  // the same indices within vectors with `partitioner`
+  std::vector<std::vector<unsigned int>> local_indices;
+
+  std::shared_ptr<dealii::Utilities::MPI::Partitioner const> partitioner;
+};
+
+/*
+ * Direct solver: the patch matrices are cut out of the assembled sparse
+ * matrix of the operator, see Operator::compute_patch_matrices(), and
+ * inverted by LU factorization in the number type LUNumber, which may differ
+ * from the number type of the operator. Works for any element (continuous or
+ * discontinuous), dimension and number of components, on active meshes and
+ * multigrid levels.
+ */
+template<typename Operator, typename LUNumber = typename Operator::value_type>
+class PatchSolverDenseLU : public PatchSolverBase<Operator>
+{
+public:
+  typedef typename PatchSolverBase<Operator>::Number     Number;
+  typedef typename PatchSolverBase<Operator>::VectorType VectorType;
+
+  static unsigned int const dim = Operator::dimension;
+
+  PatchSolverDenseLU(Operator const & op_in, PatchDoFs<dim, Number> const & patch_dofs_in)
+    : op(op_in), patch_dofs(patch_dofs_in)
+  {
+    src_extended.reinit(patch_dofs.partitioner);
+    dst_extended.reinit(patch_dofs.partitioner);
+  }
+
+  void
+  update() final
+  {
+    std::vector<dealii::FullMatrix<Number>> full_matrices;
+    op.compute_patch_matrices(patch_dofs.global_indices, full_matrices);
+
+    patch_matrices.resize(full_matrices.size());
+    for(unsigned int p = 0; p < full_matrices.size(); ++p)
+    {
+      patch_matrices[p].reinit(full_matrices[p].m());
+      patch_matrices[p] = full_matrices[p];
+      patch_matrices[p].compute_lu_factorization();
+    }
+  }
+
+  unsigned int
+  solve(VectorType & dst, VectorType const & src) const final
+  {
+    src_extended.copy_locally_owned_data_from(src);
+    src_extended.update_ghost_values();
+    dst_extended = 0.0;
+
+    dealii::Vector<LUNumber> local_vector;
+    for(unsigned int p = 0; p < patch_matrices.size(); ++p)
+    {
+      std::vector<unsigned int> const & indices = patch_dofs.local_indices[p];
+
+      local_vector.reinit(indices.size());
+      for(unsigned int i = 0; i < indices.size(); ++i)
+        local_vector[i] = src_extended.local_element(indices[i]);
+
+      patch_matrices[p].solve(local_vector);
+
+      for(unsigned int i = 0; i < indices.size(); ++i)
+        dst_extended.local_element(indices[i]) += local_vector[i];
+    }
+
+    dst_extended.compress(dealii::VectorOperation::add);
+    src_extended.zero_out_ghost_values();
+
+    dst.copy_locally_owned_data_from(dst_extended);
+
+    return 0;
+  }
+
+  bool
+  is_iterative() const final
+  {
+    return false;
+  }
+
+private:
+  Operator const & op;
+
+  PatchDoFs<dim, Number> const & patch_dofs;
+
+  // LU factorizations of the patch matrices
+  std::vector<dealii::LAPACKFullMatrix<LUNumber>> patch_matrices;
+
+  mutable VectorType src_extended;
+  mutable VectorType dst_extended;
+};
+
+/*
+ * Base class of the matrix-free patch solvers (discontinuous elements): the
+ * problems of all patches are solved at once on the copies of the degrees of
+ * freedom, see PatchLayout and Operator::apply_patch_operator(). All copies
+ * of a cell get the values of src, and dst is the sum of the solutions in
+ * the copies.
+ */
+template<typename Operator>
+class PatchSolverMatrixFree : public PatchSolverBase<Operator>
+{
+public:
+  typedef typename PatchSolverBase<Operator>::Number              Number;
+  typedef typename PatchSolverBase<Operator>::VectorType          VectorType;
+  typedef dealii::LinearAlgebra::distributed::BlockVector<Number> BlockVectorType;
+
+  static unsigned int const dim = Operator::dimension;
+
+  PatchSolverMatrixFree(Operator const & op_in, PatchLayout<dim, Number> const & layout_in)
+    : op(op_in), layout(layout_in)
+  {
+    AssertThrow(layout.has_copies(),
+                dealii::ExcMessage("Matrix-free patch solvers are only implemented for "
+                                   "discontinuous elements."));
+
+    initialize_dg_vector(rhs);
+    initialize_dg_vector(solution);
+  }
+
+  unsigned int
+  solve(VectorType & dst, VectorType const & src) const final
+  {
+    for(unsigned int i = 0; i < layout.n_copies; ++i)
+      rhs.block(i).copy_locally_owned_data_from(src);
+
+    unsigned int const iterations = solve_copies(solution, rhs);
+
+    dst = solution.block(0);
+    for(unsigned int i = 1; i < layout.n_copies; ++i)
+      dst += solution.block(i);
+
+    return iterations;
+  }
+
+  bool
+  is_iterative() const final
+  {
+    return true;
+  }
+
+protected:
+  /*
+   * Solves the patch problems on the copies, x = A_P^{-1} b for all patches
+   * P. Returns the maximum number of iterations over all patches.
+   */
+  virtual unsigned int
+  solve_copies(BlockVectorType & x, BlockVectorType const & b) const = 0;
+
+  void
+  initialize_dg_vector(BlockVectorType & vector) const
+  {
+    vector.reinit(layout.n_copies);
+    for(unsigned int i = 0; i < layout.n_copies; ++i)
+      op.initialize_dof_vector(vector.block(i));
+    vector.collect_sizes();
+  }
+
+  void
+  apply_patch_operator(BlockVectorType & dst, BlockVectorType const & src) const
+  {
+    op.apply_patch_operator(dst, src, layout);
+  }
+
+  Operator const & op;
+
+  PatchLayout<dim, Number> const & layout;
+
+private:
+  mutable BlockVectorType rhs, solution;
+};
+
+/*
+ * Krylov solver (CG or GMRES) for all patches at once with separate scalars
+ * for each patch, see BatchedKrylov, preconditioned by point Jacobi, block
+ * Jacobi (cell blocks of the operator), or one cycle of the patch multigrid
+ * method. Unless the patch problems are solved accurately, the result
+ * depends nonlinearly on src.
+ */
+template<typename Operator>
+class PatchSolverKrylov : public PatchSolverMatrixFree<Operator>
+{
+public:
+  typedef PatchSolverMatrixFree<Operator> Base;
+  typedef typename Base::Number           Number;
+  typedef typename Base::VectorType       VectorType;
+  typedef typename Base::BlockVectorType  BlockVectorType;
+  typedef PatchSpace<BlockVectorType>     Space;
+  static unsigned int const               dim = Operator::dimension;
+
+  PatchSolverKrylov(Operator const &                 op_in,
+                    PatchLayout<dim, Number> const & layout_in,
+                    VertexPatchData const &          data_in)
+    : Base(op_in, layout_in), data(data_in)
+  {
+    unsigned int const n_copies = this->layout.n_copies;
+
+    std::vector<typename Space::Segment> segments;
+    for(unsigned int cell = 0; cell < this->layout.n_cells; ++cell)
+      if(this->layout.is_cell_valid(cell))
+        for(unsigned int i = 0; i < n_copies; ++i)
+          segments.push_back({i,
+                              this->layout.cell_dof_start[cell],
+                              this->layout.dofs_per_cell,
+                              this->layout.cell_patch[cell * n_copies + i]});
+
+    auto const initialize_vector = [&](BlockVectorType & vector) {
+      this->initialize_dg_vector(vector);
+    };
+
+    space.reinit(this->layout.reduction, segments, initialize_vector);
+
+    krylov_solver =
+      create_krylov_solver(data.solver == VertexPatchSolver::GMRES, space, data.solver_data);
+
+    if(data.preconditioner == VertexPatchSolverPreconditioner::BlockJacobi)
+      this->op.initialize_block_diagonal_preconditioner(false);
+
+    if(data.preconditioner == VertexPatchSolverPreconditioner::Multigrid)
+    {
+      multigrid = std::make_unique<PatchMultigrid<Operator>>();
+      multigrid->reinit(this->op, this->layout, data.multigrid, initialize_vector);
+    }
+  }
+
+  void
+  update() final
+  {
+    if(data.preconditioner == VertexPatchSolverPreconditioner::PointJacobi)
+    {
+      this->op.initialize_dof_vector(inverse_diagonal);
+      this->op.calculate_inverse_diagonal(inverse_diagonal);
+    }
+
+    if(data.preconditioner == VertexPatchSolverPreconditioner::BlockJacobi)
+      this->op.update_block_diagonal_preconditioner();
+
+    if(multigrid)
+      multigrid->update();
+  }
+
+private:
+  unsigned int
+  solve_copies(BlockVectorType & x, BlockVectorType const & b) const final
+  {
+    return krylov_solver->solve(
+      x,
+      b,
+      [&](BlockVectorType & d, BlockVectorType const & s) { this->apply_patch_operator(d, s); },
+      [&](BlockVectorType & d, BlockVectorType const & s) { apply_preconditioner(d, s); },
+      true /* zero initial guess */);
+  }
+
+  void
+  apply_preconditioner(BlockVectorType & dst, BlockVectorType const & src) const
+  {
+    switch(data.preconditioner)
+    {
+      case VertexPatchSolverPreconditioner::None:
+        dst = src;
+        break;
+      case VertexPatchSolverPreconditioner::PointJacobi:
+        for(unsigned int i = 0; i < this->layout.n_copies; ++i)
+        {
+          dst.block(i) = src.block(i);
+          dst.block(i).scale(inverse_diagonal);
+        }
+        break;
+      case VertexPatchSolverPreconditioner::BlockJacobi:
+        for(unsigned int i = 0; i < this->layout.n_copies; ++i)
+          this->op.apply_inverse_block_diagonal(dst.block(i), src.block(i));
+        break;
+      case VertexPatchSolverPreconditioner::Multigrid:
+        multigrid->vmult(dst, src);
+        break;
+      default:
+        AssertThrow(false, dealii::ExcNotImplemented());
+    }
+  }
+
+  VertexPatchData const data;
+
+  Space                                             space;
+  std::unique_ptr<BatchedKrylov::SolverBase<Space>> krylov_solver;
+  std::unique_ptr<PatchMultigrid<Operator>>         multigrid;
+  VectorType                                        inverse_diagonal;
+};
+
+/*
+ * A fixed number of cycles of the patch multigrid method for all patches at
+ * once, see PatchMultigrid, which is a linear operation.
+ */
+template<typename Operator>
+class PatchSolverMultigrid : public PatchSolverMatrixFree<Operator>
+{
+public:
+  typedef PatchSolverMatrixFree<Operator> Base;
+  typedef typename Base::Number           Number;
+  typedef typename Base::BlockVectorType  BlockVectorType;
+  static unsigned int const               dim = Operator::dimension;
+
+  PatchSolverMultigrid(Operator const &                 op_in,
+                       PatchLayout<dim, Number> const & layout_in,
+                       VertexPatchMultigridData const & data_in)
+    : Base(op_in, layout_in), data(data_in)
+  {
+    multigrid.reinit(this->op, this->layout, data, [&](BlockVectorType & vector) {
+      this->initialize_dg_vector(vector);
+    });
+
+    if(data.n_cycles > 1)
+    {
+      this->initialize_dg_vector(residual);
+      this->initialize_dg_vector(correction);
+    }
+  }
+
+  void
+  update() final
+  {
+    multigrid.update();
+  }
+
+private:
+  unsigned int
+  solve_copies(BlockVectorType & x, BlockVectorType const & b) const final
+  {
+    multigrid.vmult(x, b);
+    for(unsigned int cycle = 1; cycle < data.n_cycles; ++cycle)
+    {
+      this->apply_patch_operator(residual, x);
+      residual.sadd(-1.0, 1.0, b);
+      multigrid.vmult(correction, residual);
+      x += correction;
+    }
+    return data.n_cycles;
+  }
+
+  VertexPatchMultigridData const data;
+
+  PatchMultigrid<Operator> multigrid;
+
+  mutable BlockVectorType residual, correction;
+};
+
+} // namespace Schwarz
+} // namespace ExaDG
+
+#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_SOLVERS_H_ */

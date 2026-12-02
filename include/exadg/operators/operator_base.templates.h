@@ -2075,122 +2075,6 @@ OperatorBase<dim, Number, n_components>::evaluate_face_integrals() const
 
 template<int dim, typename Number, int n_components>
 void
-OperatorBase<dim, Number, n_components>::compute_factorized_additive_schwarz_matrices() const
-{
-#ifdef DEAL_II_WITH_TRILINOS
-  internal_compute_factorized_additive_schwarz_matrices<dealii::TrilinosWrappers::SparseMatrix>();
-#elif defined(DEAL_II_WITH_PETSC)
-  internal_compute_factorized_additive_schwarz_matrices<dealii::PETScWrappers::MPI::SparseMatrix>();
-#else
-  AssertThrow(
-    n_mpi_processes == 1,
-    dealii::ExcMessage(
-      "If you want to use this function in parallel you have to compile deal.II with either "
-      "Trilinos or Petsc support for distributed sparse matrices."));
-  internal_compute_factorized_additive_schwarz_matrices<dealii::SparseMatrix>();
-#endif
-}
-
-template<int dim, typename Number, int n_components>
-template<typename SparseMatrix>
-void
-OperatorBase<dim, Number, n_components>::internal_compute_factorized_additive_schwarz_matrices()
-  const
-{
-  if(is_dg)
-  {
-    update_block_diagonal_preconditioner();
-  }
-  else
-  {
-    dealii::DoFHandler<dim> const & dof_handler =
-      this->matrix_free->get_dof_handler(this->data.dof_index);
-
-    unsigned int const dofs_per_cell = matrix_free->get_dofs_per_cell(this->data.dof_index);
-
-    unsigned int const n_cells = matrix_free->n_cell_batches() * vectorization_length;
-
-    // assemble a temporary sparse matrix to cut out the blocks
-    SparseMatrix                   tmp_matrix;
-    dealii::DynamicSparsityPattern dsp;
-    internal_init_system_matrix(tmp_matrix, dsp, dof_handler.get_mpi_communicator());
-    internal_calculate_system_matrix(tmp_matrix);
-
-    // collect the DoF indices of all cells
-    std::vector<std::vector<dealii::types::global_dof_index>> dof_indices_all_cells(
-      n_cells, std::vector<dealii::types::global_dof_index>(dofs_per_cell));
-    // and compute weights by counting the contributions to a DoF
-    initialize_dof_vector(weights);
-    for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
-    {
-      unsigned int const n_filled_lanes = matrix_free->n_active_entries_per_cell_batch(cell);
-
-      for(unsigned int v = 0; v < n_filled_lanes; ++v)
-      {
-        auto const & cell_v = matrix_free->get_cell_iterator(cell, v);
-
-        auto & dof_indices = dof_indices_all_cells[cell * vectorization_length + v];
-        if(is_mg)
-          cell_v->get_mg_dof_indices(dof_indices);
-        else
-          cell_v->get_dof_indices(dof_indices);
-
-        for(auto const & i : dof_indices)
-          weights[i] += 1.;
-      }
-    }
-    weights.compress(dealii::VectorOperation::add);
-
-    // prepare the weights vector for symmetric weighting
-    for(unsigned int i = 0; i < weights.size(); ++i)
-    {
-      if(weights.in_local_range(i))
-        weights[i] = 1. / std::sqrt(weights[i]);
-    }
-    weights.update_ghost_values();
-
-    // cut out overlapped block matrices
-    std::vector<dealii::FullMatrix<Number>> overlapped_cell_matrices(
-      n_cells, dealii::FullMatrix<Number>(dofs_per_cell));
-
-    dealii::SparseMatrixTools::restrict_to_full_matrices<SparseMatrix,
-                                                         dealii::DynamicSparsityPattern,
-                                                         Number>(tmp_matrix,
-                                                                 dsp,
-                                                                 dof_indices_all_cells,
-                                                                 overlapped_cell_matrices);
-
-    // factorize and store cell matrices
-    matrices.resize(n_cells, LAPACKMatrix(dofs_per_cell));
-    for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
-    {
-      unsigned int const n_filled_lanes = matrix_free->n_active_entries_per_cell_batch(cell);
-
-      for(unsigned int v = 0; v < n_filled_lanes; ++v)
-      {
-        // get overlapped cell matrix
-        auto const & overlapped_cell_matrix =
-          overlapped_cell_matrices[cell * vectorization_length + v];
-
-        // store the cell matrix and renumber lexicographic
-        auto & lapack_matrix = matrices[cell * vectorization_length + v];
-        lapack_matrix.reinit(dofs_per_cell);
-
-        auto const & lex_to_hier =
-          matrix_free->get_shape_info(this->data.dof_index).lexicographic_numbering;
-        for(unsigned int i = 0; i < dofs_per_cell; i++)
-          for(unsigned int j = 0; j < dofs_per_cell; j++)
-            lapack_matrix.set(i, j, overlapped_cell_matrix[lex_to_hier[i]][lex_to_hier[j]]);
-
-        // factorize the cell matrix
-        lapack_matrix.compute_lu_factorization();
-      }
-    }
-  }
-}
-
-template<int dim, typename Number, int n_components>
-void
 OperatorBase<dim, Number, n_components>::compute_patch_matrices(
   std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
   std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const
@@ -2237,9 +2121,9 @@ OperatorBase<dim, Number, n_components>::internal_compute_patch_matrices(
 template<int dim, typename Number, int n_components>
 void
 OperatorBase<dim, Number, n_components>::apply_patch_operator(
-  BlockVectorType &                             dst,
-  BlockVectorType const &                       src,
-  VertexPatch::PatchLayout<dim, Number> const & layout) const
+  BlockVectorType &                         dst,
+  BlockVectorType const &                   src,
+  Schwarz::PatchLayout<dim, Number> const & layout) const
 {
   AssertThrow(is_dg and layout.has_copies(),
               dealii::ExcMessage("Matrix-free patch operators are only implemented for DG."));
@@ -2278,7 +2162,7 @@ OperatorBase<dim, Number, n_components>::apply_patch_operator(
     {
       this->reinit_face(integrator_m, integrator_p, face);
 
-      VertexPatch::PatchFaceCoupling const & coupling = layout.face_couplings[face];
+      Schwarz::PatchFaceCoupling const & coupling = layout.face_couplings[face];
 
       // copies of the same patch on both sides of the face
       for(auto const & [i, j] : coupling.coupled)
@@ -2446,64 +2330,6 @@ OperatorBase<dim, Number, n_components>::compute_boundary_face_quadratic_forms(
     forms[b] = form;
   }
 }
-
-template<int dim, typename Number, int n_components>
-void
-OperatorBase<dim, Number, n_components>::apply_inverse_additive_schwarz_matrices(
-  VectorType &       dst,
-  VectorType const & src) const
-{
-  if(is_dg)
-    apply_inverse_block_diagonal(dst, src);
-  else
-  {
-    src.update_ghost_values();
-
-    matrix_free->template cell_loop<VectorType, VectorType>(
-      [&](auto const & matrix_free, auto & dst, auto const & src, auto const & cell_range) {
-        auto const dofs_per_cell = matrix_free.get_dofs_per_cell(this->data.dof_index);
-
-        IntegratorCell integrator =
-          IntegratorCell(matrix_free, this->data.dof_index, this->data.quad_index);
-
-        dealii::Vector<Number>                                 local_vector(dofs_per_cell);
-        dealii::AlignedVector<dealii::VectorizedArray<Number>> local_weights_vector(dofs_per_cell);
-        for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
-        {
-          this->reinit_cell(integrator, cell);
-
-          integrator.read_dof_values(weights);
-          for(unsigned int i = 0; i < dofs_per_cell; ++i)
-            local_weights_vector[i] = integrator.begin_dof_values()[i];
-
-          integrator.read_dof_values(src);
-
-          unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_cell_batch(cell);
-
-          for(unsigned int v = 0; v < n_filled_lanes; ++v)
-          {
-            // apply symmetric weighting, first before applying the inverse
-            for(unsigned int i = 0; i < dofs_per_cell; ++i)
-              local_vector[i] = integrator.begin_dof_values()[i][v] * local_weights_vector[i][v];
-
-            matrices[cell * vectorization_length + v].solve(local_vector);
-
-            // and after applying the inverse
-            for(unsigned int i = 0; i < dofs_per_cell; ++i)
-              integrator.begin_dof_values()[i][v] = local_vector[i] * local_weights_vector[i][v];
-          }
-
-          integrator.distribute_local_to_global(dst);
-        }
-      },
-      dst,
-      src,
-      true);
-
-    src.zero_out_ghost_values();
-  }
-}
-
 
 } // namespace ExaDG
 

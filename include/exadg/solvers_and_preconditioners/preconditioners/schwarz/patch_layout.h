@@ -19,8 +19,8 @@
  *  ______________________________________________________________________
  */
 
-#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_LAYOUT_H_
-#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_LAYOUT_H_
+#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_LAYOUT_H_
+#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_LAYOUT_H_
 
 // C/C++
 #include <algorithm>
@@ -41,7 +41,7 @@
 
 namespace ExaDG
 {
-namespace VertexPatch
+namespace Schwarz
 {
 /*
  * Returns the global degree of freedom indices of a cell of `dof_handler`
@@ -230,10 +230,12 @@ struct PatchCell
  * The layout provides
  * - the cells of the locally owned patches, see compute_patch_cells(), for
  *   any element,
- * - for discontinuous elements, the copies of the degrees of freedom of the
- *   locally owned cells, one per patch containing the cell, and their
- *   couplings across interior faces, which define the matrix-free patch
- *   operator, see OperatorBase::apply_patch_operator().
+ * - for discontinuous elements and if requested in reinit(), the copies of
+ *   the degrees of freedom of the locally owned cells, one per patch
+ *   containing the cell, and their couplings across interior faces, which
+ *   define the matrix-free patch operator, see
+ *   OperatorBase::apply_patch_operator(). The copies require conforming
+ *   meshes without periodic faces (vertex patches).
  */
 template<int dim, typename Number>
 class PatchLayout
@@ -244,7 +246,8 @@ public:
   void
   reinit(dealii::MatrixFree<dim, Number> const & matrix_free_in,
          unsigned int const                      dof_index_in,
-         PatchType const                         type_in)
+         PatchType const                         type_in,
+         bool const                              setup_copies = true)
   {
     matrix_free = &matrix_free_in;
     dof_index   = dof_index_in;
@@ -260,6 +263,7 @@ public:
 
     is_dg =
       dof_handler.get_fe().n_dofs_per_vertex() == 0 and dof_handler.get_fe().n_dofs_per_face() == 0;
+    with_copies = is_dg and setup_copies;
 
     level    = matrix_free->get_mg_level();
     on_level = (level != dealii::numbers::invalid_unsigned_int);
@@ -306,7 +310,7 @@ public:
 
         cell_level_index[cell] = {cell_it->level(), cell_it->index()};
 
-        if(is_dg)
+        if(with_copies)
         {
           get_dof_indices(dof_handler, on_level, cell_it->level(), cell_it->index(), dof_indices);
           for(unsigned int i = 1; i < dof_indices.size(); ++i)
@@ -350,7 +354,7 @@ public:
         cell_patch[i] = patch_partitioner->global_to_local(cell_patch_dofs[i]);
 
     face_couplings.clear();
-    if(is_dg)
+    if(with_copies)
       setup_face_couplings();
   }
 
@@ -368,12 +372,13 @@ public:
 
   /*
    * Whether the layout provides the copies of the degrees of freedom and
-   * their face couplings, i.e., whether the element is discontinuous.
+   * their face couplings, i.e., whether the element is discontinuous and
+   * the copies were requested in reinit().
    */
   bool
   has_copies() const
   {
-    return is_dg;
+    return with_copies;
   }
 
   bool
@@ -432,6 +437,7 @@ public:
   unsigned int                            dof_index     = 0;
   unsigned int                            dofs_per_cell = 0;
   bool                                    is_dg         = false;
+  bool                                    with_copies   = false;
 
   PatchType type = PatchType::Vertex;
 
@@ -456,7 +462,7 @@ public:
   // triangulation level and index of each locally owned cell
   std::vector<std::pair<int, int>> cell_level_index;
 
-  // local index of the first DG degree of freedom of each cell (DG only)
+  // local index of the first DG degree of freedom of each cell (copies only)
   std::vector<unsigned int> cell_dof_start;
 
   // global patch numbers (dofs of dof_handler_patches), cell * n_copies + i
@@ -465,7 +471,8 @@ public:
   // local patch index of copy i of each cell, cell * n_copies + i
   std::vector<unsigned int> cell_patch;
 
-  // couplings of the copies across each batch of interior faces (DG only)
+  // couplings of the copies across each batch of interior faces (copies
+  // only)
   std::vector<PatchFaceCoupling> face_couplings;
 
 private:
@@ -550,7 +557,7 @@ private:
   }
 };
 
-} // namespace VertexPatch
+} // namespace Schwarz
 } // namespace ExaDG
 
-#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_LAYOUT_H_ */
+#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_LAYOUT_H_ */

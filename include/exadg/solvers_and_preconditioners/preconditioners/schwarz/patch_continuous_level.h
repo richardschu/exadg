@@ -19,8 +19,8 @@
  *  ______________________________________________________________________
  */
 
-#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_CONTINUOUS_LEVEL_H_
-#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_CONTINUOUS_LEVEL_H_
+#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_CONTINUOUS_LEVEL_H_
+#define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_CONTINUOUS_LEVEL_H_
 
 // C/C++
 #include <algorithm>
@@ -35,11 +35,11 @@
 #include <deal.II/lac/full_matrix.h>
 
 // ExaDG
-#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch/patch_space.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_space.h>
 
 namespace ExaDG
 {
-namespace VertexPatch
+namespace Schwarz
 {
 /*
  * Values of the Lagrange polynomials on the Gauss-Lobatto points of degree
@@ -823,8 +823,8 @@ private:
   mutable VectorType temp;
 };
 
-} // namespace VertexPatch
+} // namespace Schwarz
 } // namespace ExaDG
 
-#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_VERTEX_PATCH_PATCH_CONTINUOUS_LEVEL_H_ \
+#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_SCHWARZ_PATCH_CONTINUOUS_LEVEL_H_ \
         */

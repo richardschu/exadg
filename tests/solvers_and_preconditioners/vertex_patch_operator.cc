@@ -23,7 +23,7 @@
  * The matrix-free patch operator applied to random copies equals
  * R_P A R_P^T of the assembled operator on every vertex patch and every cell
  * patch, with the patches collected independently of
- * VertexPatch::PatchLayout and from its patch -> cells data. Laplace (1
+ * Schwarz::PatchLayout and from its patch -> cells data. Laplace (1
  * and dim components), convection-diffusion (non-symmetric) and mass
  * operator (no face integrals); Cartesian, deformed and non-standard
  * orientation meshes of hypercubes (active mesh and multigrid level) and of
@@ -47,9 +47,9 @@ check_operator(Operator const &                   op,
 
   unsigned int const rank = dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD);
 
-  for(auto const type : {VertexPatch::PatchType::Vertex, VertexPatch::PatchType::Cell})
+  for(auto const type : {Schwarz::PatchType::Vertex, Schwarz::PatchType::Cell})
   {
-    VertexPatch::PatchLayout<dim, double> layout;
+    Schwarz::PatchLayout<dim, double> layout;
     layout.reinit(setup.matrix_free, op.get_dof_index(), type);
 
     unsigned int const n_copies = layout.n_copies;
@@ -68,7 +68,7 @@ check_operator(Operator const &                   op,
 
     // reference independent of the layout
     PatchReference<dim> reference;
-    if(type == VertexPatch::PatchType::Vertex)
+    if(type == Schwarz::PatchType::Vertex)
       reference.reinit_vertex_patches(op);
     else
       reference.reinit_cell_patches(op);
@@ -83,7 +83,7 @@ check_operator(Operator const &                   op,
       dealii::Utilities::MPI::sum(reference_layout.n_patches(), MPI_COMM_WORLD);
 
     pcout << "  " << std::left << std::setw(20) << name << std::setw(7)
-          << (type == VertexPatch::PatchType::Vertex ? "vertex" : "cell")
+          << (type == Schwarz::PatchType::Vertex ? "vertex" : "cell")
           << " patches: " << std::setw(5) << n_patches
           << " error: " << check(reference.relative_error(dst, src), 1e-12) << ", layout cells: "
           << (n_patches_layout == n_patches ?
