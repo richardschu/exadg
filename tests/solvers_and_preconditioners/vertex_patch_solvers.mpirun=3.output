@@ -33,10 +33,10 @@ Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 
     GMRES + BlockJacobi                  ok
 Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 35
     GMRES + Multigrid                    ok
-Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 14
-    Multigrid x 30, coarse Direct        difference 9.0e-07
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 15.3333
+    Multigrid x 30, coarse Direct        difference 8.5e-06
 Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 30
-    Multigrid x 30, coarse GMRES         difference 9.0e-07
+    Multigrid x 30, coarse GMRES         difference 8.5e-06
 Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 30
     Direct, float LU                     ok
 Vertex patch solver (float LU) (256 dofs): 3 applications
@@ -75,10 +75,10 @@ Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 
     GMRES + BlockJacobi                  ok
 Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 28.3333
     GMRES + Multigrid                    ok
-Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 8
-    Multigrid x 12, coarse Direct        difference 2.7e-03
+Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 8.66667
+    Multigrid x 12, coarse Direct        difference 6.0e-03
 Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 12
-    Multigrid x 12, coarse GMRES         difference 2.7e-03
+    Multigrid x 12, coarse GMRES         difference 6.0e-03
 Vertex patch solver (256 dofs): 3 applications, average of max patch iterations 12
 Vertex patch solver (256 dofs): 3 applications
 

@@ -139,6 +139,9 @@ apply_tensor_product(dealii::FullMatrix<double> const & matrix,
  * The level operator is the Galerkin operator P^T A P of the discontinuous
  * patch operator A, where P interpolates the continuous patch functions
  * into the discontinuous patch space, see prolongate_to_dg().
+ *
+ * Level vectors are block vectors with one block, the vector type of the
+ * discontinuous patch space (one block per copy).
  */
 template<int dim, typename Number>
 class ContinuousLevel
@@ -189,12 +192,14 @@ public:
   }
 
   void
-  initialize_dof_vector(VectorType & vector) const
+  initialize_dof_vector(BlockVectorType & vector) const
   {
-    vector.reinit(partitioner);
+    vector.reinit(1);
+    vector.block(0).reinit(partitioner);
+    vector.collect_sizes();
   }
 
-  PatchSpace<VectorType> const &
+  PatchSpace<BlockVectorType> const &
   get_space() const
   {
     return space;
@@ -204,8 +209,9 @@ public:
    * dst = P src, writing the copies of all locally owned cells.
    */
   void
-  prolongate_to_dg(BlockVectorType & dst, VectorType const & src) const
+  prolongate_to_dg(BlockVectorType & dst, BlockVectorType const & src_level) const
   {
+    VectorType const & src = src_level.block(0);
     src.update_ghost_values();
 
     std::vector<Number> in(n_q), out(n_dg);
@@ -242,8 +248,9 @@ public:
    * dst += P^T src.
    */
   void
-  restrict_from_dg(VectorType & dst, BlockVectorType const & src) const
+  restrict_from_dg(BlockVectorType & dst_level, BlockVectorType const & src) const
   {
+    VectorType & dst = dst_level.block(0);
     dst.zero_out_ghost_values();
 
     std::vector<Number> in(n_dg), out(n_q);
@@ -281,14 +288,15 @@ public:
    */
   void
   prolongate_and_add_from(ContinuousLevel const & coarse,
-                          VectorType &            dst,
-                          VectorType const &      src) const
+                          BlockVectorType &       dst,
+                          BlockVectorType const & src_level) const
   {
     dealii::FullMatrix<double> const & embedding = get_embedding_from(coarse);
 
+    VectorType const & src = src_level.block(0);
     src.update_ghost_values();
     if(temp.size() == 0)
-      initialize_dof_vector(temp);
+      temp.reinit(partitioner);
 
     std::vector<Number> in(coarse.n_q), out(n_q);
     for(unsigned int cell = 0; cell < layout->n_cells; ++cell)
@@ -319,7 +327,7 @@ public:
 
     src.zero_out_ghost_values();
     temp.zero_out_ghost_values();
-    dst += temp;
+    dst.block(0) += temp;
   }
 
   /*
@@ -328,11 +336,13 @@ public:
    */
   void
   restrict_and_add_to(ContinuousLevel const & coarse,
-                      VectorType &            dst,
-                      VectorType const &      src) const
+                      BlockVectorType &       dst_level,
+                      BlockVectorType const & src_level) const
   {
     dealii::FullMatrix<double> const & embedding = get_embedding_from(coarse);
 
+    VectorType &       dst = dst_level.block(0);
+    VectorType const & src = src_level.block(0);
     src.update_ghost_values();
     dst.zero_out_ghost_values();
 
@@ -386,9 +396,10 @@ public:
    */
   template<typename Operator>
   void
-  compute_diagonal(Operator const & op, VectorType & diagonal) const
+  compute_diagonal(Operator const & op, BlockVectorType & diagonal_level) const
   {
-    initialize_dof_vector(diagonal);
+    initialize_dof_vector(diagonal_level);
+    VectorType & diagonal = diagonal_level.block(0);
 
     auto const &       matrix_free = layout->get_matrix_free();
     LocalVector        forms;
@@ -692,7 +703,7 @@ private:
                   dealii::ExcMessage("Slot without patch."));
 
     // multiplicity: number of cells sharing a slot
-    initialize_dof_vector(inverse_multiplicity);
+    inverse_multiplicity.reinit(partitioner);
     for(auto const slot : cell_slots)
       if(slot != dealii::numbers::invalid_unsigned_int)
         inverse_multiplicity.local_element(slot) += 1.0;
@@ -702,7 +713,7 @@ private:
     inverse_multiplicity.update_ghost_values();
 
     // patch space: consecutive slots of the same patch form a segment
-    std::vector<typename PatchSpace<VectorType>::Segment> segments;
+    std::vector<typename PatchSpace<BlockVectorType>::Segment> segments;
     for(unsigned int k = 0; k < owned_slot_patch.size(); ++k)
     {
       if(not segments.empty() and segments.back().patch == owned_slot_patch[k] and
@@ -711,7 +722,9 @@ private:
       else
         segments.push_back({0, k, 1, owned_slot_patch[k]});
     }
-    space.reinit(layout->reduction, segments, [&](VectorType & v) { initialize_dof_vector(v); });
+    space.reinit(layout->reduction, segments, [&](BlockVectorType & v) {
+      initialize_dof_vector(v);
+    });
 
     temp.reinit(0);
   }
@@ -818,7 +831,7 @@ private:
 
   std::vector<LocalVector> basis_vectors;
 
-  PatchSpace<VectorType> space;
+  PatchSpace<BlockVectorType> space;
 
   mutable VectorType temp;
 };

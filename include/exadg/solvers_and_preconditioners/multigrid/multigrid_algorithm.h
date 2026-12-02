@@ -129,6 +129,25 @@ public:
 #endif
   }
 
+  /*
+   * One V-cycle with initial guess zero, dst = V src, without renumbering
+   * (for vector types without local_element(), e.g., block vectors).
+   */
+  template<class OtherVectorType>
+  void
+  vmult(OtherVectorType & dst, OtherVectorType const & src) const
+  {
+    for(unsigned int i = minlevel; i < maxlevel; i++)
+    {
+      defect[i] = 0.0;
+    }
+    defect[maxlevel].copy_locally_owned_data_from(src);
+
+    v_cycle(maxlevel, false);
+
+    dst.copy_locally_owned_data_from(solution[maxlevel]);
+  }
+
   template<class OtherVectorType>
   unsigned int
   solve(OtherVectorType & dst, OtherVectorType const & src) const

@@ -105,10 +105,13 @@ check_levels(Operator const &                   op,
   {
     auto const & level = *levels[l];
 
-    VectorType diagonal, probe, result;
-    level.compute_diagonal(op, diagonal);
-    level.initialize_dof_vector(probe);
-    level.initialize_dof_vector(result);
+    BlockVectorType diagonal_level, probe_level, result_level;
+    level.compute_diagonal(op, diagonal_level);
+    level.initialize_dof_vector(probe_level);
+    level.initialize_dof_vector(result_level);
+    VectorType const & diagonal = diagonal_level.block(0);
+    VectorType &       probe    = probe_level.block(0);
+    VectorType &       result   = result_level.block(0);
 
     // diagonal by probing: e_i^T P^T A P e_i
     double max_error = 0.0;
@@ -119,10 +122,10 @@ check_levels(Operator const &                   op,
         probe(i) = 1.0;
 
       dg_src = 0.0;
-      level.prolongate_to_dg(dg_src, probe);
+      level.prolongate_to_dg(dg_src, probe_level);
       op.apply_patch_operator(dg_dst, dg_src, layout);
       result = 0.0;
-      level.restrict_from_dg(result, dg_dst);
+      level.restrict_from_dg(result_level, dg_dst);
 
       if(result.in_local_range(i))
         max_error = std::max(max_error, std::abs(result(i) - diagonal(i)));
@@ -132,14 +135,15 @@ check_levels(Operator const &                   op,
     // <P^T x, y> = <x, P y> between the discontinuous space and the level
     for(unsigned int i = 0; i < n_copies; ++i)
       fill_random(dg_src.block(i), 31 * rank + i);
-    VectorType y;
-    level.initialize_dof_vector(y);
+    BlockVectorType y_level;
+    level.initialize_dof_vector(y_level);
+    VectorType & y = y_level.block(0);
     fill_random(y, 7 * rank + 1);
 
     result = 0.0;
-    level.restrict_from_dg(result, dg_src);
+    level.restrict_from_dg(result_level, dg_src);
     dg_dst = 0.0;
-    level.prolongate_to_dg(dg_dst, y);
+    level.prolongate_to_dg(dg_dst, y_level);
     double const restrict_dot   = result * y;
     double const prolongate_dot = dg_src * dg_dst;
 
@@ -153,13 +157,13 @@ check_levels(Operator const &                   op,
     {
       auto const & coarse = *levels[l - 1];
 
-      VectorType x_fine, y_coarse, restricted, prolongated;
+      BlockVectorType x_fine, y_coarse, restricted, prolongated;
       level.initialize_dof_vector(x_fine);
       level.initialize_dof_vector(prolongated);
       coarse.initialize_dof_vector(y_coarse);
       coarse.initialize_dof_vector(restricted);
-      fill_random(x_fine, 11 * rank + 2);
-      fill_random(y_coarse, 13 * rank + 3);
+      fill_random(x_fine.block(0), 11 * rank + 2);
+      fill_random(y_coarse.block(0), 13 * rank + 3);
 
       level.restrict_and_add_to(coarse, restricted, x_fine);
       level.prolongate_and_add_from(coarse, prolongated, y_coarse);
