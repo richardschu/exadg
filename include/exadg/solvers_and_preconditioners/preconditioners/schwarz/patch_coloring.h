@@ -451,10 +451,12 @@ private:
         break;
 
       // min_blocking > 0: all uncolored patches wait for each other, continue
-      // with the weakest upwind coupling (up to round-off)
+      // with the weakest upwind coupling. Couplings that differ by less than
+      // one percent count as equal, since the velocity is not exact: the
+      // priorities decide, which do not depend on the partition.
       candidate = -1.0;
       for(unsigned int const p : uncolored)
-        if(blocking[p] <= min_blocking * (1.0 + 1.e-8))
+        if(blocking[p] <= min_blocking * 1.01)
           candidate.local_element(p) = priorities[p];
       candidate.update_ghost_values();
 

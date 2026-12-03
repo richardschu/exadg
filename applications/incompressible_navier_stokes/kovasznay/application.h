@@ -177,6 +177,12 @@ public:
       prm.add_parameter("SmootherRelaxationFactor",
                         smoother_relaxation_factor_velocity_block,
                         "Relaxation factor of the Jacobi smoother of the velocity block.");
+      prm.add_parameter("VertexPatchCombination",
+                        patch_data.combination,
+                        "Combination of the vertex patch solutions.");
+      prm.add_parameter("VertexPatchOrdering",
+                        patch_data.ordering,
+                        "Order of the vertex patches (not for VertexPatchCombination = Additive).");
       prm.add_parameter("PatchSolver",
                         patch_data.solver,
                         "Solver of the vertex patch problems (SmootherPreconditioner"
