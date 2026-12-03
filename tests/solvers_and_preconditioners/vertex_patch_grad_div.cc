@@ -24,18 +24,27 @@
  * G (viscous term plus DG grad-div term, viscosity 1) in 2d: the patch
  * multigrid method compared with the dense LU patch solves
  * (VertexPatchSolver::Direct) for growing gamma, on Cartesian, sheared
- * (affine) and deformed (non-affine) meshes. Printed per variant:
+ * (affine) and deformed (non-affine) meshes, with a Neumann boundary at
+ * the largest x coordinate or Dirichlet boundaries only, without and with the
+ * divergence-free correction (VertexPatchDivergenceFreeCorrection). Printed
+ * per variant:
  * - a fixed number of patch multigrid cycles: the remaining difference to
  *   the LU result and the average reduction per cycle,
  * - patch CG with one multigrid cycle as preconditioner to a relative
  *   tolerance: the check against the LU result; the destructor prints the
  *   patch iterations.
  * The robustness of the patch solvers in gamma is what the test documents.
+ * The divergence-free space contains the kernel of the grad-div term on the
+ * patches on affine meshes with Dirichlet boundaries only. On patches
+ * touching the Neumann boundary, the kernel also contains curls of stream
+ * functions that are nonzero on Neumann boundary entities not containing the
+ * patch vertex, which are not in the space.
  */
 
 #include "vertex_patch_test_utilities.h"
 
 #include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch_preconditioner.h>
+#include <exadg/utilities/enum_utilities.h>
 
 using namespace ExaDG;
 using namespace ExaDG::VertexPatchTest;
@@ -68,32 +77,44 @@ check_variants(Operator const & op, dealii::ConditionalOStream const & pcout)
   VertexPatchPreconditioner<Operator> direct(op, true, VertexPatchData());
   direct.vmult(reference, src);
 
+  for(VertexPatchDivergenceFreeCorrection const correction :
+      {VertexPatchDivergenceFreeCorrection::None,
+       VertexPatchDivergenceFreeCorrection::Multiplicative,
+       VertexPatchDivergenceFreeCorrection::Additive})
   {
-    VertexPatchData data;
-    data.solver             = VertexPatchSolver::Multigrid;
-    data.multigrid.n_cycles = n_cycles;
+    std::string const name = (correction == VertexPatchDivergenceFreeCorrection::None) ?
+                               "Multigrid" :
+                               "Multigrid + DF " + Utilities::enum_to_string(correction);
 
-    VertexPatchPreconditioner<Operator> multigrid(op, true, data);
-    multigrid.vmult(dst, src);
+    {
+      VertexPatchData data;
+      data.solver                               = VertexPatchSolver::Multigrid;
+      data.multigrid.n_cycles                   = n_cycles;
+      data.multigrid.divergence_free_correction = correction;
 
-    double const difference = relative_difference(dst, reference);
-    pcout << "    Multigrid x " << n_cycles << ": difference " << std::scientific
-          << std::setprecision(1) << difference << ", reduction per cycle " << std::fixed
-          << std::setprecision(2) << std::pow(difference, 1.0 / n_cycles) << std::defaultfloat
-          << std::setprecision(6) << std::endl;
-  }
+      VertexPatchPreconditioner<Operator> multigrid(op, true, data);
+      multigrid.vmult(dst, src);
 
-  {
-    VertexPatchData data;
-    data.solver         = VertexPatchSolver::CG;
-    data.preconditioner = VertexPatchSolverPreconditioner::Multigrid;
-    data.solver_data    = SolverData(500, 1e-30, 1e-8);
+      double const difference = relative_difference(dst, reference);
+      pcout << "    " << name << " x " << n_cycles << ": difference " << std::scientific
+            << std::setprecision(1) << difference << ", reduction per cycle " << std::fixed
+            << std::setprecision(2) << std::pow(difference, 1.0 / n_cycles) << std::defaultfloat
+            << std::setprecision(6) << std::endl;
+    }
 
-    VertexPatchPreconditioner<Operator> cg_multigrid(op, true, data);
-    cg_multigrid.vmult(dst, src);
+    {
+      VertexPatchData data;
+      data.solver                               = VertexPatchSolver::CG;
+      data.preconditioner                       = VertexPatchSolverPreconditioner::Multigrid;
+      data.solver_data                          = SolverData(500, 1e-30, 1e-8);
+      data.multigrid.divergence_free_correction = correction;
 
-    pcout << "    CG + Multigrid (1e-8): " << check(relative_difference(dst, reference), 1e-6)
-          << std::endl;
+      VertexPatchPreconditioner<Operator> cg_multigrid(op, true, data);
+      cg_multigrid.vmult(dst, src);
+
+      pcout << "    CG + " << name
+            << " (1e-8): " << check(relative_difference(dst, reference), 1e-6) << std::endl;
+    }
   }
 }
 
@@ -105,16 +126,21 @@ test(MeshType const mesh_type, unsigned int const n_refinements, unsigned int co
                                    dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
 
   Setup<dim, Number> setup(mesh_type, n_refinements, degree, dim);
-  pcout << to_string(mesh_type) << ": " << setup.describe() << std::endl;
 
-  for(double const gamma : {0.0, 1.0, 1e2, 1e4})
+  for(bool const neumann : {true, false})
   {
-    pcout << "  gamma = " << gamma << std::endl;
-    auto op = create_grad_div_stokes_operator<dim, Number>(setup, gamma);
-    check_variants(*op, pcout);
-  }
+    pcout << to_string(mesh_type) << (neumann ? ", Neumann at max x" : ", Dirichlet only") << ": "
+          << setup.describe() << std::endl;
 
-  pcout << std::endl;
+    for(double const gamma : {0.0, 1.0, 1e2, 1e4, 1e6})
+    {
+      pcout << "  gamma = " << gamma << std::endl;
+      auto op = create_grad_div_stokes_operator<dim, Number>(setup, gamma, {}, neumann);
+      check_variants(*op, pcout);
+    }
+
+    pcout << std::endl;
+  }
 }
 
 int

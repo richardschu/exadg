@@ -131,6 +131,7 @@ VertexPatchMultigridData::print(dealii::ConditionalOStream const & pcout) const
   print_parameter(pcout,
                   "Patch multigrid iterations eigenvalue estimation",
                   iterations_eigenvalue_estimation);
+  print_parameter(pcout, "Patch multigrid divergence-free correction", divergence_free_correction);
   print_parameter(pcout, "Patch multigrid coarse solver", coarse_solver);
   if(coarse_solver != VertexPatchCoarseSolver::Direct)
     coarse_solver_data.print(pcout);

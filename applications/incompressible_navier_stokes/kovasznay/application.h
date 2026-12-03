@@ -191,6 +191,9 @@ public:
       prm.add_parameter("PatchMultigridCoarseSolver",
                         patch_data.multigrid.coarse_solver,
                         "Coarse solver of the patch multigrid method.");
+      prm.add_parameter("PatchMultigridDivergenceFreeCorrection",
+                        patch_data.multigrid.divergence_free_correction,
+                        "Divergence-free correction of the patch multigrid method (2d).");
       prm.add_parameter("PatchMultigridCycles",
                         patch_data.multigrid.n_cycles,
                         "Number of patch multigrid cycles (PatchSolver = Multigrid).");

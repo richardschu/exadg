@@ -437,21 +437,25 @@ create_convection_diffusion_operator(Setup<dim, Number> const & setup,
  * term: viscous term (Laplace formulation, interior penalty, viscosity 1)
  * plus gamma times the DG grad-div operator (GradDivKernel), i.e., the
  * vertex patch problems of the Kovasznay augmented Lagrangian preconditioner
- * without convection. Dirichlet on boundary id 0, Neumann on boundary id 1.
- * Requires a Setup with dim components.
+ * without convection. Dirichlet on boundary id 0, Neumann on boundary id 1
+ * (Dirichlet if `neumann` is false). Requires a Setup with dim components.
  */
 template<int dim, typename Number>
 std::shared_ptr<IncNS::MomentumOperator<dim, Number>>
 create_grad_div_stokes_operator(Setup<dim, Number> const & setup,
                                 double const               gamma,
-                                OperatorBaseData const &   base_data = OperatorBaseData())
+                                OperatorBaseData const &   base_data = OperatorBaseData(),
+                                bool const                 neumann   = true)
 {
   AssertThrow(setup.fe->n_components() == dim,
               dealii::ExcMessage("The Stokes operator requires dim components."));
 
   auto bc = std::make_shared<IncNS::BoundaryDescriptorU<dim>>();
   bc->dirichlet_bc.insert({0, std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim)});
-  bc->neumann_bc.insert({1, std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim)});
+  if(neumann)
+    bc->neumann_bc.insert({1, std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim)});
+  else
+    bc->dirichlet_bc.insert({1, std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim)});
 
   IncNS::MomentumOperatorData<dim> data;
   static_cast<OperatorBaseData &>(data) = base_data;

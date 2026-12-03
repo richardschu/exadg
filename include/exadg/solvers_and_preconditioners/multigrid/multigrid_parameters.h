@@ -193,6 +193,22 @@ enum class VertexPatchCoarseSolver
 };
 
 /*
+ * Correction of the patch multigrid method in the divergence-free subspace of
+ * the discontinuous patch space (2d quadrilaterals, vector-valued operators):
+ * D = C (C^T A C)^{-1} C^T with the curls C of continuous stream functions on
+ * each patch, see Schwarz::DivergenceFreeLevel, and the discontinuous patch
+ * operator A. With the V-cycle V, Multiplicative applies D, V, D one after
+ * the other on the residual (symmetric for symmetric A), Additive applies
+ * V + D.
+ */
+enum class VertexPatchDivergenceFreeCorrection
+{
+  None,
+  Multiplicative,
+  Additive
+};
+
+/*
  * Patch multigrid method (cp-multigrid on each patch): the discontinuous
  * patch space of degree k, the continuous patch spaces of degrees
  * k, k_1, ..., 1 (p-sequence) with zero values on the patch boundary, and a
@@ -208,6 +224,7 @@ struct VertexPatchMultigridData
       iterations_eigenvalue_estimation(20),
       coarse_solver(VertexPatchCoarseSolver::Direct),
       coarse_solver_data(SolverData(100, 1.e-12, 1.e-6)),
+      divergence_free_correction(VertexPatchDivergenceFreeCorrection::None),
       n_cycles(1)
   {
   }
@@ -229,6 +246,8 @@ struct VertexPatchMultigridData
   // only for VertexPatchCoarseSolver::CG and VertexPatchCoarseSolver::GMRES
   // (GMRES does not restart, max_krylov_size is ignored)
   SolverData coarse_solver_data;
+
+  VertexPatchDivergenceFreeCorrection divergence_free_correction;
 
   // number of cycles for VertexPatchSolver::Multigrid
   unsigned int n_cycles;

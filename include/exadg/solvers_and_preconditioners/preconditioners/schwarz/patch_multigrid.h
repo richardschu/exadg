@@ -39,6 +39,7 @@
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #include <exadg/solvers_and_preconditioners/multigrid/transfer_base.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_continuous_level.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_divergence_free_level.h>
 
 namespace ExaDG
 {
@@ -532,6 +533,11 @@ private:
  * the coarsest one, PatchCoarseSolver on the coarsest level. All operations
  * are separate for each patch, i.e., the V-cycle is the same as running a
  * V-cycle on each patch.
+ *
+ * Optionally, the V-cycle is combined with an exact correction in the
+ * divergence-free subspace of the discontinuous level, see
+ * VertexPatchDivergenceFreeCorrection: DivergenceFreeLevel with the Galerkin
+ * operator C^T A C, solved by ContinuousLevelDenseLU.
  */
 template<typename Operator>
 class PatchMultigrid
@@ -629,6 +635,23 @@ public:
 
     multigrid = std::make_unique<MultigridAlgorithm<BlockVectorType, LevelMatrix, Smoother>>(
       matrices, *coarse_solver, transfer, smoothers, layout->reduction.get_mpi_communicator());
+
+    divergence_free_matrix.reset();
+    divergence_free_level.reset();
+    if(data.divergence_free_correction != VertexPatchDivergenceFreeCorrection::None)
+    {
+      divergence_free_level = std::make_unique<DivergenceFreeLevel<dim, Number>>();
+      divergence_free_level->reinit(*layout, fe);
+      divergence_free_matrix =
+        std::make_unique<ContinuousLevelMatrix<Operator, DivergenceFreeLevel<dim, Number>>>(
+          *op, *layout, *divergence_free_level, initialize_dg_vector);
+      divergence_free_solver.reinit(divergence_free_level->get_stream_level());
+
+      divergence_free_level->initialize_dof_vector(stream_src);
+      divergence_free_level->initialize_dof_vector(stream_dst);
+      initialize_dg_vector(residual);
+      initialize_dg_vector(correction);
+    }
   }
 
   /*
@@ -655,18 +678,66 @@ public:
     }
 
     coarse_solver->update();
+
+    if(divergence_free_level)
+      divergence_free_solver.update(*divergence_free_matrix);
   }
 
   /*
-   * One V-cycle with initial guess zero: x = V b.
+   * One V-cycle with initial guess zero, x = V b, combined with the
+   * divergence-free correction D if selected: x = D b, x += V (b - A x),
+   * x += D (b - A x) (Multiplicative) or x = V b + D b (Additive).
    */
   void
   vmult(BlockVectorType & x, BlockVectorType const & b) const
   {
-    multigrid->vmult(x, b);
+    switch(data.divergence_free_correction)
+    {
+      case VertexPatchDivergenceFreeCorrection::None:
+        multigrid->vmult(x, b);
+        break;
+      case VertexPatchDivergenceFreeCorrection::Multiplicative:
+        apply_divergence_free_correction(x, b);
+        compute_residual(x, b);
+        multigrid->vmult(correction, residual);
+        x += correction;
+        compute_residual(x, b);
+        apply_divergence_free_correction(correction, residual);
+        x += correction;
+        break;
+      case VertexPatchDivergenceFreeCorrection::Additive:
+        multigrid->vmult(x, b);
+        apply_divergence_free_correction(correction, b);
+        x += correction;
+        break;
+      default:
+        AssertThrow(false, dealii::ExcNotImplemented());
+    }
   }
 
 private:
+  /*
+   * dst = D src = C (C^T A C)^{-1} C^T src.
+   */
+  void
+  apply_divergence_free_correction(BlockVectorType & dst, BlockVectorType const & src) const
+  {
+    stream_src = 0.0;
+    divergence_free_level->restrict_from_dg(stream_src, src);
+    divergence_free_solver.vmult(stream_dst, stream_src);
+    divergence_free_level->prolongate_to_dg(dst, stream_dst);
+  }
+
+  /*
+   * residual = b - A x on the discontinuous level.
+   */
+  void
+  compute_residual(BlockVectorType const & x, BlockVectorType const & b) const
+  {
+    matrices[matrices.max_level()]->vmult(residual, x);
+    residual.sadd(-1.0, 1.0, b);
+  }
+
   /*
    * Discontinuous level: point Jacobi with the diagonal of the operator in
    * every copy.
@@ -700,6 +771,14 @@ private:
   std::unique_ptr<PatchCoarseSolver<Operator>>        coarse_solver;
 
   std::unique_ptr<MultigridAlgorithm<BlockVectorType, LevelMatrix, Smoother>> multigrid;
+
+  // VertexPatchDivergenceFreeCorrection
+  std::unique_ptr<DivergenceFreeLevel<dim, Number>> divergence_free_level;
+  std::unique_ptr<ContinuousLevelMatrix<Operator, DivergenceFreeLevel<dim, Number>>>
+                                      divergence_free_matrix;
+  ContinuousLevelDenseLU<dim, Number> divergence_free_solver;
+
+  mutable BlockVectorType stream_src, stream_dst, residual, correction;
 };
 
 } // namespace Schwarz

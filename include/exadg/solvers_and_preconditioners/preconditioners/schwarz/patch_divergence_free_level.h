@@ -43,9 +43,14 @@ namespace Schwarz
  * quadrilaterals): the curls u = curl psi = (d psi / dy, -d psi / dx) of
  * continuous stream functions psi of degree k on each patch, where k is the
  * degree of the discontinuous velocity element (dim components of a nodal
- * base element). The stream functions vanish on the boundary of the patch
- * in the interior of the domain and are free on the domain boundary, with
- * the slots of a scalar ContinuousLevel of degree k.
+ * base element). The stream functions have the slots of a scalar
+ * ContinuousLevel of degree k: they vanish on the boundary of the patch in
+ * the interior of the domain and on the domain-boundary entities that do not
+ * contain the patch vertex, and are free on those that do. On patches
+ * touching a boundary without a penalty on the normal velocity (Neumann), the
+ * kernel of the grad-div term also contains curls of stream functions that are
+ * nonzero on Neumann entities not containing the patch vertex, which are not
+ * in this space.
  *
  * The transfer C (prolongate_to_dg()) interpolates curl psi at the support
  * points of the discontinuous element on each cell, with the gradients of

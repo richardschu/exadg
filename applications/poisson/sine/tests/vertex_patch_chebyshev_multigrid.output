@@ -58,6 +58,7 @@ Solver:
   Patch multigrid smoother iterations:       2
   Patch multigrid smoothing range:           2.0000e+01
   Patch multigrid iterations eigenvalue estimation:20
+  Patch multigrid divergence-free correction:None
   Patch multigrid coarse solver:             Direct
   Coarse grid solver:                        CG
   Coarse grid preconditioner:                PointJacobi
@@ -159,6 +160,7 @@ Solver:
   Patch multigrid smoother iterations:       2
   Patch multigrid smoothing range:           2.0000e+01
   Patch multigrid iterations eigenvalue estimation:20
+  Patch multigrid divergence-free correction:None
   Patch multigrid coarse solver:             Direct
   Coarse grid solver:                        CG
   Coarse grid preconditioner:                PointJacobi
@@ -260,6 +262,7 @@ Solver:
   Patch multigrid smoother iterations:       2
   Patch multigrid smoothing range:           2.0000e+01
   Patch multigrid iterations eigenvalue estimation:20
+  Patch multigrid divergence-free correction:None
   Patch multigrid coarse solver:             Direct
   Coarse grid solver:                        CG
   Coarse grid preconditioner:                PointJacobi
