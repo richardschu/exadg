@@ -33,7 +33,10 @@
  *   |G_P C psi| / |A_P C psi| for random psi, while the ratio is of order
  *   one for random discontinuous vectors. On non-affine meshes, C psi is
  *   only an interpolation of a divergence-free field, and the ratio is
- *   printed.
+ *   printed,
+ * - the dense LU of C^T A C (Schwarz::ContinuousLevelDenseLU) sees all slots
+ *   of each patch, including those of ghost cells, and solves:
+ *   M (M^{-1} b) = b for M = C^T A C and random b.
  */
 
 #include "vertex_patch_test_utilities.h"
@@ -101,13 +104,13 @@ test(MeshType const     mesh_type,
   df_level.reinit(layout, *setup.fe);
 
   // slots per patch: number of patches with a given number of slots
+  std::vector<double> counts;
   {
     BlockVectorType ones;
     df_level.initialize_dof_vector(ones);
     ones = 1.0;
 
     BlockVectorType const * x = &ones;
-    std::vector<double>     counts;
     df_level.get_space().dots(&x, &x, 1, counts);
 
     std::vector<double> histogram(100, 0.0);
@@ -152,12 +155,12 @@ test(MeshType const     mesh_type,
           << std::endl;
   }
 
+  Schwarz::ContinuousLevelMatrix<IncNS::MomentumOperator<dim, double>,
+                                 Schwarz::DivergenceFreeLevel<dim, double>>
+    matrix(*stokes, layout, df_level, initialize_dg_vector);
+
   // <C^T A C x, y> = <x, C^T A C y>
   {
-    Schwarz::ContinuousLevelMatrix<IncNS::MomentumOperator<dim, double>,
-                                   Schwarz::DivergenceFreeLevel<dim, double>>
-      matrix(*stokes, layout, df_level, initialize_dg_vector);
-
     BlockVectorType matrix_psi, matrix_y;
     df_level.initialize_dof_vector(matrix_psi);
     df_level.initialize_dof_vector(matrix_y);
@@ -167,6 +170,36 @@ test(MeshType const     mesh_type,
     double const b = psi * matrix_y;
 
     pcout << "  C^T A C symmetric: " << check(std::abs(a - b) / std::abs(a), 1e-12) << std::endl;
+  }
+
+  // dense LU of C^T A C
+  {
+    Schwarz::ContinuousLevelDenseLU<dim, double> solver;
+    solver.reinit(df_level.get_stream_level());
+    solver.update(matrix);
+
+    // slots of each patch = slots of the patch in the patch space
+    std::vector<std::vector<dealii::types::global_dof_index>> const patch_slots =
+      df_level.get_stream_level().compute_patch_slots();
+    bool same_slots = (patch_slots.size() == layout.patch_partitioner->locally_owned_size());
+    for(unsigned int p = 0; p < patch_slots.size() and same_slots; ++p)
+      same_slots = (patch_slots[p].size() == static_cast<unsigned int>(counts[p] + 0.5));
+    same_slots = layout.reduction.all(same_slots);
+
+    pcout << "  dense LU: probes " << solver.get_n_probes()
+          << ", slots of each patch incl. ghost cells: " << (same_slots ? "ok" : "no");
+
+    BlockVectorType b, x, matrix_x;
+    df_level.initialize_dof_vector(b);
+    df_level.initialize_dof_vector(x);
+    df_level.initialize_dof_vector(matrix_x);
+    fill_random(b.block(0), 11 * rank + 3);
+
+    solver.vmult(x, b);
+    matrix.vmult(matrix_x, x);
+    matrix_x -= b;
+
+    pcout << ", M (M^-1 b) = b: " << check(matrix_x.l2_norm() / b.l2_norm(), 1e-12) << std::endl;
   }
 
   // |G_P C psi| / |A_P C psi|

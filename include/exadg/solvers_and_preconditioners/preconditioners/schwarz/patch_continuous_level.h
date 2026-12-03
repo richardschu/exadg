@@ -263,6 +263,80 @@ public:
     return space;
   }
 
+  std::shared_ptr<dealii::Utilities::MPI::Partitioner const> const &
+  get_partitioner() const
+  {
+    return partitioner;
+  }
+
+  /*
+   * Global indices of the slots of each locally owned patch (sorted, all
+   * components, slot s and component c at s * n_components + c), in the
+   * order of PatchLayout::compute_patch_cells(). The slots of a patch include
+   * those only seen by ghost cells and may belong to other processes.
+   */
+  std::vector<std::vector<dealii::types::global_dof_index>>
+  compute_patch_slots() const
+  {
+    std::vector<std::vector<PatchCell>> const patch_cells = layout->compute_patch_cells();
+
+    std::vector<dealii::types::global_dof_index> dofs, patch_dofs;
+    auto const                                   get_cell_indices = [&](PatchCell const & cell) {
+      get_dof_indices(dof_handler, layout->on_level, cell.tria_level, cell.tria_index, dofs);
+      get_dof_indices(layout->dof_handler_patches,
+                      layout->on_level,
+                      cell.tria_level,
+                      cell.tria_index,
+                      patch_dofs);
+    };
+
+    // first slot of the degrees of freedom of all patch cells
+    dealii::IndexSet const & owned_dofs = get_owned_dofs();
+    dealii::IndexSet         relevant_dofs(owned_dofs.size());
+    {
+      std::vector<dealii::types::global_dof_index> ghosts;
+      for(auto const & cells : patch_cells)
+        for(PatchCell const & cell : cells)
+        {
+          get_cell_indices(cell);
+          for(auto const g : dofs)
+            if(not owned_dofs.is_element(g))
+              ghosts.push_back(g);
+        }
+      std::sort(ghosts.begin(), ghosts.end());
+      ghosts.erase(std::unique(ghosts.begin(), ghosts.end()), ghosts.end());
+      relevant_dofs.add_indices(ghosts.begin(), ghosts.end());
+      relevant_dofs.compress();
+    }
+    dealii::LinearAlgebra::distributed::Vector<double> const offsets =
+      get_dof_offsets(relevant_dofs);
+
+    std::vector<std::vector<dealii::types::global_dof_index>> patch_slots(patch_cells.size());
+    for(unsigned int p = 0; p < patch_cells.size(); ++p)
+    {
+      std::vector<dealii::types::global_dof_index> & slots = patch_slots[p];
+      for(PatchCell const & cell : patch_cells[p])
+      {
+        get_cell_indices(cell);
+        for(unsigned int a = 0; a < n_q; ++a)
+        {
+          dealii::types::global_dof_index const s =
+            compute_slot_index(a,
+                               cell.copy,
+                               patch_dofs.data(),
+                               dealii::types::global_dof_index(offsets[dofs[a]] + 0.5));
+          if(s != dealii::numbers::invalid_dof_index)
+            for(unsigned int c = 0; c < n_components; ++c)
+              slots.push_back(s * n_components + c);
+        }
+      }
+      std::sort(slots.begin(), slots.end());
+      slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
+    }
+
+    return patch_slots;
+  }
+
   /*
    * dst = P src, writing the copies of all locally owned cells.
    */
@@ -696,18 +770,16 @@ private:
   void
   setup_slots()
   {
-    auto const &       tria     = layout->dof_handler_patches.get_triangulation();
-    bool const         on_level = layout->on_level;
-    unsigned int const level    = layout->level;
-    MPI_Comm const     comm     = layout->patch_partitioner->get_mpi_communicator();
+    auto const &   tria     = layout->dof_handler_patches.get_triangulation();
+    bool const     on_level = layout->on_level;
+    MPI_Comm const comm     = layout->patch_partitioner->get_mpi_communicator();
 
     dof_handler.reinit(tria);
     dof_handler.distribute_dofs(*fe);
     if(on_level)
       dof_handler.distribute_mg_dofs();
 
-    dealii::IndexSet const & owned_dofs =
-      on_level ? dof_handler.locally_owned_mg_dofs(level) : dof_handler.locally_owned_dofs();
+    dealii::IndexSet const & owned_dofs = get_owned_dofs();
     AssertThrow(owned_dofs.n_intervals() <= 1,
                 dealii::ExcMessage("Owned degrees of freedom are expected to be contiguous."));
     dealii::types::global_dof_index const first_owned =
@@ -762,29 +834,21 @@ private:
       relevant_dofs.add_indices(ghosts.begin(), ghosts.end());
       relevant_dofs.compress();
     }
-    dealii::LinearAlgebra::distributed::Vector<double> offsets(owned_dofs, relevant_dofs, comm);
+    owned_dof_offsets.resize(offsets_owned.size());
     for(unsigned int k = 0; k < offsets_owned.size(); ++k)
-      offsets.local_element(k) = double(shift + offsets_owned[k]);
-    offsets.update_ghost_values();
+      owned_dof_offsets[k] = shift + offsets_owned[k];
+
+    dealii::LinearAlgebra::distributed::Vector<double> const offsets =
+      get_dof_offsets(relevant_dofs);
 
     // slots of each cell copy
     auto const slot_index =
       [&](unsigned int const cell, unsigned int const a, unsigned int const i) {
-        // rank of vertex i among the vertices of the entity of dof a, by
-        // global vertex number
-        auto const & vertices = dof_vertices[a];
-        if(not std::binary_search(vertices.begin(), vertices.end(), i))
-          return dealii::numbers::invalid_dof_index;
-
-        dealii::types::global_dof_index const v    = layout->cell_patch_dofs[cell * n_copies + i];
-        unsigned int                          rank = 0;
-        for(unsigned int const ii : vertices)
-          if(layout->cell_patch_dofs[cell * n_copies + ii] < v)
-            ++rank;
-
         dealii::types::global_dof_index const g = cell_dofs[cell * n_q + a];
-        auto const offset                       = dealii::types::global_dof_index(offsets[g] + 0.5);
-        return offset + rank;
+        return compute_slot_index(a,
+                                  i,
+                                  &layout->cell_patch_dofs[cell * n_copies],
+                                  dealii::types::global_dof_index(offsets[g] + 0.5));
       };
 
     std::vector<dealii::types::global_dof_index> global_slots(n_cells * n_copies * n_q,
@@ -866,6 +930,58 @@ private:
     });
 
     temp.reinit(0);
+  }
+
+  /*
+   * Locally owned degrees of freedom of the continuous element.
+   */
+  dealii::IndexSet const &
+  get_owned_dofs() const
+  {
+    return layout->on_level ? dof_handler.locally_owned_mg_dofs(layout->level) :
+                              dof_handler.locally_owned_dofs();
+  }
+
+  /*
+   * Global index of the first slot of each degree of freedom of the
+   * continuous element in `relevant_dofs` (ghost entries) and of the locally
+   * owned ones. The indices are stored as double, which is exact up to 2^53.
+   */
+  dealii::LinearAlgebra::distributed::Vector<double>
+  get_dof_offsets(dealii::IndexSet const & relevant_dofs) const
+  {
+    dealii::LinearAlgebra::distributed::Vector<double> offsets(
+      get_owned_dofs(), relevant_dofs, layout->patch_partitioner->get_mpi_communicator());
+    for(unsigned int k = 0; k < owned_dof_offsets.size(); ++k)
+      offsets.local_element(k) = double(owned_dof_offsets[k]);
+    offsets.update_ghost_values();
+    return offsets;
+  }
+
+  /*
+   * Global slot index of dof a of the continuous element for copy i of a cell
+   * with the global patch numbers `patch_dofs` (n_copies entries) and the
+   * global index `offset` of the first slot of the degree of freedom, or
+   * invalid_dof_index if the entity of dof a does not contain vertex i. The
+   * slots of a degree of freedom are ordered by the global patch numbers of
+   * the vertices of its entity.
+   */
+  dealii::types::global_dof_index
+  compute_slot_index(unsigned int const                            a,
+                     unsigned int const                            i,
+                     dealii::types::global_dof_index const * const patch_dofs,
+                     dealii::types::global_dof_index const         offset) const
+  {
+    auto const & vertices = dof_vertices[a];
+    if(not std::binary_search(vertices.begin(), vertices.end(), i))
+      return dealii::numbers::invalid_dof_index;
+
+    unsigned int rank = 0;
+    for(unsigned int const ii : vertices)
+      if(patch_dofs[ii] < patch_dofs[i])
+        ++rank;
+
+    return offset + rank;
   }
 
   void
@@ -958,6 +1074,9 @@ private:
   std::vector<std::vector<unsigned int>> dof_vertices;
 
   dealii::DoFHandler<dim> dof_handler;
+
+  // global index of the first slot of each locally owned degree of freedom
+  std::vector<dealii::types::global_dof_index> owned_dof_offsets;
 
   std::shared_ptr<dealii::Utilities::MPI::Partitioner const> partitioner;
 

@@ -29,7 +29,9 @@
 // deal.II
 #include <deal.II/base/mg_level_object.h>
 #include <deal.II/lac/diagonal_matrix.h>
+#include <deal.II/lac/lapack_full_matrix.h>
 #include <deal.II/lac/precondition.h>
+#include <deal.II/lac/vector.h>
 #include <deal.II/multigrid/mg_base.h>
 
 // ExaDG
@@ -171,6 +173,150 @@ private:
   Level const &                    level;
 
   mutable VectorType dg_src, dg_dst;
+};
+
+/*
+ * Direct solver of a patch level with the slots of a ContinuousLevel: the
+ * level operator is block diagonal with one block per patch, see
+ * ContinuousLevel. update() computes the blocks of the locally owned patches
+ * as dense matrices by probing, with one operator application per slot of
+ * the largest patch (the j-th slots of all patches at once), and factorizes
+ * them by LU in double. vmult() gathers the slots of each locally owned
+ * patch, including those of other processes, solves, and sends the results
+ * back.
+ */
+template<int dim, typename Number>
+class ContinuousLevelDenseLU
+{
+public:
+  typedef dealii::LinearAlgebra::distributed::Vector<Number>      VectorType;
+  typedef dealii::LinearAlgebra::distributed::BlockVector<Number> BlockVectorType;
+
+  void
+  reinit(ContinuousLevel<dim, Number> const & level_in)
+  {
+    level = &level_in;
+
+    std::vector<std::vector<dealii::types::global_dof_index>> const patch_slots =
+      level->compute_patch_slots();
+
+    auto const &     level_partitioner = level->get_partitioner();
+    dealii::IndexSet ghost_slots(level_partitioner->size());
+    for(auto const & slots : patch_slots)
+      ghost_slots.add_indices(slots.begin(), slots.end());
+    ghost_slots.subtract_set(level_partitioner->locally_owned_range());
+
+    auto const partitioner = std::make_shared<dealii::Utilities::MPI::Partitioner>(
+      level_partitioner->locally_owned_range(),
+      ghost_slots,
+      level_partitioner->get_mpi_communicator());
+
+    unsigned int max_size = 0;
+    local_indices.resize(patch_slots.size());
+    for(unsigned int p = 0; p < patch_slots.size(); ++p)
+    {
+      local_indices[p].resize(patch_slots[p].size());
+      for(unsigned int i = 0; i < patch_slots[p].size(); ++i)
+        local_indices[p][i] = partitioner->global_to_local(patch_slots[p][i]);
+      max_size = std::max<unsigned int>(max_size, patch_slots[p].size());
+    }
+    n_probes = dealii::Utilities::MPI::max(max_size, partitioner->get_mpi_communicator());
+
+    src_extended.reinit(partitioner);
+    dst_extended.reinit(partitioner);
+  }
+
+  /*
+   * Recomputes the LU factorizations with the level operator `matrix`.
+   */
+  void
+  update(PatchLevelMatrix<Number> const & matrix)
+  {
+    patch_matrices.resize(local_indices.size());
+    for(unsigned int p = 0; p < local_indices.size(); ++p)
+      patch_matrices[p].reinit(local_indices[p].size());
+
+    BlockVectorType probe, result;
+    level->initialize_dof_vector(probe);
+    level->initialize_dof_vector(result);
+    for(unsigned int j = 0; j < n_probes; ++j)
+    {
+      // slot j of every patch, set by the owner of the patch
+      dst_extended = 0.0;
+      for(auto const & indices : local_indices)
+        if(j < indices.size())
+          dst_extended.local_element(indices[j]) = 1.0;
+      dst_extended.compress(dealii::VectorOperation::add);
+      probe.block(0).copy_locally_owned_data_from(dst_extended);
+
+      matrix.vmult(result, probe);
+
+      src_extended.copy_locally_owned_data_from(result.block(0));
+      src_extended.update_ghost_values();
+      for(unsigned int p = 0; p < local_indices.size(); ++p)
+        if(j < local_indices[p].size())
+          for(unsigned int i = 0; i < local_indices[p].size(); ++i)
+            patch_matrices[p](i, j) = src_extended.local_element(local_indices[p][i]);
+      src_extended.zero_out_ghost_values();
+    }
+
+    for(auto & patch_matrix : patch_matrices)
+      patch_matrix.compute_lu_factorization();
+  }
+
+  /*
+   * dst = A^{-1} src.
+   */
+  void
+  vmult(BlockVectorType & dst, BlockVectorType const & src) const
+  {
+    src_extended.copy_locally_owned_data_from(src.block(0));
+    src_extended.update_ghost_values();
+    dst_extended = 0.0;
+
+    dealii::Vector<double> local_vector;
+    for(unsigned int p = 0; p < patch_matrices.size(); ++p)
+    {
+      std::vector<unsigned int> const & indices = local_indices[p];
+
+      local_vector.reinit(indices.size());
+      for(unsigned int i = 0; i < indices.size(); ++i)
+        local_vector[i] = src_extended.local_element(indices[i]);
+
+      patch_matrices[p].solve(local_vector);
+
+      for(unsigned int i = 0; i < indices.size(); ++i)
+        dst_extended.local_element(indices[i]) = local_vector[i];
+    }
+
+    // each slot belongs to one patch, so adding sends the values to the owner
+    dst_extended.compress(dealii::VectorOperation::add);
+    src_extended.zero_out_ghost_values();
+
+    dst.block(0).copy_locally_owned_data_from(dst_extended);
+  }
+
+  /*
+   * Number of operator applications in update().
+   */
+  unsigned int
+  get_n_probes() const
+  {
+    return n_probes;
+  }
+
+private:
+  ContinuousLevel<dim, Number> const * level = nullptr;
+
+  // slots of each locally owned patch within the vectors below
+  std::vector<std::vector<unsigned int>> local_indices;
+
+  unsigned int n_probes = 0;
+
+  std::vector<dealii::LAPACKFullMatrix<double>> patch_matrices;
+
+  // level vectors with the slots of all locally owned patches as ghosts
+  mutable VectorType src_extended, dst_extended;
 };
 
 /*

@@ -2,6 +2,7 @@ Cartesian: dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
   slots 169, patches with n slots: 9 x 9 12 x 6 4 x 4
   C^T = transpose of C: ok
   C^T A C symmetric: ok
+  dense LU: probes 9, slots of each patch incl. ghost cells: ok, M (M^-1 b) = b: ok
   |G_P C psi| / |A_P C psi|: ok
   |G_P u| / |A_P u| for random u above 0.1: ok
 
@@ -9,6 +10,7 @@ Cartesian: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
   slots 441, patches with n slots: 9 x 25 12 x 15 4 x 9
   C^T = transpose of C: ok
   C^T A C symmetric: ok
+  dense LU: probes 25, slots of each patch incl. ghost cells: ok, M (M^-1 b) = b: ok
   |G_P C psi| / |A_P C psi|: ok
   |G_P u| / |A_P u| for random u above 0.1: ok
 
@@ -16,6 +18,7 @@ Sheared: dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
   slots 169, patches with n slots: 9 x 9 12 x 6 4 x 4
   C^T = transpose of C: ok
   C^T A C symmetric: ok
+  dense LU: probes 9, slots of each patch incl. ghost cells: ok, M (M^-1 b) = b: ok
   |G_P C psi| / |A_P C psi|: ok
   |G_P u| / |A_P u| for random u above 0.1: ok
 
@@ -23,6 +26,7 @@ Sheared: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
   slots 441, patches with n slots: 9 x 25 12 x 15 4 x 9
   C^T = transpose of C: ok
   C^T A C symmetric: ok
+  dense LU: probes 25, slots of each patch incl. ghost cells: ok, M (M^-1 b) = b: ok
   |G_P C psi| / |A_P C psi|: ok
   |G_P u| / |A_P u| for random u above 0.1: ok
 
@@ -30,6 +34,7 @@ Deformed: dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
   slots 169, patches with n slots: 9 x 9 12 x 6 4 x 4
   C^T = transpose of C: ok
   C^T A C symmetric: ok
+  dense LU: probes 9, slots of each patch incl. ghost cells: ok, M (M^-1 b) = b: ok
   |G_P C psi| / |A_P C psi|: 4.0e-04 (non-affine)
   |G_P u| / |A_P u| for random u above 0.1: ok
 
@@ -37,6 +42,7 @@ Deformed: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
   slots 441, patches with n slots: 9 x 25 12 x 15 4 x 9
   C^T = transpose of C: ok
   C^T A C symmetric: ok
+  dense LU: probes 25, slots of each patch incl. ghost cells: ok, M (M^-1 b) = b: ok
   |G_P C psi| / |A_P C psi|: 2.7e-04 (non-affine)
   |G_P u| / |A_P u| for random u above 0.1: ok
 
@@ -44,6 +50,7 @@ Sheared: dim = 2, components = 2, degree = 4, cells = 16, dofs = 800
   slots 841, patches with n slots: 9 x 49 12 x 28 4 x 16
   C^T = transpose of C: ok
   C^T A C symmetric: ok
+  dense LU: probes 49, slots of each patch incl. ghost cells: ok, M (M^-1 b) = b: ok
   |G_P C psi| / |A_P C psi|: ok
   |G_P u| / |A_P u| for random u above 0.1: ok
 
@@ -51,6 +58,7 @@ Sheared: dim = 2, components = 2, degree = 3, cells = 64, dofs = 512, multigrid 
   slots 441, patches with n slots: 9 x 25 12 x 15 4 x 9
   C^T = transpose of C: ok
   C^T A C symmetric: ok
+  dense LU: probes 25, slots of each patch incl. ghost cells: ok, M (M^-1 b) = b: ok
   |G_P C psi| / |A_P C psi|: ok
   |G_P u| / |A_P u| for random u above 0.1: ok
 
