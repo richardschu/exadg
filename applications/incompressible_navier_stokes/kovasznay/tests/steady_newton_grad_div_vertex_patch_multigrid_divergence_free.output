@@ -67,6 +67,7 @@ Spatial discretization:
   Type of penalty parameter:                 ConvectiveTerm
   Grad-div coefficient:                      1.0000e+00
   Grad-div penalty factor:                   1.0000e+00
+  Grad-div formulation:                      Penalty
 
 Turbulence:
   Use turbulence model:                      false

@@ -320,6 +320,23 @@ enum class TypePenaltyParameter
   ViscousAndConvectiveTerms
 };
 
+/*
+ * Formulation of the grad-div term of the coupled solver with coefficient
+ * gamma = Parameters::grad_div_coefficient > 0, with the DG grad-div term G
+ * (GradDivKernel) and the divergence operator B:
+ *
+ * - Penalty: gamma G in the operator, the residual and the velocity
+ *   preconditioner. This changes the discrete solution.
+ * - Augmentation: exact augmented Lagrangian term gamma B^T M_p^{-1} B in the
+ *   operator and the residual, no grad-div term in the velocity
+ *   preconditioner. The discrete solution is that of gamma = 0.
+ */
+enum class GradDivFormulation
+{
+  Penalty,
+  Augmentation
+};
+
 /**************************************************************************************/
 /*                                                                                    */
 /*                           NUMERICAL PARAMETERS AND SOLVERS                         */

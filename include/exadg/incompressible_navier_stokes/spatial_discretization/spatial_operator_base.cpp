@@ -364,7 +364,7 @@ SpatialOperatorBase<dim, Number>::fill_matrix_free_data(
     matrix_free_data.append_mapping_flags(
       Operators::ContinuityPenaltyKernel<dim, Number>::get_mapping_flags());
 
-  if(param.grad_div_coefficient > 0.0)
+  if(param.grad_div_penalty())
     matrix_free_data.append_mapping_flags(
       Operators::GradDivKernel<dim, Number>::get_mapping_flags());
 
@@ -633,7 +633,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   data.convective_kernel_data = convective_kernel_data;
   data.viscous_kernel_data    = viscous_kernel_data;
 
-  data.grad_div_problem                    = param.grad_div_coefficient > 0.0;
+  data.grad_div_problem                    = param.grad_div_penalty();
   data.grad_div_kernel_data.gamma          = param.grad_div_coefficient;
   data.grad_div_kernel_data.penalty_factor = param.grad_div_penalty_factor;
 
@@ -661,7 +661,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   // The momentum operator contains the homogeneous part of the grad-div term.
   // This operator provides the inhomogeneous boundary terms for the right-hand
   // side and the residual.
-  if(param.grad_div_coefficient > 0.0)
+  if(param.grad_div_penalty())
   {
     GradDivOperatorData<dim> grad_div_operator_data;
     grad_div_operator_data.kernel_data               = data.grad_div_kernel_data;
@@ -2066,7 +2066,7 @@ SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_mat
     viscous_kernel->calculate_penalty_parameter(*matrix_free, get_dof_index_velocity());
   }
 
-  if(param.grad_div_coefficient > 0.0)
+  if(param.grad_div_penalty())
   {
     // the penalty parameter of the grad-div term depends on the deformation of
     // the elements

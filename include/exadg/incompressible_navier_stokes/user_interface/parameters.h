@@ -72,6 +72,14 @@ public:
   bool
   nonlinear_problem_has_to_be_solved() const;
 
+  // grad-div term gamma G in the operator and the residual
+  bool
+  grad_div_penalty() const;
+
+  // exact augmentation gamma B^T M_p^{-1} B in the operator and the residual
+  bool
+  grad_div_augmentation() const;
+
   bool
   involves_h_multigrid() const;
 
@@ -429,6 +437,9 @@ public:
 
   // factor of the penalty parameter of the normal jumps in the grad-div term
   double grad_div_penalty_factor;
+
+  // formulation of the grad-div term, see GradDivFormulation
+  GradDivFormulation grad_div_formulation;
 
   /**************************************************************************************/
   /*                                                                                    */

@@ -134,6 +134,39 @@ private:
   mutable VectorType velocity_linearization;
 };
 
+/*
+ * Velocity block of the coupled system, used for the iterative solution of the
+ * velocity block in the block preconditioner.
+ */
+template<int dim, typename Number>
+class VelocityBlockOperatorCoupled
+{
+private:
+  typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
+
+  typedef OperatorCoupled<dim, Number> PDEOperator;
+
+public:
+  VelocityBlockOperatorCoupled() : pde_operator(nullptr)
+  {
+  }
+
+  void
+  initialize(PDEOperator const & pde_operator)
+  {
+    this->pde_operator = &pde_operator;
+  }
+
+  void
+  vmult(VectorType & dst, VectorType const & src) const
+  {
+    pde_operator->apply_velocity_block(dst, src);
+  }
+
+private:
+  PDEOperator const * pde_operator;
+};
+
 template<int dim, typename Number>
 class BlockPreconditioner
 {
@@ -334,6 +367,14 @@ public:
   apply_linearized_problem(BlockVectorType & dst, BlockVectorType const & src) const;
 
   /*
+   * Velocity block of the linear(ized) problem: momentum operator plus the
+   * exact augmentation term for GradDivFormulation::Augmentation. Without the
+   * divergence and continuity penalty terms.
+   */
+  void
+  apply_velocity_block(VectorType & dst, VectorType const & src) const;
+
+  /*
    * This function calculates the right-hand side of the steady Stokes problem, or unsteady Stokes
    * problem, or unsteady Navier-Stokes problem with explicit treatment of the convective term. The
    * parameter 'time' has to be specified for unsteady problems and can be omitted for steady
@@ -401,6 +442,13 @@ private:
   void
   add_grad_div_part_schur_complement(VectorType & dst, VectorType const & src) const;
 
+  // Exact augmentation (GradDivFormulation::Augmentation): adds
+  // gamma / s B^T M_p^{-1} continuity_row to dst, where continuity_row is the
+  // pressure block of the operator, residual or right-hand side, i.e.,
+  // s (B u - b) with s = scaling_factor_continuity.
+  void
+  add_grad_div_augmentation(VectorType & dst, VectorType const & continuity_row) const;
+
   /*
    * Newton-Krylov solver for (non-)linear problem
    */
@@ -409,6 +457,10 @@ private:
   VectorType mutable temp_vector;
 
   double scaling_factor_continuity;
+
+  // exact augmentation: pressure inverse mass operator and temporary vectors
+  InverseMassOperator<dim, 1, Number> inverse_mass_augmentation;
+  VectorType mutable augmentation_pressure, augmentation_pressure_2, augmentation_velocity;
 
   // Nonlinear operator
   NonlinearOperatorCoupled<dim, Number> nonlinear_operator;
@@ -434,6 +486,8 @@ private:
 
   // preconditioner velocity/momentum block
   std::shared_ptr<PreconditionerBase<Number>> preconditioner_momentum;
+
+  VelocityBlockOperatorCoupled<dim, Number> velocity_block_operator;
 
   std::shared_ptr<Krylov::SolverBase<VectorType>> solver_velocity_block;
 

@@ -66,6 +66,19 @@ void
 OperatorCoupled<dim, Number>::setup_derived()
 {
   this->initialize_vector_velocity(temp_vector);
+
+  if(this->param.grad_div_augmentation())
+  {
+    InverseMassOperatorData<Number> inverse_mass_data;
+    inverse_mass_data.dof_index  = this->get_dof_index_pressure();
+    inverse_mass_data.quad_index = this->get_quad_index_pressure();
+    inverse_mass_data.parameters = this->param.inverse_mass_operator;
+    inverse_mass_augmentation.initialize(this->get_matrix_free(), inverse_mass_data);
+
+    this->initialize_vector_pressure(augmentation_pressure);
+    this->initialize_vector_pressure(augmentation_pressure_2);
+    this->initialize_vector_velocity(augmentation_velocity);
+  }
 }
 
 template<int dim, typename Number>
@@ -198,7 +211,7 @@ OperatorCoupled<dim, Number>::rhs_linear_problem(BlockVectorType &  dst,
       this->conti_penalty_operator.rhs_add(dst.block(0), time);
   }
 
-  if(this->param.grad_div_coefficient > 0.0)
+  if(this->param.grad_div_penalty())
   {
     this->grad_div_operator.set_time(time);
     this->grad_div_operator.rhs_add(dst.block(0));
@@ -213,6 +226,9 @@ OperatorCoupled<dim, Number>::rhs_linear_problem(BlockVectorType &  dst,
   // with respect to pressure gradient term and velocity divergence term
   // scale by scaling_factor_continuity
   dst.block(1) *= -scaling_factor_continuity;
+
+  if(this->param.grad_div_augmentation())
+    add_grad_div_augmentation(dst.block(0), dst.block(1));
 }
 
 template<int dim, typename Number>
@@ -244,6 +260,23 @@ OperatorCoupled<dim, Number>::apply_linearized_problem(BlockVectorType &       d
   // with respect to pressure gradient term and velocity divergence term
   // scale by scaling_factor_continuity
   dst.block(1) *= -scaling_factor_continuity;
+
+  if(this->param.grad_div_augmentation())
+    add_grad_div_augmentation(dst.block(0), dst.block(1));
+}
+
+template<int dim, typename Number>
+void
+OperatorCoupled<dim, Number>::apply_velocity_block(VectorType & dst, VectorType const & src) const
+{
+  this->momentum_operator.vmult(dst, src);
+
+  if(this->param.grad_div_augmentation())
+  {
+    this->divergence_operator.apply(augmentation_pressure, src);
+    augmentation_pressure *= -scaling_factor_continuity;
+    add_grad_div_augmentation(dst, augmentation_pressure);
+  }
 }
 
 template<int dim, typename Number>
@@ -312,7 +345,7 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual(BlockVectorType &     
       this->conti_penalty_operator.evaluate_add(dst.block(0), src.block(0), time);
   }
 
-  if(this->param.grad_div_coefficient > 0.0)
+  if(this->param.grad_div_penalty())
   {
     this->grad_div_operator.set_time(time);
     this->grad_div_operator.evaluate_add(dst.block(0), src.block(0));
@@ -332,6 +365,9 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual(BlockVectorType &     
   // with respect to pressure gradient term and velocity divergence term
   // scale by scaling_factor_continuity
   dst.block(1) *= -scaling_factor_continuity;
+
+  if(this->param.grad_div_augmentation())
+    add_grad_div_augmentation(dst.block(0), dst.block(1));
 }
 
 template<int dim, typename Number>
@@ -389,7 +425,7 @@ OperatorCoupled<dim, Number>::evaluate_linearized_residual(BlockVectorType &    
       this->conti_penalty_operator.evaluate_add(dst.block(0), src.block(0), time);
   }
 
-  if(this->param.grad_div_coefficient > 0.0)
+  if(this->param.grad_div_penalty())
   {
     this->grad_div_operator.set_time(time);
     this->grad_div_operator.evaluate_add(dst.block(0), src.block(0));
@@ -411,6 +447,9 @@ OperatorCoupled<dim, Number>::evaluate_linearized_residual(BlockVectorType &    
   dst.block(1) *= -scaling_factor_continuity;
 
   dst.block(1).add(-1.0, rhs_vector.block(1));
+
+  if(this->param.grad_div_augmentation())
+    add_grad_div_augmentation(dst.block(0), dst.block(1));
 }
 
 template<int dim, typename Number>
@@ -477,7 +516,7 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual_steady(BlockVectorType
       this->conti_penalty_operator.evaluate_add(dst.block(0), src.block(0), time);
   }
 
-  if(this->param.grad_div_coefficient > 0.0)
+  if(this->param.grad_div_penalty())
   {
     this->grad_div_operator.set_time(time);
     this->grad_div_operator.evaluate_add(dst.block(0), src.block(0));
@@ -495,6 +534,9 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual_steady(BlockVectorType
   // with respect to pressure gradient term and velocity divergence term
   // scale by scaling_factor_continuity
   dst.block(1) *= -scaling_factor_continuity;
+
+  if(this->param.grad_div_augmentation())
+    add_grad_div_augmentation(dst.block(0), dst.block(1));
 }
 
 template<int dim, typename Number>
@@ -625,12 +667,14 @@ OperatorCoupled<dim, Number>::setup_iterative_solver_momentum()
   bool constexpr compute_eigenvalues         = false;
   bool const use_preconditioner              = true;
 
+  velocity_block_operator.initialize(*this);
+
   typedef Krylov::
-    KrylovSolver<MomentumOperator<dim, Number>, PreconditionerBase<Number>, VectorType>
+    KrylovSolver<VelocityBlockOperatorCoupled<dim, Number>, PreconditionerBase<Number>, VectorType>
       SolverType;
 
   // initialize solver
-  solver_velocity_block = std::make_shared<SolverType>(this->momentum_operator,
+  solver_velocity_block = std::make_shared<SolverType>(velocity_block_operator,
                                                        *preconditioner_momentum,
                                                        this->param.solver_data_velocity_block,
                                                        use_preconditioner,
@@ -1356,6 +1400,18 @@ OperatorCoupled<dim, Number>::add_grad_div_part_schur_complement(VectorType &   
     inverse_mass_preconditioner_grad_div->vmult(tmp_scp_grad_div, src);
     dst.add(this->param.grad_div_coefficient, tmp_scp_grad_div);
   }
+}
+
+template<int dim, typename Number>
+void
+OperatorCoupled<dim, Number>::add_grad_div_augmentation(VectorType &       dst,
+                                                        VectorType const & continuity_row) const
+{
+  // continuity_row = s (B u - b) with B = -D (D: divergence operator). The
+  // homogeneous part of the gradient operator is B^T.
+  inverse_mass_augmentation.apply(augmentation_pressure_2, continuity_row);
+  this->gradient_operator.apply(augmentation_velocity, augmentation_pressure_2);
+  dst.add(this->param.grad_div_coefficient / scaling_factor_continuity, augmentation_velocity);
 }
 
 template<int dim, typename Number>

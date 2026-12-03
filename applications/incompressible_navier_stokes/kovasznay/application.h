@@ -159,6 +159,9 @@ public:
       prm.add_parameter("GradDivCoefficient",
                         grad_div_coefficient,
                         "Coefficient of the grad-div term (augmented Lagrangian), 0: off.");
+      prm.add_parameter("GradDivFormulation",
+                        grad_div_formulation,
+                        "Formulation of the grad-div term (GradDivCoefficient > 0).");
       prm.add_parameter("PreconditionerPressureBlock",
                         preconditioner_pressure_block,
                         "Schur complement preconditioner of the coupled solver.");
@@ -379,6 +382,7 @@ private:
 
     // grad-div term for augmented Lagrangian preconditioning
     this->param.grad_div_coefficient = grad_div_coefficient;
+    this->param.grad_div_formulation = grad_div_formulation;
   }
 
   void
@@ -518,6 +522,8 @@ private:
   double lambda = 0.0;
 
   double grad_div_coefficient = 0.0;
+
+  GradDivFormulation grad_div_formulation = GradDivFormulation::Penalty;
 
   SchurComplementPreconditioner preconditioner_pressure_block =
     SchurComplementPreconditioner::PressureConvectionDiffusion;

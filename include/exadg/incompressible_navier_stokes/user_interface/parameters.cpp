@@ -135,6 +135,7 @@ Parameters::Parameters()
     type_penalty_parameter(TypePenaltyParameter::ConvectiveTerm),
     grad_div_coefficient(0.0),
     grad_div_penalty_factor(1.0),
+    grad_div_formulation(GradDivFormulation::Penalty),
 
     // VARIABLE VISCOSITY MODELS
     treatment_of_variable_viscosity(TreatmentOfVariableViscosity::Undefined),
@@ -462,6 +463,9 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                                    "SpatialDiscretization::L2."));
     AssertThrow(grad_div_penalty_factor > 0.0,
                 dealii::ExcMessage("The grad-div penalty factor must be positive."));
+    AssertThrow(not(grad_div_formulation == GradDivFormulation::Augmentation and ale_formulation),
+                dealii::ExcMessage("GradDivFormulation::Augmentation is not implemented for "
+                                   "the ALE formulation."));
   }
 
   if(solver_type == SolverType::Steady)
@@ -748,6 +752,18 @@ bool
 Parameters::nonlinear_problem_has_to_be_solved() const
 {
   return (implicit_nonlinear_convective_problem() or nonlinear_viscous_problem());
+}
+
+bool
+Parameters::grad_div_penalty() const
+{
+  return grad_div_coefficient > 0.0 and grad_div_formulation == GradDivFormulation::Penalty;
+}
+
+bool
+Parameters::grad_div_augmentation() const
+{
+  return grad_div_coefficient > 0.0 and grad_div_formulation == GradDivFormulation::Augmentation;
 }
 
 bool
@@ -1144,6 +1160,7 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
   {
     print_parameter(pcout, "Grad-div coefficient", grad_div_coefficient);
     print_parameter(pcout, "Grad-div penalty factor", grad_div_penalty_factor);
+    print_parameter(pcout, "Grad-div formulation", grad_div_formulation);
   }
 }
 

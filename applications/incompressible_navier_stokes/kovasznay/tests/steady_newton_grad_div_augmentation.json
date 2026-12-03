@@ -1,0 +1,32 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "3",
+        "DegreeMax": "4",
+        "RefineSpaceMin": "2",
+        "RefineSpaceMax": "2"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "ProblemType": "Steady",
+        "SolverType": "Steady",
+        "TemporalDiscretization": "BDFCoupledSolution",
+        "TreatmentOfConvectiveTerm": "Implicit",
+        "GradDivCoefficient": "1.0",
+        "PreconditionerPressureBlock": "InverseMassMatrix",
+        "GradDivFormulation": "Augmentation",
+        "IterativeSolveOfVelocityBlock": "true"
+    },
+    "Output": {
+        "OutputDirectory": "results/",
+        "OutputName": "kovasznay",
+        "WriteOutput": "false"
+    }
+}
