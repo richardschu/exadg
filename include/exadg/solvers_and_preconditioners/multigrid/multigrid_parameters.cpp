@@ -126,6 +126,16 @@ void
 VertexPatchMultigridData::print(dealii::ConditionalOStream const & pcout) const
 {
   print_parameter(pcout, "Patch multigrid p-sequence", p_sequence);
+  if(smoother != VertexPatchMultigridSmoother::Chebyshev)
+    print_parameter(pcout, "Patch multigrid smoother", smoother);
+  if(smoother == VertexPatchMultigridSmoother::Jacobi or
+     smoother == VertexPatchMultigridSmoother::BlockJacobi)
+    print_parameter(pcout, "Patch multigrid relaxation factor", relaxation_factor);
+  if(smoother == VertexPatchMultigridSmoother::BlockJacobi or
+     smoother == VertexPatchMultigridSmoother::BlockGMRES)
+    print_parameter(pcout, "Patch multigrid cell blocks", cell_blocks);
+  if(coarse_correction != VertexPatchCoarseCorrection::Galerkin)
+    print_parameter(pcout, "Patch multigrid coarse correction", coarse_correction);
   print_parameter(pcout, "Patch multigrid smoother iterations", smoother_iterations);
   print_parameter(pcout, "Patch multigrid smoothing range", smoothing_range);
   print_parameter(pcout,

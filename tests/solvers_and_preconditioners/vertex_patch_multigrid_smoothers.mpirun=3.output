@@ -1,0 +1,200 @@
+Cartesian, convection-diffusion: dim = 2, components = 1, degree = 3, cells = 16, dofs = 256
+    Chebyshev, Galerkin: difference 3.4e-02, reduction per cycle 0.51
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    Chebyshev, MinimalResidual: difference 4.0e-02, reduction per cycle 0.52
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    Chebyshev, None: difference 1.5e-01, reduction per cycle 0.69
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, Galerkin: difference 6.5e-03, reduction per cycle 0.36
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, MinimalResidual: difference 1.6e-02, reduction per cycle 0.44
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, None: difference 1.3e-01, reduction per cycle 0.66
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, Galerkin: difference 3.9e-02, reduction per cycle 0.52
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, MinimalResidual: difference 4.5e-02, reduction per cycle 0.54
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, None: difference 1.8e-01, reduction per cycle 0.71
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    GMRES, Galerkin: difference 5.2e-03, reduction per cycle 0.35
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    GMRES, MinimalResidual: difference 7.1e-03, reduction per cycle 0.37
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    GMRES, None: difference 8.6e-02, reduction per cycle 0.61
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, Galerkin: difference 4.7e-02, reduction per cycle 0.54
+    cell blocks: ok
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, MinimalResidual: difference 5.1e-02, reduction per cycle 0.55
+    cell blocks: ok
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, None: difference 1.8e-01, reduction per cycle 0.71
+    cell blocks: ok
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, Galerkin: difference 1.2e-03, reduction per cycle 0.26
+    cell blocks: ok
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, MinimalResidual: difference 1.2e-02, reduction per cycle 0.41
+    cell blocks: ok
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, None: difference 6.6e-02, reduction per cycle 0.58
+    cell blocks: ok
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (256 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (256 dofs): 1 applications
+Cartesian, grad-div, gamma = 100: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
+    Chebyshev, Galerkin: difference 7.6e-02, reduction per cycle 0.60
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    Chebyshev, MinimalResidual: difference 9.3e-02, reduction per cycle 0.62
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    Chebyshev, None: difference 1.1e-01, reduction per cycle 0.65
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, Galerkin: difference 7.4e-02, reduction per cycle 0.59
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, MinimalResidual: difference 9.2e-02, reduction per cycle 0.62
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, None: difference 1.1e-01, reduction per cycle 0.65
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, Galerkin: difference 1.4e+03, reduction per cycle 4.24
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, MinimalResidual: difference 5.0e+00, reduction per cycle 1.38
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, None: difference 2.2e+01, reduction per cycle 1.86
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    GMRES, Galerkin: difference 7.2e-02, reduction per cycle 0.59
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    GMRES, MinimalResidual: difference 9.3e-02, reduction per cycle 0.62
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    GMRES, None: difference 8.5e-02, reduction per cycle 0.61
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, Galerkin: difference 1.7e-02, reduction per cycle 0.44
+    cell blocks: ok
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, MinimalResidual: difference 2.9e-02, reduction per cycle 0.49
+    cell blocks: ok
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, None: difference 5.6e-02, reduction per cycle 0.56
+    cell blocks: ok
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, Galerkin: difference 1.7e-02, reduction per cycle 0.44
+    cell blocks: ok
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, MinimalResidual: difference 3.9e-02, reduction per cycle 0.52
+    cell blocks: ok
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, None: difference 2.3e-02, reduction per cycle 0.47
+    cell blocks: ok
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (512 dofs): 1 applications
+Deformed, convection-diffusion: dim = 2, components = 1, degree = 2, cells = 16, dofs = 144
+    Chebyshev, Galerkin: difference 9.5e-03, reduction per cycle 0.39
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    Chebyshev, MinimalResidual: difference 2.3e-02, reduction per cycle 0.47
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    Chebyshev, None: difference 1.1e-01, reduction per cycle 0.64
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, Galerkin: difference 7.5e-03, reduction per cycle 0.38
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, MinimalResidual: difference 2.5e-02, reduction per cycle 0.48
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, None: difference 8.5e-02, reduction per cycle 0.61
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, Galerkin: difference 2.9e-02, reduction per cycle 0.49
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, MinimalResidual: difference 4.8e-02, reduction per cycle 0.54
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, None: difference 1.7e-01, reduction per cycle 0.70
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    GMRES, Galerkin: difference 3.4e-03, reduction per cycle 0.32
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    GMRES, MinimalResidual: difference 3.6e-03, reduction per cycle 0.32
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    GMRES, None: difference 2.7e-02, reduction per cycle 0.49
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, Galerkin: difference 3.2e-02, reduction per cycle 0.50
+    cell blocks: ok
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, MinimalResidual: difference 4.6e-02, reduction per cycle 0.54
+    cell blocks: ok
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, None: difference 1.9e-01, reduction per cycle 0.72
+    cell blocks: ok
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, Galerkin: difference 3.2e-04, reduction per cycle 0.20
+    cell blocks: ok
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, MinimalResidual: difference 1.4e-03, reduction per cycle 0.27
+    cell blocks: ok
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, None: difference 4.8e-02, reduction per cycle 0.55
+    cell blocks: ok
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (144 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (144 dofs): 1 applications
+Deformed, grad-div, gamma = 100: dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
+    Chebyshev, Galerkin: difference 5.0e-02, reduction per cycle 0.55
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    Chebyshev, MinimalResidual: difference 5.5e-02, reduction per cycle 0.56
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    Chebyshev, None: difference 6.7e-02, reduction per cycle 0.58
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, Galerkin: difference 4.8e-02, reduction per cycle 0.55
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, MinimalResidual: difference 5.4e-02, reduction per cycle 0.56
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    ChebyshevPatchwise, None: difference 6.4e-02, reduction per cycle 0.58
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, Galerkin: difference 1.0e-01, reduction per cycle 0.63
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, MinimalResidual: difference 5.2e-02, reduction per cycle 0.55
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    Jacobi, None: difference 2.5e+00, reduction per cycle 1.20
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    GMRES, Galerkin: difference 4.8e-02, reduction per cycle 0.54
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    GMRES, MinimalResidual: difference 5.1e-02, reduction per cycle 0.55
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    GMRES, None: difference 4.8e-02, reduction per cycle 0.55
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, Galerkin: difference 2.8e-02, reduction per cycle 0.49
+    cell blocks: ok
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, MinimalResidual: difference 3.5e-02, reduction per cycle 0.51
+    cell blocks: ok
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    BlockJacobi, None: difference 4.8e-02, reduction per cycle 0.55
+    cell blocks: ok
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, Galerkin: difference 2.4e-02, reduction per cycle 0.48
+    cell blocks: ok
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, MinimalResidual: difference 2.7e-02, reduction per cycle 0.48
+    cell blocks: ok
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+    BlockGMRES, None: difference 2.1e-02, reduction per cycle 0.46
+    cell blocks: ok
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 5
+Vertex patch solver (288 dofs): 1 applications

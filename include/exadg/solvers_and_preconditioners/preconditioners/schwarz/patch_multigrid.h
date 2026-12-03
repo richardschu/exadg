@@ -30,7 +30,6 @@
 #include <deal.II/base/mg_level_object.h>
 #include <deal.II/lac/diagonal_matrix.h>
 #include <deal.II/lac/lapack_full_matrix.h>
-#include <deal.II/lac/precondition.h>
 #include <deal.II/lac/vector.h>
 #include <deal.II/multigrid/mg_base.h>
 
@@ -40,6 +39,7 @@
 #include <exadg/solvers_and_preconditioners/multigrid/transfer_base.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_continuous_level.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_divergence_free_level.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_smoother.h>
 
 namespace ExaDG
 {
@@ -324,6 +324,10 @@ private:
  * Transfers between the levels of the patch multigrid method: levels
  * 0, ..., n - 1 are the continuous levels (coarse to fine), level n is the
  * discontinuous level.
+ *
+ * With set_minimal_residual(), the prolongated corrections c are weighted by
+ * (A c, r) / (A c, A c) on each patch, where r is the residual passed to the
+ * previous restriction from the same level.
  */
 template<int dim, typename Number>
 class PatchTransfer
@@ -338,6 +342,26 @@ public:
   {
     levels = levels_in;
     initialize_dg_vector(dg_temp);
+    matrices = nullptr;
+  }
+
+  void
+  set_minimal_residual(
+    dealii::MGLevelObject<std::shared_ptr<PatchLevelMatrix<Number>>> const & matrices_in,
+    PatchSpace<VectorType> const &                                           dg_space_in)
+  {
+    matrices = &matrices_in;
+    dg_space = &dg_space_in;
+
+    residuals.resize(0, levels.size());
+    corrections.resize(0, levels.size());
+    products.resize(0, levels.size());
+    for(unsigned int l = 1; l <= levels.size(); ++l)
+    {
+      (*matrices)[l]->initialize_dof_vector(residuals[l]);
+      (*matrices)[l]->initialize_dof_vector(corrections[l]);
+      (*matrices)[l]->initialize_dof_vector(products[l]);
+    }
   }
 
   void
@@ -350,6 +374,8 @@ public:
   restrict_and_add(unsigned int const level, VectorType & dst, VectorType const & src) const final
   {
     AssertIndexRange(level - 1, levels.size());
+    if(matrices)
+      residuals[level] = src;
     if(level == levels.size())
       levels[level - 1]->restrict_from_dg(dst, src);
     else
@@ -358,6 +384,36 @@ public:
 
   void
   prolongate_and_add(unsigned int const level, VectorType & dst, VectorType const & src) const final
+  {
+    if(not matrices)
+    {
+      do_prolongate_and_add(level, dst, src);
+      return;
+    }
+
+    corrections[level] = 0.0;
+    do_prolongate_and_add(level, corrections[level], src);
+    (*matrices)[level]->vmult(products[level], corrections[level]);
+
+    PatchSpace<VectorType> const & space =
+      (level == levels.size()) ? *dg_space : levels[level]->get_space();
+
+    VectorType const *  x[2] = {&products[level], &products[level]};
+    VectorType const *  y[2] = {&residuals[level], &products[level]};
+    std::vector<double> dots;
+    space.dots(x, y, 2, dots);
+
+    std::vector<double> const ones(space.n_problems(), 1.0);
+    std::vector<double>       weights(space.n_problems(), 0.0);
+    for(unsigned int p = 0; p < weights.size(); ++p)
+      if(dots[2 * p + 1] > 0.0)
+        weights[p] = dots[2 * p] / dots[2 * p + 1];
+    space.sadd(dst, ones.data(), weights.data(), corrections[level]);
+  }
+
+private:
+  void
+  do_prolongate_and_add(unsigned int const level, VectorType & dst, VectorType const & src) const
   {
     AssertIndexRange(level - 1, levels.size());
     if(level == levels.size())
@@ -371,10 +427,14 @@ public:
     }
   }
 
-private:
   std::vector<ContinuousLevel<dim, Number> const *> levels;
 
   mutable VectorType dg_temp;
+
+  // minimal residual weights
+  dealii::MGLevelObject<std::shared_ptr<PatchLevelMatrix<Number>>> const * matrices = nullptr;
+  PatchSpace<VectorType> const *                                           dg_space = nullptr;
+  mutable dealii::MGLevelObject<VectorType> residuals, corrections, products;
 };
 
 /*
@@ -529,8 +589,8 @@ private:
  * cp-multigrid for the problems of all vertex patches at once (one V-cycle
  * of MultigridAlgorithm per vmult(), zero initial guess): discontinuous
  * patch space of degree k, continuous patch spaces of degrees k, ..., 1 with
- * Galerkin operators, Chebyshev smoothing with point Jacobi on all levels but
- * the coarsest one, PatchCoarseSolver on the coarsest level. All operations
+ * Galerkin operators, PatchSmoother on all levels but the coarsest one,
+ * PatchCoarseSolver on the coarsest level. All operations
  * are separate for each patch, i.e., the V-cycle is the same as running a
  * V-cycle on each patch.
  *
@@ -548,10 +608,8 @@ public:
   typedef dealii::LinearAlgebra::distributed::BlockVector<Number> BlockVectorType;
   static unsigned int const                                       dim = Operator::dimension;
 
-  typedef PatchLevelMatrix<Number> LevelMatrix;
-  typedef dealii::
-    PreconditionChebyshev<LevelMatrix, BlockVectorType, dealii::DiagonalMatrix<BlockVectorType>>
-      Smoother;
+  typedef PatchLevelMatrix<Number>   LevelMatrix;
+  typedef PatchSmoother<LevelMatrix> Smoother;
 
   void
   reinit(Operator const &                               op_in,
@@ -630,6 +688,13 @@ public:
 
     transfer.reinit(level_pointers, initialize_dg_vector);
 
+    dg_space.reinit(layout->reduction, get_copy_segments(*layout), initialize_dg_vector);
+    if(data.coarse_correction == VertexPatchCoarseCorrection::MinimalResidual)
+      transfer.set_minimal_residual(matrices, dg_space);
+
+    if(use_cell_blocks())
+      cell_blocks.reinit(*op, *layout, data.cell_blocks);
+
     coarse_solver =
       std::make_unique<PatchCoarseSolver<Operator>>(*op, *levels[0], *matrices[0], data);
 
@@ -663,21 +728,35 @@ public:
   {
     unsigned int const n_continuous = levels.size();
 
-    for(unsigned int l = 1; l <= n_continuous; ++l)
+    if(use_cell_blocks())
+      cell_blocks.update();
+
+    bool const only_dg = (data.coarse_correction == VertexPatchCoarseCorrection::None);
+    for(unsigned int l = only_dg ? n_continuous : 1; l <= n_continuous; ++l)
     {
-      typename Smoother::AdditionalData smoother_data;
-      smoother_data.preconditioner      = (l == n_continuous) ?
-                                            compute_dg_inverse_diagonal() :
-                                            compute_inverse_diagonal(*levels[l], *op);
-      smoother_data.degree              = data.smoother_iterations;
-      smoother_data.smoothing_range     = data.smoothing_range;
-      smoother_data.eig_cg_n_iterations = data.iterations_eigenvalue_estimation;
+      bool const is_dg = (l == n_continuous);
+
+      std::shared_ptr<dealii::DiagonalMatrix<BlockVectorType>> inverse_diagonal;
+      if(not is_dg)
+        inverse_diagonal = compute_inverse_diagonal(*levels[l], *op);
+      else if(not use_cell_blocks())
+        inverse_diagonal = compute_dg_inverse_diagonal();
 
       smoothers[l] = std::make_shared<Smoother>();
-      smoothers[l]->initialize(*matrices[l], smoother_data);
+      smoothers[l]->initialize(*matrices[l],
+                               (use_cell_blocks() and not is_dg) ?
+                                 VertexPatchMultigridSmoother::Chebyshev :
+                                 data.smoother,
+                               data,
+                               is_dg ? dg_space : levels[l]->get_space(),
+                               inverse_diagonal,
+                               [this](BlockVectorType & dst, BlockVectorType const & src) {
+                                 cell_blocks.vmult(dst, src);
+                               });
     }
 
-    coarse_solver->update();
+    if(not only_dg)
+      coarse_solver->update();
 
     if(divergence_free_level)
       divergence_free_solver.update(*divergence_free_matrix);
@@ -694,19 +773,19 @@ public:
     switch(data.divergence_free_correction)
     {
       case VertexPatchDivergenceFreeCorrection::None:
-        multigrid->vmult(x, b);
+        apply_cycle(x, b);
         break;
       case VertexPatchDivergenceFreeCorrection::Multiplicative:
         apply_divergence_free_correction(x, b);
         compute_residual(x, b);
-        multigrid->vmult(correction, residual);
+        apply_cycle(correction, residual);
         x += correction;
         compute_residual(x, b);
         apply_divergence_free_correction(correction, residual);
         x += correction;
         break;
       case VertexPatchDivergenceFreeCorrection::Additive:
-        multigrid->vmult(x, b);
+        apply_cycle(x, b);
         apply_divergence_free_correction(correction, b);
         x += correction;
         break;
@@ -716,6 +795,30 @@ public:
   }
 
 private:
+  bool
+  use_cell_blocks() const
+  {
+    return data.smoother == VertexPatchMultigridSmoother::BlockJacobi or
+           data.smoother == VertexPatchMultigridSmoother::BlockGMRES;
+  }
+
+  /*
+   * x = V b, see VertexPatchCoarseCorrection.
+   */
+  void
+  apply_cycle(BlockVectorType & x, BlockVectorType const & b) const
+  {
+    if(data.coarse_correction == VertexPatchCoarseCorrection::None)
+    {
+      smoothers[smoothers.max_level()]->vmult(x, b);
+      smoothers[smoothers.max_level()]->step(x, b);
+    }
+    else
+    {
+      multigrid->vmult(x, b);
+    }
+  }
+
   /*
    * dst = D src = C (C^T A C)^{-1} C^T src.
    */
@@ -768,6 +871,8 @@ private:
   dealii::MGLevelObject<std::shared_ptr<LevelMatrix>> matrices;
   dealii::MGLevelObject<std::shared_ptr<Smoother>>    smoothers;
   PatchTransfer<dim, Number>                          transfer;
+  PatchSpace<BlockVectorType>                         dg_space;
+  CellBlockInverse<Operator>                          cell_blocks;
   std::unique_ptr<PatchCoarseSolver<Operator>>        coarse_solver;
 
   std::unique_ptr<MultigridAlgorithm<BlockVectorType, LevelMatrix, Smoother>> multigrid;

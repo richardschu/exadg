@@ -209,6 +209,48 @@ enum class VertexPatchDivergenceFreeCorrection
 };
 
 /*
+ * Smoother of the patch multigrid method:
+ * - Chebyshev: point Jacobi, one eigenvalue estimate for all patches,
+ * - ChebyshevPatchwise: point Jacobi, one eigenvalue estimate per patch,
+ * - Jacobi: damped point Jacobi,
+ * - GMRES: preconditioned by point Jacobi, separately on each patch,
+ * - BlockJacobi, BlockGMRES: the same with the inverse cell blocks of the
+ *   operator on the discontinuous level, and Chebyshev on all other levels.
+ */
+enum class VertexPatchMultigridSmoother
+{
+  Chebyshev,
+  ChebyshevPatchwise,
+  Jacobi,
+  GMRES,
+  BlockJacobi,
+  BlockGMRES
+};
+
+/*
+ * Inverse cell blocks of the patch multigrid smoothers BlockJacobi and
+ * BlockGMRES: the block diagonal preconditioner of the operator, or dense
+ * inverses of the blocks cut out of the assembled operator.
+ */
+enum class VertexPatchCellBlocks
+{
+  Operator,
+  DenseInverse
+};
+
+/*
+ * Coarse correction c of the patch multigrid method: Galerkin adds c,
+ * MinimalResidual adds w c with the weight w that minimizes the residual on
+ * each patch (nonlinear), None only smooths on the discontinuous level.
+ */
+enum class VertexPatchCoarseCorrection
+{
+  Galerkin,
+  MinimalResidual,
+  None
+};
+
+/*
  * Patch multigrid method (cp-multigrid on each patch): the discontinuous
  * patch space of degree k, the continuous patch spaces of degrees
  * k, k_1, ..., 1 (p-sequence) with zero values on the patch boundary, and a
@@ -219,7 +261,11 @@ struct VertexPatchMultigridData
 {
   VertexPatchMultigridData()
     : p_sequence(PSequenceType::Bisect),
+      smoother(VertexPatchMultigridSmoother::Chebyshev),
       smoother_iterations(2),
+      relaxation_factor(1.0),
+      cell_blocks(VertexPatchCellBlocks::DenseInverse),
+      coarse_correction(VertexPatchCoarseCorrection::Galerkin),
       smoothing_range(20),
       iterations_eigenvalue_estimation(20),
       coarse_solver(VertexPatchCoarseSolver::Direct),
@@ -234,8 +280,29 @@ struct VertexPatchMultigridData
 
   PSequenceType p_sequence;
 
-  // degree of the Chebyshev smoother (point Jacobi) on all smoothing levels
+  /*
+   * Whether one cycle is a linear operation.
+   */
+  bool
+  is_linear() const
+  {
+    return smoother != VertexPatchMultigridSmoother::GMRES and
+           smoother != VertexPatchMultigridSmoother::BlockGMRES and
+           coarse_correction != VertexPatchCoarseCorrection::MinimalResidual;
+  }
+
+  VertexPatchMultigridSmoother smoother;
+
+  // Chebyshev degree, number of Jacobi steps or GMRES iterations
   unsigned int smoother_iterations;
+
+  // only for the smoothers Jacobi and BlockJacobi
+  double relaxation_factor;
+
+  // only for the smoothers BlockJacobi and BlockGMRES
+  VertexPatchCellBlocks cell_blocks;
+
+  VertexPatchCoarseCorrection coarse_correction;
 
   double smoothing_range;
 
@@ -264,6 +331,16 @@ struct VertexPatchData
 
   void
   print(dealii::ConditionalOStream const & pcout) const;
+
+  /*
+   * Whether the patch solver is a linear operation.
+   */
+  bool
+  is_linear() const
+  {
+    return solver == VertexPatchSolver::Direct or
+           (solver == VertexPatchSolver::Multigrid and multigrid.is_linear());
+  }
 
   VertexPatchSolver solver;
 

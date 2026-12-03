@@ -349,22 +349,11 @@ public:
                     VertexPatchData const &          data_in)
     : Base(op_in, layout_in), data(data_in)
   {
-    unsigned int const n_copies = this->layout.n_copies;
-
-    std::vector<typename Space::Segment> segments;
-    for(unsigned int cell = 0; cell < this->layout.n_cells; ++cell)
-      if(this->layout.is_cell_valid(cell))
-        for(unsigned int i = 0; i < n_copies; ++i)
-          segments.push_back({i,
-                              this->layout.cell_dof_start[cell],
-                              this->layout.dofs_per_cell,
-                              this->layout.cell_patch[cell * n_copies + i]});
-
     auto const initialize_vector = [&](BlockVectorType & vector) {
       this->initialize_dg_vector(vector);
     };
 
-    space.reinit(this->layout.reduction, segments, initialize_vector);
+    space.reinit(this->layout.reduction, get_copy_segments(this->layout), initialize_vector);
 
     krylov_solver =
       create_krylov_solver(data.solver == VertexPatchSolver::GMRES, space, data.solver_data);
@@ -374,6 +363,11 @@ public:
 
     if(data.preconditioner == VertexPatchSolverPreconditioner::Multigrid)
     {
+      AssertThrow(data.multigrid.is_linear(),
+                  dealii::ExcMessage("The preconditioner of the Krylov patch solvers has to be "
+                                     "linear, i.e., no GMRES smoother and no minimal residual "
+                                     "coarse correction in the patch multigrid method."));
+
       multigrid = std::make_unique<PatchMultigrid<Operator>>();
       multigrid->reinit(this->op, this->layout, data.multigrid, initialize_vector);
     }
@@ -444,7 +438,7 @@ private:
 
 /*
  * A fixed number of cycles of the patch multigrid method for all patches at
- * once, see PatchMultigrid, which is a linear operation.
+ * once, see PatchMultigrid.
  */
 template<typename Operator>
 class PatchSolverMultigrid : public PatchSolverMatrixFree<Operator>

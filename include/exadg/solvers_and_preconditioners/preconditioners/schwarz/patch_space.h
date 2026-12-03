@@ -239,6 +239,26 @@ create_krylov_solver(bool const use_gmres, Space const & space, SolverData solve
   return solver;
 }
 
+/*
+ * Segments of the copies of all locally owned cells, i.e., the patch space of
+ * the discontinuous patch operator.
+ */
+template<int dim, typename Number>
+std::vector<typename PatchSpace<dealii::LinearAlgebra::distributed::BlockVector<Number>>::Segment>
+get_copy_segments(PatchLayout<dim, Number> const & layout)
+{
+  std::vector<typename PatchSpace<dealii::LinearAlgebra::distributed::BlockVector<Number>>::Segment>
+    segments;
+  for(unsigned int cell = 0; cell < layout.n_cells; ++cell)
+    if(layout.is_cell_valid(cell))
+      for(unsigned int i = 0; i < layout.n_copies; ++i)
+        segments.push_back({i,
+                            layout.cell_dof_start[cell],
+                            layout.dofs_per_cell,
+                            layout.cell_patch[cell * layout.n_copies + i]});
+  return segments;
+}
+
 } // namespace Schwarz
 } // namespace ExaDG
 

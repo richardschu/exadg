@@ -187,7 +187,22 @@ public:
                         "Relative tolerance of the iterative vertex patch solver.");
       prm.add_parameter("PatchMultigridSmootherIterations",
                         patch_data.multigrid.smoother_iterations,
-                        "Chebyshev degree of the patch multigrid smoother.");
+                        "Iterations of the patch multigrid smoother.");
+      prm.add_parameter("PatchMultigridSmoother",
+                        patch_data.multigrid.smoother,
+                        "Smoother of the patch multigrid method.");
+      prm.add_parameter("PatchMultigridSmootherRelaxation",
+                        patch_data.multigrid.relaxation_factor,
+                        "Relaxation factor of the (block) Jacobi patch multigrid smoother.");
+      prm.add_parameter("PatchMultigridCellBlocks",
+                        patch_data.multigrid.cell_blocks,
+                        "Inverse cell blocks of the block patch multigrid smoothers.");
+      prm.add_parameter("PatchMultigridCoarseCorrection",
+                        patch_data.multigrid.coarse_correction,
+                        "Coarse correction of the patch multigrid method.");
+      prm.add_parameter("UseCellBasedFaceLoops",
+                        use_cell_based_face_loops,
+                        "Cell-based face loops.");
       prm.add_parameter("PatchMultigridCoarseSolver",
                         patch_data.multigrid.coarse_solver,
                         "Coarse solver of the patch multigrid method.");
@@ -259,6 +274,8 @@ private:
     this->param.mapping_degree              = this->param.degree_u;
     this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
     this->param.degree_p                    = DegreePressure::MixedOrder;
+
+    this->param.use_cell_based_face_loops = use_cell_based_face_loops;
 
     // convective term
 
@@ -498,6 +515,8 @@ private:
     PreconditionerSmoother::BlockJacobi;
   unsigned int smoother_iterations_velocity_block        = 5;
   double       smoother_relaxation_factor_velocity_block = 0.7;
+
+  bool use_cell_based_face_loops = false;
 
   VertexPatchData patch_data;
 
