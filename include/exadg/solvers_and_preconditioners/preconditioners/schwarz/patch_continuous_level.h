@@ -30,6 +30,7 @@
 
 // deal.II
 #include <deal.II/base/aligned_vector.h>
+#include <deal.II/base/array_view.h>
 #include <deal.II/base/vectorization.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
@@ -129,7 +130,9 @@ private:
  * freedom g of the continuous element, patch vertex v) where the mesh entity
  * carrying g contains v, i.e., g is not on the boundary of the patch around
  * v. Copy i of a cell, i.e., the copy of the patch around vertex i of the
- * cell, reads the slots (g, vertex i) of its degrees of freedom.
+ * cell, reads the slots (g, vertex i) of its degrees of freedom. Optionally,
+ * see reinit_slots(), the functions vanish only on the boundary of the patch
+ * in the interior of the domain and are free on the domain boundary.
  *
  * The level operator is the Galerkin operator P^T A P of the discontinuous
  * patch operator A, where P interpolates the continuous patch functions
@@ -195,22 +198,33 @@ public:
    * prolongate_to_dg(), restrict_from_dg() and compute_diagonal() must not be
    * called. The level vectors, the patch space, gather() and scatter_add()
    * are available, e.g., for other transfers to the discontinuous space.
+   *
+   * With `free_on_domain_boundary`, the functions of a patch vanish only on
+   * the boundary of the patch in the interior of the domain, i.e., the
+   * patch around vertex v also has slots of the degrees of freedom on
+   * domain-boundary entities that do not contain v, unless these entities
+   * lie in a face of a patch cell that does not contain v and is in the
+   * interior of the domain. Patches without such a face, i.e., patches
+   * covering the whole domain, keep the slots of the entities containing v
+   * only, so that the functions do not contain the constants.
    */
   void
   reinit_slots(PatchLayout<dim, Number> const & layout_in,
                unsigned int const               degree_in,
                dealii::ReferenceCell<dim> const reference_cell,
-               unsigned int const               n_components_in)
+               unsigned int const               n_components_in,
+               bool const                       free_on_domain_boundary_in = false)
   {
     AssertThrow(layout_in.type == PatchType::Vertex and layout_in.has_copies(),
                 dealii::ExcMessage("Continuous patch levels require vertex patches of a "
                                    "discontinuous element."));
 
-    layout       = &layout_in;
-    degree       = degree_in;
-    n_copies     = layout->n_copies;
-    n_components = n_components_in;
-    n_dg         = 0;
+    layout                  = &layout_in;
+    degree                  = degree_in;
+    n_copies                = layout->n_copies;
+    n_components            = n_components_in;
+    free_on_domain_boundary = free_on_domain_boundary_in;
+    n_dg                    = 0;
 
     if(reference_cell.is_simplex())
     {
@@ -324,6 +338,7 @@ public:
             compute_slot_index(a,
                                cell.copy,
                                patch_dofs.data(),
+                               dofs[a],
                                dealii::types::global_dof_index(offsets[dofs[a]] + 0.5));
           if(s != dealii::numbers::invalid_dof_index)
             for(unsigned int c = 0; c < n_components; ++c)
@@ -758,6 +773,15 @@ private:
     for(auto & vertices : dof_vertices)
       std::sort(vertices.begin(), vertices.end());
 
+    face_vertices.assign(reference_cell.n_faces(), {});
+    for(unsigned int const f : reference_cell.face_indices())
+    {
+      for(unsigned int const v : reference_cell.face_reference_cell(f).vertex_indices())
+        face_vertices[f].push_back(reference_cell.face_to_cell_vertices(
+          f, v, dealii::numbers::default_geometric_orientation));
+      std::sort(face_vertices[f].begin(), face_vertices[f].end());
+    }
+
     face_dofs.resize(reference_cell.n_faces());
     for(unsigned int const f : reference_cell.face_indices())
     {
@@ -801,14 +825,23 @@ private:
 
     // number of slots of each owned dof, global offsets
     std::vector<unsigned int> n_slots_owned(owned_dofs.n_elements(), 0);
-    for(unsigned int cell = 0; cell < n_cells; ++cell)
-      if(layout->is_cell_valid(cell))
-        for(unsigned int a = 0; a < n_q; ++a)
-        {
-          dealii::types::global_dof_index const g = cell_dofs[cell * n_q + a];
-          if(owned_dofs.is_element(g))
-            n_slots_owned[g - first_owned] = dof_vertices[a].size();
-        }
+    if(free_on_domain_boundary)
+    {
+      setup_slot_patches();
+      for(unsigned int k = 0; k < n_slots_owned.size(); ++k)
+        n_slots_owned[k] = get_slot_patches(first_owned + k).size();
+    }
+    else
+    {
+      for(unsigned int cell = 0; cell < n_cells; ++cell)
+        if(layout->is_cell_valid(cell))
+          for(unsigned int a = 0; a < n_q; ++a)
+          {
+            dealii::types::global_dof_index const g = cell_dofs[cell * n_q + a];
+            if(owned_dofs.is_element(g))
+              n_slots_owned[g - first_owned] = dof_vertices[a].size();
+          }
+    }
 
     dealii::types::global_dof_index              local_total = 0;
     std::vector<dealii::types::global_dof_index> offsets_owned(n_slots_owned.size());
@@ -848,6 +881,7 @@ private:
         return compute_slot_index(a,
                                   i,
                                   &layout->cell_patch_dofs[cell * n_copies],
+                                  g,
                                   dealii::types::global_dof_index(offsets[g] + 0.5));
       };
 
@@ -959,19 +993,29 @@ private:
   }
 
   /*
-   * Global slot index of dof a of the continuous element for copy i of a cell
-   * with the global patch numbers `patch_dofs` (n_copies entries) and the
-   * global index `offset` of the first slot of the degree of freedom, or
-   * invalid_dof_index if the entity of dof a does not contain vertex i. The
-   * slots of a degree of freedom are ordered by the global patch numbers of
-   * the vertices of its entity.
+   * Global slot index of dof a of the continuous element, with global index
+   * g, for copy i of a cell with the global patch numbers `patch_dofs`
+   * (n_copies entries) and the global index `offset` of the first slot of the
+   * degree of freedom, or invalid_dof_index if the patch of vertex i has no
+   * slot of g. The slots of a degree of freedom are ordered by the global
+   * patch numbers of their patches.
    */
   dealii::types::global_dof_index
   compute_slot_index(unsigned int const                            a,
                      unsigned int const                            i,
                      dealii::types::global_dof_index const * const patch_dofs,
+                     dealii::types::global_dof_index const         g,
                      dealii::types::global_dof_index const         offset) const
   {
+    if(free_on_domain_boundary)
+    {
+      dealii::ArrayView<dealii::types::global_dof_index const> const patches = get_slot_patches(g);
+      auto const it = std::lower_bound(patches.begin(), patches.end(), patch_dofs[i]);
+      if(it == patches.end() or *it != patch_dofs[i])
+        return dealii::numbers::invalid_dof_index;
+      return offset + (it - patches.begin());
+    }
+
     auto const & vertices = dof_vertices[a];
     if(not std::binary_search(vertices.begin(), vertices.end(), i))
       return dealii::numbers::invalid_dof_index;
@@ -982,6 +1026,180 @@ private:
         ++rank;
 
     return offset + rank;
+  }
+
+  /*
+   * Sorted global patch numbers of the patches with a slot of the degree of
+   * freedom g, a locally owned degree of freedom or one of a ghost cell (only
+   * with free_on_domain_boundary).
+   */
+  dealii::ArrayView<dealii::types::global_dof_index const>
+  get_slot_patches(dealii::types::global_dof_index const g) const
+  {
+    dealii::types::global_dof_index const * const begin =
+      slot_patches.data() + std::size_t(slot_patch_partitioner->global_to_local(g)) * max_slots;
+    unsigned int n = 0;
+    while(n < max_slots and begin[n] != dealii::numbers::invalid_dof_index)
+      ++n;
+    return dealii::ArrayView<dealii::types::global_dof_index const>(begin, n);
+  }
+
+  /*
+   * For free_on_domain_boundary: the patches with a slot of each degree of
+   * freedom g of the locally owned and ghost cells, see reinit_slots(). With
+   * the entity E of g, the patch around vertex v has a slot of g if a cell of
+   * the patch contains E and
+   * - E contains v, or
+   * - no face of a cell containing E and v contains E, does not contain v
+   *   and is in the interior of the domain, and the patch has a face that
+   *   does not contain v and is in the interior of the domain.
+   * The owner of g decides with its locally owned and ghost cells: in the
+   * second case, all cells containing E also contain v (the cells around E
+   * are connected through faces containing E), so v is a vertex of a locally
+   * owned cell, and the ghost layer contains all cells around E and v. The
+   * lists of the other degrees of freedom of the ghost cells come from their
+   * owners, as max_slots values per degree of freedom in a ghosted vector.
+   */
+  void
+  setup_slot_patches()
+  {
+    bool const               on_level       = layout->on_level;
+    MPI_Comm const           comm           = layout->patch_partitioner->get_mpi_communicator();
+    auto const               reference_cell = fe->reference_cell();
+    dealii::IndexSet const & owned_dofs     = get_owned_dofs();
+    unsigned int const       n_owned        = owned_dofs.n_elements();
+
+    // per locally owned dof: patches of the vertices of its entity, patches
+    // of the other vertices of the cells containing the entity, and those of
+    // the latter with a face in the interior of the domain containing the
+    // entity but not the vertex
+    std::vector<std::vector<dealii::types::global_dof_index>> through(n_owned), candidates(n_owned),
+      blocked(n_owned);
+
+    // patches with a face in the interior of the domain that does not
+    // contain the patch vertex
+    std::vector<dealii::types::global_dof_index> bounded_patches;
+
+    std::vector<dealii::types::global_dof_index> ghost_dofs, dofs, patch_dofs;
+
+    auto const add_cell = [&](auto const & cell) {
+      get_dof_indices(dof_handler, on_level, cell->level(), cell->index(), dofs);
+      get_dof_indices(
+        layout->dof_handler_patches, on_level, cell->level(), cell->index(), patch_dofs);
+
+      for(unsigned int const f : reference_cell.face_indices())
+        if(not cell->at_boundary(f))
+          for(unsigned int const i : reference_cell.vertex_indices())
+            if(not std::binary_search(face_vertices[f].begin(), face_vertices[f].end(), i))
+              bounded_patches.push_back(patch_dofs[i]);
+
+      for(unsigned int a = 0; a < n_q; ++a)
+      {
+        if(not owned_dofs.is_element(dofs[a]))
+        {
+          ghost_dofs.push_back(dofs[a]);
+          continue;
+        }
+
+        unsigned int const k        = owned_dofs.index_within_set(dofs[a]);
+        auto const &       vertices = dof_vertices[a];
+        for(unsigned int const i : reference_cell.vertex_indices())
+        {
+          if(std::binary_search(vertices.begin(), vertices.end(), i))
+          {
+            through[k].push_back(patch_dofs[i]);
+            continue;
+          }
+
+          candidates[k].push_back(patch_dofs[i]);
+          for(unsigned int const f : reference_cell.face_indices())
+            if(not cell->at_boundary(f) and
+               std::includes(face_vertices[f].begin(),
+                             face_vertices[f].end(),
+                             vertices.begin(),
+                             vertices.end()) and
+               not std::binary_search(face_vertices[f].begin(), face_vertices[f].end(), i))
+              blocked[k].push_back(patch_dofs[i]);
+        }
+      }
+    };
+
+    if(on_level)
+    {
+      for(auto const & cell : dof_handler.mg_cell_iterators_on_level(layout->level))
+        if(cell->is_locally_owned_on_level() or cell->is_ghost_on_level())
+          add_cell(cell);
+    }
+    else
+    {
+      for(auto const & cell : dof_handler.active_cell_iterators())
+        if(cell->is_locally_owned() or cell->is_ghost())
+          add_cell(cell);
+    }
+
+    auto const sort_unique = [](std::vector<dealii::types::global_dof_index> & v) {
+      std::sort(v.begin(), v.end());
+      v.erase(std::unique(v.begin(), v.end()), v.end());
+    };
+    sort_unique(bounded_patches);
+    sort_unique(ghost_dofs);
+
+    std::vector<std::vector<dealii::types::global_dof_index>> patches(n_owned);
+    unsigned int                                              local_max_slots = 0;
+    for(unsigned int k = 0; k < n_owned; ++k)
+    {
+      sort_unique(through[k]);
+      sort_unique(candidates[k]);
+      sort_unique(blocked[k]);
+
+      patches[k] = through[k];
+      for(auto const p : candidates[k])
+        if(not std::binary_search(blocked[k].begin(), blocked[k].end(), p) and
+           std::binary_search(bounded_patches.begin(), bounded_patches.end(), p))
+          patches[k].push_back(p);
+      std::sort(patches[k].begin(), patches[k].end());
+
+      local_max_slots = std::max<unsigned int>(local_max_slots, patches[k].size());
+    }
+    max_slots = dealii::Utilities::MPI::max(local_max_slots, comm);
+
+    dealii::IndexSet ghost_set(owned_dofs.size());
+    ghost_set.add_indices(ghost_dofs.begin(), ghost_dofs.end());
+    ghost_set.compress();
+    slot_patch_partitioner =
+      std::make_shared<dealii::Utilities::MPI::Partitioner>(owned_dofs, ghost_set, comm);
+
+    // index g * max_slots + r for entry r of dof g keeps the local ordering of
+    // slot_patch_partitioner
+    AssertThrow(owned_dofs.size() <= dealii::numbers::invalid_dof_index / std::max(max_slots, 1u),
+                dealii::ExcMessage("Too many slots per degree of freedom for the index type."));
+    auto const expand = [&](dealii::IndexSet const & set) {
+      dealii::IndexSet expanded(set.size() * max_slots);
+      for(auto const g : set)
+        expanded.add_range(g * max_slots, (g + 1) * max_slots);
+      expanded.compress();
+      return expanded;
+    };
+
+    // patch numbers as double, exact up to 2^53, -1 for unused entries
+    dealii::LinearAlgebra::distributed::Vector<double> values(expand(owned_dofs),
+                                                              expand(ghost_set),
+                                                              comm);
+    for(unsigned int k = 0; k < n_owned; ++k)
+      for(unsigned int r = 0; r < max_slots; ++r)
+        values.local_element(k * max_slots + r) =
+          (r < patches[k].size()) ? double(patches[k][r]) : -1.0;
+    values.update_ghost_values();
+
+    slot_patches.resize(std::size_t(slot_patch_partitioner->locally_owned_size() +
+                                    slot_patch_partitioner->n_ghost_indices()) *
+                        max_slots);
+    for(std::size_t l = 0; l < slot_patches.size(); ++l)
+    {
+      double const value = values.local_element(l);
+      slot_patches[l]    = (value < 0.0) ? dealii::numbers::invalid_dof_index :
+                                           dealii::types::global_dof_index(value + 0.5);
+    }
   }
 
   void
@@ -1072,6 +1290,21 @@ private:
 
   // sorted vertices of the reference cell in the entity of each dof
   std::vector<std::vector<unsigned int>> dof_vertices;
+
+  // sorted vertices of the reference cell on each face
+  std::vector<std::vector<unsigned int>> face_vertices;
+
+  // see reinit_slots()
+  bool free_on_domain_boundary = false;
+
+  // only with free_on_domain_boundary, see setup_slot_patches(): sorted
+  // global patch numbers of the slots of each locally owned degree of freedom
+  // and each degree of freedom of the ghost cells (local index of
+  // slot_patch_partitioner), max_slots entries each, unused entries
+  // invalid_dof_index
+  std::shared_ptr<dealii::Utilities::MPI::Partitioner const> slot_patch_partitioner;
+  unsigned int                                               max_slots = 0;
+  std::vector<dealii::types::global_dof_index>               slot_patches;
 
   dealii::DoFHandler<dim> dof_handler;
 

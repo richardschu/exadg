@@ -44,13 +44,13 @@ namespace Schwarz
  * continuous stream functions psi of degree k on each patch, where k is the
  * degree of the discontinuous velocity element (dim components of a nodal
  * base element). The stream functions have the slots of a scalar
- * ContinuousLevel of degree k: they vanish on the boundary of the patch in
- * the interior of the domain and on the domain-boundary entities that do not
- * contain the patch vertex, and are free on those that do. On patches
- * touching a boundary without a penalty on the normal velocity (Neumann), the
- * kernel of the grad-div term also contains curls of stream functions that are
- * nonzero on Neumann entities not containing the patch vertex, which are not
- * in this space.
+ * ContinuousLevel of degree k that is free on the domain boundary: they
+ * vanish on the boundary of the patch in the interior of the domain. On
+ * affine meshes, the curls of these functions contain the kernel of the
+ * grad-div term on the patch, also on patches touching boundaries without a
+ * penalty on the normal velocity (Neumann). On boundaries with such a penalty
+ * (Dirichlet), the grad-div term does not vanish on the curls of stream
+ * functions that are nonzero there.
  *
  * The transfer C (prolongate_to_dg()) interpolates curl psi at the support
  * points of the discontinuous element on each cell, with the gradients of
@@ -100,7 +100,7 @@ public:
     n_copies = layout->n_copies;
     n_dg     = fe_base.n_dofs_per_cell();
 
-    stream.reinit_slots(*layout, fe_dg.degree, fe_base.reference_cell(), 1);
+    stream.reinit_slots(*layout, fe_dg.degree, fe_base.reference_cell(), 1, true);
 
     dealii::FiniteElement<dim> const & fe_stream = stream.get_fe();
     n_q                                          = fe_stream.n_dofs_per_cell();

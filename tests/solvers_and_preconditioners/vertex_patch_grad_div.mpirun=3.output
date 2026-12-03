@@ -4,11 +4,11 @@ Cartesian, Neumann at max x: dim = 2, components = 2, degree = 2, cells = 16, do
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Multiplicative x 10: difference 1.7e-03, reduction per cycle 0.53
+    Multigrid + DF Multiplicative x 10: difference 6.6e-04, reduction per cycle 0.48
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Additive x 10: difference 2.7e-02, reduction per cycle 0.70
+    Multigrid + DF Additive x 10: difference 5.3e-02, reduction per cycle 0.75
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 17
@@ -18,56 +18,56 @@ Vertex patch solver (288 dofs): 1 applications
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 13
-    Multigrid + DF Multiplicative x 10: difference 4.4e-03, reduction per cycle 0.58
+    Multigrid + DF Multiplicative x 10: difference 8.7e-04, reduction per cycle 0.49
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Additive x 10: difference 5.6e-02, reduction per cycle 0.75
+    Multigrid + DF Additive x 10: difference 1.1e-01, reduction per cycle 0.80
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 17
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 18
 Vertex patch solver (288 dofs): 1 applications
   gamma = 100
     Multigrid x 10: difference 2.6e-01, reduction per cycle 0.87
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 37
-    Multigrid + DF Multiplicative x 10: difference 1.5e-01, reduction per cycle 0.83
+    Multigrid + DF Multiplicative x 10: difference 2.5e-02, reduction per cycle 0.69
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 23
-    Multigrid + DF Additive x 10: difference 1.5e-01, reduction per cycle 0.83
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 19
+    Multigrid + DF Additive x 10: difference 3.1e-02, reduction per cycle 0.71
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 29
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 28
 Vertex patch solver (288 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.8e-01, reduction per cycle 1.00
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 71
-    Multigrid + DF Multiplicative x 10: difference 5.1e-01, reduction per cycle 0.93
+    Multigrid + DF Multiplicative x 10: difference 9.8e-04, reduction per cycle 0.50
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 33
-    Multigrid + DF Additive x 10: difference 5.1e-01, reduction per cycle 0.93
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 21
+    Multigrid + DF Additive x 10: difference 1.1e-03, reduction per cycle 0.50
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 34
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 25
 Vertex patch solver (288 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 113
-    Multigrid + DF Multiplicative x 10: difference 5.2e-01, reduction per cycle 0.94
+    Multigrid + DF Multiplicative x 10: difference 1.0e-05, reduction per cycle 0.32
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 45
-    Multigrid + DF Additive x 10: difference 5.2e-01, reduction per cycle 0.94
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 21
+    Multigrid + DF Additive x 10: difference 1.1e-05, reduction per cycle 0.32
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 46
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 24
 Vertex patch solver (288 dofs): 1 applications
 
 Cartesian, Dirichlet only: dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
@@ -80,10 +80,10 @@ Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 11
-    Multigrid + DF Additive x 10: difference 1.6e-02, reduction per cycle 0.66
+    Multigrid + DF Additive x 10: difference 1.8e-02, reduction per cycle 0.67
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 15
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 16
 Vertex patch solver (288 dofs): 1 applications
   gamma = 1
     Multigrid x 10: difference 2.4e-05, reduction per cycle 0.34
@@ -94,7 +94,7 @@ Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
-    Multigrid + DF Additive x 10: difference 4.2e-02, reduction per cycle 0.73
+    Multigrid + DF Additive x 10: difference 4.4e-02, reduction per cycle 0.73
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 15
@@ -104,42 +104,42 @@ Vertex patch solver (288 dofs): 1 applications
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 27
-    Multigrid + DF Multiplicative x 10: difference 3.2e-02, reduction per cycle 0.71
+    Multigrid + DF Multiplicative x 10: difference 3.1e-02, reduction per cycle 0.71
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 14
-    Multigrid + DF Additive x 10: difference 3.5e-02, reduction per cycle 0.72
+    Multigrid + DF Additive x 10: difference 3.4e-02, reduction per cycle 0.71
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 20
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 22
 Vertex patch solver (288 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.7e-01, reduction per cycle 1.00
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 52
-    Multigrid + DF Multiplicative x 10: difference 2.5e-03, reduction per cycle 0.55
+    Multigrid + DF Multiplicative x 10: difference 2.4e-03, reduction per cycle 0.55
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 16
-    Multigrid + DF Additive x 10: difference 2.6e-03, reduction per cycle 0.55
+    Multigrid + DF Additive x 10: difference 2.5e-03, reduction per cycle 0.55
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 17
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 21
 Vertex patch solver (288 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 72
-    Multigrid + DF Multiplicative x 10: difference 2.6e-05, reduction per cycle 0.35
+    Multigrid + DF Multiplicative x 10: difference 2.5e-05, reduction per cycle 0.35
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 16
     Multigrid + DF Additive x 10: difference 2.6e-05, reduction per cycle 0.35
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 17
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 20
 Vertex patch solver (288 dofs): 1 applications
 
 Cartesian, Neumann at max x: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
@@ -148,70 +148,70 @@ Cartesian, Neumann at max x: dim = 2, components = 2, degree = 3, cells = 16, do
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Multiplicative x 10: difference 1.2e-02, reduction per cycle 0.64
+    Multigrid + DF Multiplicative x 10: difference 1.2e-03, reduction per cycle 0.51
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 13
-    Multigrid + DF Additive x 10: difference 1.1e-01, reduction per cycle 0.80
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 12
+    Multigrid + DF Additive x 10: difference 1.4e-01, reduction per cycle 0.82
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 19
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 18
 Vertex patch solver (512 dofs): 1 applications
   gamma = 1
     Multigrid x 10: difference 2.0e-02, reduction per cycle 0.67
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 13
-    Multigrid + DF Multiplicative x 10: difference 1.7e-02, reduction per cycle 0.66
+    Multigrid + DF Multiplicative x 10: difference 2.9e-03, reduction per cycle 0.56
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Additive x 10: difference 1.6e-01, reduction per cycle 0.83
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 11
+    Multigrid + DF Additive x 10: difference 1.7e-01, reduction per cycle 0.84
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 18
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 17
 Vertex patch solver (512 dofs): 1 applications
   gamma = 100
     Multigrid x 10: difference 5.8e-01, reduction per cycle 0.95
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 61
-    Multigrid + DF Multiplicative x 10: difference 3.5e-01, reduction per cycle 0.90
+    Multigrid + DF Multiplicative x 10: difference 3.6e-02, reduction per cycle 0.72
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 32
-    Multigrid + DF Additive x 10: difference 3.5e-01, reduction per cycle 0.90
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 22
+    Multigrid + DF Additive x 10: difference 4.0e-02, reduction per cycle 0.73
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 45
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 34
 Vertex patch solver (512 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.9e-01, reduction per cycle 1.00
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 175
-    Multigrid + DF Multiplicative x 10: difference 4.9e-01, reduction per cycle 0.93
+    Multigrid + DF Multiplicative x 10: difference 1.9e-03, reduction per cycle 0.53
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 46
-    Multigrid + DF Additive x 10: difference 4.9e-01, reduction per cycle 0.93
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 24
+    Multigrid + DF Additive x 10: difference 1.9e-03, reduction per cycle 0.54
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 47
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 30
 Vertex patch solver (512 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 307
-    Multigrid + DF Multiplicative x 10: difference 5.0e-01, reduction per cycle 0.93
+    Multigrid + DF Multiplicative x 10: difference 2.0e-05, reduction per cycle 0.34
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 69
-    Multigrid + DF Additive x 10: difference 5.0e-01, reduction per cycle 0.93
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 24
+    Multigrid + DF Additive x 10: difference 2.0e-05, reduction per cycle 0.34
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 70
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 29
 Vertex patch solver (512 dofs): 1 applications
 
 Cartesian, Dirichlet only: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
@@ -252,10 +252,10 @@ Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 17
-    Multigrid + DF Additive x 10: difference 2.5e-02, reduction per cycle 0.69
+    Multigrid + DF Additive x 10: difference 2.6e-02, reduction per cycle 0.69
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 25
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 26
 Vertex patch solver (512 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.8e-01, reduction per cycle 1.00
@@ -269,7 +269,7 @@ Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 
     Multigrid + DF Additive x 10: difference 7.4e-04, reduction per cycle 0.49
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 19
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 23
 Vertex patch solver (512 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
@@ -283,7 +283,7 @@ Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 
     Multigrid + DF Additive x 10: difference 7.5e-06, reduction per cycle 0.31
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 18
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 23
 Vertex patch solver (512 dofs): 1 applications
 
 Sheared, Neumann at max x: dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
@@ -292,11 +292,11 @@ Sheared, Neumann at max x: dim = 2, components = 2, degree = 2, cells = 16, dofs
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Multiplicative x 10: difference 3.5e-03, reduction per cycle 0.57
+    Multigrid + DF Multiplicative x 10: difference 2.2e-03, reduction per cycle 0.54
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 13
-    Multigrid + DF Additive x 10: difference 1.8e-02, reduction per cycle 0.67
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 12
+    Multigrid + DF Additive x 10: difference 3.6e-02, reduction per cycle 0.72
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 18
@@ -306,11 +306,11 @@ Vertex patch solver (288 dofs): 1 applications
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 14
-    Multigrid + DF Multiplicative x 10: difference 1.5e-02, reduction per cycle 0.65
+    Multigrid + DF Multiplicative x 10: difference 3.8e-03, reduction per cycle 0.57
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 13
-    Multigrid + DF Additive x 10: difference 1.0e-01, reduction per cycle 0.80
+    Multigrid + DF Additive x 10: difference 1.5e-01, reduction per cycle 0.83
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 19
@@ -320,42 +320,42 @@ Vertex patch solver (288 dofs): 1 applications
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 51
-    Multigrid + DF Multiplicative x 10: difference 3.4e-01, reduction per cycle 0.90
+    Multigrid + DF Multiplicative x 10: difference 6.4e-02, reduction per cycle 0.76
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 37
-    Multigrid + DF Additive x 10: difference 3.5e-01, reduction per cycle 0.90
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 30
+    Multigrid + DF Additive x 10: difference 6.7e-02, reduction per cycle 0.76
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 40
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 35
 Vertex patch solver (288 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.9e-01, reduction per cycle 1.00
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 105
-    Multigrid + DF Multiplicative x 10: difference 5.2e-01, reduction per cycle 0.94
+    Multigrid + DF Multiplicative x 10: difference 8.1e-03, reduction per cycle 0.62
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 52
-    Multigrid + DF Additive x 10: difference 5.2e-01, reduction per cycle 0.94
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 37
+    Multigrid + DF Additive x 10: difference 8.4e-03, reduction per cycle 0.62
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 52
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 43
 Vertex patch solver (288 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 154
-    Multigrid + DF Multiplicative x 10: difference 5.3e-01, reduction per cycle 0.94
+    Multigrid + DF Multiplicative x 10: difference 8.9e-05, reduction per cycle 0.39
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 66
-    Multigrid + DF Additive x 10: difference 5.3e-01, reduction per cycle 0.94
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 37
+    Multigrid + DF Additive x 10: difference 9.1e-05, reduction per cycle 0.39
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 69
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 43
 Vertex patch solver (288 dofs): 1 applications
 
 Sheared, Dirichlet only: dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
@@ -364,11 +364,11 @@ Sheared, Dirichlet only: dim = 2, components = 2, degree = 2, cells = 16, dofs =
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
-    Multigrid + DF Multiplicative x 10: difference 2.2e-05, reduction per cycle 0.34
+    Multigrid + DF Multiplicative x 10: difference 2.3e-05, reduction per cycle 0.34
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
-    Multigrid + DF Additive x 10: difference 1.6e-02, reduction per cycle 0.66
+    Multigrid + DF Additive x 10: difference 1.9e-02, reduction per cycle 0.67
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 15
@@ -378,14 +378,14 @@ Vertex patch solver (288 dofs): 1 applications
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 11
-    Multigrid + DF Multiplicative x 10: difference 2.7e-05, reduction per cycle 0.35
+    Multigrid + DF Multiplicative x 10: difference 2.6e-05, reduction per cycle 0.35
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 11
-    Multigrid + DF Additive x 10: difference 4.3e-02, reduction per cycle 0.73
+    Multigrid + DF Additive x 10: difference 4.6e-02, reduction per cycle 0.74
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 15
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 16
 Vertex patch solver (288 dofs): 1 applications
   gamma = 100
     Multigrid x 10: difference 3.4e-01, reduction per cycle 0.90
@@ -396,10 +396,10 @@ Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 26
-    Multigrid + DF Additive x 10: difference 8.8e-02, reduction per cycle 0.78
+    Multigrid + DF Additive x 10: difference 8.9e-02, reduction per cycle 0.78
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 29
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 31
 Vertex patch solver (288 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.9e-01, reduction per cycle 1.00
@@ -409,11 +409,11 @@ Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 
     Multigrid + DF Multiplicative x 10: difference 1.2e-02, reduction per cycle 0.64
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 34
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 33
     Multigrid + DF Additive x 10: difference 1.2e-02, reduction per cycle 0.64
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 34
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 39
 Vertex patch solver (288 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
@@ -423,11 +423,11 @@ Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 
     Multigrid + DF Multiplicative x 10: difference 1.2e-04, reduction per cycle 0.41
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 34
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 33
     Multigrid + DF Additive x 10: difference 1.3e-04, reduction per cycle 0.41
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 34
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 39
 Vertex patch solver (288 dofs): 1 applications
 
 Sheared, Neumann at max x: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
@@ -436,70 +436,70 @@ Sheared, Neumann at max x: dim = 2, components = 2, degree = 3, cells = 16, dofs
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Multiplicative x 10: difference 3.1e-02, reduction per cycle 0.71
+    Multigrid + DF Multiplicative x 10: difference 1.1e-02, reduction per cycle 0.64
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 13
-    Multigrid + DF Additive x 10: difference 8.4e-02, reduction per cycle 0.78
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 12
+    Multigrid + DF Additive x 10: difference 7.6e-02, reduction per cycle 0.77
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 19
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 18
 Vertex patch solver (512 dofs): 1 applications
   gamma = 1
     Multigrid x 10: difference 5.7e-02, reduction per cycle 0.75
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 15
-    Multigrid + DF Multiplicative x 10: difference 4.3e-02, reduction per cycle 0.73
+    Multigrid + DF Multiplicative x 10: difference 1.4e-02, reduction per cycle 0.65
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 14
-    Multigrid + DF Additive x 10: difference 1.5e-01, reduction per cycle 0.83
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 12
+    Multigrid + DF Additive x 10: difference 1.4e-01, reduction per cycle 0.82
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 20
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 19
 Vertex patch solver (512 dofs): 1 applications
   gamma = 100
     Multigrid x 10: difference 6.7e-01, reduction per cycle 0.96
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 69
-    Multigrid + DF Multiplicative x 10: difference 3.9e-01, reduction per cycle 0.91
+    Multigrid + DF Multiplicative x 10: difference 5.3e-02, reduction per cycle 0.74
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 45
-    Multigrid + DF Additive x 10: difference 3.9e-01, reduction per cycle 0.91
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 32
+    Multigrid + DF Additive x 10: difference 5.7e-02, reduction per cycle 0.75
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 50
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 39
 Vertex patch solver (512 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.9e-01, reduction per cycle 1.00
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 208
-    Multigrid + DF Multiplicative x 10: difference 4.9e-01, reduction per cycle 0.93
+    Multigrid + DF Multiplicative x 10: difference 3.6e-03, reduction per cycle 0.57
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 71
-    Multigrid + DF Additive x 10: difference 4.9e-01, reduction per cycle 0.93
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 44
+    Multigrid + DF Additive x 10: difference 3.7e-03, reduction per cycle 0.57
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 72
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 52
 Vertex patch solver (512 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 339
-    Multigrid + DF Multiplicative x 10: difference 4.9e-01, reduction per cycle 0.93
+    Multigrid + DF Multiplicative x 10: difference 3.8e-05, reduction per cycle 0.36
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 111
-    Multigrid + DF Additive x 10: difference 4.9e-01, reduction per cycle 0.93
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 45
+    Multigrid + DF Additive x 10: difference 3.8e-05, reduction per cycle 0.36
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 112
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 52
 Vertex patch solver (512 dofs): 1 applications
 
 Sheared, Dirichlet only: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
@@ -508,14 +508,14 @@ Sheared, Dirichlet only: dim = 2, components = 2, degree = 3, cells = 16, dofs =
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 11
-    Multigrid + DF Multiplicative x 10: difference 1.4e-05, reduction per cycle 0.33
+    Multigrid + DF Multiplicative x 10: difference 1.3e-05, reduction per cycle 0.32
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
-    Multigrid + DF Additive x 10: difference 6.8e-02, reduction per cycle 0.76
+    Multigrid + DF Additive x 10: difference 6.9e-02, reduction per cycle 0.77
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 15
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 16
 Vertex patch solver (512 dofs): 1 applications
   gamma = 1
     Multigrid x 10: difference 2.0e-05, reduction per cycle 0.34
@@ -540,10 +540,10 @@ Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 28
-    Multigrid + DF Additive x 10: difference 8.9e-02, reduction per cycle 0.78
+    Multigrid + DF Additive x 10: difference 8.8e-02, reduction per cycle 0.78
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 32
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 37
 Vertex patch solver (512 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.9e-01, reduction per cycle 1.00
@@ -553,11 +553,11 @@ Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 
     Multigrid + DF Multiplicative x 10: difference 4.5e-03, reduction per cycle 0.58
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 40
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 39
     Multigrid + DF Additive x 10: difference 4.6e-03, reduction per cycle 0.58
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 40
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 48
 Vertex patch solver (512 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
@@ -567,11 +567,11 @@ Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 
     Multigrid + DF Multiplicative x 10: difference 4.7e-05, reduction per cycle 0.37
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 40
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 39
     Multigrid + DF Additive x 10: difference 4.7e-05, reduction per cycle 0.37
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 40
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 48
 Vertex patch solver (512 dofs): 1 applications
 
 Deformed, Neumann at max x: dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
@@ -580,11 +580,11 @@ Deformed, Neumann at max x: dim = 2, components = 2, degree = 2, cells = 16, dof
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Multiplicative x 10: difference 1.7e-03, reduction per cycle 0.53
+    Multigrid + DF Multiplicative x 10: difference 6.7e-04, reduction per cycle 0.48
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Additive x 10: difference 2.7e-02, reduction per cycle 0.70
+    Multigrid + DF Additive x 10: difference 5.4e-02, reduction per cycle 0.75
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 17
@@ -594,25 +594,25 @@ Vertex patch solver (288 dofs): 1 applications
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 13
-    Multigrid + DF Multiplicative x 10: difference 4.7e-03, reduction per cycle 0.59
+    Multigrid + DF Multiplicative x 10: difference 9.6e-04, reduction per cycle 0.50
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Additive x 10: difference 5.9e-02, reduction per cycle 0.75
+    Multigrid + DF Additive x 10: difference 1.2e-01, reduction per cycle 0.81
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 17
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 18
 Vertex patch solver (288 dofs): 1 applications
   gamma = 100
     Multigrid x 10: difference 2.5e-01, reduction per cycle 0.87
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 38
-    Multigrid + DF Multiplicative x 10: difference 1.5e-01, reduction per cycle 0.83
+    Multigrid + DF Multiplicative x 10: difference 2.7e-02, reduction per cycle 0.70
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 23
-    Multigrid + DF Additive x 10: difference 1.5e-01, reduction per cycle 0.83
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 19
+    Multigrid + DF Additive x 10: difference 3.4e-02, reduction per cycle 0.71
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 29
@@ -622,28 +622,28 @@ Vertex patch solver (288 dofs): 1 applications
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 72
-    Multigrid + DF Multiplicative x 10: difference 5.1e-01, reduction per cycle 0.93
+    Multigrid + DF Multiplicative x 10: difference 2.9e-03, reduction per cycle 0.56
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 33
-    Multigrid + DF Additive x 10: difference 5.1e-01, reduction per cycle 0.93
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 22
+    Multigrid + DF Additive x 10: difference 4.8e-03, reduction per cycle 0.59
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 37
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 28
 Vertex patch solver (288 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 105
-    Multigrid + DF Multiplicative x 10: difference 6.5e-01, reduction per cycle 0.96
+    Multigrid + DF Multiplicative x 10: difference 3.8e-01, reduction per cycle 0.91
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 59
-    Multigrid + DF Additive x 10: difference 7.1e-01, reduction per cycle 0.97
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 33
+    Multigrid + DF Additive x 10: difference 5.2e-01, reduction per cycle 0.94
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 71
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 42
 Vertex patch solver (288 dofs): 1 applications
 
 Deformed, Dirichlet only: dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
@@ -652,14 +652,14 @@ Deformed, Dirichlet only: dim = 2, components = 2, degree = 2, cells = 16, dofs 
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 11
-    Multigrid + DF Multiplicative x 10: difference 2.8e-05, reduction per cycle 0.35
+    Multigrid + DF Multiplicative x 10: difference 2.9e-05, reduction per cycle 0.35
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 11
-    Multigrid + DF Additive x 10: difference 1.7e-02, reduction per cycle 0.67
+    Multigrid + DF Additive x 10: difference 1.9e-02, reduction per cycle 0.67
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 15
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 16
 Vertex patch solver (288 dofs): 1 applications
   gamma = 1
     Multigrid x 10: difference 2.6e-05, reduction per cycle 0.35
@@ -670,7 +670,7 @@ Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
-    Multigrid + DF Additive x 10: difference 4.2e-02, reduction per cycle 0.73
+    Multigrid + DF Additive x 10: difference 4.5e-02, reduction per cycle 0.73
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 15
@@ -680,28 +680,28 @@ Vertex patch solver (288 dofs): 1 applications
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 27
-    Multigrid + DF Multiplicative x 10: difference 3.1e-02, reduction per cycle 0.71
+    Multigrid + DF Multiplicative x 10: difference 3.0e-02, reduction per cycle 0.70
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 15
-    Multigrid + DF Additive x 10: difference 3.4e-02, reduction per cycle 0.71
+    Multigrid + DF Additive x 10: difference 3.3e-02, reduction per cycle 0.71
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 20
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 22
 Vertex patch solver (288 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.7e-01, reduction per cycle 1.00
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 53
-    Multigrid + DF Multiplicative x 10: difference 1.0e-02, reduction per cycle 0.63
+    Multigrid + DF Multiplicative x 10: difference 9.9e-03, reduction per cycle 0.63
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 16
     Multigrid + DF Additive x 10: difference 1.1e-02, reduction per cycle 0.64
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 19
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 23
 Vertex patch solver (288 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
@@ -715,7 +715,7 @@ Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 
     Multigrid + DF Additive x 10: difference 4.9e-01, reduction per cycle 0.93
 Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 32
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 36
 Vertex patch solver (288 dofs): 1 applications
 
 Deformed, Neumann at max x: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
@@ -724,11 +724,11 @@ Deformed, Neumann at max x: dim = 2, components = 2, degree = 3, cells = 16, dof
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Multiplicative x 10: difference 1.4e-02, reduction per cycle 0.65
+    Multigrid + DF Multiplicative x 10: difference 1.4e-03, reduction per cycle 0.52
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 12
-    Multigrid + DF Additive x 10: difference 1.0e-01, reduction per cycle 0.80
+    Multigrid + DF Additive x 10: difference 1.4e-01, reduction per cycle 0.82
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 18
@@ -738,56 +738,56 @@ Vertex patch solver (512 dofs): 1 applications
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 13
-    Multigrid + DF Multiplicative x 10: difference 1.8e-02, reduction per cycle 0.67
+    Multigrid + DF Multiplicative x 10: difference 3.2e-03, reduction per cycle 0.56
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 12
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 11
     Multigrid + DF Additive x 10: difference 1.6e-01, reduction per cycle 0.83
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 18
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 17
 Vertex patch solver (512 dofs): 1 applications
   gamma = 100
     Multigrid x 10: difference 5.9e-01, reduction per cycle 0.95
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 62
-    Multigrid + DF Multiplicative x 10: difference 3.6e-01, reduction per cycle 0.90
+    Multigrid + DF Multiplicative x 10: difference 3.5e-02, reduction per cycle 0.71
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 32
-    Multigrid + DF Additive x 10: difference 3.6e-01, reduction per cycle 0.90
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 22
+    Multigrid + DF Additive x 10: difference 3.9e-02, reduction per cycle 0.72
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 45
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 34
 Vertex patch solver (512 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.9e-01, reduction per cycle 1.00
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 176
-    Multigrid + DF Multiplicative x 10: difference 4.9e-01, reduction per cycle 0.93
+    Multigrid + DF Multiplicative x 10: difference 2.0e-03, reduction per cycle 0.54
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 47
-    Multigrid + DF Additive x 10: difference 4.9e-01, reduction per cycle 0.93
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 25
+    Multigrid + DF Additive x 10: difference 2.5e-03, reduction per cycle 0.55
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 53
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 35
 Vertex patch solver (512 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 307
-    Multigrid + DF Multiplicative x 10: difference 4.9e-01, reduction per cycle 0.93
+    Multigrid + DF Multiplicative x 10: difference 1.5e-01, reduction per cycle 0.83
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 99
-    Multigrid + DF Additive x 10: difference 4.9e-01, reduction per cycle 0.93
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 42
+    Multigrid + DF Additive x 10: difference 1.9e-01, reduction per cycle 0.85
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 132
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 59
 Vertex patch solver (512 dofs): 1 applications
 
 Deformed, Dirichlet only: dim = 2, components = 2, degree = 3, cells = 16, dofs = 512
@@ -828,10 +828,10 @@ Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Multiplicative (1e-8): ok
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 17
-    Multigrid + DF Additive x 10: difference 2.3e-02, reduction per cycle 0.69
+    Multigrid + DF Additive x 10: difference 2.5e-02, reduction per cycle 0.69
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 25
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 26
 Vertex patch solver (512 dofs): 1 applications
   gamma = 10000
     Multigrid x 10: difference 9.9e-01, reduction per cycle 1.00
@@ -845,7 +845,7 @@ Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 
     Multigrid + DF Additive x 10: difference 1.1e-02, reduction per cycle 0.64
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 22
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 26
 Vertex patch solver (512 dofs): 1 applications
   gamma = 1e+06
     Multigrid x 10: difference 1.0e+00, reduction per cycle 1.00
@@ -859,6 +859,6 @@ Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 
     Multigrid + DF Additive x 10: difference 5.1e-01, reduction per cycle 0.93
 Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 10
     CG + Multigrid + DF Additive (1e-8): ok
-Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 48
+Vertex patch solver (512 dofs): 1 applications, average of max patch iterations 50
 Vertex patch solver (512 dofs): 1 applications
 

@@ -23,8 +23,11 @@
  * Divergence-free level of the vertex patch multigrid method (2d,
  * quadrilaterals), Schwarz::DivergenceFreeLevel, on the active mesh and on a
  * multigrid level:
- * - number of stream function slots of each patch: (2k-1)^2 in the interior,
- *   k(2k-1) at boundary vertices, k^2 at corners,
+ * - number of stream function slots of each patch (free on the domain
+ *   boundary, 4 x 4 cells): (2k-1)^2 for the patch not touching the boundary,
+ *   (2k-1)^2 + 2k-1 for interior vertices next to one side, (2k-1)^2 + 4k-1
+ *   next to a corner, k(2k-1) + k for boundary vertices next to a corner,
+ *   k(2k-1) for the other boundary vertices, k^2 at corners,
  * - C^T is the transpose of C,
  * - the Galerkin operator C^T A C of the Stokes-type operator A (viscous
  *   term plus grad-div term) is symmetric,
@@ -36,13 +39,22 @@
  *   printed,
  * - the dense LU of C^T A C (Schwarz::ContinuousLevelDenseLU) sees all slots
  *   of each patch, including those of ghost cells, and solves:
- *   M (M^{-1} b) = b for M = C^T A C and random b.
+ *   M (M^{-1} b) = b for M = C^T A C and random b,
+ * - on affine meshes, the kernel of the dense patch matrix G_P of G has the
+ *   dimension of the stream function space of the patch (number of slots),
+ *   on all patches. With C G-orthogonal to everything (G C psi = 0, see
+ *   above) and injective (C^T A C invertible), ker G_P = range C on each
+ *   patch. A boundary with a penalty on the normal velocity only shrinks
+ *   ker G_P, so range C contains ker G_P for every boundary condition.
  */
 
 #include "vertex_patch_test_utilities.h"
 
+#include <deal.II/lac/lapack_full_matrix.h>
+
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_divergence_free_level.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_multigrid.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_solvers.h>
 
 using namespace ExaDG;
 using namespace ExaDG::VertexPatchTest;
@@ -172,6 +184,9 @@ test(MeshType const     mesh_type,
     pcout << "  C^T A C symmetric: " << check(std::abs(a - b) / std::abs(a), 1e-12) << std::endl;
   }
 
+  std::vector<std::vector<dealii::types::global_dof_index>> const patch_slots =
+    df_level.get_stream_level().compute_patch_slots();
+
   // dense LU of C^T A C
   {
     Schwarz::ContinuousLevelDenseLU<dim, double> solver;
@@ -179,8 +194,6 @@ test(MeshType const     mesh_type,
     solver.update(matrix);
 
     // slots of each patch = slots of the patch in the patch space
-    std::vector<std::vector<dealii::types::global_dof_index>> const patch_slots =
-      df_level.get_stream_level().compute_patch_slots();
     bool same_slots = (patch_slots.size() == layout.patch_partitioner->locally_owned_size());
     for(unsigned int p = 0; p < patch_slots.size() and same_slots; ++p)
       same_slots = (patch_slots[p].size() == static_cast<unsigned int>(counts[p] + 0.5));
@@ -225,6 +238,37 @@ test(MeshType const     mesh_type,
     double const ratio_random = dg_g.linfty_norm() / dg_a.linfty_norm();
     pcout << "  |G_P u| / |A_P u| for random u above 0.1: " << (ratio_random > 0.1 ? "ok" : "no")
           << std::endl;
+  }
+
+  // dim ker G_P = slots of the patch
+  if(mesh_type != MeshType::Deformed)
+  {
+    Schwarz::PatchDoFs<dim, double> patch_dofs;
+    patch_dofs.reinit(layout);
+    std::vector<dealii::FullMatrix<double>> matrices;
+    grad_div->compute_patch_matrices(patch_dofs.global_indices, matrices);
+
+    bool same_dimension = (matrices.size() == patch_slots.size());
+    for(unsigned int p = 0; p < matrices.size() and same_dimension; ++p)
+    {
+      dealii::LAPACKFullMatrix<double> matrix(matrices[p].m());
+      matrix = matrices[p];
+      matrix.compute_eigenvalues();
+
+      double max_eigenvalue = 0.0;
+      for(unsigned int i = 0; i < matrix.m(); ++i)
+        max_eigenvalue = std::max(max_eigenvalue, std::abs(matrix.eigenvalue(i)));
+
+      unsigned int n_kernel = 0;
+      for(unsigned int i = 0; i < matrix.m(); ++i)
+        if(std::abs(matrix.eigenvalue(i)) < 1e-9 * max_eigenvalue)
+          ++n_kernel;
+
+      same_dimension = (n_kernel == patch_slots[p].size());
+    }
+    same_dimension = layout.reduction.all(same_dimension);
+
+    pcout << "  dim ker G_P = slots on each patch: " << (same_dimension ? "ok" : "no") << std::endl;
   }
 
   pcout << std::endl;

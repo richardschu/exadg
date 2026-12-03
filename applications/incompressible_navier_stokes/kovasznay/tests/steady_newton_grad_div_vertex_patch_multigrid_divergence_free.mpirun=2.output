@@ -165,6 +165,6 @@ Calculate error for velocity for solution data:
   Relative error (L2-norm): 1.10146e-02
 
 Calculate error for pressure for solution data:
-  Relative error (L2-norm): 1.03172e-02
+  Relative error (L2-norm): 1.03173e-02
 Vertex patch solver (128 dofs): 190 applications, average of max patch iterations 1.00000e+00
 Vertex patch solver (512 dofs): 190 applications, average of max patch iterations 1.00000e+00
