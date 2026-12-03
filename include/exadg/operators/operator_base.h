@@ -451,6 +451,14 @@ public:
                        Schwarz::PatchLayout<dim, Number> const & layout) const;
 
   /*
+   * Returns the velocity of the convective term at the vertices of the locally
+   * owned cells, see for_each_cell_vertex() for the order of the values. Only
+   * for operators with convective term.
+   */
+  virtual std::vector<dealii::Tensor<1, dim>>
+  get_transport_velocity_at_vertices() const;
+
+  /*
    * Quadratic forms v^T A_K v of the local operators (DG only), computed
    * lane by lane for vectors `vectors` of cell-local degrees of freedom
    * (lexicographic order of the integrator, the same for all lanes):

@@ -29,10 +29,10 @@
 namespace ExaDG
 {
 /*
- * Additive Schwarz preconditioner on vertex patches, i.e., on the patches of
- * all cells that share a vertex (vertex stars), see SchwarzPreconditioner.
- * For discontinuous elements, W = diag(1/sqrt(n_v)) with the number n_v of
- * vertices of the reference cell (hypercubes or simplices).
+ * Schwarz preconditioner on vertex patches, i.e., on the patches of all cells
+ * that share a vertex (vertex stars), see SchwarzPreconditioner. For the
+ * additive combination and discontinuous elements, W = diag(1/sqrt(n_v)) with
+ * the number n_v of vertices of the reference cell (hypercubes or simplices).
  *
  * In contrast to cell patches (block Jacobi), vertex patches contain a basis
  * of the discretely divergence-free functions supported around a vertex, which

@@ -81,6 +81,16 @@ public:
   solve(VectorType & dst, VectorType const & src) const = 0;
 
   /*
+   * The same for the sum over the patches P with colors[P] == color, see
+   * PatchColoring::get_colors().
+   */
+  virtual unsigned int
+  solve_color(VectorType &                      dst,
+              VectorType const &                src,
+              std::vector<unsigned int> const & colors,
+              unsigned int const                color) const = 0;
+
+  /*
    * Whether solve() iterates, i.e., whether its return value is meaningful.
    */
   virtual bool
@@ -202,6 +212,36 @@ public:
   unsigned int
   solve(VectorType & dst, VectorType const & src) const final
   {
+    solve_patches(dst, src, [](unsigned int const) { return true; });
+
+    return 0;
+  }
+
+  unsigned int
+  solve_color(VectorType &                      dst,
+              VectorType const &                src,
+              std::vector<unsigned int> const & colors,
+              unsigned int const                color) const final
+  {
+    solve_patches(dst, src, [&](unsigned int const p) { return colors[p] == color; });
+
+    return 0;
+  }
+
+  bool
+  is_iterative() const final
+  {
+    return false;
+  }
+
+private:
+  /*
+   * Solves the problems of the patches p with is_active(p) == true.
+   */
+  template<typename IsActive>
+  void
+  solve_patches(VectorType & dst, VectorType const & src, IsActive const & is_active) const
+  {
     src_extended.copy_locally_owned_data_from(src);
     src_extended.update_ghost_values();
     dst_extended = 0.0;
@@ -209,6 +249,9 @@ public:
     dealii::Vector<LUNumber> local_vector;
     for(unsigned int p = 0; p < patch_matrices.size(); ++p)
     {
+      if(not is_active(p))
+        continue;
+
       std::vector<unsigned int> const & indices = patch_dofs.local_indices[p];
 
       local_vector.reinit(indices.size());
@@ -225,17 +268,8 @@ public:
     src_extended.zero_out_ghost_values();
 
     dst.copy_locally_owned_data_from(dst_extended);
-
-    return 0;
   }
 
-  bool
-  is_iterative() const final
-  {
-    return false;
-  }
-
-private:
   Operator const & op;
 
   PatchDoFs<dim, Number> const & patch_dofs;
@@ -252,7 +286,8 @@ private:
  * problems of all patches are solved at once on the copies of the degrees of
  * freedom, see PatchLayout and Operator::apply_patch_operator(). All copies
  * of a cell get the values of src, and dst is the sum of the solutions in
- * the copies.
+ * the copies. solve_color() also solves the problems of all patches, with zero
+ * right-hand side for the patches of all other colors.
  */
 template<typename Operator>
 class PatchSolverMatrixFree : public PatchSolverBase<Operator>
@@ -281,13 +316,29 @@ public:
     for(unsigned int i = 0; i < layout.n_copies; ++i)
       rhs.block(i).copy_locally_owned_data_from(src);
 
-    unsigned int const iterations = solve_copies(solution, rhs);
+    return solve_rhs(dst);
+  }
 
-    dst = solution.block(0);
-    for(unsigned int i = 1; i < layout.n_copies; ++i)
-      dst += solution.block(i);
+  unsigned int
+  solve_color(VectorType &                      dst,
+              VectorType const &                src,
+              std::vector<unsigned int> const & colors,
+              unsigned int const                color) const final
+  {
+    rhs = 0.0;
+    for(unsigned int cell = 0; cell < layout.n_cells; ++cell)
+    {
+      if(not layout.is_cell_valid(cell))
+        continue;
 
-    return iterations;
+      for(unsigned int i = 0; i < layout.n_copies; ++i)
+        if(colors[layout.cell_patch[cell * layout.n_copies + i]] == color)
+          for(unsigned int j = 0; j < layout.dofs_per_cell; ++j)
+            rhs.block(i).local_element(layout.cell_dof_start[cell] + j) =
+              src.local_element(layout.cell_dof_start[cell] + j);
+    }
+
+    return solve_rhs(dst);
   }
 
   bool
@@ -324,6 +375,21 @@ protected:
   PatchLayout<dim, Number> const & layout;
 
 private:
+  /*
+   * Solves the patch problems for `rhs` and adds up the copies.
+   */
+  unsigned int
+  solve_rhs(VectorType & dst) const
+  {
+    unsigned int const iterations = solve_copies(solution, rhs);
+
+    dst = solution.block(0);
+    for(unsigned int i = 1; i < layout.n_copies; ++i)
+      dst += solution.block(i);
+
+    return iterations;
+  }
+
   mutable BlockVectorType rhs, solution;
 };
 

@@ -168,6 +168,12 @@ public:
     pde_operator->apply_patch_operator(dst, src, layout);
   }
 
+  std::vector<dealii::Tensor<1, dim>>
+  get_transport_velocity_at_vertices() const final
+  {
+    return pde_operator->get_transport_velocity_at_vertices();
+  }
+
   void
   compute_cell_quadratic_forms(unsigned int const               cell,
                                std::vector<LocalVector> const & vectors,

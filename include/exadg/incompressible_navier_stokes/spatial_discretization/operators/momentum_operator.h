@@ -156,6 +156,9 @@ public:
   void
   evaluate_add(VectorType & dst, VectorType const & src) const final;
 
+  std::vector<dealii::Tensor<1, dim>>
+  get_transport_velocity_at_vertices() const final;
+
 private:
   void
   initialize_grad_div_kernel();

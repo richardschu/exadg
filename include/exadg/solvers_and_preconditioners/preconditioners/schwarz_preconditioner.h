@@ -35,14 +35,15 @@
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_coloring.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_solvers.h>
 
 namespace ExaDG
 {
 /*
- * Additive Schwarz preconditioner on the patches of a Schwarz::PatchLayout
- * (cell patches or vertex patches):
+ * Schwarz preconditioner on the patches of a Schwarz::PatchLayout (cell patches
+ * or vertex patches). VertexPatchCombination::Additive:
  *
  *   P^{-1} = W (sum_patches R_P^T A_P^{-1} R_P) W,
  *
@@ -52,6 +53,18 @@ namespace ExaDG
  * W = diag(1 / sqrt(m_i)) with the number m_i of patches containing degree of
  * freedom i (symmetric weighting). For discontinuous elements, m_i is the
  * number of patches containing a cell, see Schwarz::PatchLayout::n_copies.
+ *
+ * VertexPatchCombination::Multiplicative starts from x = 0 and computes
+ *
+ *   x <- x + sum_{P in color c} R_P^T A_P^{-1} R_P (src - A x)
+ *
+ * for all colors c, see Schwarz::PatchColoring, which is the same as treating
+ * one patch after the other. SymmetricMultiplicative continues with the colors
+ * in reverse order and is symmetric for symmetric operators and patch solvers.
+ * Each color needs one application of the operator and, for the matrix-free
+ * patch solvers, the solution of the problems of all patches. With
+ * VertexPatchOrdering::Downwind, the colors follow the velocity of the
+ * convective term and are recomputed in each update().
  *
  * The patch problems are solved by one of the solvers of VertexPatchSolver:
  *
@@ -78,9 +91,10 @@ namespace ExaDG
  * ghost layer to contain all cells that share a vertex with a locally owned
  * cell, which is the case for deal.II's distributed triangulations.
  *
- * At destruction, the preconditioner prints the number of applications and,
- * for iterative patch solvers, the average of the maximum number of patch
- * iterations per application.
+ * At destruction, the preconditioner prints the number of applications, for
+ * the multiplicative combinations the average number of color steps per
+ * application, and for iterative patch solvers the average of the maximum
+ * number of patch iterations (per application or color step).
  */
 template<typename Operator, typename LUNumber = typename Operator::value_type>
 class SchwarzPreconditioner : public PreconditionerBase<typename Operator::value_type>
@@ -96,7 +110,10 @@ public:
                         Schwarz::PatchType const patch_type,
                         VertexPatchData const &  data,
                         std::string const &      name_in)
-    : underlying_operator(underlying_operator_in), name(name_in)
+    : underlying_operator(underlying_operator_in),
+      combination(data.combination),
+      ordering(data.ordering),
+      name(name_in)
   {
     bool const direct = (data.solver == VertexPatchSolver::Direct);
 
@@ -124,9 +141,20 @@ public:
         std::make_unique<Schwarz::PatchSolverKrylov<Operator>>(underlying_operator, layout, data);
     }
 
-    setup_weights();
+    if(combination == VertexPatchCombination::Additive)
+    {
+      setup_weights();
+      underlying_operator.initialize_dof_vector(weighted_src);
+    }
+    else
+    {
+      coloring.reinit(layout);
+      if(ordering == VertexPatchOrdering::Hash)
+        coloring.compute_colors();
 
-    underlying_operator.initialize_dof_vector(weighted_src);
+      underlying_operator.initialize_dof_vector(residual);
+      underlying_operator.initialize_dof_vector(correction);
+    }
 
     if(initialize)
       this->update();
@@ -143,9 +171,11 @@ public:
                                            .get_mpi_communicator()) == 0);
       pcout << name << " (" << underlying_operator.m() << " dofs): " << n_applications
             << " applications";
+      if(combination != VertexPatchCombination::Additive)
+        pcout << ", average of color steps " << double(n_patch_solves) / double(n_applications);
       if(patch_solver->is_iterative())
         pcout << ", average of max patch iterations "
-              << double(n_patch_iterations) / double(n_applications);
+              << double(n_patch_iterations) / double(n_patch_solves);
       pcout << std::endl;
     }
   }
@@ -156,27 +186,110 @@ public:
     AssertThrow(not this->update_needed,
                 dealii::ExcMessage(name + " can not be applied because it needs to be updated."));
 
-    weighted_src = src;
-    weighted_src.scale(weights);
+    if(combination == VertexPatchCombination::Additive)
+      apply_additive(dst, src);
+    else
+      apply_multiplicative(dst, src);
 
-    n_patch_iterations += patch_solver->solve(dst, weighted_src);
     ++n_applications;
-
-    dst.scale(weights);
   }
 
   /*
    * Recomputes the data of the patch problems (e.g., factorizes the patch
-   * matrices). Call this function after the operator has changed.
+   * matrices) and the downwind order of the patches. Call this function after
+   * the operator has changed.
    */
   void
   update() final
   {
     patch_solver->update();
+
+    if(combination != VertexPatchCombination::Additive and
+       ordering == VertexPatchOrdering::Downwind)
+      update_downwind_colors();
+
     this->update_needed = false;
   }
 
 private:
+  void
+  apply_additive(VectorType & dst, VectorType const & src) const
+  {
+    weighted_src = src;
+    weighted_src.scale(weights);
+
+    n_patch_iterations += patch_solver->solve(dst, weighted_src);
+    ++n_patch_solves;
+
+    dst.scale(weights);
+  }
+
+  void
+  apply_multiplicative(VectorType & dst, VectorType const & src) const
+  {
+    unsigned int const n_colors = coloring.get_n_colors();
+
+    solve_color(dst, src, 0);
+
+    for(unsigned int color = 1; color < n_colors; ++color)
+      add_color_correction(dst, src, color);
+
+    if(combination == VertexPatchCombination::SymmetricMultiplicative)
+      for(unsigned int color = n_colors - 1; color > 0; --color)
+        add_color_correction(dst, src, color - 1);
+  }
+
+  void
+  add_color_correction(VectorType & dst, VectorType const & src, unsigned int const color) const
+  {
+    underlying_operator.vmult(residual, dst);
+    residual.sadd(-1.0, 1.0, src);
+
+    solve_color(correction, residual, color);
+    dst += correction;
+  }
+
+  void
+  solve_color(VectorType & dst, VectorType const & src, unsigned int const color) const
+  {
+    n_patch_iterations += patch_solver->solve_color(dst, src, coloring.get_colors(), color);
+    ++n_patch_solves;
+  }
+
+  /*
+   * Recomputes the colors with the velocity of the convective term at the
+   * vertices of the patches (average over the cells of the patch).
+   */
+  void
+  update_downwind_colors()
+  {
+    std::vector<dealii::Tensor<1, dim>> const cell_velocity =
+      underlying_operator.get_transport_velocity_at_vertices();
+
+    // velocity components and number of cells of each patch
+    unsigned int const  n_values = dim + 1;
+    std::vector<double> sums(layout.reduction.n_local_patches() * n_values, 0.0);
+    for(unsigned int i = 0; i < layout.cell_patch.size(); ++i)
+    {
+      if(layout.is_cell_valid(i / layout.n_copies))
+      {
+        for(unsigned int d = 0; d < dim; ++d)
+          sums[layout.cell_patch[i] * n_values + d] += cell_velocity[i][d];
+        sums[layout.cell_patch[i] * n_values + dim] += 1.0;
+      }
+    }
+    layout.reduction.sum(sums, n_values);
+
+    std::vector<dealii::Tensor<1, dim>> velocity(layout.patch_partitioner->locally_owned_size());
+    for(unsigned int p = 0; p < velocity.size(); ++p)
+      for(unsigned int d = 0; d < dim; ++d)
+        velocity[p][d] = sums[p * n_values + d] / sums[p * n_values + dim];
+
+    // The tolerance ignores couplings almost perpendicular to the velocity,
+    // whose sign depends on round-off in single precision.
+    coloring.compute_downwind_colors(velocity, 1.e-4);
+  }
+
   /*
    * W = diag(1 / sqrt(m_i)) with the number m_i of patches containing degree
    * of freedom i.
@@ -208,6 +321,9 @@ private:
 
   Operator const & underlying_operator;
 
+  VertexPatchCombination const combination;
+  VertexPatchOrdering const    ordering;
+
   std::string const name;
 
   Schwarz::PatchLayout<dim, Number> layout;
@@ -217,10 +333,16 @@ private:
 
   std::unique_ptr<Schwarz::PatchSolverBase<Operator>> patch_solver;
 
+  // only for VertexPatchCombination::Additive
   VectorType         weights;
   mutable VectorType weighted_src;
 
+  // only for the multiplicative combinations
+  Schwarz::PatchColoring<dim> coloring;
+  mutable VectorType          residual, correction;
+
   mutable unsigned int       n_applications     = 0;
+  mutable unsigned long long n_patch_solves     = 0;
   mutable unsigned long long n_patch_iterations = 0;
 };
 

@@ -391,12 +391,14 @@ create_laplace_operator(Setup<dim, Number> const & setup,
 /*
  * Mass + convection (Lax-Friedrichs flux, constant velocity) + interior
  * penalty diffusion: a non-symmetric operator. Outflow (Neumann) at the
- * largest x coordinate.
+ * largest x coordinate. The type Operator is ConvDiff::CombinedOperator or
+ * derived from it.
  */
-template<int dim, typename Number>
-std::shared_ptr<ConvDiff::CombinedOperator<dim, Number>>
+template<int dim, typename Number, typename Operator = ConvDiff::CombinedOperator<dim, Number>>
+std::shared_ptr<Operator>
 create_convection_diffusion_operator(Setup<dim, Number> const & setup,
-                                     OperatorBaseData const &   base_data = OperatorBaseData())
+                                     OperatorBaseData const &   base_data   = OperatorBaseData(),
+                                     double const               diffusivity = 0.5)
 {
   auto bc = std::make_shared<ConvDiff::BoundaryDescriptor<dim>>();
   bc->dirichlet_bc.insert({0, std::make_shared<dealii::Functions::ZeroFunction<dim>>(1)});
@@ -424,9 +426,9 @@ create_convection_diffusion_operator(Setup<dim, Number> const & setup,
   data.convective_kernel_data.numerical_flux_formulation =
     ConvDiff::NumericalFluxConvectiveOperator::LaxFriedrichsFlux;
   data.diffusive_kernel_data.IP_factor   = 1.0;
-  data.diffusive_kernel_data.diffusivity = 0.5;
+  data.diffusive_kernel_data.diffusivity = diffusivity;
 
-  auto op = std::make_shared<ConvDiff::CombinedOperator<dim, Number>>();
+  auto op = std::make_shared<Operator>();
   op->initialize(setup.matrix_free, setup.constraints, data);
   op->set_scaling_factor_mass_operator(1.0);
   return op;

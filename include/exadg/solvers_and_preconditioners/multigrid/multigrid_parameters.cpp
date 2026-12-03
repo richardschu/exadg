@@ -150,6 +150,12 @@ VertexPatchMultigridData::print(dealii::ConditionalOStream const & pcout) const
 void
 VertexPatchData::print(dealii::ConditionalOStream const & pcout) const
 {
+  if(combination != VertexPatchCombination::Additive)
+  {
+    print_parameter(pcout, "Vertex patch combination", combination);
+    print_parameter(pcout, "Vertex patch ordering", ordering);
+  }
+
   print_parameter(pcout, "Vertex patch solver", solver);
 
   if(solver == VertexPatchSolver::CG or solver == VertexPatchSolver::GMRES)

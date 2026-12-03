@@ -21,6 +21,7 @@
 
 #include <exadg/convection_diffusion/spatial_discretization/operators/combined_operator.h>
 #include <exadg/convection_diffusion/spatial_discretization/operators/weak_boundary_conditions.h>
+#include <exadg/operators/evaluate_at_vertices.h>
 
 namespace ExaDG
 {
@@ -153,6 +154,31 @@ void
 CombinedOperator<dim, Number>::set_scaling_factor_mass_operator(Number const & scaling_factor)
 {
   scaling_factor_mass = scaling_factor;
+}
+
+template<int dim, typename Number>
+std::vector<dealii::Tensor<1, dim>>
+CombinedOperator<dim, Number>::get_transport_velocity_at_vertices() const
+{
+  AssertThrow(operator_data.convective_problem,
+              dealii::ExcMessage("The convection-diffusion operator has no convective term."));
+
+  auto const & kernel_data = operator_data.convective_kernel_data;
+
+  if(kernel_data.velocity_type == TypeVelocityField::DoFVector)
+  {
+    return evaluate_at_vertices(this->get_matrix_free(),
+                                kernel_data.dof_index_velocity,
+                                convective_kernel->get_velocity());
+  }
+  else
+  {
+    kernel_data.velocity->set_time(this->get_time());
+
+    return evaluate_at_vertices(this->get_matrix_free(),
+                                operator_data.dof_index,
+                                *kernel_data.velocity);
+  }
 }
 
 template<int dim, typename Number>

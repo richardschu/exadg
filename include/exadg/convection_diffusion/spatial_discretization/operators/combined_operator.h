@@ -109,6 +109,9 @@ public:
   void
   set_scaling_factor_mass_operator(Number const & scaling_factor);
 
+  std::vector<dealii::Tensor<1, dim>>
+  get_transport_velocity_at_vertices() const override;
+
 private:
   void
   reinit_cell_derived(IntegratorCell & integrator, unsigned int const cell) const final;

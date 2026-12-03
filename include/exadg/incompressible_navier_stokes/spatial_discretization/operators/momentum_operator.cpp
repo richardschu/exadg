@@ -20,6 +20,7 @@
  */
 
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/momentum_operator.h>
+#include <exadg/operators/evaluate_at_vertices.h>
 
 namespace ExaDG
 {
@@ -337,6 +338,32 @@ MomentumOperator<dim, Number>::evaluate_add(VectorType & dst, VectorType const &
   AssertThrow(false,
               dealii::ExcMessage(
                 "The function evaluate_add() does not make sense for the momentum operator."));
+}
+
+template<int dim, typename Number>
+std::vector<dealii::Tensor<1, dim>>
+MomentumOperator<dim, Number>::get_transport_velocity_at_vertices() const
+{
+  AssertThrow(operator_data.convective_problem,
+              dealii::ExcMessage("The momentum operator has no convective term."));
+
+  std::vector<dealii::Tensor<1, dim>> velocity =
+    evaluate_at_vertices(this->get_matrix_free(),
+                         operator_data.dof_index,
+                         convective_kernel->get_velocity());
+
+  if(operator_data.convective_kernel_data.ale)
+  {
+    std::vector<dealii::Tensor<1, dim>> const grid_velocity =
+      evaluate_at_vertices(this->get_matrix_free(),
+                           operator_data.dof_index,
+                           convective_kernel->get_grid_velocity());
+
+    for(unsigned int i = 0; i < velocity.size(); ++i)
+      velocity[i] -= grid_velocity[i];
+  }
+
+  return velocity;
 }
 
 template<int dim, typename Number>

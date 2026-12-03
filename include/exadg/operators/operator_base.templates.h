@@ -2120,6 +2120,15 @@ OperatorBase<dim, Number, n_components>::internal_compute_patch_matrices(
 }
 
 template<int dim, typename Number, int n_components>
+std::vector<dealii::Tensor<1, dim>>
+OperatorBase<dim, Number, n_components>::get_transport_velocity_at_vertices() const
+{
+  AssertThrow(false, dealii::ExcMessage("This operator does not provide a transport velocity."));
+
+  return {};
+}
+
+template<int dim, typename Number, int n_components>
 void
 OperatorBase<dim, Number, n_components>::apply_patch_operator(
   BlockVectorType &                         dst,

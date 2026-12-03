@@ -179,6 +179,31 @@ enum class VertexPatchSolverPreconditioner
 };
 
 /*
+ * Combination of the vertex patch solutions:
+ * - Additive: weighted sum of the solutions of all patches,
+ * - Multiplicative: one patch after the other with updated residuals (not
+ *   symmetric),
+ * - SymmetricMultiplicative: the same followed by the reverse order.
+ */
+enum class VertexPatchCombination
+{
+  Additive,
+  Multiplicative,
+  SymmetricMultiplicative
+};
+
+/*
+ * Order of the vertex patches for the multiplicative combinations: Hash does
+ * not consider the operator, Downwind follows the velocity of the convective
+ * term, see Schwarz::PatchColoring.
+ */
+enum class VertexPatchOrdering
+{
+  Hash,
+  Downwind
+};
+
+/*
  * Coarse-level solver of the patch multigrid method. The coarse level holds
  * one continuous linear degree of freedom per patch and vector component,
  * i.e., the coarse problems are block diagonal with one block of size
@@ -324,7 +349,9 @@ struct VertexPatchMultigridData
 struct VertexPatchData
 {
   VertexPatchData()
-    : solver(VertexPatchSolver::Direct),
+    : combination(VertexPatchCombination::Additive),
+      ordering(VertexPatchOrdering::Hash),
+      solver(VertexPatchSolver::Direct),
       preconditioner(VertexPatchSolverPreconditioner::PointJacobi),
       cell_blocks(VertexPatchCellBlocks::DenseInverse),
       solver_data(SolverData(100, 1.e-12, 1.e-2)),
@@ -344,6 +371,11 @@ struct VertexPatchData
     return solver == VertexPatchSolver::Direct or
            (solver == VertexPatchSolver::Multigrid and multigrid.is_linear());
   }
+
+  VertexPatchCombination combination;
+
+  // not for VertexPatchCombination::Additive
+  VertexPatchOrdering ordering;
 
   VertexPatchSolver solver;
 
