@@ -125,13 +125,11 @@ public:
   {
     dealii::IterationNumberControl control(data.number_of_iterations, 1.e-20);
 
-    // Nonlinear patch solvers (e.g., Krylov methods) make the preconditioner a
-    // nonlinear map of its argument. GMRES with right preconditioning applies
-    // the preconditioner once more to the combined Krylov vectors, which
-    // assumes a fixed linear preconditioner; FGMRES stores each preconditioned
-    // vector instead.
-    if(data.preconditioner == PreconditionerSmoother::VertexPatch and
-       not data.vertex_patch.is_linear())
+    // GMRES with right preconditioning applies the preconditioner once more to
+    // the combined Krylov vectors. This is expensive for vertex patches and
+    // assumes a linear preconditioner, which Krylov methods as patch solvers
+    // are not. FGMRES stores each preconditioned vector instead.
+    if(data.preconditioner == PreconditionerSmoother::VertexPatch)
     {
       dealii::SolverFGMRES<VectorType> solver(control);
       solver.solve(*underlying_operator, dst, src, *preconditioner);

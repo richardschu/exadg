@@ -362,16 +362,6 @@ struct VertexPatchData
   void
   print(dealii::ConditionalOStream const & pcout) const;
 
-  /*
-   * Whether the patch solver is a linear operation.
-   */
-  bool
-  is_linear() const
-  {
-    return solver == VertexPatchSolver::Direct or
-           (solver == VertexPatchSolver::Multigrid and multigrid.is_linear());
-  }
-
   VertexPatchCombination combination;
 
   // not for VertexPatchCombination::Additive
