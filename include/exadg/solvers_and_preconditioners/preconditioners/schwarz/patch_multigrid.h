@@ -127,9 +127,12 @@ private:
 };
 
 /*
- * Galerkin operator of a continuous patch level, see ContinuousLevel.
+ * Galerkin operator P^T A P of a patch level with transfers
+ * prolongate_to_dg() (P) and restrict_from_dg() (P^T) to the discontinuous
+ * patch space, e.g., ContinuousLevel.
  */
-template<typename Operator>
+template<typename Operator,
+         typename Level = ContinuousLevel<Operator::dimension, typename Operator::value_type>>
 class ContinuousLevelMatrix : public PatchLevelMatrix<typename Operator::value_type>
 {
 public:
@@ -139,7 +142,7 @@ public:
 
   ContinuousLevelMatrix(Operator const &                          op_in,
                         PatchLayout<dim, Number> const &          layout_in,
-                        ContinuousLevel<dim, Number> const &      level_in,
+                        Level const &                             level_in,
                         std::function<void(VectorType &)> const & initialize_dg_vector)
     : op(op_in), layout(layout_in), level(level_in)
   {
@@ -163,9 +166,9 @@ public:
   }
 
 private:
-  Operator const &                     op;
-  PatchLayout<dim, Number> const &     layout;
-  ContinuousLevel<dim, Number> const & level;
+  Operator const &                 op;
+  PatchLayout<dim, Number> const & layout;
+  Level const &                    level;
 
   mutable VectorType dg_src, dg_dst;
 };

@@ -159,9 +159,6 @@ public:
          unsigned int const                 degree_in,
          dealii::FiniteElement<dim> const & fe_dg)
   {
-    AssertThrow(layout_in.type == PatchType::Vertex and layout_in.has_copies(),
-                dealii::ExcMessage("Continuous patch levels require vertex patches of a "
-                                   "discontinuous element."));
     AssertThrow(fe_dg.n_base_elements() == 1,
                 dealii::ExcMessage("Continuous patch levels require an element with "
                                    "a single base element."));
@@ -170,26 +167,9 @@ public:
     AssertThrow(fe_base.has_support_points(),
                 dealii::ExcMessage("Continuous patch levels require a nodal element."));
 
-    layout       = &layout_in;
-    degree       = degree_in;
-    n_copies     = layout->n_copies;
-    n_components = fe_dg.n_components();
-    n_dg         = fe_base.n_dofs_per_cell();
+    reinit_slots(layout_in, degree_in, fe_base.reference_cell(), fe_dg.n_components());
 
-    if(fe_base.reference_cell().is_simplex())
-    {
-      AssertThrow(degree >= 1 and degree <= 3,
-                  dealii::ExcMessage("Continuous patch levels on simplices are "
-                                     "implemented for degrees 1 to 3."));
-      fe = std::make_unique<dealii::FE_SimplexP<dim>>(degree);
-    }
-    else
-    {
-      fe = std::make_unique<dealii::FE_Q<dim>>(degree);
-    }
-    AssertThrow(fe->reference_cell() == fe_base.reference_cell(), dealii::ExcInternalError());
-
-    n_q = fe->n_dofs_per_cell();
+    n_dg = fe_base.n_dofs_per_cell();
 
     // position of component c and base index q within the cell's degrees of
     // freedom
@@ -204,16 +184,69 @@ public:
       compute_interpolation_matrix(*fe, fe_base.get_unit_support_points());
     embedding_to_dg.reinit(embedding);
 
-    setup_dof_vertices();
-    setup_slots();
     setup_face_pairs();
     setup_basis_vectors(fe_dg, embedding);
+  }
+
+  /*
+   * Only the slots of a continuous patch space of degree `degree_in` with
+   * `n_components_in` components on cells of type `reference_cell`: no
+   * transfers to the discontinuous patch space and no Galerkin operator, i.e.,
+   * prolongate_to_dg(), restrict_from_dg() and compute_diagonal() must not be
+   * called. The level vectors, the patch space, gather() and scatter_add()
+   * are available, e.g., for other transfers to the discontinuous space.
+   */
+  void
+  reinit_slots(PatchLayout<dim, Number> const & layout_in,
+               unsigned int const               degree_in,
+               dealii::ReferenceCell<dim> const reference_cell,
+               unsigned int const               n_components_in)
+  {
+    AssertThrow(layout_in.type == PatchType::Vertex and layout_in.has_copies(),
+                dealii::ExcMessage("Continuous patch levels require vertex patches of a "
+                                   "discontinuous element."));
+
+    layout       = &layout_in;
+    degree       = degree_in;
+    n_copies     = layout->n_copies;
+    n_components = n_components_in;
+    n_dg         = 0;
+
+    if(reference_cell.is_simplex())
+    {
+      AssertThrow(degree >= 1 and degree <= 3,
+                  dealii::ExcMessage("Continuous patch levels on simplices are "
+                                     "implemented for degrees 1 to 3."));
+      fe = std::make_unique<dealii::FE_SimplexP<dim>>(degree);
+    }
+    else
+    {
+      fe = std::make_unique<dealii::FE_Q<dim>>(degree);
+    }
+    AssertThrow(fe->reference_cell() == reference_cell, dealii::ExcInternalError());
+
+    n_q = fe->n_dofs_per_cell();
+
+    setup_dof_vertices();
+    setup_slots();
+
+    face_pairs.clear();
+    basis_vectors.clear();
   }
 
   unsigned int
   get_degree() const
   {
     return degree;
+  }
+
+  /*
+   * Continuous element of this level, FE_Q or FE_SimplexP.
+   */
+  dealii::FiniteElement<dim> const &
+  get_fe() const
+  {
+    return *fe;
   }
 
   void
@@ -236,6 +269,8 @@ public:
   void
   prolongate_to_dg(BlockVectorType & dst, BlockVectorType const & src_level) const
   {
+    Assert(n_dg > 0, dealii::ExcMessage("Level without transfer to the discontinuous space."));
+
     VectorType const & src = src_level.block(0);
     src.update_ghost_values();
 
@@ -269,6 +304,8 @@ public:
   void
   restrict_from_dg(BlockVectorType & dst_level, BlockVectorType const & src) const
   {
+    Assert(n_dg > 0, dealii::ExcMessage("Level without transfer to the discontinuous space."));
+
     VectorType & dst = dst_level.block(0);
     dst.zero_out_ghost_values();
 
@@ -395,6 +432,8 @@ public:
   void
   compute_diagonal(Operator const & op, BlockVectorType & diagonal_level) const
   {
+    Assert(n_dg > 0, dealii::ExcMessage("Level without transfer to the discontinuous space."));
+
     initialize_dof_vector(diagonal_level);
     VectorType & diagonal = diagonal_level.block(0);
 
@@ -530,6 +569,7 @@ private:
     return &cell_slots[((cell * n_copies + i) * n_components + c) * n_q];
   }
 
+public:
   /*
    * Values of the slots of `level` (this level or a coarser one) of copy i
    * and component c of the cells of a cell batch, zero for slots on the
@@ -576,6 +616,7 @@ private:
     }
   }
 
+private:
   /*
    * Interpolation matrix from the element of the coarser level `coarse` to
    * the support points of this level.
