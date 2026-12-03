@@ -22,8 +22,9 @@
 /*
  * Common setup of the vertex patch and block Jacobi unit tests: meshes,
  * MatrixFree, a Laplace operator (1 or dim components), a non-symmetric
- * convection-diffusion operator, and the reference R_P A R_P^T of the
- * vertex patch operator from the assembled patch matrices.
+ * convection-diffusion operator, a Stokes-type momentum operator with a
+ * grad-div term, and the reference R_P A R_P^T of the vertex patch operator
+ * from the assembled patch matrices.
  */
 
 #ifndef EXADG_TESTS_VERTEX_PATCH_TEST_UTILITIES_H_
@@ -61,6 +62,8 @@
 
 // ExaDG
 #include <exadg/convection_diffusion/spatial_discretization/operators/combined_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/grad_div_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/momentum_operator.h>
 #include <exadg/matrix_free/categorization.h>
 #include <exadg/matrix_free/matrix_free_data.h>
 #include <exadg/operators/finite_element.h>
@@ -76,6 +79,7 @@ namespace VertexPatchTest
 enum class MeshType
 {
   Cartesian,
+  Sheared,
   Deformed,
   NonStandardOrientation
 };
@@ -87,6 +91,8 @@ to_string(MeshType const mesh_type)
   {
     case MeshType::Cartesian:
       return "Cartesian";
+    case MeshType::Sheared:
+      return "Sheared";
     case MeshType::Deformed:
       return "Deformed";
     case MeshType::NonStandardOrientation:
@@ -162,9 +168,10 @@ reorder_simplex_vertices(dealii::Triangulation<dim> & tria)
 
 /*
  * Hypercubes:
- * - Cartesian and Deformed: [-1,1]^dim with 2^dim coarse cells. Deformed
- *   moves the interior vertices by a smooth function, which gives non-affine
- *   cells.
+ * - Cartesian, Sheared and Deformed: [-1,1]^dim with 2^dim coarse cells.
+ *   Sheared maps the mesh by an affine map (parallelograms /
+ *   parallelepipeds, affine cells). Deformed moves the interior vertices by
+ *   a smooth function, which gives non-affine cells.
  * - NonStandardOrientation:
  *   dealii::GridGenerator::non_standard_orientation_mesh (2d: rotated middle
  *   square, 3d: face with flipped orientation, flip and rotation).
@@ -201,7 +208,18 @@ create_mesh(dealii::Triangulation<dim> & tria,
   set_boundary_ids(tria);
   tria.refine_global(n_refinements);
 
-  if(mesh_type == MeshType::Deformed)
+  if(mesh_type == MeshType::Sheared)
+  {
+    dealii::GridTools::transform(
+      [](dealii::Point<dim> const & p) {
+        dealii::Point<dim> q = p;
+        for(unsigned int d = 0; d < dim; ++d)
+          q[d] += 0.4 * p[(d + 1) % dim] - 0.1 * d * p[d];
+        return q;
+      },
+      tria);
+  }
+  else if(mesh_type == MeshType::Deformed)
   {
     dealii::GridTools::transform(
       [](dealii::Point<dim> const & p) {
@@ -294,6 +312,10 @@ public:
       ConvDiff::Operators::ConvectiveKernel<dim, Number>::get_mapping_flags());
     matrix_free_data.append_mapping_flags(
       ConvDiff::Operators::DiffusiveKernel<dim, Number>::get_mapping_flags(true, true));
+    matrix_free_data.append_mapping_flags(
+      IncNS::Operators::ViscousKernel<dim, Number>::get_mapping_flags(true, true));
+    matrix_free_data.append_mapping_flags(
+      IncNS::Operators::GradDivKernel<dim, Number>::get_mapping_flags());
 
     matrix_free_data.insert_dof_handler(&dof_handler, "dof");
     matrix_free_data.insert_constraint(&constraints, "dof");
@@ -407,6 +429,48 @@ create_convection_diffusion_operator(Setup<dim, Number> const & setup,
   auto op = std::make_shared<ConvDiff::CombinedOperator<dim, Number>>();
   op->initialize(setup.matrix_free, setup.constraints, data);
   op->set_scaling_factor_mass_operator(1.0);
+  return op;
+}
+
+/*
+ * Velocity block of a Stokes problem with augmented Lagrangian grad-div
+ * term: viscous term (Laplace formulation, interior penalty, viscosity 1)
+ * plus gamma times the DG grad-div operator (GradDivKernel), i.e., the
+ * vertex patch problems of the Kovasznay augmented Lagrangian preconditioner
+ * without convection. Dirichlet on boundary id 0, Neumann on boundary id 1.
+ * Requires a Setup with dim components.
+ */
+template<int dim, typename Number>
+std::shared_ptr<IncNS::MomentumOperator<dim, Number>>
+create_grad_div_stokes_operator(Setup<dim, Number> const & setup,
+                                double const               gamma,
+                                OperatorBaseData const &   base_data = OperatorBaseData())
+{
+  AssertThrow(setup.fe->n_components() == dim,
+              dealii::ExcMessage("The Stokes operator requires dim components."));
+
+  auto bc = std::make_shared<IncNS::BoundaryDescriptorU<dim>>();
+  bc->dirichlet_bc.insert({0, std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim)});
+  bc->neumann_bc.insert({1, std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim)});
+
+  IncNS::MomentumOperatorData<dim> data;
+  static_cast<OperatorBaseData &>(data) = base_data;
+  data.dof_index                        = 0;
+  data.quad_index                       = 0;
+  data.bc                               = bc;
+  AssertThrow(setup.cell_based_loops or not data.use_cell_based_face_loops,
+              dealii::ExcMessage("Cell based loops require a Setup with cell based loops."));
+  data.viscous_problem               = true;
+  data.viscous_kernel_data.IP_factor = 1.0;
+  data.viscous_kernel_data.viscosity = 1.0;
+  data.viscous_kernel_data.formulation_viscous_term =
+    IncNS::FormulationViscousTerm::LaplaceFormulation;
+  data.viscous_kernel_data.IP_formulation = IncNS::InteriorPenaltyFormulation::SIPG;
+  data.grad_div_problem                   = true;
+  data.grad_div_kernel_data.gamma         = gamma;
+
+  auto op = std::make_shared<IncNS::MomentumOperator<dim, Number>>();
+  op->initialize(setup.matrix_free, setup.constraints, data, *setup.mapping);
   return op;
 }
 
