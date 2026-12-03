@@ -271,6 +271,14 @@ OperatorCoupled<dim, Number>::apply_velocity_block(VectorType & dst, VectorType 
 {
   this->momentum_operator.vmult(dst, src);
 
+  if(this->param.apply_penalty_terms_in_postprocessing_step == false)
+  {
+    if(this->param.use_divergence_penalty == true)
+      this->div_penalty_operator.apply_add(dst, src);
+    if(this->param.use_continuity_penalty == true)
+      this->conti_penalty_operator.apply_add(dst, src);
+  }
+
   if(this->param.grad_div_augmentation())
   {
     this->divergence_operator.apply(augmentation_pressure, src);
@@ -649,6 +657,7 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_momentum()
                                 this->get_dof_handler_u().get_fe(),
                                 this->momentum_operator,
                                 this->param.multigrid_operator_type_velocity_block,
+                                this->param.grad_div_in_velocity_preconditioner(),
                                 this->param.ale_formulation,
                                 dirichlet_boundary_conditions,
                                 dirichlet_bc_component_mask);

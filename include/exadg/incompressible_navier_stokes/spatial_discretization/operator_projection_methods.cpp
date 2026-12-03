@@ -295,6 +295,7 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
                                   this->get_dof_handler_u().get_fe(),
                                   this->momentum_operator,
                                   this->param.multigrid_operator_type_momentum,
+                                  this->momentum_operator.get_data().grad_div_problem,
                                   this->param.ale_formulation,
                                   dirichlet_boundary_conditions,
                                   dirichlet_bc_component_mask);

@@ -367,9 +367,9 @@ public:
   apply_linearized_problem(BlockVectorType & dst, BlockVectorType const & src) const;
 
   /*
-   * Velocity block of the linear(ized) problem: momentum operator plus the
-   * exact augmentation term for GradDivFormulation::Augmentation. Without the
-   * divergence and continuity penalty terms.
+   * Velocity block of the linear(ized) problem: momentum operator, divergence
+   * and continuity penalty terms if they are part of the system, and the exact
+   * augmentation term (GradDivFormulation other than Penalty).
    */
   void
   apply_velocity_block(VectorType & dst, VectorType const & src) const;
@@ -442,7 +442,7 @@ private:
   void
   add_grad_div_part_schur_complement(VectorType & dst, VectorType const & src) const;
 
-  // Exact augmentation (GradDivFormulation::Augmentation): adds
+  // Exact augmentation (GradDivFormulation other than Penalty): adds
   // gamma / s B^T M_p^{-1} continuity_row to dst, where continuity_row is the
   // pressure block of the operator, residual or right-hand side, i.e.,
   // s (B u - b) with s = scaling_factor_continuity.

@@ -330,11 +330,16 @@ enum class TypePenaltyParameter
  * - Augmentation: exact augmented Lagrangian term gamma B^T M_p^{-1} B in the
  *   operator and the residual, no grad-div term in the velocity
  *   preconditioner. The discrete solution is that of gamma = 0.
+ * - AugmentationPenaltyPreconditioner: gamma B^T M_p^{-1} B in the operator
+ *   and the residual as for Augmentation, gamma G in the multigrid operators
+ *   of the velocity block (MomentumPreconditioner::Multigrid). The discrete
+ *   solution is that of gamma = 0.
  */
 enum class GradDivFormulation
 {
   Penalty,
-  Augmentation
+  Augmentation,
+  AugmentationPenaltyPreconditioner
 };
 
 /**************************************************************************************/

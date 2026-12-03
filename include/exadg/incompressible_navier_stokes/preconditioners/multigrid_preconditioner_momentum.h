@@ -58,6 +58,10 @@ private:
 public:
   MultigridPreconditioner(MPI_Comm const & comm);
 
+  /*
+   * grad_div_problem: grad-div term in the multigrid operators, independently
+   * of the operator pde_operator.
+   */
   void
   initialize(MultigridData const &                                 mg_data,
              std::shared_ptr<Grid<dim> const>                      grid,
@@ -65,6 +69,7 @@ public:
              dealii::FiniteElement<dim> const &                    fe,
              PDEOperator const &                                   pde_operator,
              MultigridOperatorType const &                         mg_operator_type,
+             bool const                                            grad_div_problem,
              bool const                                            mesh_is_moving,
              Map_DBC const &                                       dirichlet_bc,
              Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask);

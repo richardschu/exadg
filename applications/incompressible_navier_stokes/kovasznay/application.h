@@ -299,10 +299,18 @@ private:
     // viscous term
     this->param.IP_formulation_viscous = InteriorPenaltyFormulation::SIPG;
 
-    // divergence and continuity penalty terms in the system of equations for
-    // steady problems, i.e., also in the residual of the steady problem
-    if(problem_type == ProblemType::Steady)
-      this->param.apply_penalty_terms_in_postprocessing_step = false;
+    // divergence and continuity penalty terms
+    this->param.use_divergence_penalty               = true;
+    this->param.divergence_penalty_factor            = 1.0;
+    this->param.use_continuity_penalty               = true;
+    this->param.continuity_penalty_factor            = 1.0;
+    this->param.continuity_penalty_components        = ContinuityPenaltyComponents::Normal;
+    this->param.continuity_penalty_use_boundary_data = false;
+    this->param.type_penalty_parameter               = TypePenaltyParameter::ConvectiveTerm;
+
+    // penalty terms in the system of equations for steady problems, i.e., also
+    // in the residual of the steady problem
+    this->param.apply_penalty_terms_in_postprocessing_step = problem_type != ProblemType::Steady;
 
     // PROJECTION METHODS
 
@@ -381,8 +389,9 @@ private:
     this->param.preconditioner_pressure_block = preconditioner_pressure_block;
 
     // grad-div term for augmented Lagrangian preconditioning
-    this->param.grad_div_coefficient = grad_div_coefficient;
-    this->param.grad_div_formulation = grad_div_formulation;
+    this->param.grad_div_coefficient    = grad_div_coefficient;
+    this->param.grad_div_penalty_factor = 1.0;
+    this->param.grad_div_formulation    = grad_div_formulation;
   }
 
   void

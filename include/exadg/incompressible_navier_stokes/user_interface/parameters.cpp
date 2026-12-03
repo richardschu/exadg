@@ -463,9 +463,14 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                                    "SpatialDiscretization::L2."));
     AssertThrow(grad_div_penalty_factor > 0.0,
                 dealii::ExcMessage("The grad-div penalty factor must be positive."));
-    AssertThrow(not(grad_div_formulation == GradDivFormulation::Augmentation and ale_formulation),
-                dealii::ExcMessage("GradDivFormulation::Augmentation is not implemented for "
-                                   "the ALE formulation."));
+    AssertThrow(not(grad_div_formulation != GradDivFormulation::Penalty and ale_formulation),
+                dealii::ExcMessage("GradDivFormulation::Augmentation and "
+                                   "AugmentationPenaltyPreconditioner are not implemented "
+                                   "for the ALE formulation."));
+    AssertThrow(grad_div_formulation != GradDivFormulation::AugmentationPenaltyPreconditioner or
+                  preconditioner_velocity_block == MomentumPreconditioner::Multigrid,
+                dealii::ExcMessage("GradDivFormulation::AugmentationPenaltyPreconditioner "
+                                   "requires MomentumPreconditioner::Multigrid."));
   }
 
   if(solver_type == SolverType::Steady)
@@ -763,7 +768,13 @@ Parameters::grad_div_penalty() const
 bool
 Parameters::grad_div_augmentation() const
 {
-  return grad_div_coefficient > 0.0 and grad_div_formulation == GradDivFormulation::Augmentation;
+  return grad_div_coefficient > 0.0 and grad_div_formulation != GradDivFormulation::Penalty;
+}
+
+bool
+Parameters::grad_div_in_velocity_preconditioner() const
+{
+  return grad_div_coefficient > 0.0 and grad_div_formulation != GradDivFormulation::Augmentation;
 }
 
 bool

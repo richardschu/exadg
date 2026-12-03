@@ -328,7 +328,7 @@ Calculate error for pressure for initial data:
 Solve steady state problem:
 
 Calculate error for velocity for solution data:
-  Relative error (L2-norm): 5.03818e-03
+  Relative error (L2-norm): 5.03819e-03
 
 Calculate error for pressure for solution data:
-  Relative error (L2-norm): 5.31969e-03
+  Relative error (L2-norm): 5.31952e-03

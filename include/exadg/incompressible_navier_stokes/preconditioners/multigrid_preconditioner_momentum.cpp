@@ -44,6 +44,7 @@ MultigridPreconditioner<dim, Number>::initialize(
   dealii::FiniteElement<dim> const &                    fe,
   PDEOperator const &                                   pde_operator,
   MultigridOperatorType const &                         mg_operator_type,
+  bool const                                            grad_div_problem,
   bool const                                            mesh_is_moving,
   Map_DBC const &                                       dirichlet_bc,
   Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask)
@@ -78,6 +79,8 @@ MultigridPreconditioner<dim, Number>::initialize(
   {
     AssertThrow(false, dealii::ExcMessage("Not implemented."));
   }
+
+  data.grad_div_problem = grad_div_problem;
 
   // The data of DirichletCached boundary conditions is only available at the
   // quadrature points of the fine-level operator. Hence, the multigrid levels

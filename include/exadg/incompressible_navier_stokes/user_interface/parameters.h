@@ -80,6 +80,10 @@ public:
   bool
   grad_div_augmentation() const;
 
+  // grad-div term gamma G in the preconditioner of the velocity block
+  bool
+  grad_div_in_velocity_preconditioner() const;
+
   bool
   involves_h_multigrid() const;
 
