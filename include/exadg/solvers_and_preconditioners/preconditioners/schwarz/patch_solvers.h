@@ -40,6 +40,7 @@
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_multigrid.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_smoother.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_space.h>
 
 namespace ExaDG
@@ -330,8 +331,9 @@ private:
  * Krylov solver (CG or GMRES) for all patches at once with separate scalars
  * for each patch, see BatchedKrylov, preconditioned by point Jacobi, block
  * Jacobi (cell blocks of the operator), or one cycle of the patch multigrid
- * method. Unless the patch problems are solved accurately, the result
- * depends nonlinearly on src.
+ * method. Optionally, the Krylov solver is combined with a correction in the
+ * divergence-free subspace, see DivergenceFreeCorrection. Unless the patch
+ * problems are solved accurately, the result depends nonlinearly on src.
  */
 template<typename Operator>
 class PatchSolverKrylov : public PatchSolverMatrixFree<Operator>
@@ -359,7 +361,7 @@ public:
       create_krylov_solver(data.solver == VertexPatchSolver::GMRES, space, data.solver_data);
 
     if(data.preconditioner == VertexPatchSolverPreconditioner::BlockJacobi)
-      this->op.initialize_block_diagonal_preconditioner(false);
+      cell_blocks.reinit(this->op, this->layout, data.cell_blocks);
 
     if(data.preconditioner == VertexPatchSolverPreconditioner::Multigrid)
     {
@@ -371,6 +373,11 @@ public:
       multigrid = std::make_unique<PatchMultigrid<Operator>>();
       multigrid->reinit(this->op, this->layout, data.multigrid, initialize_vector);
     }
+
+    divergence_free_correction.reinit(this->op,
+                                      this->layout,
+                                      data.divergence_free_correction,
+                                      initialize_vector);
   }
 
   void
@@ -383,22 +390,28 @@ public:
     }
 
     if(data.preconditioner == VertexPatchSolverPreconditioner::BlockJacobi)
-      this->op.update_block_diagonal_preconditioner();
+      cell_blocks.update();
 
     if(multigrid)
       multigrid->update();
+
+    divergence_free_correction.update();
   }
 
 private:
   unsigned int
   solve_copies(BlockVectorType & x, BlockVectorType const & b) const final
   {
-    return krylov_solver->solve(
-      x,
-      b,
-      [&](BlockVectorType & d, BlockVectorType const & s) { this->apply_patch_operator(d, s); },
-      [&](BlockVectorType & d, BlockVectorType const & s) { apply_preconditioner(d, s); },
-      true /* zero initial guess */);
+    unsigned int iterations = 0;
+    divergence_free_correction.apply(x, b, [&](BlockVectorType & dst, BlockVectorType const & src) {
+      iterations = krylov_solver->solve(
+        dst,
+        src,
+        [&](BlockVectorType & d, BlockVectorType const & s) { this->apply_patch_operator(d, s); },
+        [&](BlockVectorType & d, BlockVectorType const & s) { apply_preconditioner(d, s); },
+        true /* zero initial guess */);
+    });
+    return iterations;
   }
 
   void
@@ -417,8 +430,7 @@ private:
         }
         break;
       case VertexPatchSolverPreconditioner::BlockJacobi:
-        for(unsigned int i = 0; i < this->layout.n_copies; ++i)
-          this->op.apply_inverse_block_diagonal(dst.block(i), src.block(i));
+        cell_blocks.vmult(dst, src);
         break;
       case VertexPatchSolverPreconditioner::Multigrid:
         multigrid->vmult(dst, src);
@@ -434,6 +446,8 @@ private:
   std::unique_ptr<BatchedKrylov::SolverBase<Space>> krylov_solver;
   std::unique_ptr<PatchMultigrid<Operator>>         multigrid;
   VectorType                                        inverse_diagonal;
+  CellBlockInverse<Operator>                        cell_blocks;
+  DivergenceFreeCorrection<Operator>                divergence_free_correction;
 };
 
 /*

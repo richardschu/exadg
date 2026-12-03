@@ -29,10 +29,6 @@
  * of the cycles. Double and float. The destructor of each preconditioner
  * prints the patch iterations. For double operators, the dense LU patch
  * solves in float give the double result up to float accuracy.
- *
- * Simplices: face loops instead of cell based loops, so the patch
- * preconditioner BlockJacobi (matrix-based block diagonal) runs in serial
- * only.
  */
 
 #include "vertex_patch_test_utilities.h"
@@ -139,7 +135,6 @@ check_variants(Operator &                          op,
                std::string const &                 name,
                bool const                          symmetric,
                std::function<void(double)> const & change_operator,
-               bool const                          is_simplex,
                dealii::ConditionalOStream const &  pcout)
 {
   typedef typename Operator::value_type                      Number;
@@ -172,18 +167,8 @@ check_variants(Operator &                          op,
     change_operator(1.0);
   }
 
-  bool const is_serial = dealii::Utilities::MPI::n_mpi_processes(MPI_COMM_WORLD) == 1;
-
   for(auto const & variant : create_variants(symmetric, is_double))
   {
-    if(is_simplex and not is_serial and
-       variant.data.preconditioner == VertexPatchSolverPreconditioner::BlockJacobi)
-    {
-      pcout << "    " << std::left << std::setw(36) << variant.name
-            << " skipped (block Jacobi with face loops: serial only)" << std::endl;
-      continue;
-    }
-
     VertexPatchPreconditioner<Operator> preconditioner(op, true, variant.data);
 
     preconditioner.vmult(dst, src_1);
@@ -242,8 +227,7 @@ test(MeshType const     mesh_type,
   dealii::ConditionalOStream pcout(std::cout,
                                    dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
 
-  // cell based loops (hypercubes only): the matrix-based block Jacobi
-  // preconditioner of the patch problems needs them in parallel
+  // cell based loops for hypercubes only
   bool const is_simplex = (element_type == ElementType::Simplex);
 
   Setup<dim, Number> setup(mesh_type,
@@ -259,7 +243,7 @@ test(MeshType const     mesh_type,
   data.use_cell_based_face_loops = not is_simplex;
 
   auto laplace = create_laplace_operator<dim, Number, 1>(setup, data);
-  check_variants(*laplace, "Laplace", true, std::function<void(double)>(), is_simplex, pcout);
+  check_variants(*laplace, "Laplace", true, std::function<void(double)>(), pcout);
 
   auto convection_diffusion = create_convection_diffusion_operator<dim, Number>(setup, data);
   check_variants(
@@ -267,7 +251,6 @@ test(MeshType const     mesh_type,
     "ConvectionDiffusion",
     false,
     [&](double const factor) { convection_diffusion->set_scaling_factor_mass_operator(factor); },
-    is_simplex,
     pcout);
 
   pcout << std::endl;

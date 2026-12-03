@@ -22,7 +22,8 @@
         "GradDivCoefficient": "1.0",
         "PreconditionerPressureBlock": "InverseMassMatrix",
         "SmootherVelocityBlock": "GMRES",
-        "SmootherPreconditionerVelocityBlock": "VertexPatch"
+        "SmootherPreconditionerVelocityBlock": "VertexPatch",
+        "PatchSolver": "Direct"
     },
     "Output": {
         "OutputDirectory": "results/",

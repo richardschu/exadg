@@ -193,13 +193,13 @@ enum class VertexPatchCoarseSolver
 };
 
 /*
- * Correction of the patch multigrid method in the divergence-free subspace of
+ * Correction of the iterative patch solvers in the divergence-free subspace of
  * the discontinuous patch space (2d quadrilaterals, vector-valued operators):
  * D = C (C^T A C)^{-1} C^T with the curls C of continuous stream functions on
  * each patch, see Schwarz::DivergenceFreeLevel, and the discontinuous patch
- * operator A. With the V-cycle V, Multiplicative applies D, V, D one after
- * the other on the residual (symmetric for symmetric A), Additive applies
- * V + D.
+ * operator A. With the V-cycle of the patch multigrid method or the Krylov
+ * solver V, Multiplicative applies D, V, D one after the other on the
+ * residual (symmetric for symmetric A and V), Additive applies V + D.
  */
 enum class VertexPatchDivergenceFreeCorrection
 {
@@ -228,9 +228,10 @@ enum class VertexPatchMultigridSmoother
 };
 
 /*
- * Inverse cell blocks of the patch multigrid smoothers BlockJacobi and
- * BlockGMRES: the block diagonal preconditioner of the operator, or dense
- * inverses of the blocks cut out of the assembled operator.
+ * Inverse cell blocks of VertexPatchSolverPreconditioner::BlockJacobi and of
+ * the patch multigrid smoothers BlockJacobi and BlockGMRES: the block diagonal
+ * preconditioner of the operator, or dense inverses of the blocks cut out of
+ * the assembled operator.
  */
 enum class VertexPatchCellBlocks
 {
@@ -325,7 +326,9 @@ struct VertexPatchData
   VertexPatchData()
     : solver(VertexPatchSolver::Direct),
       preconditioner(VertexPatchSolverPreconditioner::PointJacobi),
-      solver_data(SolverData(100, 1.e-12, 1.e-2))
+      cell_blocks(VertexPatchCellBlocks::DenseInverse),
+      solver_data(SolverData(100, 1.e-12, 1.e-2)),
+      divergence_free_correction(VertexPatchDivergenceFreeCorrection::None)
   {
   }
 
@@ -347,10 +350,17 @@ struct VertexPatchData
   // only for VertexPatchSolver::CG and VertexPatchSolver::GMRES
   VertexPatchSolverPreconditioner preconditioner;
 
+  // only for VertexPatchSolverPreconditioner::BlockJacobi
+  VertexPatchCellBlocks cell_blocks;
+
   // maximum number of iterations and tolerances of each patch, only for
   // VertexPatchSolver::CG and VertexPatchSolver::GMRES (GMRES does not
   // restart, max_krylov_size is ignored)
   SolverData solver_data;
+
+  // correction around the solvers VertexPatchSolver::CG and
+  // VertexPatchSolver::GMRES, VertexPatchMultigridData has its own one
+  VertexPatchDivergenceFreeCorrection divergence_free_correction;
 
   // for VertexPatchSolver::Multigrid and
   // VertexPatchSolverPreconditioner::Multigrid

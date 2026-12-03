@@ -23,6 +23,7 @@
         "PreconditionerPressureBlock": "InverseMassMatrix",
         "SmootherVelocityBlock": "GMRES",
         "SmootherPreconditionerVelocityBlock": "VertexPatch",
+        "PatchDivergenceFreeCorrection": "None",
         "PatchSolver": "GMRES",
         "PatchPreconditioner": "PointJacobi",
         "PatchRelativeTolerance": "1e-2",

@@ -156,6 +156,8 @@ VertexPatchData::print(dealii::ConditionalOStream const & pcout) const
   {
     print_parameter(pcout, "Vertex patch preconditioner", preconditioner);
     solver_data.print(pcout);
+    if(divergence_free_correction != VertexPatchDivergenceFreeCorrection::None)
+      print_parameter(pcout, "Vertex patch divergence-free correction", divergence_free_correction);
   }
 
   if(solver == VertexPatchSolver::Multigrid)

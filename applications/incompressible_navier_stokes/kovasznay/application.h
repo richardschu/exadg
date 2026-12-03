@@ -131,6 +131,11 @@ public:
   Application(std::string input_file, MPI_Comm const & comm)
     : ApplicationBase<dim, Number>(input_file, comm)
   {
+    // matrix-free vertex patch solver for convection-dominated problems
+    patch_data.solver                     = VertexPatchSolver::GMRES;
+    patch_data.preconditioner             = VertexPatchSolverPreconditioner::BlockJacobi;
+    patch_data.solver_data.max_iter       = 6;
+    patch_data.divergence_free_correction = VertexPatchDivergenceFreeCorrection::Multiplicative;
   }
 
   void
@@ -185,6 +190,9 @@ public:
       prm.add_parameter("PatchRelativeTolerance",
                         patch_data.solver_data.rel_tol,
                         "Relative tolerance of the iterative vertex patch solver.");
+      prm.add_parameter("PatchDivergenceFreeCorrection",
+                        patch_data.divergence_free_correction,
+                        "Divergence-free correction of the Krylov vertex patch solver (2d).");
       prm.add_parameter("PatchMultigridSmootherIterations",
                         patch_data.multigrid.smoother_iterations,
                         "Iterations of the patch multigrid smoother.");
