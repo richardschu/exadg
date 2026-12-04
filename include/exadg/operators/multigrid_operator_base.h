@@ -33,6 +33,7 @@
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_woodbury_data.h>
 
 namespace ExaDG
 {
@@ -126,6 +127,15 @@ public:
 
   virtual unsigned int
   get_patch_conflict_hops() const = 0;
+
+  virtual void
+  setup_woodbury_patch_data(Schwarz::PatchLayout<dim, Number> const & layout,
+                            Schwarz::WoodburyPatchSystem<dim> &       system,
+                            bool const need_off_diagonal_faces) const = 0;
+
+  virtual void
+  update_woodbury_patch_data(Schwarz::WoodburyPatchSystem<dim> & system,
+                             bool const                          need_off_diagonal_faces) const = 0;
 
   virtual void
   compute_cell_quadratic_forms(unsigned int const               cell,

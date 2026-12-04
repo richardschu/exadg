@@ -199,6 +199,7 @@ private:
                                  unsigned int const               face,
                                  dealii::types::boundary_id const boundary_id) const final;
 
+protected:
   // linearized operator
   void
   do_cell_integral(IntegratorCell & integrator) const final;
@@ -231,6 +232,7 @@ private:
                        OperatorType const &               operator_type,
                        dealii::types::boundary_id const & boundary_id) const final;
 
+private:
   MomentumOperatorData<dim> operator_data;
 
   std::shared_ptr<MassKernel<dim, Number>>                         mass_kernel;

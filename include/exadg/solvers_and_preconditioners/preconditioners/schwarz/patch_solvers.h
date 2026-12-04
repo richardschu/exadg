@@ -42,6 +42,7 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_multigrid.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_smoother.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_space.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_woodbury.h>
 
 namespace ExaDG
 {

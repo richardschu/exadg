@@ -27,8 +27,15 @@
 #include <deal.II/lac/solver_cg.h>
 #include <deal.II/lac/solver_control.h>
 #include <deal.II/lac/solver_gmres.h>
-#include <deal.II/lac/trilinos_solver.h>
-#include <deal.II/lac/trilinos_sparse_matrix.h>
+#ifdef DEAL_II_WITH_PETSC
+#  include <deal.II/lac/petsc_solver.h>
+#  include <deal.II/lac/petsc_sparse_matrix.h>
+#  include <deal.II/lac/petsc_vector.h>
+#endif
+#ifdef DEAL_II_WITH_TRILINOS
+#  include <deal.II/lac/trilinos_solver.h>
+#  include <deal.II/lac/trilinos_sparse_matrix.h>
+#endif
 #include <deal.II/multigrid/mg_base.h>
 #include <deal.II/numerics/vector_tools_mean_value.h>
 
@@ -371,70 +378,157 @@ private:
   typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
 
 public:
-  MGCoarseDirect(Operator const & op_in, bool const initialize) : pde_operator(op_in)
+  MGCoarseDirect(Operator const &                      op_in,
+                 bool const                            initialize,
+                 MultigridCoarseGridDirectSolver const direct_solver_in =
+                   MultigridCoarseGridDirectSolver::AmesosKLU)
+    : pde_operator(op_in), direct_solver(direct_solver_in)
   {
+    MPI_Comm const mpi_comm = pde_operator.get_matrix_free()
+                                .get_dof_handler(pde_operator.get_dof_index())
+                                .get_mpi_communicator();
+
+    if(direct_solver == MultigridCoarseGridDirectSolver::AmesosKLU)
+    {
 #ifdef DEAL_II_WITH_TRILINOS
-    pde_operator.init_system_matrix(system_matrix,
-                                    pde_operator.get_matrix_free()
-                                      .get_dof_handler(pde_operator.get_dof_index())
-                                      .get_mpi_communicator());
+      pde_operator.init_system_matrix(system_matrix, mpi_comm);
+#else
+      AssertThrow(
+        false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::AmesosKLU requires Trilinos!"));
+#endif
+    }
+    else if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS)
+    {
+#ifdef DEAL_II_WITH_PETSC
+      pde_operator.init_system_matrix(petsc_system_matrix, mpi_comm);
+      dealii::IndexSet const & owned = pde_operator.get_matrix_free()
+                                         .get_vector_partitioner(pde_operator.get_dof_index())
+                                         ->locally_owned_range();
+      petsc_src.reinit(owned, mpi_comm);
+      petsc_dst.reinit(owned, mpi_comm);
+#else
+      AssertThrow(
+        false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::PETScMUMPS requires PETSc!"));
+#endif
+    }
+    else
+    {
+      AssertThrow(false, dealii::ExcMessage("Unknown coarse-grid direct solver backend."));
+    }
 
     if(initialize)
       this->update();
-#else
-    (void)initialize;
-    AssertThrow(false,
-                dealii::ExcMessage(
-                  "MultigridCoarseGridSolver::Direct requires deal.II compiled with Trilinos!"));
-#endif
   }
 
   void
   update() final
   {
+    if(direct_solver == MultigridCoarseGridDirectSolver::AmesosKLU)
+    {
 #ifdef DEAL_II_WITH_TRILINOS
-    system_matrix = 0.0;
-    pde_operator.calculate_system_matrix(system_matrix);
+      system_matrix = 0.0;
+      pde_operator.calculate_system_matrix(system_matrix);
 
-    dealii::TrilinosWrappers::SolverDirect::AdditionalData additional_data(false, "Amesos_Klu");
-    solver = std::make_unique<dealii::TrilinosWrappers::SolverDirect>(additional_data);
-    solver->initialize(system_matrix);
+      dealii::TrilinosWrappers::SolverDirect::AdditionalData additional_data(false, "Amesos_Klu");
+      solver = std::make_unique<dealii::TrilinosWrappers::SolverDirect>(additional_data);
+      solver->initialize(system_matrix);
 #else
-    AssertThrow(false,
-                dealii::ExcMessage(
-                  "MultigridCoarseGridSolver::Direct requires deal.II compiled with Trilinos!"));
+      AssertThrow(
+        false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::AmesosKLU requires Trilinos!"));
 #endif
+    }
+    else if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS)
+    {
+#ifdef DEAL_II_WITH_PETSC
+      petsc_system_matrix = 0.0;
+      pde_operator.calculate_system_matrix(petsc_system_matrix);
+
+      mumps_solver_control = std::make_unique<dealii::SolverControl>(1, 0.0);
+      mumps_solver =
+        std::make_unique<dealii::PETScWrappers::SparseDirectMUMPS>(*mumps_solver_control);
+      mumps_solver->initialize(petsc_system_matrix);
+#else
+      AssertThrow(
+        false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::PETScMUMPS requires PETSc!"));
+#endif
+    }
   }
 
   void
   operator()(unsigned int const /*level*/, VectorType & dst, VectorType const & src) const final
   {
+    if(direct_solver == MultigridCoarseGridDirectSolver::AmesosKLU)
+    {
 #ifdef DEAL_II_WITH_TRILINOS
-    AssertThrow(solver != nullptr,
-                dealii::ExcMessage("MGCoarseDirect can not be applied before update()."));
+      AssertThrow(solver != nullptr,
+                  dealii::ExcMessage("MGCoarseDirect can not be applied before update()."));
 
-    apply_function_in_double_precision(
-      dst,
-      src,
-      [&](dealii::LinearAlgebra::distributed::Vector<double> &       dst_double,
-          dealii::LinearAlgebra::distributed::Vector<double> const & src_double) {
-        solver->vmult(dst_double, src_double);
-      });
+      apply_function_in_double_precision(
+        dst,
+        src,
+        [&](dealii::LinearAlgebra::distributed::Vector<double> &       dst_double,
+            dealii::LinearAlgebra::distributed::Vector<double> const & src_double) {
+          solver->vmult(dst_double, src_double);
+        });
 #else
-    (void)dst;
-    (void)src;
-    AssertThrow(false,
-                dealii::ExcMessage(
-                  "MultigridCoarseGridSolver::Direct requires deal.II compiled with Trilinos!"));
+      (void)dst;
+      (void)src;
+      AssertThrow(
+        false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::AmesosKLU requires Trilinos!"));
 #endif
+    }
+    else if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS)
+    {
+#ifdef DEAL_II_WITH_PETSC
+      AssertThrow(mumps_solver != nullptr,
+                  dealii::ExcMessage("MGCoarseDirect can not be applied before update()."));
+
+      unsigned int const n_local = src.locally_owned_size();
+      {
+        PetscScalar *  array = nullptr;
+        PetscErrorCode ierr  = VecGetArray(petsc_src.petsc_vector(), &array);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        for(unsigned int i = 0; i < n_local; ++i)
+          array[i] = double(src.local_element(i));
+        ierr = VecRestoreArray(petsc_src.petsc_vector(), &array);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+      }
+
+      mumps_solver->solve(petsc_dst, petsc_src);
+
+      {
+        PetscScalar const * array = nullptr;
+        PetscErrorCode      ierr  = VecGetArrayRead(petsc_dst, &array);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        for(unsigned int i = 0; i < n_local; ++i)
+          dst.local_element(i) = Number(array[i]);
+        ierr = VecRestoreArrayRead(petsc_dst, &array);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+      }
+#else
+      (void)dst;
+      (void)src;
+      AssertThrow(
+        false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::PETScMUMPS requires PETSc!"));
+#endif
+    }
   }
 
 private:
-  Operator const & pde_operator;
+  Operator const &                      pde_operator;
+  MultigridCoarseGridDirectSolver const direct_solver;
 
 #ifdef DEAL_II_WITH_TRILINOS
   dealii::TrilinosWrappers::SparseMatrix                  system_matrix;
   std::unique_ptr<dealii::TrilinosWrappers::SolverDirect> solver;
+#endif
+
+#ifdef DEAL_II_WITH_PETSC
+  dealii::PETScWrappers::MPI::SparseMatrix                  petsc_system_matrix;
+  mutable dealii::PETScWrappers::MPI::Vector                petsc_src;
+  mutable dealii::PETScWrappers::MPI::Vector                petsc_dst;
+  std::unique_ptr<dealii::SolverControl>                    mumps_solver_control;
+  std::unique_ptr<dealii::PETScWrappers::SparseDirectMUMPS> mumps_solver;
 #endif
 };
 

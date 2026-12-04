@@ -189,6 +189,21 @@ public:
   }
 
   void
+  setup_woodbury_patch_data(Schwarz::PatchLayout<dim, Number> const & layout,
+                            Schwarz::WoodburyPatchSystem<dim> &       system,
+                            bool const need_off_diagonal_faces) const final
+  {
+    pde_operator->setup_woodbury_patch_data(layout, system, need_off_diagonal_faces);
+  }
+
+  void
+  update_woodbury_patch_data(Schwarz::WoodburyPatchSystem<dim> & system,
+                             bool const need_off_diagonal_faces) const final
+  {
+    pde_operator->update_woodbury_patch_data(system, need_off_diagonal_faces);
+  }
+
+  void
   compute_cell_quadratic_forms(unsigned int const               cell,
                                std::vector<LocalVector> const & vectors,
                                LocalVector &                    forms) const final

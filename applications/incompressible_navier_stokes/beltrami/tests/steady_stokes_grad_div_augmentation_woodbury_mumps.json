@@ -1,0 +1,44 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "2",
+        "RefineSpaceMax": "2"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "ProblemType": "Steady",
+        "EquationType": "Stokes",
+        "FrozenAdvector": "true",
+        "Viscosity": "0.1",
+        "BoundaryCondition": "Dirichlet",
+        "MeshType": "Curved",
+        "MeshDeformation": "0.15",
+        "PenaltyTermsInVelocityPreconditioner": "true",
+        "GradDivCoefficient": "10.0",
+        "PreconditionerPressureBlock": "InverseMassMatrix",
+        "GradDivFormulation": "AugmentationExactPreconditioner",
+        "MultigridTypeVelocityBlock": "pMG",
+        "MultigridCoarseSolverVelocityBlock": "Direct",
+        "MultigridCoarseDirectSolverVelocityBlock": "PETScMUMPS",
+        "SmootherVelocityBlock": "GMRES",
+        "SmootherPreconditionerVelocityBlock": "VertexPatch",
+        "SmootherIterations": "3",
+        "VertexPatchCombination": "Additive",
+        "PatchSolver": "Woodbury",
+        "PatchWoodburyInnerIterations": "0"
+    },
+    "Output": {
+        "OutputDirectory": "results/",
+        "OutputName": "beltrami",
+        "WriteOutput": "false"
+    }
+}

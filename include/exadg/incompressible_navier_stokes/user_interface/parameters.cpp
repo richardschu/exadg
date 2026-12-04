@@ -486,12 +486,14 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
       AssertThrow(smoother_prec == PreconditionerSmoother::None or
                     smoother_prec == PreconditionerSmoother::AdditiveSchwarz or
                     (smoother_prec == PreconditionerSmoother::VertexPatch and
-                     multigrid_data_velocity_block.smoother_data.vertex_patch.solver ==
-                       VertexPatchSolver::Direct),
+                     (multigrid_data_velocity_block.smoother_data.vertex_patch.solver ==
+                        VertexPatchSolver::Direct or
+                      multigrid_data_velocity_block.smoother_data.vertex_patch.solver ==
+                        VertexPatchSolver::Woodbury)),
                   dealii::ExcMessage(
                     "GradDivFormulation::AugmentationExactPreconditioner requires "
-                    "VertexPatchSolver::Direct (or AdditiveSchwarz / None) as smoother "
-                    "preconditioner of the velocity block."));
+                    "VertexPatchSolver::Direct or Woodbury (or AdditiveSchwarz / None) as "
+                    "smoother preconditioner of the velocity block."));
       AssertThrow(multigrid_data_velocity_block.coarse_problem.solver ==
                     MultigridCoarseGridSolver::Direct,
                   dealii::ExcMessage("GradDivFormulation::AugmentationExactPreconditioner "

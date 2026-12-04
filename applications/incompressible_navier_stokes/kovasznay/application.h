@@ -248,6 +248,9 @@ public:
       prm.add_parameter("MultigridCoarseSolverVelocityBlock",
                         multigrid_coarse_solver_velocity_block,
                         "Coarse-grid solver of the velocity-block multigrid.");
+      prm.add_parameter("MultigridCoarseDirectSolverVelocityBlock",
+                        multigrid_coarse_direct_solver_velocity_block,
+                        "Direct solver backend for MultigridCoarseSolverVelocityBlock = Direct.");
       prm.add_parameter("SmootherVelocityBlock",
                         smoother_velocity_block,
                         "Multigrid smoother of the velocity block.");
@@ -273,6 +276,9 @@ public:
       prm.add_parameter("PatchLUPrecision",
                         patch_data.lu_precision,
                         "Number type of the LU factorizations (PatchSolver = Direct).");
+      prm.add_parameter("PatchWoodburyInnerIterations",
+                        patch_data.woodbury_inner_iterations,
+                        "Inner local patch GMRES iterations (0 = single Woodbury apply).");
       prm.add_parameter("PatchPreconditioner",
                         patch_data.preconditioner,
                         "Preconditioner of the iterative vertex patch solver.");
@@ -487,6 +493,8 @@ private:
     this->param.multigrid_data_velocity_block.smoother_data.vertex_patch = patch_data;
     this->param.multigrid_data_velocity_block.coarse_problem.solver =
       multigrid_coarse_solver_velocity_block;
+    this->param.multigrid_data_velocity_block.coarse_problem.direct_solver =
+      multigrid_coarse_direct_solver_velocity_block;
 
     // velocity block solved to a relative tolerance in the block preconditioner
     this->param.iterative_solve_of_velocity_block = iterative_solve_of_velocity_block;
@@ -688,6 +696,8 @@ private:
   unsigned int              multigrid_coarse_degree_velocity_block = 1;
   MultigridCoarseGridSolver multigrid_coarse_solver_velocity_block =
     MultigridCoarseGridSolver::GMRES;
+  MultigridCoarseGridDirectSolver multigrid_coarse_direct_solver_velocity_block =
+    MultigridCoarseGridDirectSolver::AmesosKLU;
 
   MultigridSmoother      smoother_velocity_block = MultigridSmoother::Jacobi;
   PreconditionerSmoother smoother_preconditioner_velocity_block =

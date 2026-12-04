@@ -99,6 +99,15 @@ public:
   }
 
   void
+  setup_woodbury_patch_data(Schwarz::PatchLayout<dim, Number> const & layout,
+                            Schwarz::WoodburyPatchSystem<dim> &       system,
+                            bool const need_off_diagonal_faces) const final;
+
+  void
+  update_woodbury_patch_data(Schwarz::WoodburyPatchSystem<dim> & system,
+                             bool const need_off_diagonal_faces) const final;
+
+  void
   apply(VectorType & dst, VectorType const & src) const final;
 
   void
@@ -180,6 +189,18 @@ private:
   void
   add_augmentation(VectorType & dst, VectorType const & src) const;
 
+  void
+  compute_local_divergence_and_inverse_mass(
+    std::vector<bool> &                                                             cell_valid,
+    std::vector<dealii::FullMatrix<double>> &                                       M_inv,
+    std::vector<std::vector<std::pair<unsigned int, dealii::FullMatrix<double>>>> & B_Q) const;
+
+  template<typename SparseMatrix>
+  void
+  assemble_augmented_matrix(SparseMatrix &                   matrix,
+                            dealii::DynamicSparsityPattern & dsp,
+                            MPI_Comm const &                 mpi_comm) const;
+
 #ifdef DEAL_II_WITH_TRILINOS
   void
   ensure_augmented_matrix_initialized() const;
@@ -189,6 +210,11 @@ private:
   compute_patch_matrices_cached(
     std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
     std::vector<dealii::FullMatrix<PatchNumber>> &                    patch_matrices) const;
+#endif
+
+#ifdef DEAL_II_WITH_PETSC
+  void
+  ensure_petsc_augmented_matrix_initialized() const;
 #endif
 
   AugmentedMomentumOperatorData<dim> augmentation_data;
@@ -203,6 +229,12 @@ private:
   mutable bool                                   augmented_matrix_initialized;
   mutable dealii::DynamicSparsityPattern         augmented_dsp;
   mutable dealii::TrilinosWrappers::SparseMatrix augmented_matrix;
+#endif
+
+#ifdef DEAL_II_WITH_PETSC
+  mutable bool                                     petsc_augmented_matrix_initialized;
+  mutable dealii::DynamicSparsityPattern           petsc_augmented_dsp;
+  mutable dealii::PETScWrappers::MPI::SparseMatrix petsc_augmented_matrix;
 #endif
 };
 

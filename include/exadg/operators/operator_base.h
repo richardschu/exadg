@@ -44,6 +44,7 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/elementwise_preconditioners.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/enum_types.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_woodbury_data.h>
 #include <exadg/solvers_and_preconditioners/solvers/enum_types.h>
 #include <exadg/solvers_and_preconditioners/solvers/wrapper_elementwise_solvers.h>
 #include <exadg/solvers_and_preconditioners/utilities/invert_diagonal.h>
@@ -473,6 +474,35 @@ public:
   get_patch_conflict_hops() const
   {
     return 1;
+  }
+
+  /*
+   * Setup and update hooks for the matrix-free compressed-Schur Woodbury
+   * vertex-patch solver (Schwarz::PatchSolverWoodbury). Implemented by
+   * augmented velocity operators.
+   */
+  virtual void
+  setup_woodbury_patch_data(Schwarz::PatchLayout<dim, Number> const & layout,
+                            Schwarz::WoodburyPatchSystem<dim> &       system,
+                            bool const                                need_off_diagonal_faces) const
+  {
+    (void)layout;
+    (void)system;
+    (void)need_off_diagonal_faces;
+    AssertThrow(false,
+                dealii::ExcMessage(
+                  "setup_woodbury_patch_data() is not implemented for this operator."));
+  }
+
+  virtual void
+  update_woodbury_patch_data(Schwarz::WoodburyPatchSystem<dim> & system,
+                             bool const                          need_off_diagonal_faces) const
+  {
+    (void)system;
+    (void)need_off_diagonal_faces;
+    AssertThrow(false,
+                dealii::ExcMessage(
+                  "update_woodbury_patch_data() is not implemented for this operator."));
   }
 
   /*

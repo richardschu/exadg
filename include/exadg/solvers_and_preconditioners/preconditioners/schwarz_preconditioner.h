@@ -115,12 +115,13 @@ public:
       ordering(data.ordering),
       name(name_in)
   {
-    bool const direct = (data.solver == VertexPatchSolver::Direct);
+    bool const direct   = (data.solver == VertexPatchSolver::Direct);
+    bool const woodbury = (data.solver == VertexPatchSolver::Woodbury);
 
     layout.reinit(underlying_operator.get_matrix_free(),
                   underlying_operator.get_dof_index(),
                   patch_type,
-                  not direct /* copies for the matrix-free solvers */);
+                  not direct and not woodbury /* copies for the matrix-free solvers */);
 
     if(direct)
     {
@@ -143,6 +144,11 @@ public:
           std::make_unique<Schwarz::PatchSolverDenseLU<Operator, LUNumber>>(underlying_operator,
                                                                             patch_dofs);
       }
+    }
+    else if(woodbury)
+    {
+      patch_solver =
+        std::make_unique<Schwarz::PatchSolverWoodbury<Operator>>(underlying_operator, layout, data);
     }
     else if(data.solver == VertexPatchSolver::Multigrid)
     {

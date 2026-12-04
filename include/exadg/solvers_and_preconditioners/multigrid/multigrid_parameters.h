@@ -95,6 +95,12 @@ enum class MultigridCoarseGridSolver
   Direct
 };
 
+enum class MultigridCoarseGridDirectSolver
+{
+  AmesosKLU,
+  PETScMUMPS
+};
+
 enum class MultigridCoarseGridPreconditioner
 {
   None,
@@ -164,7 +170,8 @@ enum class VertexPatchSolver
   Direct,
   CG,
   GMRES,
-  Multigrid
+  Multigrid,
+  Woodbury
 };
 
 /*
@@ -368,6 +375,7 @@ struct VertexPatchData
       ordering(VertexPatchOrdering::Hash),
       solver(VertexPatchSolver::Direct),
       lu_precision(VertexPatchLUPrecision::Auto),
+      woodbury_inner_iterations(0),
       preconditioner(VertexPatchSolverPreconditioner::PointJacobi),
       cell_blocks(VertexPatchCellBlocks::DenseInverse),
       solver_data(SolverData(100, 1.e-12, 1.e-2)),
@@ -387,6 +395,10 @@ struct VertexPatchData
 
   // only for VertexPatchSolver::Direct
   VertexPatchLUPrecision lu_precision;
+
+  // only for VertexPatchSolver::Woodbury: 0 = single Woodbury apply,
+  // > 0 = max inner local patch GMRES iterations preconditioned by Woodbury
+  unsigned int woodbury_inner_iterations;
 
   // only for VertexPatchSolver::CG and VertexPatchSolver::GMRES
   VertexPatchSolverPreconditioner preconditioner;
@@ -449,6 +461,7 @@ struct CoarseGridData
 {
   CoarseGridData()
     : solver(MultigridCoarseGridSolver::Chebyshev),
+      direct_solver(MultigridCoarseGridDirectSolver::AmesosKLU),
       preconditioner(MultigridCoarseGridPreconditioner::PointJacobi),
       solver_data(SolverData(1e4, 1.e-12, 1.e-3)),
       amg_data(AMGData())
@@ -460,6 +473,9 @@ struct CoarseGridData
 
   // Coarse grid solver
   MultigridCoarseGridSolver solver;
+
+  // Direct solver backend for MultigridCoarseGridSolver::Direct
+  MultigridCoarseGridDirectSolver direct_solver;
 
   // Coarse grid preconditioner
   MultigridCoarseGridPreconditioner preconditioner;

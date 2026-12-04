@@ -1,0 +1,46 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "3",
+        "DegreeMax": "3",
+        "RefineSpaceMin": "2",
+        "RefineSpaceMax": "2"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "ProblemType": "Steady",
+        "SolverType": "Steady",
+        "TemporalDiscretization": "BDFCoupledSolution",
+        "FrozenAdvector": "true",
+        "Viscosity": "4.0e-3",
+        "MeshType": "Curved",
+        "MeshDeformation": "0.15",
+        "PenaltyTermsInVelocityPreconditioner": "true",
+        "GradDivCoefficient": "10.0",
+        "LinearSolverRelativeTolerance": "1.0e-8",
+        "PreconditionerPressureBlock": "InverseMassMatrix",
+        "GradDivFormulation": "AugmentationExactPreconditioner",
+        "MultigridTypeVelocityBlock": "pMG",
+        "MultigridCoarseSolverVelocityBlock": "Direct",
+        "MultigridCoarseDirectSolverVelocityBlock": "PETScMUMPS",
+        "SmootherVelocityBlock": "GMRES",
+        "SmootherPreconditionerVelocityBlock": "VertexPatch",
+        "SmootherIterations": "1",
+        "VertexPatchCombination": "Multiplicative",
+        "PatchSolver": "Woodbury",
+        "PatchWoodburyInnerIterations": "4",
+        "PatchRelativeTolerance": "1.0e-2"
+    },
+    "Output": {
+        "OutputDirectory": "results/",
+        "OutputName": "kovasznay",
+        "WriteOutput": "false"
+    }
+}

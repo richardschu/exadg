@@ -1014,7 +1014,9 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_coarse_sol
                   dealii::ExcMessage(
                     "MultigridCoarseGridSolver::Direct does not support singular operators."));
       coarse_grid_solver =
-        std::make_shared<MGCoarseDirect<Operator>>(coarse_operator, initialize_preconditioners);
+        std::make_shared<MGCoarseDirect<Operator>>(coarse_operator,
+                                                   initialize_preconditioners,
+                                                   data.coarse_problem.direct_solver);
       break;
     }
     default:

@@ -161,6 +161,13 @@ VertexPatchData::print(dealii::ConditionalOStream const & pcout) const
   if(solver == VertexPatchSolver::Direct and lu_precision != VertexPatchLUPrecision::Auto)
     print_parameter(pcout, "Vertex patch LU precision", lu_precision);
 
+  if(solver == VertexPatchSolver::Woodbury)
+  {
+    print_parameter(pcout, "Vertex patch Woodbury inner iterations", woodbury_inner_iterations);
+    if(woodbury_inner_iterations > 0)
+      print_parameter(pcout, "Vertex patch Woodbury relative tolerance", solver_data.rel_tol);
+  }
+
   if(solver == VertexPatchSolver::CG or solver == VertexPatchSolver::GMRES)
   {
     print_parameter(pcout, "Vertex patch preconditioner", preconditioner);
@@ -183,7 +190,11 @@ CoarseGridData::print(dealii::ConditionalOStream const & pcout) const
   print_parameter(pcout, "Coarse grid solver", solver);
 
   if(solver == MultigridCoarseGridSolver::Direct)
+  {
+    if(direct_solver != MultigridCoarseGridDirectSolver::AmesosKLU)
+      print_parameter(pcout, "Coarse grid direct solver", direct_solver);
     return;
+  }
 
   print_parameter(pcout, "Coarse grid preconditioner", preconditioner);
 
