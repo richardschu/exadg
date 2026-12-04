@@ -33,6 +33,7 @@ MultigridPreconditioner<dim, Number>::MultigridPreconditioner(MPI_Comm const & c
     mg_operator_type(MultigridOperatorType::ReactionDiffusion),
     mesh_is_moving(false)
 {
+  constraint_p_empty.close();
 }
 
 template<int dim, typename Number>
@@ -47,13 +48,16 @@ MultigridPreconditioner<dim, Number>::initialize(
   bool const                                            grad_div_problem,
   bool const                                            mesh_is_moving,
   Map_DBC const &                                       dirichlet_bc,
-  Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask)
+  Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask,
+  MomentumMultigridAugmentationData<dim> const &        augmentation_data_in)
 {
   this->pde_operator = &pde_operator;
 
   this->mg_operator_type = mg_operator_type;
 
   this->mesh_is_moving = mesh_is_moving;
+
+  this->augmentation_data = augmentation_data_in;
 
   data = this->pde_operator->get_data();
 
@@ -97,7 +101,15 @@ MultigridPreconditioner<dim, Number>::initialize(
     data.bc = bc_levels;
   }
 
-  Base::initialize(mg_data,
+  MultigridData mg_data_used = mg_data;
+  if(augmentation_data.is_active)
+  {
+    augmentation_data.divergence_data.bc = data.bc;
+    if(mg_data_used.smoother_data.vertex_patch.lu_precision == VertexPatchLUPrecision::Auto)
+      mg_data_used.smoother_data.vertex_patch.lu_precision = VertexPatchLUPrecision::Double;
+  }
+
+  Base::initialize(mg_data_used,
                    grid,
                    multigrid_mappings,
                    fe,
@@ -224,6 +236,15 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
   if(data.grad_div_problem)
     matrix_free_data.append_mapping_flags(
       Operators::GradDivKernel<dim, Number>::get_mapping_flags());
+  if(augmentation_data.is_active)
+  {
+    matrix_free_data.data.hold_all_faces_to_owned_cells = true;
+    matrix_free_data.append_mapping_flags(MassKernel<dim, Number>::get_mapping_flags());
+    matrix_free_data.append_mapping_flags(
+      Operators::DivergenceKernel<dim, Number>::get_mapping_flags());
+    matrix_free_data.append_mapping_flags(
+      Operators::GradientKernel<dim, Number>::get_mapping_flags());
+  }
 
   if(data.use_cell_based_face_loops and this->level_info[level].is_dg())
   {
@@ -238,6 +259,22 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
   std::shared_ptr<dealii::Quadrature<dim>> quadrature =
     create_quadrature<dim>(element_type, this->level_info[level].degree() + 1);
   matrix_free_data.insert_quadrature(*quadrature, "std_quadrature");
+
+  if(augmentation_data.is_active)
+  {
+    AssertThrow(augmentation_data.dof_handler_p != nullptr,
+                dealii::ExcMessage("Pressure DoFHandler is nullptr in augmentation_data."));
+    matrix_free_data.insert_dof_handler(augmentation_data.dof_handler_p, "augmentation_pressure");
+    matrix_free_data.insert_constraint(&constraint_p_empty, "augmentation_pressure");
+
+    std::shared_ptr<dealii::Quadrature<dim>> quad_aug_u =
+      create_quadrature<dim>(element_type, augmentation_data.n_q_points_1d_velocity);
+    matrix_free_data.insert_quadrature(*quad_aug_u, "augmentation_quadrature_velocity");
+
+    std::shared_ptr<dealii::Quadrature<dim>> quad_aug_p =
+      create_quadrature<dim>(element_type, augmentation_data.n_q_points_1d_pressure);
+    matrix_free_data.insert_quadrature(*quad_aug_p, "augmentation_quadrature_pressure");
+  }
 }
 
 template<int dim, typename Number>
@@ -252,19 +289,43 @@ MultigridPreconditioner<dim, Number>::initialize_operator(
   AssertThrow(use_matrix_based_operator_level == false,
               dealii::ExcMessage("Matrix-based implementation not supported."));
 
-  // initialize pde_operator in a first step
-  std::shared_ptr<PDEOperatorMG> pde_operator_level(new PDEOperatorMG());
-
   data.dof_index  = this->matrix_free_data_objects[level]->get_dof_index("std_dof_handler");
   data.quad_index = this->matrix_free_data_objects[level]->get_quad_index("std_quadrature");
 
   // the choice matrix-free vs. matrix-based might be different from what we do on the fine level
   data.use_matrix_based_operator_level = use_matrix_based_operator_level;
 
-  pde_operator_level->initialize(*this->matrix_free_objects[level],
-                                 *this->constraints[level],
-                                 data,
-                                 this->get_mapping(this->level_info[level].h_level()));
+  std::shared_ptr<PDEOperatorMG> pde_operator_level;
+  if(augmentation_data.is_active)
+  {
+    AugmentedMomentumOperatorData<dim> aug_op_data;
+    aug_op_data.dof_index_pressure =
+      this->matrix_free_data_objects[level]->get_dof_index("augmentation_pressure");
+    aug_op_data.quad_index_velocity =
+      this->matrix_free_data_objects[level]->get_quad_index("augmentation_quadrature_velocity");
+    aug_op_data.quad_index_pressure =
+      this->matrix_free_data_objects[level]->get_quad_index("augmentation_quadrature_pressure");
+    aug_op_data.gamma                   = augmentation_data.gamma;
+    aug_op_data.inverse_mass_parameters = augmentation_data.inverse_mass_parameters;
+    aug_op_data.divergence_data         = augmentation_data.divergence_data;
+    aug_op_data.gradient_data           = augmentation_data.gradient_data;
+
+    auto augmented_operator = std::make_shared<AugmentedMomentumOperator<dim, MultigridNumber>>();
+    augmented_operator->initialize(*this->matrix_free_objects[level],
+                                   *this->constraints[level],
+                                   data,
+                                   aug_op_data,
+                                   this->get_mapping(this->level_info[level].h_level()));
+    pde_operator_level = augmented_operator;
+  }
+  else
+  {
+    pde_operator_level = std::make_shared<PDEOperatorMG>();
+    pde_operator_level->initialize(*this->matrix_free_objects[level],
+                                   *this->constraints[level],
+                                   data,
+                                   this->get_mapping(this->level_info[level].h_level()));
+  }
 
   // The operator also depends on the time. This is due to the fact that the linearized
   // convective term does not only depend on the linearized velocity field but also on Dirichlet

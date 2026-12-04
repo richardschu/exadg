@@ -197,7 +197,7 @@ public:
   void
   update() final
   {
-    std::vector<dealii::FullMatrix<Number>> full_matrices;
+    std::vector<dealii::FullMatrix<LUNumber>> full_matrices;
     op.compute_patch_matrices(patch_dofs.global_indices, full_matrices);
 
     patch_matrices.resize(full_matrices.size());

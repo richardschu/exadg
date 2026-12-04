@@ -40,18 +40,18 @@ namespace ExaDG
  * Lagrangian) terms, see Schöberl (1999) and Arnold, Falk, and Winther (2000),
  * and for high polynomial degrees, see Pavarino (1993).
  */
-template<typename Operator>
-class VertexPatchPreconditioner : public SchwarzPreconditioner<Operator>
+template<typename Operator, typename LUNumber = typename Operator::value_type>
+class VertexPatchPreconditioner : public SchwarzPreconditioner<Operator, LUNumber>
 {
 public:
   VertexPatchPreconditioner(Operator const &        underlying_operator,
                             bool const              initialize,
                             VertexPatchData const & data = VertexPatchData())
-    : SchwarzPreconditioner<Operator>(underlying_operator,
-                                      initialize,
-                                      Schwarz::PatchType::Vertex,
-                                      data,
-                                      "Vertex patch solver")
+    : SchwarzPreconditioner<Operator, LUNumber>(underlying_operator,
+                                                initialize,
+                                                Schwarz::PatchType::Vertex,
+                                                data,
+                                                "Vertex patch solver")
   {
   }
 };

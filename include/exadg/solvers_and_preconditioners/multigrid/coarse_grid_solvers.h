@@ -27,6 +27,8 @@
 #include <deal.II/lac/solver_cg.h>
 #include <deal.II/lac/solver_control.h>
 #include <deal.II/lac/solver_gmres.h>
+#include <deal.II/lac/trilinos_solver.h>
+#include <deal.II/lac/trilinos_sparse_matrix.h>
 #include <deal.II/multigrid/mg_base.h>
 #include <deal.II/numerics/vector_tools_mean_value.h>
 
@@ -354,6 +356,86 @@ public:
 
 private:
   std::shared_ptr<PreconditionerAMG<Operator, Number>> amg_preconditioner;
+};
+
+/*
+ * Sparse direct coarse-grid solver (Trilinos Amesos_Klu, double precision):
+ * assembles the coarse operator via init_system_matrix() /
+ * calculate_system_matrix() and factorizes it in update().
+ */
+template<typename Operator>
+class MGCoarseDirect : public CoarseGridSolverBase<Operator>
+{
+private:
+  typedef typename Operator::value_type                      Number;
+  typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
+
+public:
+  MGCoarseDirect(Operator const & op_in, bool const initialize) : pde_operator(op_in)
+  {
+#ifdef DEAL_II_WITH_TRILINOS
+    pde_operator.init_system_matrix(system_matrix,
+                                    pde_operator.get_matrix_free()
+                                      .get_dof_handler(pde_operator.get_dof_index())
+                                      .get_mpi_communicator());
+
+    if(initialize)
+      this->update();
+#else
+    (void)initialize;
+    AssertThrow(false,
+                dealii::ExcMessage(
+                  "MultigridCoarseGridSolver::Direct requires deal.II compiled with Trilinos!"));
+#endif
+  }
+
+  void
+  update() final
+  {
+#ifdef DEAL_II_WITH_TRILINOS
+    system_matrix = 0.0;
+    pde_operator.calculate_system_matrix(system_matrix);
+
+    dealii::TrilinosWrappers::SolverDirect::AdditionalData additional_data(false, "Amesos_Klu");
+    solver = std::make_unique<dealii::TrilinosWrappers::SolverDirect>(additional_data);
+    solver->initialize(system_matrix);
+#else
+    AssertThrow(false,
+                dealii::ExcMessage(
+                  "MultigridCoarseGridSolver::Direct requires deal.II compiled with Trilinos!"));
+#endif
+  }
+
+  void
+  operator()(unsigned int const /*level*/, VectorType & dst, VectorType const & src) const final
+  {
+#ifdef DEAL_II_WITH_TRILINOS
+    AssertThrow(solver != nullptr,
+                dealii::ExcMessage("MGCoarseDirect can not be applied before update()."));
+
+    apply_function_in_double_precision(
+      dst,
+      src,
+      [&](dealii::LinearAlgebra::distributed::Vector<double> &       dst_double,
+          dealii::LinearAlgebra::distributed::Vector<double> const & src_double) {
+        solver->vmult(dst_double, src_double);
+      });
+#else
+    (void)dst;
+    (void)src;
+    AssertThrow(false,
+                dealii::ExcMessage(
+                  "MultigridCoarseGridSolver::Direct requires deal.II compiled with Trilinos!"));
+#endif
+  }
+
+private:
+  Operator const & pde_operator;
+
+#ifdef DEAL_II_WITH_TRILINOS
+  dealii::TrilinosWrappers::SparseMatrix                  system_matrix;
+  std::unique_ptr<dealii::TrilinosWrappers::SolverDirect> solver;
+#endif
 };
 
 } // namespace ExaDG

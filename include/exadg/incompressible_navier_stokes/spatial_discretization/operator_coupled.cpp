@@ -651,6 +651,19 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_momentum()
   typedef std::map<dealii::types::boundary_id, dealii::ComponentMask> Map_DBC_ComponentMask;
   Map_DBC_ComponentMask                                               dirichlet_bc_component_mask;
 
+  MomentumMultigridAugmentationData<dim> augmentation_data;
+  if(this->param.grad_div_augmentation_in_velocity_preconditioner())
+  {
+    augmentation_data.is_active               = true;
+    augmentation_data.dof_handler_p           = &this->get_dof_handler_p();
+    augmentation_data.n_q_points_1d_velocity  = this->param.degree_u + 1;
+    augmentation_data.n_q_points_1d_pressure  = this->param.get_degree_p(this->param.degree_u) + 1;
+    augmentation_data.gamma                   = this->param.grad_div_coefficient;
+    augmentation_data.inverse_mass_parameters = this->param.inverse_mass_operator;
+    augmentation_data.divergence_data         = this->divergence_operator.get_operator_data();
+    augmentation_data.gradient_data           = this->gradient_operator.get_operator_data();
+  }
+
   mg_preconditioner->initialize(this->param.multigrid_data_velocity_block,
                                 this->grid,
                                 this->multigrid_mappings,
@@ -660,7 +673,8 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_momentum()
                                 this->param.grad_div_in_velocity_preconditioner(),
                                 this->param.ale_formulation,
                                 dirichlet_boundary_conditions,
-                                dirichlet_bc_component_mask);
+                                dirichlet_bc_component_mask,
+                                augmentation_data);
 }
 
 template<int dim, typename Number>

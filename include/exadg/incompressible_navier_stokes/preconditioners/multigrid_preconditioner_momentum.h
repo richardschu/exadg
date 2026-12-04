@@ -23,6 +23,7 @@
 #define EXADG_INCOMPRESSIBLE_NAVIER_STOKES_PRECONDITIONERS_MULTIGRID_PRECONDITIONER_MOMENTUM_H_
 
 // ExaDG
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/augmented_momentum_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/momentum_operator.h>
 #include <exadg/operators/multigrid_operator.h>
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_preconditioner_base.h>
@@ -31,6 +32,29 @@ namespace ExaDG
 {
 namespace IncNS
 {
+template<int dim>
+struct MomentumMultigridAugmentationData
+{
+  MomentumMultigridAugmentationData()
+    : is_active(false),
+      dof_handler_p(nullptr),
+      n_q_points_1d_velocity(0),
+      n_q_points_1d_pressure(0),
+      gamma(0.0)
+  {
+  }
+
+  bool                            is_active;
+  dealii::DoFHandler<dim> const * dof_handler_p;
+  unsigned int                    n_q_points_1d_velocity;
+  unsigned int                    n_q_points_1d_pressure;
+  double                          gamma;
+
+  InverseMassParameters       inverse_mass_parameters;
+  DivergenceOperatorData<dim> divergence_data;
+  GradientOperatorData<dim>   gradient_data;
+};
+
 /*
  * Multigrid preconditioner for momentum operator of the incompressible Navier-Stokes equations.
  */
@@ -72,7 +96,9 @@ public:
              bool const                                            grad_div_problem,
              bool const                                            mesh_is_moving,
              Map_DBC const &                                       dirichlet_bc,
-             Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask);
+             Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask,
+             MomentumMultigridAugmentationData<dim> const &        augmentation_data =
+               MomentumMultigridAugmentationData<dim>());
 
   /*
    * This function updates the multigrid preconditioner.
@@ -101,6 +127,9 @@ private:
   MultigridOperatorType mg_operator_type;
 
   bool mesh_is_moving;
+
+  MomentumMultigridAugmentationData<dim>     augmentation_data;
+  dealii::AffineConstraints<MultigridNumber> constraint_p_empty;
 };
 
 } // namespace IncNS

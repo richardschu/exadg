@@ -119,6 +119,9 @@ struct DivergenceOperatorData
 };
 
 template<int dim, typename Number>
+class AugmentedMomentumOperator;
+
+template<int dim, typename Number>
 class DivergenceOperator
 {
 public:
@@ -255,6 +258,8 @@ private:
 
   // needed if Dirichlet boundary condition is evaluated from dof vector
   mutable VectorType const * velocity_bc;
+
+  friend class AugmentedMomentumOperator<dim, Number>;
 };
 
 } // namespace IncNS

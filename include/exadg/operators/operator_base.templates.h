@@ -1049,6 +1049,14 @@ OperatorBase<dim, Number, n_components>::calculate_system_matrix(
 #endif
 
 template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::add_additional_sparsity(
+  dealii::DynamicSparsityPattern & dsp) const
+{
+  (void)dsp;
+}
+
+template<int dim, typename Number, int n_components>
 template<typename SparseMatrix>
 void
 OperatorBase<dim, Number, n_components>::internal_init_system_matrix(
@@ -1090,6 +1098,8 @@ OperatorBase<dim, Number, n_components>::internal_init_system_matrix(
     dealii::MGTools::make_sparsity_pattern(dof_handler, dsp, this->level, *this->constraint);
   else /* if (not(is_dg) and not(is_mg))*/
     dealii::DoFTools::make_sparsity_pattern(dof_handler, dsp, *this->constraint);
+
+  this->add_additional_sparsity(dsp);
 
   if(my_rank_is_part_of_subcommunicator)
   {
@@ -2078,30 +2088,50 @@ template<int dim, typename Number, int n_components>
 void
 OperatorBase<dim, Number, n_components>::compute_patch_matrices(
   std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
-  std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const
+  std::vector<dealii::FullMatrix<float>> &                          patch_matrices) const
+{
+  compute_patch_matrices_impl(patch_dof_indices, patch_matrices);
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::compute_patch_matrices(
+  std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+  std::vector<dealii::FullMatrix<double>> &                         patch_matrices) const
+{
+  compute_patch_matrices_impl(patch_dof_indices, patch_matrices);
+}
+
+template<int dim, typename Number, int n_components>
+template<typename PatchNumber>
+void
+OperatorBase<dim, Number, n_components>::compute_patch_matrices_impl(
+  std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+  std::vector<dealii::FullMatrix<PatchNumber>> &                    patch_matrices) const
 {
 #ifdef DEAL_II_WITH_TRILINOS
-  internal_compute_patch_matrices<dealii::TrilinosWrappers::SparseMatrix>(patch_dof_indices,
-                                                                          patch_matrices);
+  internal_compute_patch_matrices<dealii::TrilinosWrappers::SparseMatrix, PatchNumber>(
+    patch_dof_indices, patch_matrices);
 #elif defined(DEAL_II_WITH_PETSC)
-  internal_compute_patch_matrices<dealii::PETScWrappers::MPI::SparseMatrix>(patch_dof_indices,
-                                                                            patch_matrices);
+  internal_compute_patch_matrices<dealii::PETScWrappers::MPI::SparseMatrix, PatchNumber>(
+    patch_dof_indices, patch_matrices);
 #else
   AssertThrow(
     n_mpi_processes == 1,
     dealii::ExcMessage(
       "If you want to use this function in parallel you have to compile deal.II with either "
       "Trilinos or Petsc support for distributed sparse matrices."));
-  internal_compute_patch_matrices<dealii::SparseMatrix>(patch_dof_indices, patch_matrices);
+  internal_compute_patch_matrices<dealii::SparseMatrix<PatchNumber>, PatchNumber>(patch_dof_indices,
+                                                                                  patch_matrices);
 #endif
 }
 
 template<int dim, typename Number, int n_components>
-template<typename SparseMatrix>
+template<typename SparseMatrix, typename PatchNumber>
 void
 OperatorBase<dim, Number, n_components>::internal_compute_patch_matrices(
   std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
-  std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const
+  std::vector<dealii::FullMatrix<PatchNumber>> &                    patch_matrices) const
 {
   dealii::DoFHandler<dim> const & dof_handler =
     this->matrix_free->get_dof_handler(this->data.dof_index);
@@ -2109,14 +2139,18 @@ OperatorBase<dim, Number, n_components>::internal_compute_patch_matrices(
   SparseMatrix                   system_matrix;
   dealii::DynamicSparsityPattern dsp;
   internal_init_system_matrix(system_matrix, dsp, dof_handler.get_mpi_communicator());
+#if defined(DEAL_II_WITH_TRILINOS) || defined(DEAL_II_WITH_PETSC)
+  this->calculate_system_matrix(system_matrix);
+#else
   internal_calculate_system_matrix(system_matrix);
+#endif
 
   dealii::SparseMatrixTools::restrict_to_full_matrices<SparseMatrix,
                                                        dealii::DynamicSparsityPattern,
-                                                       Number>(system_matrix,
-                                                               dsp,
-                                                               patch_dof_indices,
-                                                               patch_matrices);
+                                                       PatchNumber>(system_matrix,
+                                                                    dsp,
+                                                                    patch_dof_indices,
+                                                                    patch_matrices);
 }
 
 template<int dim, typename Number, int n_components>

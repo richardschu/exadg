@@ -155,7 +155,15 @@ public:
   void
   compute_patch_matrices(
     std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
-    std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const final
+    std::vector<dealii::FullMatrix<float>> &                          patch_matrices) const final
+  {
+    pde_operator->compute_patch_matrices(patch_dof_indices, patch_matrices);
+  }
+
+  void
+  compute_patch_matrices(
+    std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+    std::vector<dealii::FullMatrix<double>> &                         patch_matrices) const final
   {
     pde_operator->compute_patch_matrices(patch_dof_indices, patch_matrices);
   }

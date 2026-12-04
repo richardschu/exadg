@@ -123,7 +123,7 @@ public:
   /*
    * Update of operator (required, e.g., for multigrid).
    */
-  void
+  virtual void
   update_after_grid_motion();
 
   void

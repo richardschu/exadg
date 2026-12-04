@@ -186,6 +186,10 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_levels(
   }
   else // p-MG is involved with high- and low-order elements
   {
+    AssertThrow(data.coarse_degree >= 1,
+                dealii::ExcMessage("MultigridData::coarse_degree must be at least 1."));
+    unsigned int const min_degree = std::min(degree, data.coarse_degree);
+
     unsigned int p = degree;
 
     bool discontinuous = is_dg;
@@ -207,10 +211,11 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_levels(
       switch(data.p_sequence)
       {
           // clang-format off
-        case PSequenceType::GoToOne:       p = 1;                                                break;
-        case PSequenceType::DecreaseByOne: p = std::max(p-1, 1u);                                break;
-        case PSequenceType::Bisect:        p = std::max(p/2, 1u);                                break;
-        case PSequenceType::Manual:        p = (degree==3 and p==3) ? 2 : std::max(degree/2, 1u); break;
+        case PSequenceType::GoToOne:            p = min_degree;                                                           break;
+        case PSequenceType::DecreaseByOne:      p = std::max(p-1, min_degree);                                            break;
+        case PSequenceType::Bisect:             p = std::max(p/2, min_degree);                                            break;
+        case PSequenceType::BisectConservative: p = std::max((p+1)/2, min_degree);                                        break;
+        case PSequenceType::Manual:             p = std::max((degree==3 and p==3) ? 2u : std::max(degree/2, 1u), min_degree); break;
         default:
           AssertThrow(false, dealii::ExcMessage("No valid p-sequence selected!"));
           // clang-format on
@@ -408,7 +413,8 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::
     grid->triangulation->all_reference_cells_are_hyper_cube() and
     not(grid->triangulation->has_hanging_nodes());
 
-  if(grid->coarse_triangulations.size() > 0 or not(is_hypercube_mesh_without_hanging_nodes))
+  if(not(data.involves_h_transfer()) or grid->coarse_triangulations.size() > 0 or
+     not(is_hypercube_mesh_without_hanging_nodes))
   {
     // setup dof-handler and constrained dofs for all multigrid levels
     for_all_levels([&](unsigned int const l) {
@@ -626,6 +632,12 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::fill_level_constraint
   dealii::Mapping<dim> const &                 mapping_normal) const
 {
   auto const & level = level_info[l];
+
+  if(level.is_dg())
+  {
+    affine_constraints.close();
+    return;
+  }
 
   dealii::IndexSet const locally_relevant_dofs =
     dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);
@@ -994,6 +1006,15 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_coarse_sol
         AssertThrow(false, dealii::ExcNotImplemented());
       }
 
+      break;
+    }
+    case MultigridCoarseGridSolver::Direct:
+    {
+      AssertThrow(not operator_is_singular,
+                  dealii::ExcMessage(
+                    "MultigridCoarseGridSolver::Direct does not support singular operators."));
+      coarse_grid_solver =
+        std::make_shared<MGCoarseDirect<Operator>>(coarse_operator, initialize_preconditioners);
       break;
     }
     default:

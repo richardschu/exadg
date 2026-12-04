@@ -61,6 +61,7 @@ enum class PSequenceType
   GoToOne,
   DecreaseByOne,
   Bisect,
+  BisectConservative,
   Manual
 };
 
@@ -90,7 +91,8 @@ enum class MultigridCoarseGridSolver
   Chebyshev,
   CG,
   GMRES,
-  AMG
+  AMG,
+  Direct
 };
 
 enum class MultigridCoarseGridPreconditioner
@@ -176,6 +178,19 @@ enum class VertexPatchSolverPreconditioner
   PointJacobi,
   BlockJacobi,
   Multigrid
+};
+
+/*
+ * Number type of the LU factorizations of VertexPatchSolver::Direct. Auto uses
+ * the template parameter LUNumber of SchwarzPreconditioner (by default the
+ * number type of the operator, and double for the augmented momentum multigrid
+ * preconditioner).
+ */
+enum class VertexPatchLUPrecision
+{
+  Auto,
+  Float,
+  Double
 };
 
 /*
@@ -352,6 +367,7 @@ struct VertexPatchData
     : combination(VertexPatchCombination::Additive),
       ordering(VertexPatchOrdering::Hash),
       solver(VertexPatchSolver::Direct),
+      lu_precision(VertexPatchLUPrecision::Auto),
       preconditioner(VertexPatchSolverPreconditioner::PointJacobi),
       cell_blocks(VertexPatchCellBlocks::DenseInverse),
       solver_data(SolverData(100, 1.e-12, 1.e-2)),
@@ -368,6 +384,9 @@ struct VertexPatchData
   VertexPatchOrdering ordering;
 
   VertexPatchSolver solver;
+
+  // only for VertexPatchSolver::Direct
+  VertexPatchLUPrecision lu_precision;
 
   // only for VertexPatchSolver::CG and VertexPatchSolver::GMRES
   VertexPatchSolverPreconditioner preconditioner;
@@ -458,6 +477,7 @@ struct MultigridData
   MultigridData()
     : type(MultigridType::hMG),
       p_sequence(PSequenceType::Bisect),
+      coarse_degree(1),
       min_degree_matrix_free(1),
       smoother_data(SmootherData()),
       coarse_problem(CoarseGridData())
@@ -481,6 +501,9 @@ struct MultigridData
 
   // Sequence of polynomial degrees during p-multigrid
   PSequenceType p_sequence;
+
+  // Minimum (coarse) polynomial degree of the p-multigrid sequence
+  unsigned int coarse_degree;
 
   // Use matrix-free implementation for `degrees >= min_degree_matrix_free`, e.g. if
   // `min_degree_matrix_free = 2`, multigrid will use a matrix-based implementation for `degree = 1`

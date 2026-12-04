@@ -211,6 +211,18 @@ public:
       prm.add_parameter("IterativeSolveOfVelocityBlock",
                         iterative_solve_of_velocity_block,
                         "Solve the velocity block of the block preconditioner iteratively.");
+      prm.add_parameter("MultigridTypeVelocityBlock",
+                        multigrid_type_velocity_block,
+                        "Multigrid type of the velocity block.");
+      prm.add_parameter("MultigridPSequenceVelocityBlock",
+                        multigrid_p_sequence_velocity_block,
+                        "p-sequence of the velocity-block multigrid.");
+      prm.add_parameter("MultigridCoarseDegreeVelocityBlock",
+                        multigrid_coarse_degree_velocity_block,
+                        "Minimum (coarse) polynomial degree of the velocity-block p-multigrid.");
+      prm.add_parameter("MultigridCoarseSolverVelocityBlock",
+                        multigrid_coarse_solver_velocity_block,
+                        "Coarse-grid solver of the velocity-block multigrid.");
       prm.add_parameter("SmootherVelocityBlock",
                         smoother_velocity_block,
                         "Multigrid smoother of the velocity block.");
@@ -233,6 +245,9 @@ public:
                         patch_data.solver,
                         "Solver of the vertex patch problems (SmootherPreconditioner"
                         "VelocityBlock = VertexPatch).");
+      prm.add_parameter("PatchLUPrecision",
+                        patch_data.lu_precision,
+                        "Number type of the LU factorizations (PatchSolver = Direct).");
       prm.add_parameter("PatchPreconditioner",
                         patch_data.preconditioner,
                         "Preconditioner of the iterative vertex patch solver.");
@@ -431,6 +446,10 @@ private:
     this->param.multigrid_operator_type_velocity_block =
       equation_type == EquationType::Stokes ? MultigridOperatorType::ReactionDiffusion :
                                               MultigridOperatorType::ReactionConvectionDiffusion;
+    this->param.multigrid_data_velocity_block.type       = multigrid_type_velocity_block;
+    this->param.multigrid_data_velocity_block.p_sequence = multigrid_p_sequence_velocity_block;
+    this->param.multigrid_data_velocity_block.coarse_degree =
+      multigrid_coarse_degree_velocity_block;
     this->param.multigrid_data_velocity_block.smoother_data.smoother = smoother_velocity_block;
     this->param.multigrid_data_velocity_block.smoother_data.preconditioner =
       smoother_preconditioner_velocity_block;
@@ -440,7 +459,7 @@ private:
       smoother_relaxation_factor_velocity_block;
     this->param.multigrid_data_velocity_block.smoother_data.vertex_patch = patch_data;
     this->param.multigrid_data_velocity_block.coarse_problem.solver =
-      MultigridCoarseGridSolver::GMRES;
+      multigrid_coarse_solver_velocity_block;
 
     // velocity block solved to a relative tolerance in the block preconditioner
     this->param.iterative_solve_of_velocity_block = iterative_solve_of_velocity_block;
@@ -615,6 +634,12 @@ private:
     SchurComplementPreconditioner::PressureConvectionDiffusion;
 
   bool iterative_solve_of_velocity_block = false;
+
+  MultigridType             multigrid_type_velocity_block          = MultigridType::hMG;
+  PSequenceType             multigrid_p_sequence_velocity_block    = PSequenceType::Bisect;
+  unsigned int              multigrid_coarse_degree_velocity_block = 1;
+  MultigridCoarseGridSolver multigrid_coarse_solver_velocity_block =
+    MultigridCoarseGridSolver::GMRES;
 
   MultigridSmoother      smoother_velocity_block = MultigridSmoother::Jacobi;
   PreconditionerSmoother smoother_preconditioner_velocity_block =

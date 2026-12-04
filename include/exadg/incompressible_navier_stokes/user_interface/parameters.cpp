@@ -464,13 +464,39 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
     AssertThrow(grad_div_penalty_factor > 0.0,
                 dealii::ExcMessage("The grad-div penalty factor must be positive."));
     AssertThrow(not(grad_div_formulation != GradDivFormulation::Penalty and ale_formulation),
-                dealii::ExcMessage("GradDivFormulation::Augmentation and "
-                                   "AugmentationPenaltyPreconditioner are not implemented "
+                dealii::ExcMessage("GradDivFormulation::Augmentation, "
+                                   "AugmentationPenaltyPreconditioner, and "
+                                   "AugmentationExactPreconditioner are not implemented "
                                    "for the ALE formulation."));
     AssertThrow(grad_div_formulation != GradDivFormulation::AugmentationPenaltyPreconditioner or
                   preconditioner_velocity_block == MomentumPreconditioner::Multigrid,
                 dealii::ExcMessage("GradDivFormulation::AugmentationPenaltyPreconditioner "
                                    "requires MomentumPreconditioner::Multigrid."));
+    if(grad_div_formulation == GradDivFormulation::AugmentationExactPreconditioner)
+    {
+      AssertThrow(preconditioner_velocity_block == MomentumPreconditioner::Multigrid,
+                  dealii::ExcMessage("GradDivFormulation::AugmentationExactPreconditioner "
+                                     "requires MomentumPreconditioner::Multigrid."));
+      AssertThrow(multigrid_data_velocity_block.type == MultigridType::pMG,
+                  dealii::ExcMessage("GradDivFormulation::AugmentationExactPreconditioner "
+                                     "requires MultigridType::pMG for the velocity block."));
+      PreconditionerSmoother const smoother_prec =
+        multigrid_data_velocity_block.smoother_data.preconditioner;
+      AssertThrow(smoother_prec == PreconditionerSmoother::None or
+                    smoother_prec == PreconditionerSmoother::AdditiveSchwarz or
+                    (smoother_prec == PreconditionerSmoother::VertexPatch and
+                     multigrid_data_velocity_block.smoother_data.vertex_patch.solver ==
+                       VertexPatchSolver::Direct),
+                  dealii::ExcMessage(
+                    "GradDivFormulation::AugmentationExactPreconditioner requires "
+                    "VertexPatchSolver::Direct (or AdditiveSchwarz / None) as smoother "
+                    "preconditioner of the velocity block."));
+      AssertThrow(multigrid_data_velocity_block.coarse_problem.solver ==
+                    MultigridCoarseGridSolver::Direct,
+                  dealii::ExcMessage("GradDivFormulation::AugmentationExactPreconditioner "
+                                     "requires MultigridCoarseGridSolver::Direct for the "
+                                     "velocity block."));
+    }
   }
 
   if(solver_type == SolverType::Steady)
@@ -774,7 +800,16 @@ Parameters::grad_div_augmentation() const
 bool
 Parameters::grad_div_in_velocity_preconditioner() const
 {
-  return grad_div_coefficient > 0.0 and grad_div_formulation != GradDivFormulation::Augmentation;
+  return grad_div_coefficient > 0.0 and
+         (grad_div_formulation == GradDivFormulation::Penalty or
+          grad_div_formulation == GradDivFormulation::AugmentationPenaltyPreconditioner);
+}
+
+bool
+Parameters::grad_div_augmentation_in_velocity_preconditioner() const
+{
+  return grad_div_coefficient > 0.0 and
+         grad_div_formulation == GradDivFormulation::AugmentationExactPreconditioner;
 }
 
 bool

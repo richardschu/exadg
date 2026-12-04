@@ -158,6 +158,9 @@ VertexPatchData::print(dealii::ConditionalOStream const & pcout) const
 
   print_parameter(pcout, "Vertex patch solver", solver);
 
+  if(solver == VertexPatchSolver::Direct and lu_precision != VertexPatchLUPrecision::Auto)
+    print_parameter(pcout, "Vertex patch LU precision", lu_precision);
+
   if(solver == VertexPatchSolver::CG or solver == VertexPatchSolver::GMRES)
   {
     print_parameter(pcout, "Vertex patch preconditioner", preconditioner);
@@ -178,6 +181,10 @@ void
 CoarseGridData::print(dealii::ConditionalOStream const & pcout) const
 {
   print_parameter(pcout, "Coarse grid solver", solver);
+
+  if(solver == MultigridCoarseGridSolver::Direct)
+    return;
+
   print_parameter(pcout, "Coarse grid preconditioner", preconditioner);
 
   solver_data.print(pcout);
@@ -197,6 +204,8 @@ MultigridData::print(dealii::ConditionalOStream const & pcout) const
   if(involves_p_transfer())
   {
     print_parameter(pcout, "p-sequence", p_sequence);
+    if(coarse_degree != 1)
+      print_parameter(pcout, "Coarse degree", coarse_degree);
   }
 
   print_parameter(pcout, "Min degree matrix-free", min_degree_matrix_free);

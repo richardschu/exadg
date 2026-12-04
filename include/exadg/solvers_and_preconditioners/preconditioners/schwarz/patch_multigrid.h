@@ -763,10 +763,11 @@ public:
       switch(data.p_sequence)
       {
           // clang-format off
-        case PSequenceType::GoToOne:       p = 1;                                                break;
-        case PSequenceType::DecreaseByOne: p = std::max(p-1, 1u);                                break;
-        case PSequenceType::Bisect:        p = std::max(p/2, 1u);                                break;
-        case PSequenceType::Manual:        p = (degree==3 and p==3) ? 2 : std::max(degree/2, 1u); break;
+        case PSequenceType::GoToOne:            p = 1;                                                break;
+        case PSequenceType::DecreaseByOne:      p = std::max(p-1, 1u);                                break;
+        case PSequenceType::Bisect:             p = std::max(p/2, 1u);                                break;
+        case PSequenceType::BisectConservative: p = std::max((p+1)/2, 1u);                            break;
+        case PSequenceType::Manual:             p = (degree==3 and p==3) ? 2 : std::max(degree/2, 1u); break;
         default:
           AssertThrow(false, dealii::ExcMessage("No valid p-sequence selected!"));
           // clang-format on

@@ -84,6 +84,10 @@ public:
   bool
   grad_div_in_velocity_preconditioner() const;
 
+  // exact augmentation term gamma B^T M_p^{-1} B in the preconditioner of the velocity block
+  bool
+  grad_div_augmentation_in_velocity_preconditioner() const;
+
   bool
   involves_h_multigrid() const;
 

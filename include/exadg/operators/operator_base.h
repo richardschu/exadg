@@ -243,28 +243,28 @@ public:
    * Initialize block diagonal preconditioner: initialize everything related to block diagonal
    * preconditioner.
    */
-  void
+  virtual void
   initialize_block_diagonal_preconditioner(bool const initialize) const;
 
   /*
    * Update block diagonal preconditioner: Recompute block matrices in case of matrix-based
    * implementation.
    */
-  void
+  virtual void
   update_block_diagonal_preconditioner() const;
 
   /**
    * This function applies the inverse block diagonal to a src vector and stores the result in the
    * dst vector. This function may be called with identical dst, src vectors.
    */
-  void
+  virtual void
   apply_inverse_block_diagonal(VectorType & dst, VectorType const & src) const;
 
   /*
    * Algebraic multigrid (AMG): sparse matrix (Trilinos) methods
    */
 #ifdef DEAL_II_WITH_TRILINOS
-  void
+  virtual void
   init_system_matrix(dealii::TrilinosWrappers::SparseMatrix & system_matrix,
                      MPI_Comm const &                         mpi_comm) const;
 
@@ -276,7 +276,7 @@ public:
    * Algebraic multigrid (AMG): sparse matrix (PETSc) methods
    */
 #ifdef DEAL_II_WITH_PETSC
-  void
+  virtual void
   init_system_matrix(dealii::PETScWrappers::MPI::SparseMatrix & system_matrix,
                      MPI_Comm const &                           mpi_comm) const;
 
@@ -306,7 +306,7 @@ public:
    * Version of apply() with fused operations `before` and `after`, see
    * vmult(). Only for DG.
    */
-  void
+  virtual void
   apply_before_after(
     VectorType &                                                        dst,
     VectorType const &                                                  src,
@@ -432,10 +432,15 @@ public:
    * vertex) out of the assembled system matrix. The degrees of freedom may
    * belong to other processes.
    */
-  void
+  virtual void
   compute_patch_matrices(
     std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
-    std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const;
+    std::vector<dealii::FullMatrix<float>> &                          patch_matrices) const;
+
+  virtual void
+  compute_patch_matrices(
+    std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+    std::vector<dealii::FullMatrix<double>> &                         patch_matrices) const;
 
   /*
    * Matrix-free patch operator (DG only): block i of the vectors holds the
@@ -445,7 +450,7 @@ public:
    * operator restricted to each patch, i.e., with zero values outside the
    * patch, and applied to all patches at once.
    */
-  void
+  virtual void
   apply_patch_operator(BlockVectorType &                         dst,
                        BlockVectorType const &                   src,
                        Schwarz::PatchLayout<dim, Number> const & layout) const;
@@ -469,18 +474,18 @@ public:
    * These are the building blocks of matrix-free diagonals of Galerkin
    * operators.
    */
-  void
+  virtual void
   compute_cell_quadratic_forms(unsigned int const               cell,
                                std::vector<LocalVector> const & vectors,
                                LocalVector &                    forms) const;
 
-  void
+  virtual void
   compute_inner_face_quadratic_forms(unsigned int const               face,
                                      std::vector<LocalVector> const & vectors_m,
                                      std::vector<LocalVector> const & vectors_p,
                                      LocalVector &                    forms) const;
 
-  void
+  virtual void
   compute_boundary_face_quadratic_forms(unsigned int const               face,
                                         std::vector<LocalVector> const & vectors,
                                         LocalVector &                    forms) const;
@@ -777,6 +782,14 @@ private:
     VectorType const &                      src,
     Range const &                           range) const;
 
+protected:
+  /*
+   * Hook for derived operators with couplings beyond the standard cell/flux
+   * sparsity pattern (e.g., nonlocal Schur-type terms).
+   */
+  virtual void
+  add_additional_sparsity(dealii::DynamicSparsityPattern & dsp) const;
+
   /*
    * Set up sparse matrix internally for templated matrix type (Trilinos or
    * PETSc matrices)
@@ -787,7 +800,6 @@ private:
                               dealii::DynamicSparsityPattern & dsp,
                               MPI_Comm const &                 mpi_comm) const;
 
-protected:
   template<typename SparseMatrix>
   void
   internal_calculate_system_matrix(SparseMatrix & system_matrix) const;
@@ -811,11 +823,17 @@ private:
   /*
    * Compute patch matrices, see compute_patch_matrices().
    */
-  template<typename SparseMatrix>
+  template<typename PatchNumber>
+  void
+  compute_patch_matrices_impl(
+    std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+    std::vector<dealii::FullMatrix<PatchNumber>> &                    patch_matrices) const;
+
+  template<typename SparseMatrix, typename PatchNumber>
   void
   internal_compute_patch_matrices(
     std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
-    std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const;
+    std::vector<dealii::FullMatrix<PatchNumber>> &                    patch_matrices) const;
 
   /*
    * Data structure containing all operator-specific data.

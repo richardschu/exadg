@@ -125,9 +125,24 @@ public:
     if(direct)
     {
       patch_dofs.reinit(layout);
-      patch_solver =
-        std::make_unique<Schwarz::PatchSolverDenseLU<Operator, LUNumber>>(underlying_operator,
+      if(data.lu_precision == VertexPatchLUPrecision::Double)
+      {
+        patch_solver =
+          std::make_unique<Schwarz::PatchSolverDenseLU<Operator, double>>(underlying_operator,
                                                                           patch_dofs);
+      }
+      else if(data.lu_precision == VertexPatchLUPrecision::Float)
+      {
+        patch_solver =
+          std::make_unique<Schwarz::PatchSolverDenseLU<Operator, float>>(underlying_operator,
+                                                                         patch_dofs);
+      }
+      else
+      {
+        patch_solver =
+          std::make_unique<Schwarz::PatchSolverDenseLU<Operator, LUNumber>>(underlying_operator,
+                                                                            patch_dofs);
+      }
     }
     else if(data.solver == VertexPatchSolver::Multigrid)
     {

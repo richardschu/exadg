@@ -334,12 +334,17 @@ enum class TypePenaltyParameter
  *   and the residual as for Augmentation, gamma G in the multigrid operators
  *   of the velocity block (MomentumPreconditioner::Multigrid). The discrete
  *   solution is that of gamma = 0.
+ * - AugmentationExactPreconditioner: gamma B^T M_p^{-1} B in the operator and
+ *   the residual as for Augmentation, and A_l + gamma B(V_l, Q_L)^T M_p^{-1}
+ *   B(V_l, Q_L) with the finest pressure space Q_L on the p-multigrid levels
+ *   of the velocity block. The discrete solution is that of gamma = 0.
  */
 enum class GradDivFormulation
 {
   Penalty,
   Augmentation,
-  AugmentationPenaltyPreconditioner
+  AugmentationPenaltyPreconditioner,
+  AugmentationExactPreconditioner
 };
 
 /**************************************************************************************/

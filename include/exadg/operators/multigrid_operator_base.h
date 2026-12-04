@@ -109,7 +109,12 @@ public:
   virtual void
   compute_patch_matrices(
     std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
-    std::vector<dealii::FullMatrix<Number>> &                         patch_matrices) const = 0;
+    std::vector<dealii::FullMatrix<float>> &                          patch_matrices) const = 0;
+
+  virtual void
+  compute_patch_matrices(
+    std::vector<std::vector<dealii::types::global_dof_index>> const & patch_dof_indices,
+    std::vector<dealii::FullMatrix<double>> &                         patch_matrices) const = 0;
 
   virtual void
   apply_patch_operator(BlockVectorType &                         dst,
