@@ -99,6 +99,9 @@ private:
    *
    *  Mass error: (1,|(um - up)*n|)_dOmegaI
    *  Reference value for mass error: (1,|0.5(um + up)*n|)_dOmegaI
+   *
+   *  and the L2 norms ||divu||_Omega (broken divergence) and
+   *  ||(um - up)*n||_dOmegaI (normal jumps over interior element faces).
    */
   void
   do_evaluate(dealii::MatrixFree<dim, Number> const & matrix_free,
@@ -106,7 +109,9 @@ private:
               Number &                                div_error,
               Number &                                div_error_reference,
               Number &                                mass_error,
-              Number &                                mass_error_reference);
+              Number &                                mass_error_reference,
+              Number &                                div_l2_norm,
+              Number &                                normal_jump_l2_norm);
 
   void
   local_compute_div(dealii::MatrixFree<dim, Number> const &       data,

@@ -84,9 +84,11 @@ DivergenceAndMassErrorCalculator<dim, Number>::do_evaluate(
   Number &                                div_error,
   Number &                                div_error_reference,
   Number &                                mass_error,
-  Number &                                mass_error_reference)
+  Number &                                mass_error_reference,
+  Number &                                div_l2_norm,
+  Number &                                normal_jump_l2_norm)
 {
-  std::vector<Number> dst(4, 0.0);
+  std::vector<Number> dst(6, 0.0);
   matrix_free.loop(&This::local_compute_div,
                    &This::local_compute_div_face,
                    &This::local_compute_div_boundary_face,
@@ -98,6 +100,8 @@ DivergenceAndMassErrorCalculator<dim, Number>::do_evaluate(
   div_error_reference  = dealii::Utilities::MPI::sum(dst.at(1), mpi_comm);
   mass_error           = dealii::Utilities::MPI::sum(dst.at(2), mpi_comm);
   mass_error_reference = dealii::Utilities::MPI::sum(dst.at(3), mpi_comm);
+  div_l2_norm          = std::sqrt(dealii::Utilities::MPI::sum(dst.at(4), mpi_comm));
+  normal_jump_l2_norm  = std::sqrt(dealii::Utilities::MPI::sum(dst.at(5), mpi_comm));
 }
 
 template<int dim, typename Number>
@@ -110,8 +114,9 @@ DivergenceAndMassErrorCalculator<dim, Number>::local_compute_div(
 {
   CellIntegratorU integrator(matrix_free, dof_index, quad_index);
 
-  Number div = 0.;
-  Number ref = 0.;
+  Number div    = 0.;
+  Number ref    = 0.;
+  Number div_l2 = 0.;
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {
@@ -119,14 +124,17 @@ DivergenceAndMassErrorCalculator<dim, Number>::local_compute_div(
     integrator.read_dof_values(source);
     integrator.evaluate(dealii::EvaluationFlags::values | dealii::EvaluationFlags::gradients);
 
-    scalar div_vec = dealii::make_vectorized_array<Number>(0.);
-    scalar ref_vec = dealii::make_vectorized_array<Number>(0.);
+    scalar div_vec    = dealii::make_vectorized_array<Number>(0.);
+    scalar ref_vec    = dealii::make_vectorized_array<Number>(0.);
+    scalar div_l2_vec = dealii::make_vectorized_array<Number>(0.);
 
     for(unsigned int q = 0; q < integrator.n_q_points; ++q)
     {
       vector velocity = integrator.get_value(q);
       ref_vec += integrator.JxW(q) * velocity.norm();
-      div_vec += integrator.JxW(q) * std::abs(integrator.get_divergence(q));
+      scalar const divergence = integrator.get_divergence(q);
+      div_vec += integrator.JxW(q) * std::abs(divergence);
+      div_l2_vec += integrator.JxW(q) * divergence * divergence;
     }
 
     // sum over entries of dealii::VectorizedArray, but only over those that are "active"
@@ -134,11 +142,13 @@ DivergenceAndMassErrorCalculator<dim, Number>::local_compute_div(
     {
       div += div_vec[v];
       ref += ref_vec[v];
+      div_l2 += div_l2_vec[v];
     }
   }
 
   dst.at(0) += div * data.reference_length_scale;
   dst.at(1) += ref;
+  dst.at(4) += div_l2;
 }
 
 template<int dim, typename Number>
@@ -152,8 +162,9 @@ DivergenceAndMassErrorCalculator<dim, Number>::local_compute_div_face(
   FaceIntegratorU integrator_m(matrix_free, true, dof_index, quad_index);
   FaceIntegratorU integrator_p(matrix_free, false, dof_index, quad_index);
 
-  Number diff_mass_flux = 0.;
-  Number mean_mass_flux = 0.;
+  Number diff_mass_flux    = 0.;
+  Number mean_mass_flux    = 0.;
+  Number normal_jump_l2_sq = 0.;
 
   for(unsigned int face = face_range.first; face < face_range.second; ++face)
   {
@@ -164,14 +175,16 @@ DivergenceAndMassErrorCalculator<dim, Number>::local_compute_div_face(
     integrator_p.read_dof_values(source);
     integrator_p.evaluate(dealii::EvaluationFlags::values);
 
-    scalar diff_mass_flux_vec = dealii::make_vectorized_array<Number>(0.);
-    scalar mean_mass_flux_vec = dealii::make_vectorized_array<Number>(0.);
+    scalar diff_mass_flux_vec    = dealii::make_vectorized_array<Number>(0.);
+    scalar mean_mass_flux_vec    = dealii::make_vectorized_array<Number>(0.);
+    scalar normal_jump_l2_sq_vec = dealii::make_vectorized_array<Number>(0.);
 
     for(unsigned int q = 0; q < integrator_m.n_q_points; ++q)
     {
-      diff_mass_flux_vec +=
-        integrator_m.JxW(q) * std::abs((integrator_m.get_value(q) - integrator_p.get_value(q)) *
-                                       integrator_m.normal_vector(q));
+      scalar const normal_jump =
+        (integrator_m.get_value(q) - integrator_p.get_value(q)) * integrator_m.normal_vector(q);
+      diff_mass_flux_vec += integrator_m.JxW(q) * std::abs(normal_jump);
+      normal_jump_l2_sq_vec += integrator_m.JxW(q) * normal_jump * normal_jump;
       mean_mass_flux_vec += integrator_m.JxW(q) *
                             std::abs(0.5 * (integrator_m.get_value(q) + integrator_p.get_value(q)) *
                                      integrator_m.normal_vector(q));
@@ -182,11 +195,13 @@ DivergenceAndMassErrorCalculator<dim, Number>::local_compute_div_face(
     {
       diff_mass_flux += diff_mass_flux_vec[v];
       mean_mass_flux += mean_mass_flux_vec[v];
+      normal_jump_l2_sq += normal_jump_l2_sq_vec[v];
     }
   }
 
   dst.at(2) += diff_mass_flux;
   dst.at(3) += mean_mass_flux;
+  dst.at(5) += normal_jump_l2_sq;
 }
 
 template<int dim, typename Number>
@@ -206,10 +221,17 @@ DivergenceAndMassErrorCalculator<dim, Number>::analyze_div_and_mass_error_unstea
   double const       time)
 {
   Number div_error = 1.0, div_error_reference = 1.0, mass_error = 1.0, mass_error_reference = 1.0;
+  Number div_l2_norm = 0.0, normal_jump_l2_norm = 0.0;
 
   // calculate divergence and mass error
-  do_evaluate(
-    *matrix_free, velocity, div_error, div_error_reference, mass_error, mass_error_reference);
+  do_evaluate(*matrix_free,
+              velocity,
+              div_error,
+              div_error_reference,
+              mass_error,
+              mass_error_reference,
+              div_l2_norm,
+              normal_jump_l2_norm);
 
   Number div_error_normalized  = div_error / div_error_reference;
   Number mass_error_normalized = 1.0;
@@ -277,10 +299,17 @@ DivergenceAndMassErrorCalculator<dim, Number>::analyze_div_and_mass_error_steady
   VectorType const & velocity)
 {
   Number div_error = 1.0, div_error_reference = 1.0, mass_error = 1.0, mass_error_reference = 1.0;
+  Number div_l2_norm = 0.0, normal_jump_l2_norm = 0.0;
 
   // calculate divergence and mass error
-  do_evaluate(
-    *matrix_free, velocity, div_error, div_error_reference, mass_error, mass_error_reference);
+  do_evaluate(*matrix_free,
+              velocity,
+              div_error,
+              div_error_reference,
+              mass_error,
+              mass_error_reference,
+              div_l2_norm,
+              normal_jump_l2_norm);
 
   Number div_error_normalized  = div_error / div_error_reference;
   Number mass_error_normalized = 1.0;
@@ -300,6 +329,9 @@ DivergenceAndMassErrorCalculator<dim, Number>::analyze_div_and_mass_error_steady
     f << "Divergence and mass error:" << std::endl;
     f << "Error incompressibility constraint:   " << div_error_normalized << std::endl;
     f << "Error mass flux over interior element faces:  " << mass_error_normalized << std::endl;
+    f << "L2 norm of the broken divergence:  " << div_l2_norm << std::endl;
+    f << "L2 norm of the normal jumps over interior element faces:  " << normal_jump_l2_norm
+      << std::endl;
     f.close();
   }
 }

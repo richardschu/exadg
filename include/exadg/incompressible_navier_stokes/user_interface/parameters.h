@@ -720,6 +720,7 @@ public:
 
   // solver tolerances Newton solver, also the tolerances and the maximum
   // number of iterations of the fixed-point iteration of the steady solver
+  // (max_iter = 1: one Oseen solve without a convergence requirement)
   Newton::SolverData newton_solver_data_coupled;
 
   // SolverType::Steady with TreatmentOfConvectiveTerm::LinearlyImplicit:

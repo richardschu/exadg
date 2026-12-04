@@ -79,6 +79,35 @@ private:
   double const lambda;
 };
 
+// body force f = - (u * grad) u of the analytical velocity: with it, the
+// Kovasznay solution also solves the Stokes equations
+template<int dim>
+class BodyForceStokes : public dealii::Function<dim>
+{
+public:
+  BodyForceStokes(double const lambda) : dealii::Function<dim>(dim, 0.0), lambda(lambda)
+  {
+  }
+
+  double
+  value(dealii::Point<dim> const & p, unsigned int const component = 0) const final
+  {
+    double const pi = dealii::numbers::PI;
+    double const e  = std::exp(lambda * p[0]);
+
+    double result = 0.0;
+    if(component == 0)
+      result = lambda * e * (std::cos(2 * pi * p[1]) - e);
+    else if(component == 1)
+      result = -lambda * lambda / 2.0 / pi * e * std::sin(2 * pi * p[1]);
+
+    return result;
+  }
+
+private:
+  double const lambda;
+};
+
 template<int dim>
 class NeumannBoundaryVelocity : public dealii::Function<dim>
 {
@@ -149,6 +178,14 @@ public:
                         problem_type,
                         "Steady: steady solver or pseudo-time stepping (SolverType).");
       prm.add_parameter("SolverType", solver_type, "Steady or Unsteady solver.");
+      prm.add_parameter("EquationType",
+                        equation_type,
+                        "NavierStokes or Stokes (body force - (u * grad) u of the "
+                        "analytical velocity).");
+      prm.add_parameter("FrozenAdvector",
+                        frozen_advector,
+                        "Steady solver: one Oseen solve with the analytical velocity as "
+                        "advector (one fixed-point iteration, LinearlyImplicit).");
       prm.add_parameter("TemporalDiscretization",
                         temporal_discretization,
                         "Time integration scheme.");
@@ -162,6 +199,12 @@ public:
       prm.add_parameter("GradDivFormulation",
                         grad_div_formulation,
                         "Formulation of the grad-div term (GradDivCoefficient > 0).");
+      prm.add_parameter("LinearSolverAbsoluteTolerance",
+                        linear_solver_abs_tol,
+                        "Absolute tolerance of the linear solver of the coupled system.");
+      prm.add_parameter("LinearSolverRelativeTolerance",
+                        linear_solver_rel_tol,
+                        "Relative tolerance of the linear solver of the coupled system.");
       prm.add_parameter("PreconditionerPressureBlock",
                         preconditioner_pressure_block,
                         "Schur complement preconditioner of the coupled solver.");
@@ -239,10 +282,14 @@ private:
   {
     // MATHEMATICAL MODEL
     this->param.problem_type                = problem_type;
-    this->param.equation_type               = EquationType::NavierStokes;
+    this->param.equation_type               = equation_type;
     this->param.formulation_viscous_term    = formulation_viscous;
     this->param.formulation_convective_term = FormulationConvectiveTerm::DivergenceFormulation;
-    this->param.right_hand_side             = false;
+    this->param.right_hand_side             = equation_type == EquationType::Stokes;
+
+    AssertThrow(equation_type == EquationType::NavierStokes or
+                  equation_type == EquationType::Stokes,
+                dealii::ExcMessage("EquationType: NavierStokes or Stokes."));
 
 
     // PHYSICAL QUANTITIES
@@ -260,9 +307,17 @@ private:
 
 
     // TEMPORAL DISCRETIZATION
-    this->param.solver_type                   = solver_type;
-    this->param.temporal_discretization       = temporal_discretization;
-    this->param.treatment_of_convective_term  = treatment_of_convective_term;
+    this->param.solver_type                  = solver_type;
+    this->param.temporal_discretization      = temporal_discretization;
+    this->param.treatment_of_convective_term = treatment_of_convective_term;
+    if(frozen_advector)
+    {
+      AssertThrow(problem_type == ProblemType::Steady and solver_type == SolverType::Steady and
+                    equation_type == EquationType::NavierStokes,
+                  dealii::ExcMessage("FrozenAdvector needs the steady solver of the steady "
+                                     "Navier-Stokes equations."));
+      this->param.treatment_of_convective_term = TreatmentOfConvectiveTerm::LinearlyImplicit;
+    }
     this->param.calculation_of_time_step_size = TimeStepCalculation::CFL;
     this->param.max_velocity                  = 3.6;
     this->param.cfl                           = 1.0e-2;
@@ -359,9 +414,13 @@ private:
 
     // nonlinear solver (Newton solver)
     this->param.newton_solver_data_coupled = Newton::SolverData(1e2, 1.e-12, 1.e-6);
+    // one fixed-point iteration from the initial solution
+    if(frozen_advector)
+      this->param.newton_solver_data_coupled.max_iter = 1;
 
     // linear solver
-    this->param.solver_data_coupled = SolverData(1e4, 1.e-12, 1.e-3, LinearSolver::FGMRES, 1000);
+    this->param.solver_data_coupled =
+      SolverData(1e4, linear_solver_abs_tol, linear_solver_rel_tol, LinearSolver::FGMRES, 1000);
 
     // preconditioning linear solver
     this->param.preconditioner_coupled        = PreconditionerCoupled::BlockTriangular;
@@ -370,7 +429,8 @@ private:
     // preconditioner velocity/momentum block
     this->param.preconditioner_velocity_block = MomentumPreconditioner::Multigrid;
     this->param.multigrid_operator_type_velocity_block =
-      MultigridOperatorType::ReactionConvectionDiffusion;
+      equation_type == EquationType::Stokes ? MultigridOperatorType::ReactionDiffusion :
+                                              MultigridOperatorType::ReactionConvectionDiffusion;
     this->param.multigrid_data_velocity_block.smoother_data.smoother = smoother_velocity_block;
     this->param.multigrid_data_velocity_block.smoother_data.preconditioner =
       smoother_preconditioner_velocity_block;
@@ -478,7 +538,10 @@ private:
     this->field_functions->initial_solution_pressure = initial_solution_pressure;
     this->field_functions->analytical_solution_pressure.reset(
       new AnalyticalSolutionPressure<dim>(lambda));
-    this->field_functions->right_hand_side.reset(new dealii::Functions::ZeroFunction<dim>(dim));
+    if(equation_type == EquationType::Stokes)
+      this->field_functions->right_hand_side.reset(new BodyForceStokes<dim>(lambda));
+    else
+      this->field_functions->right_hand_side.reset(new dealii::Functions::ZeroFunction<dim>(dim));
   }
 
   std::shared_ptr<PostProcessorBase<dim, Number>>
@@ -509,6 +572,13 @@ private:
     pp_data.error_data_p.analytical_solution.reset(new AnalyticalSolutionPressure<dim>(lambda));
     pp_data.error_data_p.name = "pressure";
 
+    // divergence and mass error, file in the output directory
+    pp_data.mass_data.time_control_data.is_active        = true;
+    pp_data.mass_data.time_control_data.start_time       = start_time;
+    pp_data.mass_data.time_control_data.trigger_interval = (end_time - start_time) / 20.0;
+    pp_data.mass_data.directory                          = this->output_parameters.directory;
+    pp_data.mass_data.filename                           = this->output_parameters.filename;
+
     std::shared_ptr<PostProcessorBase<dim, Number>> pp;
     pp.reset(new PostProcessor<dim, Number>(pp_data, this->mpi_comm));
 
@@ -519,6 +589,10 @@ private:
   SolverType                solver_type                  = SolverType::Unsteady;
   TemporalDiscretization    temporal_discretization      = TemporalDiscretization::BDFDualSplitting;
   TreatmentOfConvectiveTerm treatment_of_convective_term = TreatmentOfConvectiveTerm::Explicit;
+
+  EquationType equation_type = EquationType::NavierStokes;
+
+  bool frozen_advector = false;
 
   InitializeSolutionWith const initialize_solution_with =
     InitializeSolutionWith::AnalyticalSolution;
@@ -533,6 +607,9 @@ private:
   double grad_div_coefficient = 0.0;
 
   GradDivFormulation grad_div_formulation = GradDivFormulation::Penalty;
+
+  double linear_solver_abs_tol = 1.e-12;
+  double linear_solver_rel_tol = 1.e-3;
 
   SchurComplementPreconditioner preconditioner_pressure_block =
     SchurComplementPreconditioner::PressureConvectionDiffusion;

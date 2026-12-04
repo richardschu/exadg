@@ -300,7 +300,10 @@ DriverSteadyProblems<dim, Number>::solve_fixed_point(double const time)
             << std::endl;
   }
 
-  AssertThrow(norm_r <= solver_data.abs_tol or norm_r / norm_r_0 <= solver_data.rel_tol,
+  // A single iteration is one Oseen solve with the initial velocity as
+  // advector, without a convergence requirement.
+  AssertThrow(solver_data.max_iter == 1 or norm_r <= solver_data.abs_tol or
+                norm_r / norm_r_0 <= solver_data.rel_tol,
               dealii::ExcMessage("Fixed-point iteration did not converge in " +
                                  std::to_string(solver_data.max_iter) + " iterations."));
 
