@@ -22,6 +22,9 @@
 #ifndef APPLICATIONS_INCOMPRESSIBLE_NAVIER_STOKES_KOVASZNAY_APPLICATION_H_
 #define APPLICATIONS_INCOMPRESSIBLE_NAVIER_STOKES_KOVASZNAY_APPLICATION_H_
 
+// ExaDG
+#include <exadg/grid/deformed_cube_manifold.h>
+
 namespace ExaDG
 {
 namespace IncNS
@@ -30,6 +33,13 @@ enum class InitializeSolutionWith
 {
   ZeroFunction,
   AnalyticalSolution
+};
+
+enum class MeshType
+{
+  Cartesian,
+  Deformed,
+  Curved
 };
 
 template<int dim>
@@ -193,6 +203,21 @@ public:
                         treatment_of_convective_term,
                         "Treatment of the convective term.");
       prm.add_parameter("Viscosity", viscosity, "Kinematic viscosity, Re = 1 / viscosity.");
+      prm.add_parameter("MeshType",
+                        mesh_type,
+                        "Type of mesh (Cartesian, Deformed bilinear, or Curved high-order).");
+      prm.add_parameter("MeshDeformation",
+                        mesh_deformation,
+                        "Interior deformation amplitude for Deformed and Curved meshes.");
+      prm.add_parameter("UseDivergencePenalty",
+                        use_divergence_penalty,
+                        "Include ExaDG divergence penalty term.");
+      prm.add_parameter("UseContinuityPenalty",
+                        use_continuity_penalty,
+                        "Include ExaDG continuity penalty term.");
+      prm.add_parameter("PenaltyTermsInVelocityPreconditioner",
+                        penalty_terms_in_velocity_preconditioner,
+                        "Include divergence and continuity penalty terms in velocity multigrid.");
       prm.add_parameter("GradDivCoefficient",
                         grad_div_coefficient,
                         "Coefficient of the grad-div term (augmented Lagrangian), 0: off.");
@@ -357,8 +382,8 @@ private:
       (this->param.end_time - this->param.start_time) / 10;
 
     // SPATIAL DISCRETIZATION
-    this->param.grid.triangulation_type     = TriangulationType::Distributed;
-    this->param.mapping_degree              = this->param.degree_u;
+    this->param.grid.triangulation_type = TriangulationType::Distributed;
+    this->param.mapping_degree = (mesh_type == MeshType::Deformed) ? 1 : this->param.degree_u;
     this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
     this->param.degree_p                    = DegreePressure::MixedOrder;
 
@@ -370,13 +395,15 @@ private:
     this->param.IP_formulation_viscous = InteriorPenaltyFormulation::SIPG;
 
     // divergence and continuity penalty terms
-    this->param.use_divergence_penalty               = true;
+    this->param.use_divergence_penalty               = use_divergence_penalty;
     this->param.divergence_penalty_factor            = 1.0;
-    this->param.use_continuity_penalty               = true;
+    this->param.use_continuity_penalty               = use_continuity_penalty;
     this->param.continuity_penalty_factor            = 1.0;
     this->param.continuity_penalty_components        = ContinuityPenaltyComponents::Normal;
     this->param.continuity_penalty_use_boundary_data = false;
     this->param.type_penalty_parameter               = TypePenaltyParameter::ConvectiveTerm;
+    this->param.include_penalty_terms_in_velocity_preconditioner =
+      penalty_terms_in_velocity_preconditioner;
 
     // penalty terms in the system of equations for steady problems, i.e., also
     // in the residual of the steady problem
@@ -500,7 +527,21 @@ private:
           }
         }
 
+        if(mesh_type == MeshType::Deformed or mesh_type == MeshType::Curved)
+        {
+          AssertThrow(this->param.grid.triangulation_type != TriangulationType::FullyDistributed,
+                      dealii::ExcMessage("Deformed and Curved meshes require Distributed or Serial "
+                                         "triangulations."));
+          unsigned int const frequency = 2;
+          apply_deformed_cube_manifold(tria, left, right, mesh_deformation, frequency);
+        }
+
         tria.refine_global(global_refinements);
+
+        if(mesh_type == MeshType::Deformed)
+        {
+          GridUtilities::remove_manifolds(tria);
+        }
       };
 
     GridUtilities::create_triangulation_with_multigrid<dim>(grid,
@@ -619,6 +660,13 @@ private:
   FormulationViscousTerm const formulation_viscous = FormulationViscousTerm::LaplaceFormulation;
 
   double viscosity = 2.5e-2;
+
+  MeshType mesh_type        = MeshType::Cartesian;
+  double   mesh_deformation = 0.15;
+
+  bool use_divergence_penalty                   = true;
+  bool use_continuity_penalty                   = true;
+  bool penalty_terms_in_velocity_preconditioner = false;
 
   // parameter of the analytical solution, depends on the viscosity
   double lambda = 0.0;

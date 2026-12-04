@@ -31,7 +31,8 @@ MultigridPreconditioner<dim, Number>::MultigridPreconditioner(MPI_Comm const & c
   : Base(comm),
     pde_operator(nullptr),
     mg_operator_type(MultigridOperatorType::ReactionDiffusion),
-    mesh_is_moving(false)
+    mesh_is_moving(false),
+    has_penalty_velocity(false)
 {
   constraint_p_empty.close();
 }
@@ -49,7 +50,8 @@ MultigridPreconditioner<dim, Number>::initialize(
   bool const                                            mesh_is_moving,
   Map_DBC const &                                       dirichlet_bc,
   Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask,
-  MomentumMultigridAugmentationData<dim> const &        augmentation_data_in)
+  MomentumMultigridAugmentationData<dim> const &        augmentation_data_in,
+  MomentumMultigridPenaltyData<dim> const &             penalty_data)
 {
   this->pde_operator = &pde_operator;
 
@@ -86,6 +88,15 @@ MultigridPreconditioner<dim, Number>::initialize(
 
   data.grad_div_problem = grad_div_problem;
 
+  if(penalty_data.use_divergence_penalty or penalty_data.use_continuity_penalty)
+  {
+    data.divergence_penalty_problem           = penalty_data.use_divergence_penalty;
+    data.continuity_penalty_problem           = penalty_data.use_continuity_penalty;
+    data.continuity_penalty_use_boundary_data = penalty_data.continuity_penalty_use_boundary_data;
+    data.divergence_penalty_kernel_data       = penalty_data.divergence_penalty_kernel_data;
+    data.continuity_penalty_kernel_data       = penalty_data.continuity_penalty_kernel_data;
+  }
+
   // The data of DirichletCached boundary conditions is only available at the
   // quadrature points of the fine-level operator. Hence, the multigrid levels
   // treat these boundaries as homogeneous Dirichlet boundaries, as for the
@@ -117,6 +128,14 @@ MultigridPreconditioner<dim, Number>::initialize(
                    dirichlet_bc,
                    dirichlet_bc_component_mask,
                    false /*initialize_preconditioners*/);
+}
+
+template<int dim, typename Number>
+void
+MultigridPreconditioner<dim, Number>::set_penalty_velocity(VectorType const & velocity)
+{
+  penalty_velocity     = velocity;
+  has_penalty_velocity = true;
 }
 
 
@@ -200,10 +219,52 @@ MultigridPreconditioner<dim, Number>::update()
       });
   }
 
+  bool const update_penalty_data =
+    data.divergence_penalty_problem or data.continuity_penalty_problem;
+  if(update_penalty_data)
+  {
+    VectorType         zero_velocity;
+    VectorType const * vel_ptr = nullptr;
+    if(has_penalty_velocity)
+    {
+      vel_ptr = &penalty_velocity;
+    }
+    else if(data.convective_problem)
+    {
+      vel_ptr = &pde_operator->get_velocity();
+    }
+    else
+    {
+      pde_operator->initialize_dof_vector(zero_velocity);
+      vel_ptr = &zero_velocity;
+    }
+
+    unsigned int const finest_level = this->get_number_of_levels() - 1;
+    VectorTypeMG       vel_fine_level;
+    this->get_operator(finest_level)->initialize_dof_vector(vel_fine_level);
+    AssertDimension(vel_fine_level.locally_owned_size(), vel_ptr->locally_owned_size());
+    for(unsigned int i = 0; i < vel_fine_level.locally_owned_size(); ++i)
+      vel_fine_level.local_element(i) = static_cast<MultigridNumber>(vel_ptr->local_element(i));
+
+    this->get_operator(finest_level)->update_penalty_parameters(vel_fine_level);
+
+    VectorTypeMG vel_coarse_level;
+    this->transfer_from_fine_to_coarse_levels(
+      [&](unsigned int const fine_level, unsigned int const coarse_level) {
+        this->get_operator(coarse_level)->initialize_dof_vector(vel_coarse_level);
+        this->transfers->interpolate(fine_level, vel_coarse_level, vel_fine_level);
+
+        this->get_operator(coarse_level)->update_penalty_parameters(vel_coarse_level);
+
+        this->get_operator(coarse_level)->initialize_dof_vector(vel_fine_level);
+        vel_fine_level.copy_locally_owned_data_from(vel_coarse_level);
+      });
+  }
+
   // In case the operators have been updated, we also need to update the smoothers and the coarse
   // grid solver. This is generic functionality implemented in the base class.
   if(mesh_is_moving or data.unsteady_problem or update_convective_data or update_viscous_data or
-     this->update_needed)
+     update_penalty_data or this->update_needed)
   {
     this->update_smoothers();
     this->update_coarse_solver();
@@ -236,6 +297,12 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
   if(data.grad_div_problem)
     matrix_free_data.append_mapping_flags(
       Operators::GradDivKernel<dim, Number>::get_mapping_flags());
+  if(data.divergence_penalty_problem)
+    matrix_free_data.append_mapping_flags(
+      Operators::DivergencePenaltyKernel<dim, Number>::get_mapping_flags());
+  if(data.continuity_penalty_problem and this->level_info[level].is_dg())
+    matrix_free_data.append_mapping_flags(
+      Operators::ContinuityPenaltyKernel<dim, Number>::get_mapping_flags());
   if(augmentation_data.is_active)
   {
     matrix_free_data.data.hold_all_faces_to_owned_cells = true;

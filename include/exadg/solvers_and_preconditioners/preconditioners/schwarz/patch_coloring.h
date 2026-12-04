@@ -73,10 +73,14 @@ public:
   /*
    * Sets up the conflicts of the patches. Call one of the functions
    * compute_colors() or compute_downwind_colors() afterwards.
+   *
+   * For discontinuous elements, `conflict_hops` is the face-graph distance up
+   * to which two cells are coupled by the operator (1: shared face, standard
+   * DG operators; 2: two face hops, e.g., operators containing B^T M_p^{-1} B).
    */
   template<typename Number>
   void
-  reinit(PatchLayout<dim, Number> const & layout)
+  reinit(PatchLayout<dim, Number> const & layout, unsigned int const conflict_hops = 1)
   {
     auto const & tria = layout.dof_handler_patches.get_triangulation();
 
@@ -89,7 +93,7 @@ public:
     layout_partitioner = layout.patch_partitioner;
     n_owned_patches    = layout_partitioner->locally_owned_size();
 
-    setup_conflicts(layout);
+    setup_conflicts(layout, conflict_hops);
     setup_vertices_and_priorities(layout);
 
     colors.clear();
@@ -197,7 +201,7 @@ private:
 
   template<typename Number>
   void
-  setup_conflicts(PatchLayout<dim, Number> const & layout)
+  setup_conflicts(PatchLayout<dim, Number> const & layout, unsigned int const conflict_hops)
   {
     // conflicts seen from the locally owned cells
     std::map<PatchIndex, std::set<PatchIndex>> conflicts_of_patch;
@@ -218,26 +222,61 @@ private:
 
     if(layout.is_dg)
     {
-      std::vector<PatchIndex> patches, patches_neighbor;
-      for_each_cell(layout, [&](auto const & cell, bool const is_owned) {
-        if(not is_owned)
-          return;
+      AssertThrow(conflict_hops == 1 or conflict_hops == 2,
+                  dealii::ExcMessage("The coloring requires conflict_hops = 1 or 2."));
 
-        get_patches(layout, cell, patches);
-        add_conflicts(patches, patches);
+      if(conflict_hops == 1)
+      {
+        std::vector<PatchIndex> patches, patches_neighbor;
+        for_each_cell(layout, [&](auto const & cell, bool const is_owned) {
+          if(not is_owned)
+            return;
 
-        for(unsigned int const f : cell->face_indices())
-        {
-          if(not cell->at_boundary(f))
+          get_patches(layout, cell, patches);
+          add_conflicts(patches, patches);
+
+          for(unsigned int const f : cell->face_indices())
           {
-            get_patches(layout, cell->neighbor(f), patches_neighbor);
-            add_conflicts(patches, patches_neighbor);
+            if(not cell->at_boundary(f))
+            {
+              get_patches(layout, cell->neighbor(f), patches_neighbor);
+              add_conflicts(patches, patches_neighbor);
+            }
           }
-        }
-      });
+        });
+      }
+      else
+      {
+        std::vector<PatchIndex> patches, clique_patches;
+        for_each_cell(layout, [&](auto const & cell, bool const is_owned) {
+          if(not is_owned)
+            return;
+
+          clique_patches.clear();
+          get_patches(layout, cell, patches);
+          clique_patches.insert(clique_patches.end(), patches.begin(), patches.end());
+
+          for(unsigned int const f : cell->face_indices())
+          {
+            if(not cell->at_boundary(f))
+            {
+              get_patches(layout, cell->neighbor(f), patches);
+              clique_patches.insert(clique_patches.end(), patches.begin(), patches.end());
+            }
+          }
+
+          std::sort(clique_patches.begin(), clique_patches.end());
+          clique_patches.erase(std::unique(clique_patches.begin(), clique_patches.end()),
+                               clique_patches.end());
+          add_conflicts(clique_patches, clique_patches);
+        });
+      }
     }
     else
     {
+      AssertThrow(conflict_hops == 1,
+                  dealii::ExcMessage("conflict_hops > 1 is only implemented for discontinuous "
+                                     "elements."));
       AssertThrow(layout.get_matrix_free()
                       .get_dof_handler(layout.get_dof_index())
                       .get_fe()

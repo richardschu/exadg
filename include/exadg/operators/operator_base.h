@@ -464,6 +464,18 @@ public:
   get_transport_velocity_at_vertices() const;
 
   /*
+   * Number of face hops in the cell-to-cell coupling stencil of the operator
+   * for discontinuous elements (1 for standard DG face integrals; 2 for
+   * augmented operators containing B^T M_p^{-1} B). Used by
+   * Schwarz::PatchColoring.
+   */
+  virtual unsigned int
+  get_patch_conflict_hops() const
+  {
+    return 1;
+  }
+
+  /*
    * Quadratic forms v^T A_K v of the local operators (DG only), computed
    * lane by lane for vectors `vectors` of cell-local degrees of freedom
    * (lexicographic order of the integrator, the same for all lanes):

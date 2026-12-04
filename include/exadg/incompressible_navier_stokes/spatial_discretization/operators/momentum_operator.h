@@ -24,7 +24,9 @@
 
 // ExaDG
 #include <exadg/incompressible_navier_stokes/spatial_discretization/generalized_newtonian_model.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/continuity_penalty_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/convective_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/divergence_penalty_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/grad_div_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/viscous_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/turbulence_model.h>
@@ -44,7 +46,10 @@ struct MomentumOperatorData : public OperatorBaseData
       unsteady_problem(false),
       convective_problem(false),
       viscous_problem(false),
-      grad_div_problem(false)
+      grad_div_problem(false),
+      divergence_penalty_problem(false),
+      continuity_penalty_problem(false),
+      continuity_penalty_use_boundary_data(false)
   {
   }
 
@@ -55,12 +60,19 @@ struct MomentumOperatorData : public OperatorBaseData
   // grad-div term for augmented Lagrangian preconditioning, see GradDivKernel
   bool grad_div_problem;
 
+  // optional divergence and continuity penalty terms in velocity preconditioner
+  bool divergence_penalty_problem;
+  bool continuity_penalty_problem;
+  bool continuity_penalty_use_boundary_data;
+
   TurbulenceModelData           turbulence_model_data;
   GeneralizedNewtonianModelData generalized_newtonian_model_data;
 
-  Operators::ConvectiveKernelData convective_kernel_data;
-  Operators::ViscousKernelData    viscous_kernel_data;
-  Operators::GradDivKernelData    grad_div_kernel_data;
+  Operators::ConvectiveKernelData        convective_kernel_data;
+  Operators::ViscousKernelData           viscous_kernel_data;
+  Operators::GradDivKernelData           grad_div_kernel_data;
+  Operators::DivergencePenaltyKernelData divergence_penalty_kernel_data;
+  Operators::ContinuityPenaltyKernelData continuity_penalty_kernel_data;
 
   std::shared_ptr<BoundaryDescriptorU<dim> const> bc;
 };
@@ -141,6 +153,9 @@ public:
   void
   update_viscosity(VectorType const & velocity) const;
 
+  void
+  update_penalty_parameters(VectorType const & velocity) const;
+
   /*
    * Interfaces of OperatorBase.
    */
@@ -162,6 +177,9 @@ public:
 private:
   void
   initialize_grad_div_kernel();
+
+  void
+  initialize_penalty_kernels();
 
   void
   reinit_cell_derived(IntegratorCell & integrator, unsigned int const cell) const final;
@@ -215,10 +233,12 @@ private:
 
   MomentumOperatorData<dim> operator_data;
 
-  std::shared_ptr<MassKernel<dim, Number>>                  mass_kernel;
-  std::shared_ptr<Operators::ConvectiveKernel<dim, Number>> convective_kernel;
-  std::shared_ptr<Operators::ViscousKernel<dim, Number>>    viscous_kernel;
-  std::shared_ptr<Operators::GradDivKernel<dim, Number>>    grad_div_kernel;
+  std::shared_ptr<MassKernel<dim, Number>>                         mass_kernel;
+  std::shared_ptr<Operators::ConvectiveKernel<dim, Number>>        convective_kernel;
+  std::shared_ptr<Operators::ViscousKernel<dim, Number>>           viscous_kernel;
+  std::shared_ptr<Operators::GradDivKernel<dim, Number>>           grad_div_kernel;
+  std::shared_ptr<Operators::DivergencePenaltyKernel<dim, Number>> div_penalty_kernel;
+  std::shared_ptr<Operators::ContinuityPenaltyKernel<dim, Number>> conti_penalty_kernel;
 
   // Flag signaling that the `viscous_kernel` is managed by this class.
   bool viscous_kernel_own_storage;

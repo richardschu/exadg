@@ -133,6 +133,7 @@ Parameters::Parameters()
     continuity_penalty_components(ContinuityPenaltyComponents::Normal),
     continuity_penalty_use_boundary_data(false),
     type_penalty_parameter(TypePenaltyParameter::ConvectiveTerm),
+    include_penalty_terms_in_velocity_preconditioner(false),
     grad_div_coefficient(0.0),
     grad_div_penalty_factor(1.0),
     grad_div_formulation(GradDivFormulation::Penalty),
@@ -1200,6 +1201,12 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
   if(use_divergence_penalty == true or use_continuity_penalty == true)
   {
     print_parameter(pcout, "Type of penalty parameter", type_penalty_parameter);
+    if(include_penalty_terms_in_velocity_preconditioner)
+    {
+      print_parameter(pcout,
+                      "Include penalty terms in velocity preconditioner",
+                      include_penalty_terms_in_velocity_preconditioner);
+    }
   }
 
   if(grad_div_coefficient > 0.0)

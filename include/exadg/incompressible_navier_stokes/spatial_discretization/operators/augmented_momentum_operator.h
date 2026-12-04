@@ -92,6 +92,12 @@ public:
   void
   update_after_grid_motion() final;
 
+  unsigned int
+  get_patch_conflict_hops() const final
+  {
+    return 2;
+  }
+
   void
   apply(VectorType & dst, VectorType const & src) const final;
 

@@ -102,6 +102,7 @@ MomentumOperator<dim, Number>::initialize(
     this->integrator_flags = this->integrator_flags | this->viscous_kernel->get_integrator_flags();
 
   initialize_grad_div_kernel();
+  initialize_penalty_kernels();
 }
 
 template<int dim, typename Number>
@@ -116,6 +117,33 @@ MomentumOperator<dim, Number>::initialize_grad_div_kernel()
                             operator_data.grad_div_kernel_data);
 
     this->integrator_flags = this->integrator_flags | grad_div_kernel->get_integrator_flags();
+  }
+}
+
+template<int dim, typename Number>
+void
+MomentumOperator<dim, Number>::initialize_penalty_kernels()
+{
+  if(operator_data.divergence_penalty_problem)
+  {
+    div_penalty_kernel = std::make_shared<Operators::DivergencePenaltyKernel<dim, Number>>();
+    div_penalty_kernel->reinit(this->get_matrix_free(),
+                               operator_data.dof_index,
+                               operator_data.quad_index,
+                               operator_data.divergence_penalty_kernel_data);
+
+    this->integrator_flags = this->integrator_flags | div_penalty_kernel->get_integrator_flags();
+  }
+
+  if(operator_data.continuity_penalty_problem and this->is_dg)
+  {
+    conti_penalty_kernel = std::make_shared<Operators::ContinuityPenaltyKernel<dim, Number>>();
+    conti_penalty_kernel->reinit(this->get_matrix_free(),
+                                 operator_data.dof_index,
+                                 operator_data.quad_index,
+                                 operator_data.continuity_penalty_kernel_data);
+
+    this->integrator_flags = this->integrator_flags | conti_penalty_kernel->get_integrator_flags();
   }
 }
 
@@ -159,6 +187,7 @@ MomentumOperator<dim, Number>::initialize(
     this->integrator_flags = this->integrator_flags | this->viscous_kernel->get_integrator_flags();
 
   initialize_grad_div_kernel();
+  initialize_penalty_kernels();
 }
 
 template<int dim, typename Number>
@@ -297,6 +326,16 @@ MomentumOperator<dim, Number>::update_viscosity(VectorType const & velocity) con
 
 template<int dim, typename Number>
 void
+MomentumOperator<dim, Number>::update_penalty_parameters(VectorType const & velocity) const
+{
+  if(div_penalty_kernel)
+    div_penalty_kernel->calculate_penalty_parameter(velocity);
+  if(conti_penalty_kernel)
+    conti_penalty_kernel->calculate_penalty_parameter(velocity);
+}
+
+template<int dim, typename Number>
+void
 MomentumOperator<dim, Number>::rhs(VectorType & dst) const
 {
   (void)dst;
@@ -371,10 +410,11 @@ void
 MomentumOperator<dim, Number>::reinit_cell_derived(IntegratorCell &   integrator,
                                                    unsigned int const cell) const
 {
-  (void)integrator;
-
   if(operator_data.convective_problem)
     convective_kernel->reinit_cell(cell);
+
+  if(div_penalty_kernel)
+    div_penalty_kernel->reinit_cell(integrator);
 }
 
 template<int dim, typename Number>
@@ -391,6 +431,9 @@ MomentumOperator<dim, Number>::reinit_face_derived(IntegratorFace &   integrator
 
   if(operator_data.grad_div_problem)
     grad_div_kernel->reinit_face(integrator_m, integrator_p);
+
+  if(conti_penalty_kernel)
+    conti_penalty_kernel->reinit_face(integrator_m, integrator_p);
 }
 
 template<int dim, typename Number>
@@ -406,6 +449,9 @@ MomentumOperator<dim, Number>::reinit_boundary_face_derived(IntegratorFace &   i
 
   if(operator_data.grad_div_problem)
     grad_div_kernel->reinit_boundary_face(integrator_m);
+
+  if(conti_penalty_kernel)
+    conti_penalty_kernel->reinit_boundary_face(integrator_m);
 }
 
 template<int dim, typename Number>
@@ -428,6 +474,9 @@ MomentumOperator<dim, Number>::reinit_face_cell_based_derived(
 
   if(operator_data.grad_div_problem)
     grad_div_kernel->reinit_face_cell_based(boundary_id, integrator_m, integrator_p);
+
+  if(conti_penalty_kernel)
+    conti_penalty_kernel->reinit_face_cell_based(boundary_id, integrator_m, integrator_p);
 }
 
 template<int dim, typename Number>
@@ -479,6 +528,13 @@ MomentumOperator<dim, Number>::do_cell_integral(IntegratorCell & integrator) con
     if(operator_data.grad_div_problem)
     {
       gradient_flux += grad_div_kernel->get_volume_flux(gradient);
+    }
+
+    if(div_penalty_kernel)
+    {
+      scalar const div_flux = div_penalty_kernel->get_volume_flux(integrator, q);
+      for(unsigned int d = 0; d < dim; ++d)
+        gradient_flux[d][d] += div_flux;
     }
 
     if(this->integrator_flags.cell_integrate & dealii::EvaluationFlags::values)
@@ -541,6 +597,13 @@ MomentumOperator<dim, Number>::do_face_integral(IntegratorFace & integrator_m,
       value_flux_p -= flux;
     }
 
+    if(conti_penalty_kernel)
+    {
+      vector const flux = conti_penalty_kernel->calculate_flux(value_m, value_p, normal_m);
+      value_flux_m += flux;
+      value_flux_p -= flux;
+    }
+
     integrator_m.submit_value(value_flux_m, q);
     integrator_p.submit_value(value_flux_p, q);
 
@@ -597,6 +660,11 @@ MomentumOperator<dim, Number>::do_face_int_integral(IntegratorFace & integrator_
     if(operator_data.grad_div_problem)
     {
       value_flux_m += grad_div_kernel->calculate_flux(value_m, value_p, normal_m);
+    }
+
+    if(conti_penalty_kernel)
+    {
+      value_flux_m += conti_penalty_kernel->calculate_flux(value_m, value_p, normal_m);
     }
 
     integrator_m.submit_value(value_flux_m, q);
@@ -660,6 +728,11 @@ MomentumOperator<dim, Number>::do_face_int_integral_cell_based(IntegratorFace & 
       value_flux_m += grad_div_kernel->calculate_flux(value_m, value_p, normal_m);
     }
 
+    if(conti_penalty_kernel)
+    {
+      value_flux_m += conti_penalty_kernel->calculate_flux(value_m, value_p, normal_m);
+    }
+
     integrator_m.submit_value(value_flux_m, q);
 
     if(operator_data.viscous_problem)
@@ -718,6 +791,11 @@ MomentumOperator<dim, Number>::do_face_ext_integral(IntegratorFace & integrator_
     {
       // the sign of the normal vector does not matter for this flux
       value_flux_p += grad_div_kernel->calculate_flux(value_p, value_m, normal_p);
+    }
+
+    if(conti_penalty_kernel)
+    {
+      value_flux_p += conti_penalty_kernel->calculate_flux(value_p, value_m, normal_p);
     }
 
     integrator_p.submit_value(value_flux_p, q);
@@ -856,6 +934,19 @@ MomentumOperator<dim, Number>::do_boundary_integral(
                                                                operator_data.bc,
                                                                this->time);
       value_flux_m += grad_div_kernel->calculate_flux(value_m, value_p_grad_div, normal_m);
+    }
+
+    if(conti_penalty_kernel and operator_data.continuity_penalty_use_boundary_data)
+    {
+      vector const value_p_conti = calculate_exterior_value(value_m,
+                                                            q,
+                                                            integrator,
+                                                            operator_type,
+                                                            boundary_type,
+                                                            boundary_id,
+                                                            operator_data.bc,
+                                                            this->time);
+      value_flux_m += conti_penalty_kernel->calculate_flux(value_m, value_p_conti, normal_m);
     }
 
     integrator.submit_value(value_flux_m, q);

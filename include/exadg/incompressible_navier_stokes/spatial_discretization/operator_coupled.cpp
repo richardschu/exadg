@@ -134,6 +134,14 @@ void
 OperatorCoupled<dim, Number>::update_divergence_penalty_operator(VectorType const & velocity)
 {
   this->div_penalty_operator.update(velocity);
+
+  if(this->param.include_penalty_terms_in_velocity_preconditioner and
+     not this->param.apply_penalty_terms_in_postprocessing_step and preconditioner_momentum)
+  {
+    if(auto mg_preconditioner =
+         std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner_momentum))
+      mg_preconditioner->set_penalty_velocity(velocity);
+  }
 }
 
 template<int dim, typename Number>
@@ -141,6 +149,14 @@ void
 OperatorCoupled<dim, Number>::update_continuity_penalty_operator(VectorType const & velocity)
 {
   this->conti_penalty_operator.update(velocity);
+
+  if(this->param.include_penalty_terms_in_velocity_preconditioner and
+     not this->param.apply_penalty_terms_in_postprocessing_step and preconditioner_momentum)
+  {
+    if(auto mg_preconditioner =
+         std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner_momentum))
+      mg_preconditioner->set_penalty_velocity(velocity);
+  }
 }
 
 template<int dim, typename Number>
@@ -664,6 +680,20 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_momentum()
     augmentation_data.gradient_data           = this->gradient_operator.get_operator_data();
   }
 
+  MomentumMultigridPenaltyData<dim> penalty_data;
+  if(this->param.include_penalty_terms_in_velocity_preconditioner and
+     not this->param.apply_penalty_terms_in_postprocessing_step)
+  {
+    penalty_data.use_divergence_penalty = this->param.use_divergence_penalty;
+    penalty_data.use_continuity_penalty = this->param.use_continuity_penalty;
+    penalty_data.continuity_penalty_use_boundary_data =
+      this->param.continuity_penalty_use_boundary_data;
+    if(this->param.use_divergence_penalty)
+      penalty_data.divergence_penalty_kernel_data = this->div_penalty_kernel->get_data();
+    if(this->param.use_continuity_penalty)
+      penalty_data.continuity_penalty_kernel_data = this->conti_penalty_kernel->get_data();
+  }
+
   mg_preconditioner->initialize(this->param.multigrid_data_velocity_block,
                                 this->grid,
                                 this->multigrid_mappings,
@@ -674,7 +704,8 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_momentum()
                                 this->param.ale_formulation,
                                 dirichlet_boundary_conditions,
                                 dirichlet_bc_component_mask,
-                                augmentation_data);
+                                augmentation_data,
+                                penalty_data);
 }
 
 template<int dim, typename Number>

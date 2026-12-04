@@ -55,6 +55,23 @@ struct MomentumMultigridAugmentationData
   GradientOperatorData<dim>   gradient_data;
 };
 
+template<int dim>
+struct MomentumMultigridPenaltyData
+{
+  MomentumMultigridPenaltyData()
+    : use_divergence_penalty(false),
+      use_continuity_penalty(false),
+      continuity_penalty_use_boundary_data(false)
+  {
+  }
+
+  bool                                   use_divergence_penalty;
+  bool                                   use_continuity_penalty;
+  bool                                   continuity_penalty_use_boundary_data;
+  Operators::DivergencePenaltyKernelData divergence_penalty_kernel_data;
+  Operators::ContinuityPenaltyKernelData continuity_penalty_kernel_data;
+};
+
 /*
  * Multigrid preconditioner for momentum operator of the incompressible Navier-Stokes equations.
  */
@@ -87,18 +104,27 @@ public:
    * of the operator pde_operator.
    */
   void
-  initialize(MultigridData const &                                 mg_data,
-             std::shared_ptr<Grid<dim> const>                      grid,
-             std::shared_ptr<MultigridMappings<dim, Number>> const multigrid_mappings,
-             dealii::FiniteElement<dim> const &                    fe,
-             PDEOperator const &                                   pde_operator,
-             MultigridOperatorType const &                         mg_operator_type,
-             bool const                                            grad_div_problem,
-             bool const                                            mesh_is_moving,
-             Map_DBC const &                                       dirichlet_bc,
-             Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask,
-             MomentumMultigridAugmentationData<dim> const &        augmentation_data =
-               MomentumMultigridAugmentationData<dim>());
+  initialize(
+    MultigridData const &                                 mg_data,
+    std::shared_ptr<Grid<dim> const>                      grid,
+    std::shared_ptr<MultigridMappings<dim, Number>> const multigrid_mappings,
+    dealii::FiniteElement<dim> const &                    fe,
+    PDEOperator const &                                   pde_operator,
+    MultigridOperatorType const &                         mg_operator_type,
+    bool const                                            grad_div_problem,
+    bool const                                            mesh_is_moving,
+    Map_DBC const &                                       dirichlet_bc,
+    Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask,
+    MomentumMultigridAugmentationData<dim> const &        augmentation_data =
+      MomentumMultigridAugmentationData<dim>(),
+    MomentumMultigridPenaltyData<dim> const & penalty_data = MomentumMultigridPenaltyData<dim>());
+
+  /*
+   * Sets the velocity field used to evaluate the divergence and continuity
+   * penalty parameters in update().
+   */
+  void
+  set_penalty_velocity(VectorType const & velocity);
 
   /*
    * This function updates the multigrid preconditioner.
@@ -130,6 +156,9 @@ private:
 
   MomentumMultigridAugmentationData<dim>     augmentation_data;
   dealii::AffineConstraints<MultigridNumber> constraint_p_empty;
+
+  bool       has_penalty_velocity;
+  VectorType penalty_velocity;
 };
 
 } // namespace IncNS

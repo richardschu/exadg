@@ -163,7 +163,7 @@ public:
     }
     else
     {
-      coloring.reinit(layout);
+      coloring.reinit(layout, underlying_operator.get_patch_conflict_hops());
       if(ordering == VertexPatchOrdering::Hash)
         coloring.compute_colors();
 

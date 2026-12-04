@@ -114,7 +114,7 @@ public:
   }
 
   DivergencePenaltyKernelData
-  get_data()
+  get_data() const
   {
     return this->data;
   }
@@ -147,7 +147,9 @@ public:
   void
   calculate_penalty_parameter(VectorType const & velocity)
   {
-    velocity.update_ghost_values();
+    bool const update_ghosts = not velocity.has_ghost_elements();
+    if(update_ghosts)
+      velocity.update_ghost_values();
 
     IntegratorCell integrator(*matrix_free, dof_index, quad_index);
 
@@ -176,12 +178,17 @@ public:
           volume += integrator.JxW(q);
           norm_U_mean += integrator.JxW(q) * integrator.get_value(q).norm();
         }
+        unsigned int const n_lanes = matrix_free->n_active_entries_per_cell_batch(cell);
+        for(unsigned int v = n_lanes; v < scalar::size(); ++v)
+          volume[v] = Number(1.0);
         norm_U_mean /= volume;
 
         scalar h     = calculate_characteristic_element_length(volume, dim, element_type);
         scalar h_eff = calculate_high_order_element_length(h, data.degree, true);
 
         tau_convective = norm_U_mean * h_eff;
+        for(unsigned int v = n_lanes; v < scalar::size(); ++v)
+          tau_convective[v] = Number(0.0);
       }
 
       if(data.type_penalty_parameter == TypePenaltyParameter::ConvectiveTerm)
@@ -196,9 +203,14 @@ public:
       {
         array_penalty_parameter[cell] = data.penalty_factor * (tau_convective + tau_viscous);
       }
+
+      unsigned int const n_lanes = matrix_free->n_active_entries_per_cell_batch(cell);
+      for(unsigned int v = n_lanes; v < scalar::size(); ++v)
+        array_penalty_parameter[cell][v] = Number(0.0);
     }
 
-    velocity.zero_out_ghost_values();
+    if(update_ghosts)
+      velocity.zero_out_ghost_values();
   }
 
   void

@@ -182,6 +182,12 @@ public:
     return pde_operator->get_transport_velocity_at_vertices();
   }
 
+  unsigned int
+  get_patch_conflict_hops() const final
+  {
+    return pde_operator->get_patch_conflict_hops();
+  }
+
   void
   compute_cell_quadratic_forms(unsigned int const               cell,
                                std::vector<LocalVector> const & vectors,

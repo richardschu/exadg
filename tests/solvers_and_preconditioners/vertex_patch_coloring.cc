@@ -112,6 +112,82 @@ coupling_dg(Operator const &                          op,
 }
 
 /*
+ * Number of (cell, pair of distinct patches in the 2-face-hop clique of the
+ * cell) pairs that share a color.
+ */
+template<int dim>
+double
+coupling_dg_2hop(Schwarz::PatchLayout<dim, double> const & layout,
+                 Schwarz::PatchColoring<dim> const &       coloring)
+{
+  typedef dealii::types::global_dof_index PatchIndex;
+  unsigned int const                      n_copies = layout.n_copies;
+
+  auto const get_cell_patches = [&](auto const & cell, std::vector<PatchIndex> & patches) {
+    patches.resize(n_copies);
+    if(layout.on_level)
+      cell->get_mg_dof_indices(patches);
+    else
+      cell->get_dof_indices(patches);
+  };
+
+  std::vector<std::vector<PatchIndex>> cliques;
+  std::vector<PatchIndex>              patches;
+
+  auto const collect_cell = [&](auto const & cell) {
+    std::vector<PatchIndex> clique;
+    get_cell_patches(cell, patches);
+    clique.insert(clique.end(), patches.begin(), patches.end());
+
+    for(unsigned int const f : cell->face_indices())
+    {
+      if(not cell->at_boundary(f))
+      {
+        get_cell_patches(cell->neighbor(f), patches);
+        clique.insert(clique.end(), patches.begin(), patches.end());
+      }
+    }
+
+    std::sort(clique.begin(), clique.end());
+    clique.erase(std::unique(clique.begin(), clique.end()), clique.end());
+    cliques.push_back(std::move(clique));
+  };
+
+  if(layout.on_level)
+  {
+    for(auto const & cell : layout.dof_handler_patches.mg_cell_iterators_on_level(layout.level))
+      if(cell->is_locally_owned_on_level())
+        collect_cell(cell);
+  }
+  else
+  {
+    for(auto const & cell : layout.dof_handler_patches.active_cell_iterators())
+      if(cell->is_locally_owned())
+        collect_cell(cell);
+  }
+
+  dealii::IndexSet const & owned = layout.patch_partitioner->locally_owned_range();
+  dealii::IndexSet         ghosts(owned.size());
+  for(auto const & clique : cliques)
+    ghosts.add_indices(clique.begin(), clique.end());
+  ghosts.subtract_set(owned);
+
+  VectorType color_vec(owned, ghosts, MPI_COMM_WORLD);
+  for(unsigned int p = 0; p < owned.n_elements(); ++p)
+    color_vec.local_element(p) = double(coloring.get_colors()[p]);
+  color_vec.update_ghost_values();
+
+  unsigned int n_errors = 0;
+  for(auto const & clique : cliques)
+    for(unsigned int i = 0; i < clique.size(); ++i)
+      for(unsigned int j = i + 1; j < clique.size(); ++j)
+        if(color_vec(clique[i]) == color_vec(clique[j]))
+          ++n_errors;
+
+  return dealii::Utilities::MPI::sum(n_errors, MPI_COMM_WORLD);
+}
+
+/*
  * Number of (cell, color) pairs for which the cell contains degrees of
  * freedom of more than one patch of the color.
  */
@@ -251,10 +327,11 @@ template<int dim, typename Coupling>
 void
 check_colorings(Schwarz::PatchLayout<dim, double> const & layout,
                 Coupling const &                          coupling,
-                dealii::ConditionalOStream const &        pcout)
+                dealii::ConditionalOStream const &        pcout,
+                unsigned int const                        conflict_hops = 1)
 {
   Schwarz::PatchColoring<dim> coloring;
-  coloring.reinit(layout);
+  coloring.reinit(layout, conflict_hops);
 
   auto const print = [&](std::string const & name) {
     unsigned int const sum   = checksum(layout, coloring);
@@ -327,6 +404,13 @@ test(MeshType const     mesh_type,
       layout,
       [&](auto const & coloring) { return coupling_dg<dim>(*op, layout, coloring); },
       pcout);
+
+    pcout << " discontinuous (2-hop)" << std::endl;
+    check_colorings<dim>(
+      layout,
+      [&](auto const & coloring) { return coupling_dg_2hop<dim>(layout, coloring); },
+      pcout,
+      2);
   }
 
   if(level == dealii::numbers::invalid_unsigned_int)

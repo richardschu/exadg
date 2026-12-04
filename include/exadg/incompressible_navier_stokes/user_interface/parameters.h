@@ -436,6 +436,10 @@ public:
   // type of penalty parameter (see enum declaration for more information)
   TypePenaltyParameter type_penalty_parameter;
 
+  // Include the divergence and continuity penalty terms in the velocity-block
+  // multigrid preconditioner when they are active in the monolithic coupled system.
+  bool include_penalty_terms_in_velocity_preconditioner;
+
   // Coefficient gamma of the grad-div term, which is added to the momentum
   // operator of the coupled solver if gamma > 0, see GradDivKernel. It
   // enables the augmented Lagrangian approximation -S^{-1} ~ (nu + gamma)

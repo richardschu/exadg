@@ -124,6 +124,9 @@ public:
   virtual std::vector<dealii::Tensor<1, dim>>
   get_transport_velocity_at_vertices() const = 0;
 
+  virtual unsigned int
+  get_patch_conflict_hops() const = 0;
+
   virtual void
   compute_cell_quadratic_forms(unsigned int const               cell,
                                std::vector<LocalVector> const & vectors,
