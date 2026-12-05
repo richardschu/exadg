@@ -319,6 +319,17 @@ public:
       prm.add_parameter("MultigridCoarseDirectSolverVelocityBlock",
                         multigrid_coarse_direct_solver_velocity_block,
                         "Direct solver backend for MultigridCoarseSolverVelocityBlock = Direct.");
+      prm.add_parameter("MultigridCoarsePreconditionerVelocityBlock",
+                        multigrid_coarse_preconditioner_velocity_block,
+                        "Coarse-grid preconditioner for iterative coarse velocity solver.");
+      prm.add_parameter("MultigridCoarseSolverMaxIter",
+                        multigrid_coarse_solver_max_iter,
+                        "Max iterations for iterative coarse velocity solver (0 = default).",
+                        dealii::Patterns::Integer(0));
+      prm.add_parameter("MultigridCoarseSolverRelTol",
+                        multigrid_coarse_solver_rel_tol,
+                        "Relative tolerance for iterative coarse velocity solver (< 0 = default).",
+                        dealii::Patterns::Double(-1.0, 1.0));
       prm.add_parameter("SmootherVelocityBlock",
                         smoother_velocity_block,
                         "Multigrid smoother of the velocity block.");
@@ -408,13 +419,17 @@ private:
       this->param.grid.triangulation_type           = TriangulationType::FullyDistributed;
       this->param.grid.create_coarse_triangulations = true;
       this->param.mapping_degree = (mesh_type == MeshType::Curved) ? this->param.degree_u : 1;
-      this->param.mapping_degree_coarse_grids = 1;
+      this->param.mapping_degree_coarse_grids                     = 1;
       this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
       this->param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
     }
     else
     {
       this->param.grid.triangulation_type = TriangulationType::Distributed;
+      if(grad_div_formulation == GradDivFormulation::AugmentationExactPreconditioner and
+         (multigrid_type_velocity_block == MultigridType::phMG or
+          multigrid_type_velocity_block == MultigridType::hMG))
+        this->param.grid.create_coarse_triangulations = true;
       this->param.mapping_degree = (mesh_type == MeshType::Deformed) ? 1 : this->param.degree_u;
       this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
     }
@@ -506,6 +521,19 @@ private:
       multigrid_coarse_solver_velocity_block;
     this->param.multigrid_data_velocity_block.coarse_problem.direct_solver =
       multigrid_coarse_direct_solver_velocity_block;
+    if(multigrid_coarse_preconditioner_velocity_block != MultigridCoarseGridPreconditioner::None)
+      this->param.multigrid_data_velocity_block.coarse_problem.preconditioner =
+        multigrid_coarse_preconditioner_velocity_block;
+    if(multigrid_coarse_solver_max_iter > 0)
+    {
+      this->param.multigrid_data_velocity_block.coarse_problem.solver_data.max_iter =
+        multigrid_coarse_solver_max_iter;
+      this->param.multigrid_data_velocity_block.coarse_problem.solver_data.max_krylov_size =
+        std::min(multigrid_coarse_solver_max_iter, 100u);
+    }
+    if(multigrid_coarse_solver_rel_tol >= 0.0)
+      this->param.multigrid_data_velocity_block.coarse_problem.solver_data.rel_tol =
+        multigrid_coarse_solver_rel_tol;
 
     this->param.iterative_solve_of_velocity_block = iterative_solve_of_velocity_block;
 
@@ -748,6 +776,10 @@ private:
     MultigridCoarseGridSolver::GMRES;
   MultigridCoarseGridDirectSolver multigrid_coarse_direct_solver_velocity_block =
     MultigridCoarseGridDirectSolver::AmesosKLU;
+  MultigridCoarseGridPreconditioner multigrid_coarse_preconditioner_velocity_block =
+    MultigridCoarseGridPreconditioner::None;
+  unsigned int multigrid_coarse_solver_max_iter = 0;
+  double       multigrid_coarse_solver_rel_tol  = -1.0;
 
   MultigridSmoother      smoother_velocity_block = MultigridSmoother::Chebyshev;
   PreconditionerSmoother smoother_preconditioner_velocity_block =

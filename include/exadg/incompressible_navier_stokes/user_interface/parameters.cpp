@@ -478,9 +478,12 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
       AssertThrow(preconditioner_velocity_block == MomentumPreconditioner::Multigrid,
                   dealii::ExcMessage("GradDivFormulation::AugmentationExactPreconditioner "
                                      "requires MomentumPreconditioner::Multigrid."));
-      AssertThrow(multigrid_data_velocity_block.type == MultigridType::pMG,
-                  dealii::ExcMessage("GradDivFormulation::AugmentationExactPreconditioner "
-                                     "requires MultigridType::pMG for the velocity block."));
+      AssertThrow(multigrid_data_velocity_block.type == MultigridType::pMG or
+                    multigrid_data_velocity_block.type == MultigridType::phMG or
+                    multigrid_data_velocity_block.type == MultigridType::hMG,
+                  dealii::ExcMessage(
+                    "GradDivFormulation::AugmentationExactPreconditioner "
+                    "requires MultigridType::pMG, phMG, or hMG for the velocity block."));
       PreconditionerSmoother const smoother_prec =
         multigrid_data_velocity_block.smoother_data.preconditioner;
       AssertThrow(smoother_prec == PreconditionerSmoother::None or
@@ -494,11 +497,17 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                     "GradDivFormulation::AugmentationExactPreconditioner requires "
                     "VertexPatchSolver::Direct or Woodbury (or AdditiveSchwarz / None) as "
                     "smoother preconditioner of the velocity block."));
-      AssertThrow(multigrid_data_velocity_block.coarse_problem.solver ==
-                    MultigridCoarseGridSolver::Direct,
+      bool const coarse_is_direct =
+        multigrid_data_velocity_block.coarse_problem.solver == MultigridCoarseGridSolver::Direct;
+      bool const coarse_is_vp_krylov =
+        (multigrid_data_velocity_block.coarse_problem.solver == MultigridCoarseGridSolver::GMRES or
+         multigrid_data_velocity_block.coarse_problem.solver == MultigridCoarseGridSolver::CG) and
+        multigrid_data_velocity_block.coarse_problem.preconditioner ==
+          MultigridCoarseGridPreconditioner::VertexPatch;
+      AssertThrow(coarse_is_direct or coarse_is_vp_krylov,
                   dealii::ExcMessage("GradDivFormulation::AugmentationExactPreconditioner "
-                                     "requires MultigridCoarseGridSolver::Direct for the "
-                                     "velocity block."));
+                                     "requires MultigridCoarseGridSolver::Direct or "
+                                     "GMRES/CG with VertexPatch coarse preconditioner."));
     }
   }
 

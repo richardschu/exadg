@@ -154,8 +154,10 @@ private:
 
   bool mesh_is_moving;
 
-  MomentumMultigridAugmentationData<dim>     augmentation_data;
-  dealii::AffineConstraints<MultigridNumber> constraint_p_empty;
+  MomentumMultigridAugmentationData<dim>                                augmentation_data;
+  bool                                                                  use_reduced_coarse_pressure;
+  dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> dof_handlers_p;
+  dealii::AffineConstraints<MultigridNumber>                            constraint_p_empty;
 
   bool       has_penalty_velocity;
   VectorType penalty_velocity;

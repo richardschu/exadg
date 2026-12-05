@@ -1,0 +1,46 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "3",
+        "DegreeMax": "3",
+        "RefineSpaceMin": "1",
+        "RefineSpaceMax": "1"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "ProblemType": "Steady",
+        "EquationType": "NavierStokes",
+        "FrozenAdvector": "true",
+        "ElementType": "Simplex",
+        "SimplexSubdivisions": "1",
+        "Viscosity": "0.01",
+        "BoundaryCondition": "Dirichlet",
+        "MeshType": "Curved",
+        "MeshDeformation": "0.10",
+        "PenaltyTermsInVelocityPreconditioner": "true",
+        "GradDivCoefficient": "10.0",
+        "PreconditionerPressureBlock": "InverseMassMatrix",
+        "GradDivFormulation": "AugmentationExactPreconditioner",
+        "MultigridTypeVelocityBlock": "pMG",
+        "MultigridCoarseSolverVelocityBlock": "Direct",
+        "MultigridCoarseDirectSolverVelocityBlock": "PETScMUMPSBLR",
+        "SmootherVelocityBlock": "GMRES",
+        "SmootherPreconditionerVelocityBlock": "VertexPatch",
+        "SmootherIterations": "3",
+        "VertexPatchCombination": "Additive",
+        "PatchSolver": "Woodbury",
+        "PatchWoodburyInnerIterations": "0"
+    },
+    "Output": {
+        "OutputDirectory": "results/",
+        "OutputName": "beltrami",
+        "WriteOutput": "false"
+    }
+}

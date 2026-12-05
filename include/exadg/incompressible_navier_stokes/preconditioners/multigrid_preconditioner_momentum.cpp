@@ -20,6 +20,7 @@
  */
 
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_momentum.h>
+#include <exadg/operators/finite_element.h>
 #include <exadg/operators/quadrature.h>
 
 namespace ExaDG
@@ -32,6 +33,7 @@ MultigridPreconditioner<dim, Number>::MultigridPreconditioner(MPI_Comm const & c
     pde_operator(nullptr),
     mg_operator_type(MultigridOperatorType::ReactionDiffusion),
     mesh_is_moving(false),
+    use_reduced_coarse_pressure(false),
     has_penalty_velocity(false)
 {
   constraint_p_empty.close();
@@ -113,6 +115,9 @@ MultigridPreconditioner<dim, Number>::initialize(
   }
 
   MultigridData mg_data_used = mg_data;
+  use_reduced_coarse_pressure =
+    mg_data_used.involves_h_transfer() or
+    (mg_data_used.coarse_problem.preconditioner == MultigridCoarseGridPreconditioner::VertexPatch);
   if(augmentation_data.is_active)
   {
     augmentation_data.divergence_data.bc = data.bc;
@@ -328,15 +333,58 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
   {
     AssertThrow(augmentation_data.dof_handler_p != nullptr,
                 dealii::ExcMessage("Pressure DoFHandler is nullptr in augmentation_data."));
-    matrix_free_data.insert_dof_handler(augmentation_data.dof_handler_p, "augmentation_pressure");
+    AssertThrow(dealii_tria_level == dealii::numbers::invalid_unsigned_int,
+                dealii::ExcMessage("AugmentedMomentumOperator on h-coarsened levels requires "
+                                   "Grid::coarse_triangulations (global coarsening)."));
+
+    unsigned int const n_levels = this->get_number_of_levels();
+    if(dof_handlers_p.max_level() != n_levels - 1 or dof_handlers_p.min_level() != 0)
+      dof_handlers_p.resize(0, n_levels - 1);
+
+    unsigned int const fine_degree_p  = augmentation_data.dof_handler_p->get_fe().degree;
+    unsigned int const level_degree_u = this->level_info[level].degree();
+    bool const is_fine_h = (this->level_info[level].h_level() == this->level_info.back().h_level());
+    bool const reduce_p  = (not is_fine_h) or use_reduced_coarse_pressure;
+    unsigned int const level_degree_p =
+      reduce_p ? std::min(level_degree_u, fine_degree_p) : fine_degree_p;
+
+    dealii::DoFHandler<dim> const * dh_p_ptr = nullptr;
+    if(is_fine_h and level_degree_p == fine_degree_p)
+    {
+      dh_p_ptr = augmentation_data.dof_handler_p;
+    }
+    else
+    {
+      if(dof_handlers_p[level] == nullptr)
+      {
+        auto fe_p = create_finite_element<dim>(element_type,
+                                               true /*is_dg*/,
+                                               1 /*n_components*/,
+                                               level_degree_p);
+        auto dh_p =
+          std::make_shared<dealii::DoFHandler<dim>>(this->dof_handlers[level]->get_triangulation());
+        dh_p->distribute_dofs(*fe_p);
+        dof_handlers_p[level] = dh_p;
+      }
+      dh_p_ptr = dof_handlers_p[level].get();
+    }
+
+    matrix_free_data.insert_dof_handler(dh_p_ptr, "augmentation_pressure");
     matrix_free_data.insert_constraint(&constraint_p_empty, "augmentation_pressure");
 
+    unsigned int const n_q_u = (is_fine_h and level_degree_p == fine_degree_p) ?
+                                 augmentation_data.n_q_points_1d_velocity :
+                                 std::max(level_degree_u, level_degree_p) + 1;
+    unsigned int const n_q_p = (is_fine_h and level_degree_p == fine_degree_p) ?
+                                 augmentation_data.n_q_points_1d_pressure :
+                                 level_degree_p + 1;
+
     std::shared_ptr<dealii::Quadrature<dim>> quad_aug_u =
-      create_quadrature<dim>(element_type, augmentation_data.n_q_points_1d_velocity);
+      create_quadrature<dim>(element_type, n_q_u);
     matrix_free_data.insert_quadrature(*quad_aug_u, "augmentation_quadrature_velocity");
 
     std::shared_ptr<dealii::Quadrature<dim>> quad_aug_p =
-      create_quadrature<dim>(element_type, augmentation_data.n_q_points_1d_pressure);
+      create_quadrature<dim>(element_type, n_q_p);
     matrix_free_data.insert_quadrature(*quad_aug_p, "augmentation_quadrature_pressure");
   }
 }

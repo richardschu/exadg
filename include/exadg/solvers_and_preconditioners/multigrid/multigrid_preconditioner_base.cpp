@@ -985,6 +985,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_coarse_sol
       additional_data.operator_is_singular = operator_is_singular;
       additional_data.preconditioner       = data.coarse_problem.preconditioner;
       additional_data.amg_data             = data.coarse_problem.amg_data;
+      additional_data.vertex_patch         = data.smoother_data.vertex_patch;
 
       coarse_grid_solver = std::make_shared<MGCoarseKrylov<dim, Operator>>(
         coarse_operator, initialize_preconditioners, additional_data, mpi_comm);

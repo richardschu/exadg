@@ -114,9 +114,7 @@ public:
       prm.add_parameter("GradDivCoefficient",
                         grad_div_coefficient,
                         "Grad-div / augmented Lagrangian coefficient gamma.");
-      prm.add_parameter("GradDivFormulation",
-                        grad_div_formulation,
-                        "Grad-div formulation.");
+      prm.add_parameter("GradDivFormulation", grad_div_formulation, "Grad-div formulation.");
       prm.add_parameter("NewtonSolverRelativeTolerance",
                         newton_rel_tol,
                         "Relative tolerance of the coupled Newton solver.");
@@ -138,6 +136,15 @@ public:
       prm.add_parameter("MultigridCoarseDirectSolverVelocityBlock",
                         multigrid_coarse_direct_solver_velocity_block,
                         "Direct backend for coarse velocity solve.");
+      prm.add_parameter("MultigridCoarsePreconditionerVelocityBlock",
+                        multigrid_coarse_preconditioner_velocity_block,
+                        "Preconditioner for coarse-grid Krylov velocity solve.");
+      prm.add_parameter("MultigridCoarseSolverMaxIter",
+                        multigrid_coarse_solver_max_iter,
+                        "Maximum iterations for coarse-grid Krylov velocity solve (0 = default).");
+      prm.add_parameter("MultigridCoarseSolverRelTol",
+                        multigrid_coarse_solver_rel_tol,
+                        "Relative tolerance for coarse-grid Krylov velocity solve (<0 = default).");
       prm.add_parameter("SmootherVelocityBlock",
                         smoother_velocity_block,
                         "Smoother of the velocity block.");
@@ -171,11 +178,11 @@ private:
   set_parameters() final
   {
     // MATHEMATICAL MODEL
-    this->param.problem_type  = problem_type;
-    this->param.equation_type = equation_type;
-    this->param.formulation_viscous_term =
-      use_generalized_newtonian ? FormulationViscousTerm::DivergenceFormulation :
-                                  FormulationViscousTerm::LaplaceFormulation;
+    this->param.problem_type                = problem_type;
+    this->param.equation_type               = equation_type;
+    this->param.formulation_viscous_term    = use_generalized_newtonian ?
+                                                FormulationViscousTerm::DivergenceFormulation :
+                                                FormulationViscousTerm::LaplaceFormulation;
     this->param.formulation_convective_term = FormulationConvectiveTerm::DivergenceFormulation;
     this->param.right_hand_side             = false;
 
@@ -240,13 +247,17 @@ private:
       this->param.grid.triangulation_type           = TriangulationType::FullyDistributed;
       this->param.grid.create_coarse_triangulations = true;
       this->param.mapping_degree = (mesh_type == CavityMeshType::Curved) ? this->param.degree_u : 1;
-      this->param.mapping_degree_coarse_grids = 1;
+      this->param.mapping_degree_coarse_grids                     = 1;
       this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
       this->param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
     }
     else
     {
-      this->param.grid.triangulation_type     = TriangulationType::Distributed;
+      this->param.grid.triangulation_type = TriangulationType::Distributed;
+      if(grad_div_formulation == GradDivFormulation::AugmentationExactPreconditioner and
+         (multigrid_type_velocity_block == MultigridType::phMG or
+          multigrid_type_velocity_block == MultigridType::hMG))
+        this->param.grid.create_coarse_triangulations = true;
       this->param.mapping_degree              = this->param.degree_u;
       this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
     }
@@ -368,6 +379,14 @@ private:
       multigrid_coarse_solver_velocity_block;
     this->param.multigrid_data_velocity_block.coarse_problem.direct_solver =
       multigrid_coarse_direct_solver_velocity_block;
+    this->param.multigrid_data_velocity_block.coarse_problem.preconditioner =
+      multigrid_coarse_preconditioner_velocity_block;
+    if(multigrid_coarse_solver_max_iter > 0)
+      this->param.multigrid_data_velocity_block.coarse_problem.solver_data.max_iter =
+        multigrid_coarse_solver_max_iter;
+    if(multigrid_coarse_solver_rel_tol >= 0.0)
+      this->param.multigrid_data_velocity_block.coarse_problem.solver_data.rel_tol =
+        multigrid_coarse_solver_rel_tol;
 
     this->param.iterative_solve_of_velocity_block = false;
     this->param.solver_data_velocity_block =
@@ -576,13 +595,13 @@ private:
   double         mesh_deformation     = 0.10;
   bool           smooth_lid           = false;
 
-  double                      viscosity                       = 1.0e-2;
-  bool                        use_generalized_newtonian       = false;
-  double                      viscosity_margin                = 0.0;
-  double                      carreau_kappa                   = 1.0;
-  double                      carreau_lambda                  = 3.313;
-  double                      carreau_a                       = 2.0;
-  double                      carreau_n                       = 0.3568;
+  double                       viscosity                 = 1.0e-2;
+  bool                         use_generalized_newtonian = false;
+  double                       viscosity_margin          = 0.0;
+  double                       carreau_kappa             = 1.0;
+  double                       carreau_lambda            = 3.313;
+  double                       carreau_a                 = 2.0;
+  double                       carreau_n                 = 0.3568;
   TreatmentOfVariableViscosity treatment_of_variable_viscosity =
     TreatmentOfVariableViscosity::Implicit;
 
@@ -601,10 +620,14 @@ private:
     MultigridCoarseGridSolver::GMRES;
   MultigridCoarseGridDirectSolver multigrid_coarse_direct_solver_velocity_block =
     MultigridCoarseGridDirectSolver::AmesosKLU;
-  MultigridSmoother      smoother_velocity_block = MultigridSmoother::Jacobi;
+  MultigridCoarseGridPreconditioner multigrid_coarse_preconditioner_velocity_block =
+    MultigridCoarseGridPreconditioner::None;
+  unsigned int           multigrid_coarse_solver_max_iter = 0;
+  double                 multigrid_coarse_solver_rel_tol  = -1.0;
+  MultigridSmoother      smoother_velocity_block          = MultigridSmoother::Jacobi;
   PreconditionerSmoother smoother_preconditioner_velocity_block =
     PreconditionerSmoother::BlockJacobi;
-  unsigned int    smoother_iterations_velocity_block      = 5;
+  unsigned int    smoother_iterations_velocity_block = 5;
   VertexPatchData patch_data;
   unsigned int    update_preconditioner_every_newton_iter = 1;
   unsigned int    update_preconditioner_every_time_steps  = 1;

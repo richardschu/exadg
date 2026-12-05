@@ -398,11 +398,21 @@ create_coarse_triangulations_for_fully_distributed_triangulation(
       dealii::ExcMessage(
         "There occurred a logical error when creating the geometric coarsening sequence."));
 
-    // Make all entries in the vector of shared pointers const.
-    for(auto const & it : coarse_triangulations)
+    // On FullyDistributed meshes where an ultra-coarse level leaves some MPI ranks
+    // without cells, deal.II's reference_cells union can spuriously mark the coarse
+    // triangulation as is_mixed_mesh() even though the fine mesh is not mixed,
+    // leaving FEFaceEvaluation face quadrature descriptors uninitialized. Skip such
+    // degenerate ultra-coarse levels cleanly.
+    bool const                          fine_is_mixed = fine_triangulation.is_mixed_mesh();
+    std::vector<PeriodicFacePairs<dim>> filtered_periodic_face_pairs;
+    for(unsigned int i = 0; i < coarse_triangulations.size(); ++i)
     {
-      coarse_triangulations_const.push_back(it);
+      if(not fine_is_mixed and coarse_triangulations[i]->is_mixed_mesh())
+        continue;
+      coarse_triangulations_const.push_back(coarse_triangulations[i]);
+      filtered_periodic_face_pairs.push_back(std::move(coarse_periodic_face_pairs[i]));
     }
+    coarse_periodic_face_pairs = std::move(filtered_periodic_face_pairs);
   }
 }
 

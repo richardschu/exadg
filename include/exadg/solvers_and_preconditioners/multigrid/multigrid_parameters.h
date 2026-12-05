@@ -98,7 +98,8 @@ enum class MultigridCoarseGridSolver
 enum class MultigridCoarseGridDirectSolver
 {
   AmesosKLU,
-  PETScMUMPS
+  PETScMUMPS,
+  PETScMUMPSBLR
 };
 
 enum class MultigridCoarseGridPreconditioner
@@ -106,7 +107,8 @@ enum class MultigridCoarseGridPreconditioner
   None,
   PointJacobi,
   BlockJacobi,
-  AMG
+  AMG,
+  VertexPatch
 };
 
 struct AMGData

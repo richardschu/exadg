@@ -31,6 +31,7 @@
 #  include <deal.II/lac/petsc_solver.h>
 #  include <deal.II/lac/petsc_sparse_matrix.h>
 #  include <deal.II/lac/petsc_vector.h>
+#  include <petscksp.h>
 #endif
 #ifdef DEAL_II_WITH_TRILINOS
 #  include <deal.II/lac/trilinos_solver.h>
@@ -45,6 +46,7 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_amg.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/solvers/iterative_solvers_dealii_wrapper.h>
 #include <exadg/solvers_and_preconditioners/solvers/solver_data.h>
 #include <exadg/solvers_and_preconditioners/utilities/linear_algebra_utilities.h>
@@ -105,6 +107,9 @@ public:
 
     // Configuration of AMG settings
     AMGData amg_data;
+
+    // Configuration of vertex-patch settings (for MultigridCoarseGridPreconditioner::VertexPatch)
+    VertexPatchData vertex_patch;
   };
 
   MGCoarseKrylov(Operator const &       pde_operator_in,
@@ -133,13 +138,21 @@ public:
                                                               initialize,
                                                               additional_data.amg_data);
     }
+    else if(additional_data.preconditioner == MultigridCoarseGridPreconditioner::VertexPatch)
+    {
+      preconditioner =
+        std::make_shared<VertexPatchPreconditioner<Operator>>(pde_operator,
+                                                              initialize,
+                                                              additional_data.vertex_patch);
+    }
     else
     {
       AssertThrow(
         additional_data.preconditioner == MultigridCoarseGridPreconditioner::None or
           additional_data.preconditioner == MultigridCoarseGridPreconditioner::PointJacobi or
           additional_data.preconditioner == MultigridCoarseGridPreconditioner::BlockJacobi or
-          additional_data.preconditioner == MultigridCoarseGridPreconditioner::AMG,
+          additional_data.preconditioner == MultigridCoarseGridPreconditioner::AMG or
+          additional_data.preconditioner == MultigridCoarseGridPreconditioner::VertexPatch,
         dealii::ExcMessage("Specified preconditioner coarse grid solver not implemented."));
     }
   }
@@ -153,7 +166,8 @@ public:
     }
     else if(additional_data.preconditioner == MultigridCoarseGridPreconditioner::PointJacobi or
             additional_data.preconditioner == MultigridCoarseGridPreconditioner::BlockJacobi or
-            additional_data.preconditioner == MultigridCoarseGridPreconditioner::AMG)
+            additional_data.preconditioner == MultigridCoarseGridPreconditioner::AMG or
+            additional_data.preconditioner == MultigridCoarseGridPreconditioner::VertexPatch)
     {
       preconditioner->update();
     }
@@ -183,6 +197,25 @@ public:
                                                                       r,
                                                                       additional_data.solver_type,
                                                                       additional_data.solver_data);
+    }
+    else if(additional_data.preconditioner == MultigridCoarseGridPreconditioner::VertexPatch)
+    {
+      // Matrix-free coarse-grid Krylov solve preconditioned by vertex patches (e.g., Woodbury):
+      // stops at rel_tol/abs_tol or cleanly at max_iter without throwing, and uses FGMRES so
+      // both linear (Wood0) and iterative (Wood>0) patch solvers are supported with 1 patch apply
+      // per iteration.
+      double const r_norm = r.l2_norm();
+      double const tol =
+        std::max(additional_data.solver_data.abs_tol, additional_data.solver_data.rel_tol * r_norm);
+      dealii::IterationNumberControl control(additional_data.solver_data.max_iter,
+                                             tol,
+                                             false /*log_history*/,
+                                             false /*log_result*/);
+      typename dealii::SolverFGMRES<VectorType>::AdditionalData fgmres_data(
+        additional_data.solver_data.max_krylov_size);
+      dealii::SolverFGMRES<VectorType> solver(control, fgmres_data);
+      dst = 0.0;
+      solver.solve(pde_operator, dst, r, *preconditioner);
     }
     else
     {
@@ -397,9 +430,11 @@ public:
         false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::AmesosKLU requires Trilinos!"));
 #endif
     }
-    else if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS)
+    else if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS or
+            direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPSBLR)
     {
 #ifdef DEAL_II_WITH_PETSC
+      petsc_mpi_comm = mpi_comm;
       pde_operator.init_system_matrix(petsc_system_matrix, mpi_comm);
       dealii::IndexSet const & owned = pde_operator.get_matrix_free()
                                          .get_vector_partitioner(pde_operator.get_dof_index())
@@ -420,6 +455,19 @@ public:
       this->update();
   }
 
+  MGCoarseDirect(MGCoarseDirect const &) = delete;
+
+  MGCoarseDirect &
+  operator=(MGCoarseDirect const &) = delete;
+
+  ~MGCoarseDirect() override
+  {
+#ifdef DEAL_II_WITH_PETSC
+    if(petsc_ksp != nullptr)
+      KSPDestroy(&petsc_ksp);
+#endif
+  }
+
   void
   update() final
   {
@@ -437,16 +485,70 @@ public:
         false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::AmesosKLU requires Trilinos!"));
 #endif
     }
-    else if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS)
+    else if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS or
+            direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPSBLR)
     {
 #ifdef DEAL_II_WITH_PETSC
       petsc_system_matrix = 0.0;
       pde_operator.calculate_system_matrix(petsc_system_matrix);
 
-      mumps_solver_control = std::make_unique<dealii::SolverControl>(1, 0.0);
-      mumps_solver =
-        std::make_unique<dealii::PETScWrappers::SparseDirectMUMPS>(*mumps_solver_control);
-      mumps_solver->initialize(petsc_system_matrix);
+      if(petsc_ksp == nullptr)
+      {
+        PetscErrorCode ierr = KSPCreate(petsc_mpi_comm, &petsc_ksp);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = KSPSetType(petsc_ksp, KSPPREONLY);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = KSPSetOperators(petsc_ksp,
+                               petsc_system_matrix.petsc_matrix(),
+                               petsc_system_matrix.petsc_matrix());
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+
+        PC pc;
+        ierr = KSPGetPC(petsc_ksp, &pc);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = PCSetType(pc, PCLU);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = PCFactorSetMatSolverType(pc, MATSOLVERMUMPS);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = PCFactorSetUpMatSolverType(pc);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+
+        Mat F;
+        ierr = PCFactorGetMatrix(pc, &F);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        // METIS nested dissection (ICNTL(7)=5) significantly reduces 3D fill-in
+        // and factorization time compared to deal.II's AMF default (ICNTL(7)=2).
+        ierr = MatMumpsSetIcntl(F, 7, 5);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPSBLR)
+        {
+          ierr = MatMumpsSetIcntl(F, 35, 1);
+          AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+          ierr = MatMumpsSetCntl(F, 7, 1.0e-4);
+          AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        }
+
+        ierr = KSPSetFromOptions(petsc_ksp);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = KSPSetUp(petsc_ksp);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = KSPSetReusePreconditioner(petsc_ksp, PETSC_TRUE);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+      }
+      else
+      {
+        // Reuse symbolic analysis and METIS ordering; perform numeric refactorization only.
+        PetscErrorCode ierr = KSPSetOperators(petsc_ksp,
+                                              petsc_system_matrix.petsc_matrix(),
+                                              petsc_system_matrix.petsc_matrix());
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = KSPSetReusePreconditioner(petsc_ksp, PETSC_FALSE);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = KSPSetUp(petsc_ksp);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = KSPSetReusePreconditioner(petsc_ksp, PETSC_TRUE);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+      }
 #else
       AssertThrow(
         false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::PETScMUMPS requires PETSc!"));
@@ -477,10 +579,11 @@ public:
         false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::AmesosKLU requires Trilinos!"));
 #endif
     }
-    else if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS)
+    else if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS or
+            direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPSBLR)
     {
 #ifdef DEAL_II_WITH_PETSC
-      AssertThrow(mumps_solver != nullptr,
+      AssertThrow(petsc_ksp != nullptr,
                   dealii::ExcMessage("MGCoarseDirect can not be applied before update()."));
 
       unsigned int const n_local = src.locally_owned_size();
@@ -494,15 +597,19 @@ public:
         AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
       }
 
-      mumps_solver->solve(petsc_dst, petsc_src);
+      {
+        PetscErrorCode ierr =
+          KSPSolve(petsc_ksp, petsc_src.petsc_vector(), petsc_dst.petsc_vector());
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+      }
 
       {
         PetscScalar const * array = nullptr;
-        PetscErrorCode      ierr  = VecGetArrayRead(petsc_dst, &array);
+        PetscErrorCode      ierr  = VecGetArrayRead(petsc_dst.petsc_vector(), &array);
         AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
         for(unsigned int i = 0; i < n_local; ++i)
           dst.local_element(i) = Number(array[i]);
-        ierr = VecRestoreArrayRead(petsc_dst, &array);
+        ierr = VecRestoreArrayRead(petsc_dst.petsc_vector(), &array);
         AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
       }
 #else
@@ -524,11 +631,11 @@ private:
 #endif
 
 #ifdef DEAL_II_WITH_PETSC
-  dealii::PETScWrappers::MPI::SparseMatrix                  petsc_system_matrix;
-  mutable dealii::PETScWrappers::MPI::Vector                petsc_src;
-  mutable dealii::PETScWrappers::MPI::Vector                petsc_dst;
-  std::unique_ptr<dealii::SolverControl>                    mumps_solver_control;
-  std::unique_ptr<dealii::PETScWrappers::SparseDirectMUMPS> mumps_solver;
+  MPI_Comm                                   petsc_mpi_comm = MPI_COMM_NULL;
+  dealii::PETScWrappers::MPI::SparseMatrix   petsc_system_matrix;
+  mutable dealii::PETScWrappers::MPI::Vector petsc_src;
+  mutable dealii::PETScWrappers::MPI::Vector petsc_dst;
+  KSP                                        petsc_ksp = nullptr;
 #endif
 };
 
