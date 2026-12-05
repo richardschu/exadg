@@ -258,6 +258,15 @@ public:
       prm.add_parameter("FrozenAdvector",
                         frozen_advector,
                         "One fixed-point iteration from the analytical velocity (frozen Oseen).");
+      prm.add_parameter("ZeroInitialGuess",
+                        zero_initial_guess,
+                        "Start steady nonlinear Newton solve from zero velocity/pressure.");
+      prm.add_parameter("ElementType",
+                        element_type,
+                        "Element type of the grid (Hypercube or Simplex).");
+      prm.add_parameter("SimplexSubdivisions",
+                        simplex_subdivisions,
+                        "Base cube subdivisions per axis for ElementType = Simplex.");
       prm.add_parameter("Viscosity", viscosity, "Kinematic viscosity.");
       prm.add_parameter("BoundaryCondition",
                         boundary_condition,
@@ -393,10 +402,23 @@ private:
       (this->param.end_time - this->param.start_time) / 10;
 
     // SPATIAL DISCRETIZATION
-    this->param.grid.triangulation_type = TriangulationType::Distributed;
-    this->param.mapping_degree = (mesh_type == MeshType::Deformed) ? 1 : this->param.degree_u;
-    this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
-    this->param.degree_p                    = DegreePressure::MixedOrder;
+    this->param.grid.element_type = element_type;
+    if(element_type == ElementType::Simplex)
+    {
+      this->param.grid.triangulation_type           = TriangulationType::FullyDistributed;
+      this->param.grid.create_coarse_triangulations = true;
+      this->param.mapping_degree = (mesh_type == MeshType::Curved) ? this->param.degree_u : 1;
+      this->param.mapping_degree_coarse_grids = 1;
+      this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
+      this->param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
+    }
+    else
+    {
+      this->param.grid.triangulation_type = TriangulationType::Distributed;
+      this->param.mapping_degree = (mesh_type == MeshType::Deformed) ? 1 : this->param.degree_u;
+      this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
+    }
+    this->param.degree_p = DegreePressure::MixedOrder;
 
     // viscous term
     this->param.IP_formulation_viscous = InteriorPenaltyFormulation::SIPG;
@@ -510,30 +532,54 @@ private:
         (void)periodic_face_pairs;
         (void)vector_local_refinements;
 
-        double const left = -1.0, right = 1.0;
-        dealii::GridGenerator::hyper_cube(tria, left, right);
+        double const       left = -1.0, right = 1.0;
+        unsigned int const frequency = 2;
 
-        if(boundary_condition == BoundaryConditionType::Mixed)
+        if(element_type == ElementType::Simplex)
         {
-          for(auto cell : tria.cell_iterators())
-            for(auto const & f : cell->face_indices())
-              if(std::fabs(cell->face(f)->center()(0) - right) < 1e-12)
-                cell->face(f)->set_boundary_id(1);
-        }
+          // Create and refine on the undeformed cube so FullyDistributed
+          // avoids shortest-diagonal re-cutting (F6); deformation and manifold
+          // attachment are applied directly on the distributed triangulations
+          // below so both fine and hMG coarse grids share exact geometry.
+          dealii::GridGenerator::subdivided_hyper_cube_with_simplices(tria,
+                                                                      simplex_subdivisions,
+                                                                      left,
+                                                                      right);
+          tria.refine_global(global_refinements);
 
-        if(mesh_type == MeshType::Deformed or mesh_type == MeshType::Curved)
+          if(boundary_condition == BoundaryConditionType::Mixed)
+          {
+            for(auto cell : tria.active_cell_iterators())
+              for(auto const & f : cell->face_indices())
+                if(cell->at_boundary(f) and std::fabs(cell->face(f)->center()(0) - right) < 1e-12)
+                  cell->face(f)->set_boundary_id(1);
+          }
+        }
+        else
         {
-          AssertThrow(this->param.grid.triangulation_type != TriangulationType::FullyDistributed,
-                      dealii::ExcMessage("Deformed and Curved meshes require Distributed or Serial "
-                                         "triangulations."));
-          unsigned int const frequency = 2;
-          apply_deformed_cube_manifold(tria, left, right, mesh_deformation, frequency);
+          dealii::GridGenerator::hyper_cube(tria, left, right);
+
+          if(boundary_condition == BoundaryConditionType::Mixed)
+          {
+            for(auto cell : tria.cell_iterators())
+              for(auto const & f : cell->face_indices())
+                if(std::fabs(cell->face(f)->center()(0) - right) < 1e-12)
+                  cell->face(f)->set_boundary_id(1);
+          }
+
+          if(mesh_type == MeshType::Deformed or mesh_type == MeshType::Curved)
+          {
+            AssertThrow(this->param.grid.triangulation_type != TriangulationType::FullyDistributed,
+                        dealii::ExcMessage("Deformed and Curved meshes require Distributed or "
+                                           "Serial triangulations."));
+            apply_deformed_cube_manifold(tria, left, right, mesh_deformation, frequency);
+          }
+
+          tria.refine_global(global_refinements);
+
+          if(mesh_type == MeshType::Deformed)
+            GridUtilities::remove_manifolds(tria);
         }
-
-        tria.refine_global(global_refinements);
-
-        if(mesh_type == MeshType::Deformed)
-          GridUtilities::remove_manifolds(tria);
       };
 
     GridUtilities::create_triangulation_with_multigrid<dim>(grid,
@@ -542,6 +588,22 @@ private:
                                                             this->param.involves_h_multigrid(),
                                                             lambda_create_triangulation,
                                                             {} /* no local refinements */);
+
+    // Apply deterministic interior deformation and manifold directly on the
+    // distributed simplex triangulations (manifold_id = 1) so vertex moves and
+    // high-order curved FE_SimplexP(k) nodes survive FullyDistributed creation.
+    if(element_type == ElementType::Simplex and
+       (mesh_type == MeshType::Deformed or mesh_type == MeshType::Curved))
+    {
+      auto deform_simplex_tria = [&](dealii::Triangulation<dim> & tria) {
+        apply_deformed_cube_manifold(tria, -1.0, 1.0, mesh_deformation, 2);
+        if(mesh_type == MeshType::Deformed)
+          GridUtilities::remove_manifolds(tria);
+      };
+      deform_simplex_tria(*grid.triangulation);
+      for(auto const & coarse_tria : grid.coarse_triangulations)
+        deform_simplex_tria(const_cast<dealii::Triangulation<dim> &>(*coarse_tria));
+    }
 
     // mappings
     GridUtilities::create_mapping_with_multigrid(mapping,
@@ -578,10 +640,20 @@ private:
   {
     bool const steady = (problem_type == ProblemType::Steady);
 
-    this->field_functions->initial_solution_velocity.reset(
-      new AnalyticalSolutionVelocity<dim>(viscosity, steady));
-    this->field_functions->initial_solution_pressure.reset(
-      new AnalyticalSolutionPressure<dim>(viscosity, steady));
+    if(steady and zero_initial_guess and not frozen_advector)
+    {
+      this->field_functions->initial_solution_velocity.reset(
+        new dealii::Functions::ZeroFunction<dim>(dim));
+      this->field_functions->initial_solution_pressure.reset(
+        new dealii::Functions::ZeroFunction<dim>(1));
+    }
+    else
+    {
+      this->field_functions->initial_solution_velocity.reset(
+        new AnalyticalSolutionVelocity<dim>(viscosity, steady));
+      this->field_functions->initial_solution_pressure.reset(
+        new AnalyticalSolutionPressure<dim>(viscosity, steady));
+    }
     this->field_functions->analytical_solution_pressure.reset(
       new AnalyticalSolutionPressure<dim>(viscosity, steady));
 
@@ -645,6 +717,9 @@ private:
   SolverType             solver_type             = SolverType::Unsteady;
   TemporalDiscretization temporal_discretization = TemporalDiscretization::BDFPressureCorrection;
   bool                   frozen_advector         = false;
+  bool                   zero_initial_guess      = false;
+  ElementType            element_type            = ElementType::Hypercube;
+  unsigned int           simplex_subdivisions    = 1;
 
   double viscosity = 0.1;
 

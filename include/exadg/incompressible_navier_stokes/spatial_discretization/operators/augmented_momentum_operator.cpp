@@ -1292,45 +1292,83 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         dispatch_record(std::move(rec));
     }
 
-    // Type 2: outer face-neighbor pressure cell Q for patches touching neighbor c
-    //         but NOT containing Q -> exact face-trace compression W_blocks[b] -> W_hat.
+    // Type 2: outer face-neighbor pressure cell Q for patches touching one or
+    //         more face neighbors c of Q without containing Q. Group all
+    //         neighbor blocks belonging to the same outer patch gp so that
+    //         multi-face contact (possible on unstructured/concave simplex
+    //         vertex stars) preserves exact cross-cell coupling in
+    //         B_Q^T M_Q^{-1} B_Q.
+    std::map<dealii::types::global_dof_index, std::vector<unsigned int>> outer_patch_blocks;
     for(unsigned int b = 1; b < n_blocks; ++b)
     {
       unsigned int const u_slot = B_Q[Q][b].first;
       auto const &       P_c    = slot_patches.at(u_slot);
-
-      // Check whether any patch touches c without touching Q before compressing
-      bool any_outer = false;
       for(auto const gp : P_c)
         if(std::find(P_Q.begin(), P_Q.end(), gp) == P_Q.end())
-        {
-          any_outer = true;
-          break;
-        }
-      if(not any_outer)
-        continue;
+          outer_patch_blocks[gp].push_back(b);
+    }
 
-      compress_rows_exact(W_blocks[b], W_hat);
-      unsigned int const r = W_hat.m();
-      if(r == 0)
-        continue;
+    // Cache single-block compressions for the common case where Q touches one cell of gp.
+    std::vector<bool>                single_compressed(n_blocks, false);
+    std::vector<unsigned int>        single_r(n_blocks, 0);
+    std::vector<std::vector<double>> single_flat(n_blocks);
 
-      std::vector<double> flat(r * n_u_cell);
-      for(unsigned int i = 0; i < r; ++i)
-        for(unsigned int j = 0; j < n_u_cell; ++j)
-          flat[i * n_u_cell + j] = W_hat(i, j);
-
-      dealii::CellId::binary_type const c_id = slot_cellid.at(u_slot);
-      for(auto const gp : P_c)
+    for(auto const & [gp, block_indices] : outer_patch_blocks)
+    {
+      if(block_indices.size() == 1)
       {
-        if(std::find(P_Q.begin(), P_Q.end(), gp) != P_Q.end())
+        unsigned int const b = block_indices[0];
+        if(not single_compressed[b])
+        {
+          compress_rows_exact(W_blocks[b], W_hat);
+          single_r[b] = W_hat.m();
+          single_flat[b].resize(single_r[b] * n_u_cell);
+          for(unsigned int i = 0; i < single_r[b]; ++i)
+            for(unsigned int j = 0; j < n_u_cell; ++j)
+              single_flat[b][i * n_u_cell + j] = W_hat(i, j);
+          single_compressed[b] = true;
+        }
+        if(single_r[b] == 0)
+          continue;
+
+        CompressedRowRecord rec;
+        rec.global_patch_id = gp;
+        rec.Q_id            = Q_id;
+        rec.n_rows          = single_r[b];
+        rec.cell_blocks.emplace_back(slot_cellid.at(B_Q[Q][b].first), single_flat[b]);
+        dispatch_record(std::move(rec));
+      }
+      else
+      {
+        unsigned int const         m_blk = block_indices.size();
+        dealii::FullMatrix<double> W_concat(n_p_cell, m_blk * n_u_cell);
+        for(unsigned int bi = 0; bi < m_blk; ++bi)
+        {
+          auto const & Wb = W_blocks[block_indices[bi]];
+          for(unsigned int i = 0; i < n_p_cell; ++i)
+            for(unsigned int j = 0; j < n_u_cell; ++j)
+              W_concat(i, bi * n_u_cell + j) = Wb(i, j);
+        }
+
+        compress_rows_exact(W_concat, W_hat);
+        unsigned int const r = W_hat.m();
+        if(r == 0)
           continue;
 
         CompressedRowRecord rec;
         rec.global_patch_id = gp;
         rec.Q_id            = Q_id;
         rec.n_rows          = r;
-        rec.cell_blocks.emplace_back(c_id, flat);
+        rec.cell_blocks.reserve(m_blk);
+        for(unsigned int bi = 0; bi < m_blk; ++bi)
+        {
+          std::vector<double> flat(r * n_u_cell);
+          for(unsigned int i = 0; i < r; ++i)
+            for(unsigned int j = 0; j < n_u_cell; ++j)
+              flat[i * n_u_cell + j] = W_hat(i, bi * n_u_cell + j);
+          rec.cell_blocks.emplace_back(slot_cellid.at(B_Q[Q][block_indices[bi]].first),
+                                       std::move(flat));
+        }
         dispatch_record(std::move(rec));
       }
     }

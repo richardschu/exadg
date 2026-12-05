@@ -391,15 +391,22 @@ SpatialOperatorBase<dim, Number>::fill_matrix_free_data(
     create_quadrature<dim>(param.grid.element_type, param.get_degree_p(param.degree_u) + 1);
   matrix_free_data.insert_quadrature(*quadrature_p, field + quad_index_p);
   unsigned int const n_q_points_1d_overintegration = param.degree_u + (param.degree_u + 2) / 2;
-  // dealii::MatrixFree supports dealii::QGaussSimplex with at most 4 points, see
+  // dealii::MatrixFree supports dealii::QGaussSimplex up to 4 points and
+  // dealii::QWitherdenVincentSimplex up to 5 points, see
   // dealii::internal::MatrixFreeFunctions::get_unique_face_quadratures()
-  AssertThrow(param.grid.element_type != ElementType::Simplex or n_q_points_1d_overintegration <= 4,
+  AssertThrow(param.grid.element_type != ElementType::Simplex or n_q_points_1d_overintegration <= 5,
               dealii::ExcMessage("The over-integration quadrature for simplex elements requires " +
                                  std::to_string(n_q_points_1d_overintegration) +
-                                 " points, but dealii::MatrixFree supports dealii::QGaussSimplex "
-                                 "with at most 4 points. Use a velocity degree of at most 2."));
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature_u_overintegration =
-    create_quadrature<dim>(param.grid.element_type, n_q_points_1d_overintegration);
+                                 " points, but dealii::MatrixFree supports simplex face "
+                                 "quadratures with at most 5 points. Use a velocity degree of at "
+                                 "most 3."));
+  std::shared_ptr<dealii::Quadrature<dim>> quadrature_u_overintegration;
+  if(param.grid.element_type == ElementType::Simplex and n_q_points_1d_overintegration == 5)
+    quadrature_u_overintegration =
+      std::make_shared<dealii::QWitherdenVincentSimplex<dim>>(n_q_points_1d_overintegration);
+  else
+    quadrature_u_overintegration =
+      create_quadrature<dim>(param.grid.element_type, n_q_points_1d_overintegration);
   matrix_free_data.insert_quadrature(*quadrature_u_overintegration,
                                      field + quad_index_u_overintegration);
 
