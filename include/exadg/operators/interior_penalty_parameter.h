@@ -57,12 +57,9 @@ calculate_penalty_parameter(
   dealii::FiniteElement<dim> const & fe      = matrix_free.get_dof_handler(dof_index).get_fe();
   unsigned int const                 degree  = fe.degree;
 
-  auto const reference_cells =
-    matrix_free.get_dof_handler(dof_index).get_triangulation().get_reference_cells();
-  AssertThrow(reference_cells.size() <= 1, dealii::ExcMessage("No mixed meshes allowed."));
-
-  dealii::ReferenceCell const reference_cell =
-    reference_cells.empty() ? fe.reference_cell() : reference_cells[0];
+  dealii::ReferenceCell const reference_cell = fe.reference_cell();
+  AssertThrow(reference_cell != dealii::ReferenceCells::Invalid<dim>,
+              dealii::ExcMessage("Invalid reference cell."));
 
   auto const            quadrature = reference_cell.get_gauss_type_quadrature(degree + 1);
   dealii::FEValues<dim> fe_values(mapping, fe, quadrature, dealii::update_JxW_values);
