@@ -206,9 +206,16 @@ MultigridPreconditioner<dim, Number>::update()
     this->transfer_from_fine_to_coarse_levels(
       [&](unsigned int const fine_level, unsigned int const coarse_level) {
         auto const & vector_fine_level = this->get_operator(fine_level)->get_velocity();
+        VectorTypeMG vector_coarse_transfer;
+        this->get_operator(coarse_level)->initialize_dof_vector(vector_coarse_transfer);
+        this->transfers->interpolate(fine_level, vector_coarse_transfer, vector_fine_level);
+
+        // Re-pack locally owned values onto the coarse operator's own MatrixFree
+        // partitioner so ghost sets (e.g., hold_all_faces_to_owned_cells = true on
+        // augmented levels) match when updating convection and variable viscosity.
         VectorTypeMG vector_coarse_level;
         this->get_operator(coarse_level)->initialize_dof_vector(vector_coarse_level);
-        this->transfers->interpolate(fine_level, vector_coarse_level, vector_fine_level);
+        vector_coarse_level.copy_locally_owned_data_from(vector_coarse_transfer);
 
         // set velocity vector
         this->get_operator(coarse_level)->set_velocity_copy(vector_coarse_level);
