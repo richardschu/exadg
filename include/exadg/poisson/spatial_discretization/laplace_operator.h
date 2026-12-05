@@ -67,7 +67,11 @@ public:
     data = data_in;
 
     dealii::FiniteElement<dim> const & fe = matrix_free.get_dof_handler(dof_index).get_fe();
-    degree                                = fe.degree;
+    degree         = fe.degree;
+    penalty_factor = IP::get_penalty_factor<dim, Number>(
+      degree,
+      fe.reference_cell().is_simplex() ? ElementType::Simplex : ElementType::Hypercube,
+      data.IP_factor);
 
     calculate_penalty_parameter(matrix_free, dof_index);
   }
@@ -128,52 +132,34 @@ public:
   void
   reinit_face(IntegratorFace &   integrator_m,
               IntegratorFace &   integrator_p,
-              unsigned int const dof_index) const
+              unsigned int const /*dof_index*/) const
   {
     tau = std::max(integrator_m.read_cell_data(array_penalty_parameter),
                    integrator_p.read_cell_data(array_penalty_parameter)) *
-          IP::get_penalty_factor<dim, Number>(
-            degree,
-            get_element_type(
-              integrator_m.get_matrix_free().get_dof_handler(dof_index).get_triangulation()),
-            data.IP_factor);
+          penalty_factor;
   }
 
   void
-  reinit_boundary_face(IntegratorFace & integrator_m, unsigned int const dof_index) const
+  reinit_boundary_face(IntegratorFace & integrator_m, unsigned int const /*dof_index*/) const
   {
-    tau = integrator_m.read_cell_data(array_penalty_parameter) *
-          IP::get_penalty_factor<dim, Number>(
-            degree,
-            get_element_type(
-              integrator_m.get_matrix_free().get_dof_handler(dof_index).get_triangulation()),
-            data.IP_factor);
+    tau = integrator_m.read_cell_data(array_penalty_parameter) * penalty_factor;
   }
 
   void
   reinit_face_cell_based(dealii::types::boundary_id const boundary_id,
                          IntegratorFace &                 integrator_m,
                          IntegratorFace &                 integrator_p,
-                         unsigned int const               dof_index) const
+                         unsigned int const /*dof_index*/) const
   {
     if(boundary_id == dealii::numbers::internal_face_boundary_id) // internal face
     {
       tau = std::max(integrator_m.read_cell_data(array_penalty_parameter),
                      integrator_p.read_cell_data(array_penalty_parameter)) *
-            IP::get_penalty_factor<dim, Number>(
-              degree,
-              get_element_type(
-                integrator_m.get_matrix_free().get_dof_handler(dof_index).get_triangulation()),
-              data.IP_factor);
+            penalty_factor;
     }
     else // boundary face
     {
-      tau = integrator_m.read_cell_data(array_penalty_parameter) *
-            IP::get_penalty_factor<dim, Number>(
-              degree,
-              get_element_type(
-                integrator_m.get_matrix_free().get_dof_handler(dof_index).get_triangulation()),
-              data.IP_factor);
+      tau = integrator_m.read_cell_data(array_penalty_parameter) * penalty_factor;
     }
   }
 
@@ -200,6 +186,8 @@ private:
   LaplaceKernelData data;
 
   unsigned int degree;
+
+  Number penalty_factor;
 
   dealii::AlignedVector<scalar> array_penalty_parameter;
 
