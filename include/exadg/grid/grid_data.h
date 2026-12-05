@@ -104,6 +104,25 @@ get_element_type(dealii::Triangulation<dim> const & tria)
   }
   else
   {
+    bool has_simplex   = false;
+    bool has_hypercube = false;
+    for(auto const & rc : tria.get_reference_cells())
+    {
+      if(rc == dealii::ReferenceCells::Invalid<dim>)
+        continue;
+      if(rc.is_simplex())
+        has_simplex = true;
+      else if(rc.is_hyper_cube())
+        has_hypercube = true;
+      else
+        AssertThrow(false, dealii::ExcMessage("Invalid parameter element_type."));
+    }
+
+    if(has_simplex and not has_hypercube)
+      return ElementType::Simplex;
+    else if(has_hypercube and not has_simplex)
+      return ElementType::Hypercube;
+
     AssertThrow(false, dealii::ExcMessage("Invalid parameter element_type."));
     return ElementType::Hypercube;
   }
