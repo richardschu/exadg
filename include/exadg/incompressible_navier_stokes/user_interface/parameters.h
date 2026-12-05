@@ -453,6 +453,9 @@ public:
   // formulation of the grad-div term, see GradDivFormulation
   GradDivFormulation grad_div_formulation;
 
+  // weighting of the augmented Lagrangian mass matrix, see GradDivWeighting
+  GradDivWeighting grad_div_weighting;
+
   /**************************************************************************************/
   /*                                                                                    */
   /*                            Variable viscosity models                               */
@@ -462,6 +465,7 @@ public:
   TreatmentOfVariableViscosity  treatment_of_variable_viscosity;
   TurbulenceModelData           turbulence_model_data;
   GeneralizedNewtonianModelData generalized_newtonian_model_data;
+  bool                          prescribed_viscosity;
 
   /**************************************************************************************/
   /*                                                                                    */

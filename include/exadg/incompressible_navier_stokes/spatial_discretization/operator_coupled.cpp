@@ -73,6 +73,15 @@ OperatorCoupled<dim, Number>::setup_derived()
     inverse_mass_data.dof_index  = this->get_dof_index_pressure();
     inverse_mass_data.quad_index = this->get_quad_index_pressure();
     inverse_mass_data.parameters = this->param.inverse_mass_operator;
+    if(this->param.grad_div_weighting == GradDivWeighting::Viscosity and
+       this->param.viscosity_is_variable())
+    {
+      inverse_mass_data.quad_index                     = this->get_quad_index_velocity_standard();
+      inverse_mass_data.parameters.implementation_type = InverseMassType::BlockMatrices;
+      inverse_mass_data.coefficient_is_variable        = true;
+      inverse_mass_data.consider_inverse_coefficient   = true;
+      inverse_mass_data.variable_coefficients = this->viscous_kernel->get_viscosity_coefficients();
+    }
     inverse_mass_augmentation.initialize(this->get_matrix_free(), inverse_mass_data);
 
     this->initialize_vector_pressure(augmentation_pressure);
@@ -156,6 +165,20 @@ OperatorCoupled<dim, Number>::update_continuity_penalty_operator(VectorType cons
     if(auto mg_preconditioner =
          std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner_momentum))
       mg_preconditioner->set_penalty_velocity(velocity);
+  }
+}
+
+template<int dim, typename Number>
+void
+OperatorCoupled<dim, Number>::update_viscosity(VectorType const & velocity) const
+{
+  Base::update_viscosity(velocity);
+
+  if(this->param.grad_div_augmentation() and
+     this->param.grad_div_weighting == GradDivWeighting::Viscosity and
+     this->param.viscosity_is_variable())
+  {
+    inverse_mass_augmentation.update();
   }
 }
 
@@ -670,14 +693,20 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_momentum()
   MomentumMultigridAugmentationData<dim> augmentation_data;
   if(this->param.grad_div_augmentation_in_velocity_preconditioner())
   {
-    augmentation_data.is_active               = true;
-    augmentation_data.dof_handler_p           = &this->get_dof_handler_p();
-    augmentation_data.n_q_points_1d_velocity  = this->param.degree_u + 1;
-    augmentation_data.n_q_points_1d_pressure  = this->param.get_degree_p(this->param.degree_u) + 1;
-    augmentation_data.gamma                   = this->param.grad_div_coefficient;
-    augmentation_data.inverse_mass_parameters = this->param.inverse_mass_operator;
-    augmentation_data.divergence_data         = this->divergence_operator.get_operator_data();
-    augmentation_data.gradient_data           = this->gradient_operator.get_operator_data();
+    bool const viscosity_weighted = this->param.grad_div_weighting == GradDivWeighting::Viscosity;
+    bool const variable_weighted  = viscosity_weighted and this->param.viscosity_is_variable();
+
+    augmentation_data.is_active              = true;
+    augmentation_data.dof_handler_p          = &this->get_dof_handler_p();
+    augmentation_data.n_q_points_1d_velocity = this->param.degree_u + 1;
+    augmentation_data.n_q_points_1d_pressure = this->param.get_degree_p(this->param.degree_u) + 1;
+    augmentation_data.gamma                  = (viscosity_weighted and not variable_weighted) ?
+                                                 this->param.grad_div_coefficient * this->param.viscosity :
+                                                 this->param.grad_div_coefficient;
+    augmentation_data.use_variable_viscosity_weighting = variable_weighted;
+    augmentation_data.inverse_mass_parameters          = this->param.inverse_mass_operator;
+    augmentation_data.divergence_data = this->divergence_operator.get_operator_data();
+    augmentation_data.gradient_data   = this->gradient_operator.get_operator_data();
   }
 
   MomentumMultigridPenaltyData<dim> penalty_data;
@@ -754,6 +783,13 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
     inverse_mass_operator_data.consider_inverse_coefficient = true;
     inverse_mass_operator_data.variable_coefficients =
       this->viscous_kernel->get_viscosity_coefficients();
+    if(this->param.grad_div_weighting == GradDivWeighting::Viscosity)
+    {
+      // Match the viscous kernel quadrature rule and invert exact cell-wise
+      // weighted pressure mass blocks M_K(1/nu).
+      inverse_mass_operator_data.quad_index = this->get_quad_index_velocity_standard();
+      inverse_mass_operator_data.parameters.implementation_type = InverseMassType::BlockMatrices;
+    }
   }
 
   if(type == SchurComplementPreconditioner::InverseMassMatrix)
@@ -822,6 +858,7 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
   }
 
   if(this->param.grad_div_coefficient > 0.0 and this->param.viscosity_is_variable() and
+     this->param.grad_div_weighting == GradDivWeighting::Constant and
      (type == SchurComplementPreconditioner::InverseMassMatrix or
       type == SchurComplementPreconditioner::CahouetChabard))
   {
@@ -1362,16 +1399,23 @@ OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &  
   }
   else if(type == SchurComplementPreconditioner::InverseMassMatrix)
   {
-    // - S^{-1} = (nu + gamma) M_p^{-1}, gamma = grad-div coefficient
+    // - S^{-1} = (nu + gamma) M_p^{-1} (constant weighting)
+    //          or (1 + gamma) M_p(1/nu)^{-1} (viscosity weighting)
     inverse_mass_preconditioner_schur_complement->vmult(dst, src);
     if(this->param.viscosity_is_variable())
     {
       // Variable viscosity is accounted for in mass operator.
-      add_grad_div_part_schur_complement(dst, src);
+      if(this->param.grad_div_weighting == GradDivWeighting::Viscosity)
+        dst *= 1.0 + this->param.grad_div_coefficient;
+      else
+        add_grad_div_part_schur_complement(dst, src);
     }
     else
     {
-      dst *= this->param.viscosity + this->param.grad_div_coefficient;
+      double const scale = (this->param.grad_div_weighting == GradDivWeighting::Viscosity) ?
+                             this->param.viscosity * (1.0 + this->param.grad_div_coefficient) :
+                             (this->param.viscosity + this->param.grad_div_coefficient);
+      dst *= scale;
     }
   }
   else if(type == SchurComplementPreconditioner::LaplaceOperator)
@@ -1396,12 +1440,22 @@ OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &  
     if(this->param.viscosity_is_variable())
     {
       // Variable viscosity is accounted for in mass operator.
-      dst += tmp_scp_pressure;
-      add_grad_div_part_schur_complement(dst, src);
+      if(this->param.grad_div_weighting == GradDivWeighting::Viscosity)
+      {
+        dst.add(1.0 + this->param.grad_div_coefficient, tmp_scp_pressure);
+      }
+      else
+      {
+        dst += tmp_scp_pressure;
+        add_grad_div_part_schur_complement(dst, src);
+      }
     }
     else
     {
-      dst.add(this->param.viscosity + this->param.grad_div_coefficient, tmp_scp_pressure);
+      double const scale = (this->param.grad_div_weighting == GradDivWeighting::Viscosity) ?
+                             this->param.viscosity * (1.0 + this->param.grad_div_coefficient) :
+                             (this->param.viscosity + this->param.grad_div_coefficient);
+      dst.add(scale, tmp_scp_pressure);
     }
   }
   else if(type == SchurComplementPreconditioner::PressureConvectionDiffusion)
@@ -1465,7 +1519,11 @@ OperatorCoupled<dim, Number>::add_grad_div_augmentation(VectorType &       dst,
   // homogeneous part of the gradient operator is B^T.
   inverse_mass_augmentation.apply(augmentation_pressure_2, continuity_row);
   this->gradient_operator.apply(augmentation_velocity, augmentation_pressure_2);
-  dst.add(this->param.grad_div_coefficient / scaling_factor_continuity, augmentation_velocity);
+  double const gamma_eff = (this->param.grad_div_weighting == GradDivWeighting::Viscosity and
+                            not this->param.viscosity_is_variable()) ?
+                             this->param.grad_div_coefficient * this->param.viscosity :
+                             this->param.grad_div_coefficient;
+  dst.add(gamma_eff / scaling_factor_continuity, augmentation_velocity);
 }
 
 template<int dim, typename Number>

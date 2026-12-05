@@ -420,7 +420,7 @@ public:
   /*
    * Update variable viscosity.
    */
-  void
+  virtual void
   update_viscosity(VectorType const & velocity) const;
 
   /*

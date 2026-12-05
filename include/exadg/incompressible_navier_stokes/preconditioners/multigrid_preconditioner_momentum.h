@@ -40,7 +40,8 @@ struct MomentumMultigridAugmentationData
       dof_handler_p(nullptr),
       n_q_points_1d_velocity(0),
       n_q_points_1d_pressure(0),
-      gamma(0.0)
+      gamma(0.0),
+      use_variable_viscosity_weighting(false)
   {
   }
 
@@ -49,6 +50,7 @@ struct MomentumMultigridAugmentationData
   unsigned int                    n_q_points_1d_velocity;
   unsigned int                    n_q_points_1d_pressure;
   double                          gamma;
+  bool                            use_variable_viscosity_weighting;
 
   InverseMassParameters       inverse_mass_parameters;
   DivergenceOperatorData<dim> divergence_data;

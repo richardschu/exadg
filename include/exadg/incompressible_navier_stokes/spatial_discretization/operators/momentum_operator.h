@@ -68,6 +68,9 @@ struct MomentumOperatorData : public OperatorBaseData
   TurbulenceModelData           turbulence_model_data;
   GeneralizedNewtonianModelData generalized_newtonian_model_data;
 
+  std::shared_ptr<dealii::Function<dim>>       prescribed_viscosity_function;
+  std::map<dealii::types::material_id, double> material_viscosities;
+
   Operators::ConvectiveKernelData        convective_kernel_data;
   Operators::ViscousKernelData           viscous_kernel_data;
   Operators::GradDivKernelData           grad_div_kernel_data;
@@ -150,7 +153,7 @@ public:
   void
   set_scaling_factor_mass_operator(Number const & number);
 
-  void
+  virtual void
   update_viscosity(VectorType const & velocity) const;
 
   void
@@ -200,6 +203,12 @@ private:
                                  dealii::types::boundary_id const boundary_id) const final;
 
 protected:
+  std::shared_ptr<Operators::ViscousKernel<dim, Number>> const &
+  get_viscous_kernel() const
+  {
+    return viscous_kernel;
+  }
+
   // linearized operator
   void
   do_cell_integral(IntegratorCell & integrator) const final;

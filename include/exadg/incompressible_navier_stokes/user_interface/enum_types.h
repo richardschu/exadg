@@ -347,6 +347,17 @@ enum class GradDivFormulation
   AugmentationExactPreconditioner
 };
 
+/*
+ * Weighting of the augmented Lagrangian pressure mass matrix:
+ * - Constant:  gamma B^T M_p^{-1} B (Schur approx. M_p(1/nu)^{-1} + gamma M_p^{-1})
+ * - Viscosity: gamma B^T M_p(1/nu)^{-1} B (Schur approx. (1 + gamma) M_p(1/nu)^{-1})
+ */
+enum class GradDivWeighting
+{
+  Constant,
+  Viscosity
+};
+
 /**************************************************************************************/
 /*                                                                                    */
 /*                           NUMERICAL PARAMETERS AND SOLVERS                         */

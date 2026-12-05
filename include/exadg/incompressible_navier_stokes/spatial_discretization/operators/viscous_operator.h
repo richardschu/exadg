@@ -587,6 +587,227 @@ private:
   VariableCoefficients<dealii::VectorizedArray<Number>> viscosity_coefficients;
 };
 
+/*
+ * Evaluates a spatially varying viscosity function on cells, interior faces
+ * (including ghost interior faces), and boundary faces. On faces, the function
+ * is evaluated at points shifted slightly along the inward/outward face normal
+ * so face-aligned viscosity discontinuities receive exact side values while
+ * smooth viscosity fields are unaffected.
+ */
+template<int dim, typename Number>
+void
+evaluate_prescribed_viscosity(dealii::MatrixFree<dim, Number> const & matrix_free,
+                              ViscousKernel<dim, Number> &            viscous_kernel,
+                              unsigned int const                      dof_index_u,
+                              dealii::Function<dim> const &           viscosity_function)
+{
+  typedef dealii::VectorizedArray<Number>  scalar;
+  typedef CellIntegrator<dim, dim, Number> IntegratorCell;
+  typedef FaceIntegrator<dim, dim, Number> IntegratorFace;
+
+  unsigned int const quad_index = viscous_kernel.get_quad_index();
+  double const       eps        = std::is_same<Number, float>::value ? 1.e-5 : 1.e-10;
+
+  // Cells
+  {
+    IntegratorCell integrator(matrix_free, dof_index_u, quad_index);
+    for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+    {
+      integrator.reinit(cell);
+      unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(cell);
+      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      {
+        auto const qp = integrator.quadrature_point(q);
+        scalar     nu = dealii::make_vectorized_array<Number>(viscous_kernel.get_data().viscosity);
+        for(unsigned int v = 0; v < n_filled; ++v)
+        {
+          dealii::Point<dim> pt;
+          for(unsigned int d = 0; d < dim; ++d)
+            pt[d] = qp[d][v];
+          nu[v] = static_cast<Number>(viscosity_function.value(pt));
+        }
+        if(n_filled > 0)
+        {
+          for(unsigned int v = n_filled; v < scalar::size(); ++v)
+            nu[v] = nu[0];
+        }
+        viscous_kernel.set_coefficient_cell(cell, q, nu);
+      }
+    }
+  }
+
+  unsigned int const n_inner       = matrix_free.n_inner_face_batches();
+  unsigned int const n_boundary    = matrix_free.n_boundary_face_batches();
+  unsigned int const n_ghost_inner = matrix_free.n_ghost_inner_face_batches();
+
+  // Interior faces and ghost interior faces
+  auto process_inner_faces = [&](unsigned int const begin_face, unsigned int const end_face) {
+    IntegratorFace integrator_m(matrix_free, true, dof_index_u, quad_index);
+    for(unsigned int face = begin_face; face < end_face; ++face)
+    {
+      integrator_m.reinit(face);
+      unsigned int const n_filled = matrix_free.n_active_entries_per_face_batch(face);
+      for(unsigned int q = 0; q < integrator_m.n_q_points; ++q)
+      {
+        auto const qp     = integrator_m.quadrature_point(q);
+        auto const normal = integrator_m.normal_vector(q);
+        scalar nu_m = dealii::make_vectorized_array<Number>(viscous_kernel.get_data().viscosity);
+        scalar nu_p = dealii::make_vectorized_array<Number>(viscous_kernel.get_data().viscosity);
+        for(unsigned int v = 0; v < n_filled; ++v)
+        {
+          dealii::Point<dim> pt_m, pt_p;
+          for(unsigned int d = 0; d < dim; ++d)
+          {
+            double const coord = static_cast<double>(qp[d][v]);
+            double const n_d   = static_cast<double>(normal[d][v]);
+            pt_m[d]            = coord - eps * n_d;
+            pt_p[d]            = coord + eps * n_d;
+          }
+          nu_m[v] = static_cast<Number>(viscosity_function.value(pt_m));
+          nu_p[v] = static_cast<Number>(viscosity_function.value(pt_p));
+        }
+        if(n_filled > 0)
+        {
+          for(unsigned int v = n_filled; v < scalar::size(); ++v)
+          {
+            nu_m[v] = nu_m[0];
+            nu_p[v] = nu_p[0];
+          }
+        }
+        viscous_kernel.set_coefficient_face(face, q, nu_m);
+        viscous_kernel.set_coefficient_face_neighbor(face, q, nu_p);
+      }
+    }
+  };
+
+  process_inner_faces(0, n_inner);
+  process_inner_faces(n_inner + n_boundary, n_inner + n_boundary + n_ghost_inner);
+
+  // Boundary faces
+  {
+    IntegratorFace integrator(matrix_free, true, dof_index_u, quad_index);
+    for(unsigned int face = n_inner; face < n_inner + n_boundary; ++face)
+    {
+      integrator.reinit(face);
+      unsigned int const n_filled = matrix_free.n_active_entries_per_face_batch(face);
+      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      {
+        auto const qp     = integrator.quadrature_point(q);
+        auto const normal = integrator.normal_vector(q);
+        scalar nu_m = dealii::make_vectorized_array<Number>(viscous_kernel.get_data().viscosity);
+        for(unsigned int v = 0; v < n_filled; ++v)
+        {
+          dealii::Point<dim> pt_m;
+          for(unsigned int d = 0; d < dim; ++d)
+          {
+            double const coord = static_cast<double>(qp[d][v]);
+            double const n_d   = static_cast<double>(normal[d][v]);
+            pt_m[d]            = coord - eps * n_d;
+          }
+          nu_m[v] = static_cast<Number>(viscosity_function.value(pt_m));
+        }
+        if(n_filled > 0)
+        {
+          for(unsigned int v = n_filled; v < scalar::size(); ++v)
+            nu_m[v] = nu_m[0];
+        }
+        viscous_kernel.set_coefficient_face(face, q, nu_m);
+      }
+    }
+  }
+}
+
+/*
+ * Evaluates piecewise-constant viscosity by cell material_id on cells, interior
+ * faces (including ghost interior faces), and boundary faces. Avoids any
+ * geometric misclassification on curved high-order interface-fitted meshes.
+ */
+template<int dim, typename Number>
+void
+evaluate_material_viscosity(
+  dealii::MatrixFree<dim, Number> const &              matrix_free,
+  ViscousKernel<dim, Number> &                         viscous_kernel,
+  unsigned int const                                   dof_index_u,
+  std::map<dealii::types::material_id, double> const & material_viscosities)
+{
+  typedef dealii::VectorizedArray<Number> scalar;
+  constexpr unsigned int                  n_lanes    = scalar::size();
+  unsigned int const                      quad_index = viscous_kernel.get_quad_index();
+  unsigned int const                      n_q_cell   = matrix_free.get_n_q_points(quad_index);
+  unsigned int const                      n_q_face   = matrix_free.get_n_q_points_face(quad_index);
+
+  auto lookup_cell_slot = [&](unsigned int const slot) -> Number {
+    auto const cell_it = matrix_free.get_cell_iterator(slot / n_lanes, slot % n_lanes, dof_index_u);
+    auto const it      = material_viscosities.find(cell_it->material_id());
+    if(it != material_viscosities.end())
+      return static_cast<Number>(it->second);
+    return static_cast<Number>(viscous_kernel.get_data().viscosity);
+  };
+
+  // Cells
+  for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+  {
+    unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(cell);
+    scalar nu = dealii::make_vectorized_array<Number>(viscous_kernel.get_data().viscosity);
+    for(unsigned int v = 0; v < n_filled; ++v)
+      nu[v] = lookup_cell_slot(cell * n_lanes + v);
+    if(n_filled > 0)
+      for(unsigned int v = n_filled; v < n_lanes; ++v)
+        nu[v] = nu[0];
+    for(unsigned int q = 0; q < n_q_cell; ++q)
+      viscous_kernel.set_coefficient_cell(cell, q, nu);
+  }
+
+  unsigned int const n_inner       = matrix_free.n_inner_face_batches();
+  unsigned int const n_boundary    = matrix_free.n_boundary_face_batches();
+  unsigned int const n_ghost_inner = matrix_free.n_ghost_inner_face_batches();
+
+  // Interior faces and ghost interior faces
+  auto process_inner_faces = [&](unsigned int const begin_face, unsigned int const end_face) {
+    for(unsigned int face = begin_face; face < end_face; ++face)
+    {
+      unsigned int const n_filled  = matrix_free.n_active_entries_per_face_batch(face);
+      auto const &       face_info = matrix_free.get_face_info(face);
+      scalar nu_m = dealii::make_vectorized_array<Number>(viscous_kernel.get_data().viscosity);
+      scalar nu_p = dealii::make_vectorized_array<Number>(viscous_kernel.get_data().viscosity);
+      for(unsigned int v = 0; v < n_filled; ++v)
+      {
+        nu_m[v] = lookup_cell_slot(face_info.cells_interior[v]);
+        nu_p[v] = lookup_cell_slot(face_info.cells_exterior[v]);
+      }
+      if(n_filled > 0)
+        for(unsigned int v = n_filled; v < n_lanes; ++v)
+        {
+          nu_m[v] = nu_m[0];
+          nu_p[v] = nu_p[0];
+        }
+      for(unsigned int q = 0; q < n_q_face; ++q)
+      {
+        viscous_kernel.set_coefficient_face(face, q, nu_m);
+        viscous_kernel.set_coefficient_face_neighbor(face, q, nu_p);
+      }
+    }
+  };
+
+  process_inner_faces(0, n_inner);
+  process_inner_faces(n_inner + n_boundary, n_inner + n_boundary + n_ghost_inner);
+
+  // Boundary faces
+  for(unsigned int face = n_inner; face < n_inner + n_boundary; ++face)
+  {
+    unsigned int const n_filled  = matrix_free.n_active_entries_per_face_batch(face);
+    auto const &       face_info = matrix_free.get_face_info(face);
+    scalar nu_m = dealii::make_vectorized_array<Number>(viscous_kernel.get_data().viscosity);
+    for(unsigned int v = 0; v < n_filled; ++v)
+      nu_m[v] = lookup_cell_slot(face_info.cells_interior[v]);
+    if(n_filled > 0)
+      for(unsigned int v = n_filled; v < n_lanes; ++v)
+        nu_m[v] = nu_m[0];
+    for(unsigned int q = 0; q < n_q_face; ++q)
+      viscous_kernel.set_coefficient_face(face, q, nu_m);
+  }
+}
+
 } // namespace Operators
 
 template<int dim>

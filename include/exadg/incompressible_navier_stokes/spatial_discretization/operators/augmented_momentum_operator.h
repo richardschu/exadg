@@ -40,7 +40,11 @@ template<int dim>
 struct AugmentedMomentumOperatorData
 {
   AugmentedMomentumOperatorData()
-    : dof_index_pressure(1), quad_index_velocity(0), quad_index_pressure(0), gamma(0.0)
+    : dof_index_pressure(1),
+      quad_index_velocity(0),
+      quad_index_pressure(0),
+      gamma(0.0),
+      use_variable_viscosity_weighting(false)
   {
   }
 
@@ -49,6 +53,7 @@ struct AugmentedMomentumOperatorData
   unsigned int quad_index_pressure;
 
   double gamma;
+  bool   use_variable_viscosity_weighting;
 
   InverseMassParameters       inverse_mass_parameters;
   DivergenceOperatorData<dim> divergence_data;
@@ -91,6 +96,9 @@ public:
 
   void
   update_after_grid_motion() final;
+
+  void
+  update_viscosity(VectorType const & velocity) const final;
 
   unsigned int
   get_patch_conflict_hops() const final
@@ -219,9 +227,9 @@ private:
 
   AugmentedMomentumOperatorData<dim> augmentation_data;
 
-  DivergenceOperator<dim, Number>     divergence_operator;
-  GradientOperator<dim, Number>       gradient_operator;
-  InverseMassOperator<dim, 1, Number> inverse_mass_pressure;
+  DivergenceOperator<dim, Number>             divergence_operator;
+  GradientOperator<dim, Number>               gradient_operator;
+  mutable InverseMassOperator<dim, 1, Number> inverse_mass_pressure;
 
   mutable VectorType tmp_pressure, tmp_pressure_2, tmp_velocity;
 

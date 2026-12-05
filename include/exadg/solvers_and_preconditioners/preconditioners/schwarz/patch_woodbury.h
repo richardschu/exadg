@@ -91,6 +91,9 @@ public:
   void
   update() final
   {
+    if(system.refresh_b_hat_on_update)
+      op.setup_woodbury_patch_data(layout, system, inner_iterations > 0);
+
     op.update_woodbury_patch_data(system, inner_iterations > 0);
 
     unsigned int const n_u_cell = system.n_u_cell;

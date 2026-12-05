@@ -168,9 +168,10 @@ DriverSteadyProblems<dim, Number>::do_solve(double const time, bool unsteady_pro
       pde_operator->update_continuity_penalty_operator(solution.block(0));
   }
 
-  // explicit viscosity update
+  // explicit or prescribed spatial viscosity update
   if(this->param.viscous_problem() and this->param.viscosity_is_variable() and
-     this->param.treatment_of_variable_viscosity == TreatmentOfVariableViscosity::Explicit)
+     (this->param.treatment_of_variable_viscosity == TreatmentOfVariableViscosity::Explicit or
+      this->param.prescribed_viscosity))
   {
     dealii::Timer timer_viscosity_update;
     timer_viscosity_update.restart();

@@ -300,9 +300,19 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
       Operators::ConvectiveKernel<dim, Number>::get_mapping_flags(this->level_info[level].is_dg(),
                                                                   this->level_info[level].is_dg()));
   if(data.viscous_problem)
+  {
     matrix_free_data.append_mapping_flags(
       Operators::ViscousKernel<dim, Number>::get_mapping_flags(this->level_info[level].is_dg(),
                                                                this->level_info[level].is_dg()));
+    if(data.prescribed_viscosity_function)
+    {
+      MappingFlags flags_visc;
+      flags_visc.cells = dealii::update_quadrature_points;
+      if(this->level_info[level].is_dg())
+        flags_visc.inner_faces = dealii::update_quadrature_points;
+      matrix_free_data.append_mapping_flags(flags_visc);
+    }
+  }
   if(data.grad_div_problem)
     matrix_free_data.append_mapping_flags(
       Operators::GradDivKernel<dim, Number>::get_mapping_flags());
@@ -332,8 +342,19 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
   matrix_free_data.insert_constraint(&(*this->constraints[level]), "std_dof_handler");
 
   ElementType const element_type = get_element_type(*this->grid->triangulation);
+  unsigned int      n_q_std      = this->level_info[level].degree() + 1;
+  if(augmentation_data.is_active and augmentation_data.use_variable_viscosity_weighting)
+  {
+    unsigned int const fine_degree_p  = augmentation_data.dof_handler_p->get_fe().degree;
+    unsigned int const level_degree_u = this->level_info[level].degree();
+    bool const is_fine_h = (this->level_info[level].h_level() == this->level_info.back().h_level());
+    bool const reduce_p  = (not is_fine_h) or use_reduced_coarse_pressure;
+    unsigned int const level_degree_p =
+      reduce_p ? std::min(level_degree_u, fine_degree_p) : fine_degree_p;
+    n_q_std = std::max(level_degree_u, level_degree_p) + 1;
+  }
   std::shared_ptr<dealii::Quadrature<dim>> quadrature =
-    create_quadrature<dim>(element_type, this->level_info[level].degree() + 1);
+    create_quadrature<dim>(element_type, n_q_std);
   matrix_free_data.insert_quadrature(*quadrature, "std_quadrature");
 
   if(augmentation_data.is_active)
@@ -424,7 +445,9 @@ MultigridPreconditioner<dim, Number>::initialize_operator(
       this->matrix_free_data_objects[level]->get_quad_index("augmentation_quadrature_velocity");
     aug_op_data.quad_index_pressure =
       this->matrix_free_data_objects[level]->get_quad_index("augmentation_quadrature_pressure");
-    aug_op_data.gamma                   = augmentation_data.gamma;
+    aug_op_data.gamma = augmentation_data.gamma;
+    aug_op_data.use_variable_viscosity_weighting =
+      augmentation_data.use_variable_viscosity_weighting;
     aug_op_data.inverse_mass_parameters = augmentation_data.inverse_mass_parameters;
     aug_op_data.divergence_data         = augmentation_data.divergence_data;
     aug_op_data.gradient_data           = augmentation_data.gradient_data;

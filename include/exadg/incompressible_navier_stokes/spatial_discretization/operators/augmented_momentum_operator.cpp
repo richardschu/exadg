@@ -316,6 +316,19 @@ AugmentedMomentumOperator<dim, Number>::initialize(
   inv_mass_data.dof_index  = augmentation_data.dof_index_pressure;
   inv_mass_data.quad_index = augmentation_data.quad_index_pressure;
   inv_mass_data.parameters = augmentation_data.inverse_mass_parameters;
+  if(augmentation_data.use_variable_viscosity_weighting)
+  {
+    AssertThrow(this->get_viscous_kernel() != nullptr and
+                  this->get_viscous_kernel()->get_data().viscosity_is_variable,
+                dealii::ExcMessage(
+                  "Variable-viscosity augmentation weighting requires variable viscosity in "
+                  "ViscousKernel."));
+    inv_mass_data.quad_index                     = this->get_quad_index();
+    inv_mass_data.parameters.implementation_type = InverseMassType::BlockMatrices;
+    inv_mass_data.coefficient_is_variable        = true;
+    inv_mass_data.consider_inverse_coefficient   = true;
+    inv_mass_data.variable_coefficients = this->get_viscous_kernel()->get_viscosity_coefficients();
+  }
   inverse_mass_pressure.initialize(matrix_free, inv_mass_data);
 
   matrix_free.initialize_dof_vector(tmp_pressure, augmentation_data.dof_index_pressure);
@@ -345,6 +358,23 @@ AugmentedMomentumOperator<dim, Number>::update_after_grid_motion()
 #ifdef DEAL_II_WITH_PETSC
   petsc_augmented_matrix_initialized = false;
 #endif
+}
+
+template<int dim, typename Number>
+void
+AugmentedMomentumOperator<dim, Number>::update_viscosity(VectorType const & velocity) const
+{
+  Base::update_viscosity(velocity);
+  if(augmentation_data.use_variable_viscosity_weighting)
+  {
+    inverse_mass_pressure.update();
+#ifdef DEAL_II_WITH_TRILINOS
+    augmented_matrix_initialized = false;
+#endif
+#ifdef DEAL_II_WITH_PETSC
+    petsc_augmented_matrix_initialized = false;
+#endif
+  }
 }
 
 template<int dim, typename Number>
@@ -535,7 +565,9 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_and_inverse_mas
   unsigned int const                      dof_index_u = this->get_dof_index();
   unsigned int const                      dof_index_p = augmentation_data.dof_index_pressure;
   unsigned int const                      quad_div    = augmentation_data.quad_index_velocity;
-  unsigned int const                      quad_p      = augmentation_data.quad_index_pressure;
+  unsigned int const quad_p = augmentation_data.use_variable_viscosity_weighting ?
+                                this->get_quad_index() :
+                                augmentation_data.quad_index_pressure;
 
   constexpr unsigned int n_lanes   = dealii::VectorizedArray<Number>::size();
   unsigned int const     n_batches = matrix_free.n_cell_batches();
@@ -927,10 +959,11 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   Assert(lex_u_mom == lex_u_div, dealii::ExcInternalError());
   (void)lex_u_div;
 
-  system                   = Schwarz::WoodburyPatchSystem<dim>();
-  system.n_u_cell          = n_u_cell;
-  system.gamma             = augmentation_data.gamma;
-  system.has_face_schedule = need_off_diagonal_faces;
+  system                         = Schwarz::WoodburyPatchSystem<dim>();
+  system.n_u_cell                = n_u_cell;
+  system.gamma                   = augmentation_data.gamma;
+  system.has_face_schedule       = need_off_diagonal_faces;
+  system.refresh_b_hat_on_update = augmentation_data.use_variable_viscosity_weighting;
 
   // ---------------------------------------------------------------------------
   // 1) Patch cells, deduplicated active+ghost cell table, and velocity partitioner.

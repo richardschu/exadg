@@ -137,8 +137,10 @@ Parameters::Parameters()
     grad_div_coefficient(0.0),
     grad_div_penalty_factor(1.0),
     grad_div_formulation(GradDivFormulation::Penalty),
+    grad_div_weighting(GradDivWeighting::Constant),
 
     // VARIABLE VISCOSITY MODELS
+    prescribed_viscosity(false),
     treatment_of_variable_viscosity(TreatmentOfVariableViscosity::Undefined),
 
     // NUMERICAL PARAMETERS
@@ -473,6 +475,10 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                   preconditioner_velocity_block == MomentumPreconditioner::Multigrid,
                 dealii::ExcMessage("GradDivFormulation::AugmentationPenaltyPreconditioner "
                                    "requires MomentumPreconditioner::Multigrid."));
+    AssertThrow(grad_div_weighting == GradDivWeighting::Constant or
+                  grad_div_formulation != GradDivFormulation::Penalty,
+                dealii::ExcMessage("GradDivWeighting::Viscosity is only implemented for "
+                                   "augmented-Lagrangian grad-div formulations."));
     if(grad_div_formulation == GradDivFormulation::AugmentationExactPreconditioner)
     {
       AssertThrow(preconditioner_velocity_block == MomentumPreconditioner::Multigrid,
@@ -750,7 +756,8 @@ Parameters::viscous_problem() const
 bool
 Parameters::viscosity_is_variable() const
 {
-  return (turbulence_model_data.is_active or generalized_newtonian_model_data.is_active);
+  return (prescribed_viscosity or turbulence_model_data.is_active or
+          generalized_newtonian_model_data.is_active);
 }
 
 bool
@@ -787,7 +794,9 @@ Parameters::implicit_nonlinear_convective_problem() const
 bool
 Parameters::nonlinear_viscous_problem() const
 {
-  return (viscous_problem() and viscosity_is_variable() and
+  bool const velocity_dependent_viscosity =
+    turbulence_model_data.is_active or generalized_newtonian_model_data.is_active;
+  return (viscous_problem() and velocity_dependent_viscosity and
           treatment_of_variable_viscosity == TreatmentOfVariableViscosity::Implicit);
 }
 
@@ -1225,6 +1234,8 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
     print_parameter(pcout, "Grad-div coefficient", grad_div_coefficient);
     print_parameter(pcout, "Grad-div penalty factor", grad_div_penalty_factor);
     print_parameter(pcout, "Grad-div formulation", grad_div_formulation);
+    if(grad_div_weighting != GradDivWeighting::Constant)
+      print_parameter(pcout, "Grad-div weighting", grad_div_weighting);
   }
 }
 

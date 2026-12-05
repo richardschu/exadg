@@ -279,6 +279,9 @@ public:
   void
   update_continuity_penalty_operator(VectorType const & velocity);
 
+  void
+  update_viscosity(VectorType const & velocity) const final;
+
   /*
    * Setters and getters.
    */
@@ -459,7 +462,7 @@ private:
   double scaling_factor_continuity;
 
   // exact augmentation: pressure inverse mass operator and temporary vectors
-  InverseMassOperator<dim, 1, Number> inverse_mass_augmentation;
+  mutable InverseMassOperator<dim, 1, Number> inverse_mass_augmentation;
   VectorType mutable augmentation_pressure, augmentation_pressure_2, augmentation_velocity;
 
   // Nonlinear operator

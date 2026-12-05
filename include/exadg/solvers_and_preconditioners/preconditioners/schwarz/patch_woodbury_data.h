@@ -135,8 +135,9 @@ struct WoodburyPatchSystem
 
   // Optional off-diagonal interior face communication schedule (used only when
   // inner patch Krylov iterations > 0).
-  bool                                                has_face_schedule = false;
-  unsigned int                                        n_unique_faces    = 0;
+  bool                                                has_face_schedule       = false;
+  bool                                                refresh_b_hat_on_update = false;
+  unsigned int                                        n_unique_faces          = 0;
   std::map<unsigned int, std::vector<FaceSendEntry>>  face_send_list;
   std::map<unsigned int, std::vector<unsigned int>>   face_recv_indices;
   std::vector<std::pair<FaceSendEntry, unsigned int>> local_face_targets;

@@ -115,6 +115,9 @@ public:
                         grad_div_coefficient,
                         "Grad-div / augmented Lagrangian coefficient gamma.");
       prm.add_parameter("GradDivFormulation", grad_div_formulation, "Grad-div formulation.");
+      prm.add_parameter("GradDivWeighting",
+                        grad_div_weighting,
+                        "Grad-div weighting: Constant or Viscosity.");
       prm.add_parameter("NewtonSolverRelativeTolerance",
                         newton_rel_tol,
                         "Relative tolerance of the coupled Newton solver.");
@@ -403,6 +406,7 @@ private:
     this->param.grad_div_coefficient    = grad_div_coefficient;
     this->param.grad_div_penalty_factor = 1.0;
     this->param.grad_div_formulation    = grad_div_formulation;
+    this->param.grad_div_weighting      = grad_div_weighting;
   }
 
   void
@@ -608,6 +612,7 @@ private:
   bool               penalty_terms_in_velocity_preconditioner = false;
   double             grad_div_coefficient                     = 0.0;
   GradDivFormulation grad_div_formulation                     = GradDivFormulation::Penalty;
+  GradDivWeighting   grad_div_weighting                       = GradDivWeighting::Constant;
 
   double newton_rel_tol        = 1.0e-8;
   double linear_solver_rel_tol = 1.0e-2;

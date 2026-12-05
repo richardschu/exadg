@@ -62,6 +62,19 @@ struct FieldFunctions
    */
   std::shared_ptr<dealii::Function<dim>> right_hand_side;
   std::shared_ptr<dealii::Function<dim>> gravitational_force; // Boussinesq term
+
+  /*
+   * Optional prescribed spatially varying kinematic viscosity nu(x) used when
+   * Parameters::prescribed_viscosity == true.
+   */
+  std::shared_ptr<dealii::Function<dim>> viscosity;
+
+  /*
+   * Optional piecewise-constant viscosity lookup by cell material_id (used when
+   * Parameters::prescribed_viscosity == true and non-empty). Guarantees exact
+   * subdomain and interface face weighting on high-order curved fitted meshes.
+   */
+  std::map<dealii::types::material_id, double> material_viscosities;
 };
 
 } // namespace IncNS

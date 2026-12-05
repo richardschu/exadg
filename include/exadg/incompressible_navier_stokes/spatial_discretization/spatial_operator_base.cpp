@@ -350,8 +350,17 @@ SpatialOperatorBase<dim, Number>::fill_matrix_free_data(
       Operators::ConvectiveKernel<dim, Number>::get_mapping_flags(true, true));
 
   if(param.viscous_problem())
+  {
     matrix_free_data.append_mapping_flags(
       Operators::ViscousKernel<dim, Number>::get_mapping_flags(true, true));
+    if(param.prescribed_viscosity)
+    {
+      MappingFlags flags_visc;
+      flags_visc.cells       = dealii::update_quadrature_points;
+      flags_visc.inner_faces = dealii::update_quadrature_points;
+      matrix_free_data.append_mapping_flags(flags_visc);
+    }
+  }
 
   if(param.right_hand_side)
     matrix_free_data.append_mapping_flags(Operators::RHSKernel<dim, Number>::get_mapping_flags());
@@ -646,6 +655,16 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
 
   data.turbulence_model_data            = param.turbulence_model_data;
   data.generalized_newtonian_model_data = param.generalized_newtonian_model_data;
+  if(param.prescribed_viscosity)
+  {
+    AssertThrow(field_functions->viscosity != nullptr or
+                  not field_functions->material_viscosities.empty(),
+                dealii::ExcMessage(
+                  "Parameters::prescribed_viscosity is true, but neither "
+                  "FieldFunctions::viscosity nor FieldFunctions::material_viscosities is set."));
+    data.prescribed_viscosity_function = field_functions->viscosity;
+    data.material_viscosities          = field_functions->material_viscosities;
+  }
 
   data.bc = boundary_descriptor->velocity;
 
@@ -1956,8 +1975,32 @@ SpatialOperatorBase<dim, Number>::update_viscosity(VectorType const & velocity) 
   }
 
   // reset the viscosity stored
-  // viscosity = viscosity_newtonian_limit
-  viscous_kernel->set_constant_coefficient(viscous_kernel_data.viscosity);
+  // viscosity = viscosity_newtonian_limit (or prescribed spatial/material viscosity)
+  if(param.prescribed_viscosity)
+  {
+    if(not field_functions->material_viscosities.empty())
+    {
+      Operators::evaluate_material_viscosity(*matrix_free,
+                                             *viscous_kernel,
+                                             get_dof_index_velocity(),
+                                             field_functions->material_viscosities);
+    }
+    else
+    {
+      AssertThrow(field_functions->viscosity != nullptr,
+                  dealii::ExcMessage(
+                    "Parameters::prescribed_viscosity is true, but FieldFunctions::viscosity "
+                    "is not set."));
+      Operators::evaluate_prescribed_viscosity(*matrix_free,
+                                               *viscous_kernel,
+                                               get_dof_index_velocity(),
+                                               *field_functions->viscosity);
+    }
+  }
+  else
+  {
+    viscous_kernel->set_constant_coefficient(viscous_kernel_data.viscosity);
+  }
 
   // add contribution from generalized Newtonian model
   // viscosity += generalized_newtonian_viscosity(viscosity_newtonian_limit)

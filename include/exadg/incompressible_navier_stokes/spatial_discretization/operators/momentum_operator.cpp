@@ -302,8 +302,25 @@ MomentumOperator<dim, Number>::update_viscosity(VectorType const & velocity) con
     }
 
     // reset the viscosity stored
-    // viscosity = viscosity_newtonian_limit
-    viscous_kernel->set_constant_coefficient(operator_data.viscous_kernel_data.viscosity);
+    // viscosity = viscosity_newtonian_limit (or prescribed spatial/material viscosity)
+    if(not operator_data.material_viscosities.empty())
+    {
+      Operators::evaluate_material_viscosity(this->get_matrix_free(),
+                                             *viscous_kernel,
+                                             operator_data.dof_index,
+                                             operator_data.material_viscosities);
+    }
+    else if(operator_data.prescribed_viscosity_function)
+    {
+      Operators::evaluate_prescribed_viscosity(this->get_matrix_free(),
+                                               *viscous_kernel,
+                                               operator_data.dof_index,
+                                               *operator_data.prescribed_viscosity_function);
+    }
+    else
+    {
+      viscous_kernel->set_constant_coefficient(operator_data.viscous_kernel_data.viscosity);
+    }
 
     // add contribution from generalized Newtonian model
     // viscosity += generalized_newtonian_viscosity(viscosity_newtonian_limit)
