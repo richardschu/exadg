@@ -176,10 +176,14 @@ private:
 
     if(store_face_data)
     {
-      coefficients_face.reinit(matrix_free.n_inner_face_batches() +
-                                 matrix_free.n_boundary_face_batches(),
+      unsigned int const n_inner       = matrix_free.n_inner_face_batches();
+      unsigned int const n_boundary    = matrix_free.n_boundary_face_batches();
+      unsigned int const n_ghost_inner = matrix_free.n_ghost_inner_face_batches();
+
+      coefficients_face.reinit(n_inner + n_boundary + n_ghost_inner,
                                matrix_free.get_n_q_points_face(quad_index));
-      coefficients_face_neighbor.reinit(matrix_free.n_inner_face_batches(),
+      coefficients_face_neighbor.reinit(n_ghost_inner > 0 ? (n_inner + n_boundary + n_ghost_inner) :
+                                                            n_inner,
                                         matrix_free.get_n_q_points_face(quad_index));
 
       if(store_cell_based_face_data)

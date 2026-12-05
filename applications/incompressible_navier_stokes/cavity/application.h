@@ -22,10 +22,45 @@
 #ifndef APPLICATIONS_INCOMPRESSIBLE_NAVIER_STOKES_CAVITY_APPLICATION_H_
 #define APPLICATIONS_INCOMPRESSIBLE_NAVIER_STOKES_CAVITY_APPLICATION_H_
 
+// ExaDG
+#include <exadg/grid/deformed_cube_manifold.h>
+
 namespace ExaDG
 {
 namespace IncNS
 {
+enum class CavityMeshType
+{
+  Cartesian,
+  Curved
+};
+
+template<int dim>
+class SmoothLidVelocity : public dealii::Function<dim>
+{
+public:
+  SmoothLidVelocity(double const L_in) : dealii::Function<dim>(dim, 0.0), L(L_in)
+  {
+  }
+
+  double
+  value(dealii::Point<dim> const & p, unsigned int const component = 0) const final
+  {
+    if(component != 0)
+      return 0.0;
+    double const sx = 4.0 * (p[0] / L) * (1.0 - p[0] / L);
+    if(dim == 3)
+    {
+      double const sz = 4.0 * (p[2] / L) * (1.0 - p[2] / L);
+      return sx * sz;
+    }
+    return sx;
+  }
+
+private:
+  double const L;
+};
+
 template<int dim, typename Number>
 class Application : public ApplicationBase<dim, Number>
 {
@@ -33,6 +68,94 @@ public:
   Application(std::string input_file, MPI_Comm const & comm)
     : ApplicationBase<dim, Number>(input_file, comm)
   {
+    patch_data.solver         = VertexPatchSolver::Direct;
+    patch_data.preconditioner = VertexPatchSolverPreconditioner::BlockJacobi;
+  }
+
+  void
+  add_parameters(dealii::ParameterHandler & prm) final
+  {
+    ApplicationBase<dim, Number>::add_parameters(prm);
+
+    prm.enter_subsection("Application");
+    {
+      prm.add_parameter("ProblemType", problem_type, "Steady or Unsteady cavity.");
+      prm.add_parameter("EquationType", equation_type, "NavierStokes or Stokes.");
+      prm.add_parameter("SolverType", solver_type, "Steady or Unsteady solver.");
+      prm.add_parameter("EndTime", end_time, "End time for unsteady runs.");
+      prm.add_parameter("TimeStepSize", time_step_size, "Fixed time step size (<=0: CFL).");
+      prm.add_parameter("MaxNumberOfTimeSteps",
+                        max_number_of_time_steps,
+                        "Maximum number of time steps.");
+      prm.add_parameter("ElementType", element_type, "Hypercube or Simplex.");
+      prm.add_parameter("SimplexSubdivisions",
+                        simplex_subdivisions,
+                        "Base subdivisions per axis for ElementType = Simplex.");
+      prm.add_parameter("MeshType", mesh_type, "Cartesian or Curved.");
+      prm.add_parameter("MeshDeformation", mesh_deformation, "Deformation amplitude.");
+      prm.add_parameter("SmoothLid", smooth_lid, "Use smooth parabolic lid profile.");
+      prm.add_parameter("Viscosity", viscosity, "Newtonian / infinite-shear viscosity nu_inf.");
+      prm.add_parameter("UseGeneralizedNewtonianModel",
+                        use_generalized_newtonian,
+                        "Enable Generalized Carreau-Yasuda rheology.");
+      prm.add_parameter("ViscosityMargin",
+                        viscosity_margin,
+                        "Carreau-Yasuda viscosity margin (nu_0 - nu_inf).");
+      prm.add_parameter("CarreauKappa", carreau_kappa, "Carreau-Yasuda kappa.");
+      prm.add_parameter("CarreauLambda", carreau_lambda, "Carreau-Yasuda lambda.");
+      prm.add_parameter("CarreauA", carreau_a, "Carreau-Yasuda a.");
+      prm.add_parameter("CarreauN", carreau_n, "Carreau-Yasuda n.");
+      prm.add_parameter("TreatmentOfVariableViscosity",
+                        treatment_of_variable_viscosity,
+                        "Implicit, LinearlyImplicit, or Explicit treatment of variable viscosity.");
+      prm.add_parameter("PenaltyTermsInVelocityPreconditioner",
+                        penalty_terms_in_velocity_preconditioner,
+                        "Include divergence and continuity penalties in velocity multigrid.");
+      prm.add_parameter("GradDivCoefficient",
+                        grad_div_coefficient,
+                        "Grad-div / augmented Lagrangian coefficient gamma.");
+      prm.add_parameter("GradDivFormulation",
+                        grad_div_formulation,
+                        "Grad-div formulation.");
+      prm.add_parameter("NewtonSolverRelativeTolerance",
+                        newton_rel_tol,
+                        "Relative tolerance of the coupled Newton solver.");
+      prm.add_parameter("LinearSolverRelativeTolerance",
+                        linear_solver_rel_tol,
+                        "Relative tolerance of the coupled linear solver.");
+      prm.add_parameter("LinearSolverAbsoluteTolerance",
+                        linear_solver_abs_tol,
+                        "Absolute tolerance of the coupled linear solver.");
+      prm.add_parameter("PreconditionerPressureBlock",
+                        preconditioner_pressure_block,
+                        "Schur complement preconditioner.");
+      prm.add_parameter("MultigridTypeVelocityBlock",
+                        multigrid_type_velocity_block,
+                        "Multigrid type of the velocity block.");
+      prm.add_parameter("MultigridCoarseSolverVelocityBlock",
+                        multigrid_coarse_solver_velocity_block,
+                        "Coarse-grid solver of the velocity block.");
+      prm.add_parameter("MultigridCoarseDirectSolverVelocityBlock",
+                        multigrid_coarse_direct_solver_velocity_block,
+                        "Direct backend for coarse velocity solve.");
+      prm.add_parameter("SmootherVelocityBlock",
+                        smoother_velocity_block,
+                        "Smoother of the velocity block.");
+      prm.add_parameter("SmootherPreconditionerVelocityBlock",
+                        smoother_preconditioner_velocity_block,
+                        "Smoother preconditioner of the velocity block.");
+      prm.add_parameter("SmootherIterations",
+                        smoother_iterations_velocity_block,
+                        "Number of smoother iterations.");
+      prm.add_parameter("VertexPatchCombination",
+                        patch_data.combination,
+                        "Vertex patch combination.");
+      prm.add_parameter("PatchSolver", patch_data.solver, "Vertex patch solver.");
+      prm.add_parameter("PatchWoodburyInnerIterations",
+                        patch_data.woodbury_inner_iterations,
+                        "Inner patch GMRES iterations for Woodbury.");
+    }
+    prm.leave_subsection();
   }
 
 private:
@@ -40,9 +163,11 @@ private:
   set_parameters() final
   {
     // MATHEMATICAL MODEL
-    this->param.problem_type                = ProblemType::Steady;
-    this->param.equation_type               = EquationType::NavierStokes;
-    this->param.formulation_viscous_term    = FormulationViscousTerm::LaplaceFormulation;
+    this->param.problem_type  = problem_type;
+    this->param.equation_type = equation_type;
+    this->param.formulation_viscous_term =
+      use_generalized_newtonian ? FormulationViscousTerm::DivergenceFormulation :
+                                  FormulationViscousTerm::LaplaceFormulation;
     this->param.formulation_convective_term = FormulationConvectiveTerm::DivergenceFormulation;
     this->param.right_hand_side             = false;
 
@@ -50,22 +175,36 @@ private:
     // PHYSICAL QUANTITIES
     this->param.start_time = start_time;
     this->param.end_time   = end_time;
-    this->param.viscosity  = 1.0e-2;
+    this->param.viscosity  = viscosity;
+
+    // GENERALIZED NEWTONIAN RHEOLOGY
+    this->param.generalized_newtonian_model_data.is_active = use_generalized_newtonian;
+    this->param.generalized_newtonian_model_data.generalized_newtonian_model =
+      GeneralizedNewtonianViscosityModel::GeneralizedCarreauYasuda;
+    this->param.generalized_newtonian_model_data.viscosity_margin = viscosity_margin;
+    this->param.generalized_newtonian_model_data.kappa            = carreau_kappa;
+    this->param.generalized_newtonian_model_data.lambda           = carreau_lambda;
+    this->param.generalized_newtonian_model_data.a                = carreau_a;
+    this->param.generalized_newtonian_model_data.n                = carreau_n;
+    if(use_generalized_newtonian)
+      this->param.treatment_of_variable_viscosity = treatment_of_variable_viscosity;
 
 
     // TEMPORAL DISCRETIZATION
-    this->param.solver_type                     = SolverType::Steady;
-    this->param.temporal_discretization         = TemporalDiscretization::BDFCoupledSolution;
-    this->param.treatment_of_convective_term    = TreatmentOfConvectiveTerm::Implicit;
-    this->param.adaptive_time_stepping          = false;
-    this->param.calculation_of_time_step_size   = TimeStepCalculation::CFL;
+    this->param.solver_type                  = solver_type;
+    this->param.temporal_discretization      = TemporalDiscretization::BDFCoupledSolution;
+    this->param.treatment_of_convective_term = TreatmentOfConvectiveTerm::Implicit;
+    this->param.adaptive_time_stepping       = false;
+    this->param.calculation_of_time_step_size =
+      (time_step_size > 0.0) ? TimeStepCalculation::UserSpecified : TimeStepCalculation::CFL;
     this->param.max_velocity                    = 1.0;
     this->param.cfl_exponent_fe_degree_velocity = 1.5;
     // Explicit: CFL_crit = 0.35 (0.4 unstable)
-    this->param.cfl                   = 3.0;
-    this->param.time_step_size        = 1.0e-1;
-    this->param.order_time_integrator = 2;
-    this->param.start_with_low_order  = true;
+    this->param.cfl                      = 3.0;
+    this->param.time_step_size           = (time_step_size > 0.0) ? time_step_size : 1.0e-1;
+    this->param.max_number_of_time_steps = max_number_of_time_steps;
+    this->param.order_time_integrator    = 2;
+    this->param.start_with_low_order     = true;
 
     // pseudo-timestepping for steady-state problems
     this->param.convergence_criterion_steady_problem =
@@ -87,10 +226,23 @@ private:
 
 
     // SPATIAL DISCRETIZATION
-    this->param.grid.triangulation_type     = TriangulationType::Distributed;
-    this->param.mapping_degree              = this->param.degree_u;
-    this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
-    this->param.degree_p                    = DegreePressure::MixedOrder;
+    this->param.grid.element_type = element_type;
+    if(element_type == ElementType::Simplex)
+    {
+      this->param.grid.triangulation_type           = TriangulationType::FullyDistributed;
+      this->param.grid.create_coarse_triangulations = true;
+      this->param.mapping_degree = (mesh_type == CavityMeshType::Curved) ? this->param.degree_u : 1;
+      this->param.mapping_degree_coarse_grids = 1;
+      this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
+      this->param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
+    }
+    else
+    {
+      this->param.grid.triangulation_type     = TriangulationType::Distributed;
+      this->param.mapping_degree              = this->param.degree_u;
+      this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
+    }
+    this->param.degree_p = DegreePressure::MixedOrder;
 
     // convective term
     if(this->param.formulation_convective_term == FormulationConvectiveTerm::DivergenceFormulation)
@@ -105,13 +257,20 @@ private:
     this->param.use_continuity_penalty                     = true;
     this->param.continuity_penalty_factor                  = this->param.divergence_penalty_factor;
     this->param.apply_penalty_terms_in_postprocessing_step = false;
+    this->param.type_penalty_parameter = (equation_type == EquationType::Stokes) ?
+                                           TypePenaltyParameter::ViscousTerm :
+                                           TypePenaltyParameter::ConvectiveTerm;
+    this->param.include_penalty_terms_in_velocity_preconditioner =
+      penalty_terms_in_velocity_preconditioner;
 
     // NUMERICAL PARAMETERS
     this->param.implement_block_diagonal_preconditioner_matrix_free = false;
     this->param.use_cell_based_face_loops                           = false;
     this->param.solver_data_block_diagonal =
       SolverData(1000, 1.e-12, 1.e-2, LinearSolver::Undefined, 1000);
-    this->param.quad_rule_linearization = QuadratureRuleLinearization::Overintegration32k;
+    this->param.quad_rule_linearization = use_generalized_newtonian ?
+                                            QuadratureRuleLinearization::Standard :
+                                            QuadratureRuleLinearization::Overintegration32k;
 
     // PROJECTION METHODS
 
@@ -169,13 +328,11 @@ private:
     // COUPLED NAVIER-STOKES SOLVER
 
     // nonlinear solver (Newton solver)
-    this->param.newton_solver_data_coupled = Newton::SolverData(100, 1.e-12, 1.e-8);
+    this->param.newton_solver_data_coupled = Newton::SolverData(100, 1.e-12, newton_rel_tol);
 
     // linear solver
-    if(this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Implicit)
-      this->param.solver_data_coupled = SolverData(1e4, 1.e-12, 1.e-2, LinearSolver::FGMRES, 30);
-    else
-      this->param.solver_data_coupled = SolverData(1e4, 1.e-12, 1.e-6, LinearSolver::FGMRES, 30);
+    this->param.solver_data_coupled =
+      SolverData(1e4, linear_solver_abs_tol, linear_solver_rel_tol, LinearSolver::FGMRES, 500);
 
     // preconditioning linear solver
     this->param.preconditioner_coupled        = PreconditionerCoupled::BlockTriangular;
@@ -184,28 +341,37 @@ private:
     // preconditioner velocity/momentum block
     this->param.preconditioner_velocity_block = MomentumPreconditioner::Multigrid;
     this->param.multigrid_operator_type_velocity_block =
-      MultigridOperatorType::ReactionConvectionDiffusion;
-    this->param.multigrid_data_velocity_block.smoother_data.smoother =
-      MultigridSmoother::Jacobi; // GMRES;
+      (equation_type == EquationType::Stokes) ? MultigridOperatorType::ReactionDiffusion :
+                                                MultigridOperatorType::ReactionConvectionDiffusion;
+    this->param.multigrid_data_velocity_block.type = multigrid_type_velocity_block;
+    this->param.multigrid_data_velocity_block.smoother_data.smoother = smoother_velocity_block;
     this->param.multigrid_data_velocity_block.smoother_data.preconditioner =
-      PreconditionerSmoother::BlockJacobi;
-    this->param.multigrid_data_velocity_block.smoother_data.iterations        = 5;
+      smoother_preconditioner_velocity_block;
+    this->param.multigrid_data_velocity_block.smoother_data.iterations =
+      smoother_iterations_velocity_block;
     this->param.multigrid_data_velocity_block.smoother_data.relaxation_factor = 0.7;
+    this->param.multigrid_data_velocity_block.smoother_data.vertex_patch      = patch_data;
 
     this->param.multigrid_data_velocity_block.coarse_problem.solver =
-      MultigridCoarseGridSolver::GMRES;
+      multigrid_coarse_solver_velocity_block;
+    this->param.multigrid_data_velocity_block.coarse_problem.direct_solver =
+      multigrid_coarse_direct_solver_velocity_block;
 
-    this->param.iterative_solve_of_velocity_block = false; // true;
+    this->param.iterative_solve_of_velocity_block = false;
     this->param.solver_data_velocity_block =
       SolverData(1e4, 1.e-12, 1.e-6, LinearSolver::FGMRES, 100);
 
     // preconditioner Schur-complement block
-    this->param.preconditioner_pressure_block =
-      SchurComplementPreconditioner::PressureConvectionDiffusion;
+    this->param.preconditioner_pressure_block = preconditioner_pressure_block;
     this->param.multigrid_data_pressure_block.coarse_problem.solver =
       MultigridCoarseGridSolver::Chebyshev;
     this->param.iterative_solve_of_pressure_block = false;
     this->param.solver_data_pressure_block = SolverData(1e4, 1.e-12, 1.e-6, LinearSolver::CG, 100);
+
+    // grad-div / augmented Lagrangian
+    this->param.grad_div_coefficient    = grad_div_coefficient;
+    this->param.grad_div_penalty_factor = 1.0;
+    this->param.grad_div_formulation    = grad_div_formulation;
   }
 
   void
@@ -223,19 +389,31 @@ private:
         (void)vector_local_refinements;
 
         double const left = 0.0, right = L;
-        dealii::GridGenerator::hyper_cube(tria, left, right);
-
-        // set boundary indicator
-        for(auto cell : tria.cell_iterators())
+        if(element_type == ElementType::Simplex)
         {
-          for(auto const & face : cell->face_indices())
-          {
-            if((std::fabs(cell->face(face)->center()(1) - L) < 1e-12))
-              cell->face(face)->set_boundary_id(1);
-          }
+          dealii::GridGenerator::subdivided_hyper_cube_with_simplices(tria,
+                                                                      simplex_subdivisions,
+                                                                      left,
+                                                                      right);
+          tria.refine_global(global_refinements);
+          for(auto cell : tria.active_cell_iterators())
+            for(auto const & face : cell->face_indices())
+              if(cell->at_boundary(face) and std::fabs(cell->face(face)->center()(1) - L) < 1e-12)
+                cell->face(face)->set_boundary_id(1);
         }
+        else
+        {
+          dealii::GridGenerator::hyper_cube(tria, left, right);
+          for(auto cell : tria.cell_iterators())
+            for(auto const & face : cell->face_indices())
+              if(std::fabs(cell->face(face)->center()(1) - L) < 1e-12)
+                cell->face(face)->set_boundary_id(1);
 
-        tria.refine_global(global_refinements);
+          if(mesh_type == CavityMeshType::Curved)
+            apply_deformed_cube_manifold(tria, left, right, mesh_deformation, 2);
+
+          tria.refine_global(global_refinements);
+        }
       };
 
     GridUtilities::create_triangulation_with_multigrid<dim>(grid,
@@ -244,6 +422,16 @@ private:
                                                             this->param.involves_h_multigrid(),
                                                             lambda_create_triangulation,
                                                             {} /* no local refinements */);
+
+    if(element_type == ElementType::Simplex and mesh_type == CavityMeshType::Curved)
+    {
+      auto deform_simplex = [&](dealii::Triangulation<dim> & tria) {
+        apply_deformed_cube_manifold(tria, 0.0, L, mesh_deformation, 2);
+      };
+      deform_simplex(*grid.triangulation);
+      for(auto const & coarse_tria : grid.coarse_triangulations)
+        deform_simplex(const_cast<dealii::Triangulation<dim> &>(*coarse_tria));
+    }
 
     // mappings
     GridUtilities::create_mapping_with_multigrid(mapping,
@@ -265,10 +453,18 @@ private:
     // fill boundary descriptor velocity
     this->boundary_descriptor->velocity->dirichlet_bc.insert(
       pair(0, new dealii::Functions::ZeroFunction<dim>(dim)));
-    std::vector<double> velocity = std::vector<double>(dim, 0.0);
-    velocity[0]                  = 1.0;
-    this->boundary_descriptor->velocity->dirichlet_bc.insert(
-      pair(1, new dealii::Functions::ConstantFunction<dim>(velocity)));
+    if(smooth_lid)
+    {
+      this->boundary_descriptor->velocity->dirichlet_bc.insert(
+        pair(1, new SmoothLidVelocity<dim>(L)));
+    }
+    else
+    {
+      std::vector<double> velocity = std::vector<double>(dim, 0.0);
+      velocity[0]                  = 1.0;
+      this->boundary_descriptor->velocity->dirichlet_bc.insert(
+        pair(1, new dealii::Functions::ConstantFunction<dim>(velocity)));
+    }
 
     // fill boundary descriptor pressure
     this->boundary_descriptor->pressure->neumann_bc.insert(0);
@@ -354,7 +550,50 @@ private:
   double const L = 1.0;
 
   double const start_time = 0.0;
-  double const end_time   = 10.0;
+  double       end_time   = 10.0;
+
+  ProblemType  problem_type             = ProblemType::Steady;
+  EquationType equation_type            = EquationType::NavierStokes;
+  SolverType   solver_type              = SolverType::Steady;
+  double       time_step_size           = -1.0;
+  unsigned int max_number_of_time_steps = 100000000;
+
+  ElementType    element_type         = ElementType::Hypercube;
+  unsigned int   simplex_subdivisions = 1;
+  CavityMeshType mesh_type            = CavityMeshType::Cartesian;
+  double         mesh_deformation     = 0.10;
+  bool           smooth_lid           = false;
+
+  double                      viscosity                       = 1.0e-2;
+  bool                        use_generalized_newtonian       = false;
+  double                      viscosity_margin                = 0.0;
+  double                      carreau_kappa                   = 1.0;
+  double                      carreau_lambda                  = 3.313;
+  double                      carreau_a                       = 2.0;
+  double                      carreau_n                       = 0.3568;
+  TreatmentOfVariableViscosity treatment_of_variable_viscosity =
+    TreatmentOfVariableViscosity::Implicit;
+
+  bool               penalty_terms_in_velocity_preconditioner = false;
+  double             grad_div_coefficient                     = 0.0;
+  GradDivFormulation grad_div_formulation                     = GradDivFormulation::Penalty;
+
+  double newton_rel_tol        = 1.0e-8;
+  double linear_solver_rel_tol = 1.0e-2;
+  double linear_solver_abs_tol = 1.0e-12;
+
+  SchurComplementPreconditioner preconditioner_pressure_block =
+    SchurComplementPreconditioner::PressureConvectionDiffusion;
+  MultigridType             multigrid_type_velocity_block = MultigridType::hMG;
+  MultigridCoarseGridSolver multigrid_coarse_solver_velocity_block =
+    MultigridCoarseGridSolver::GMRES;
+  MultigridCoarseGridDirectSolver multigrid_coarse_direct_solver_velocity_block =
+    MultigridCoarseGridDirectSolver::AmesosKLU;
+  MultigridSmoother      smoother_velocity_block = MultigridSmoother::Jacobi;
+  PreconditionerSmoother smoother_preconditioner_velocity_block =
+    PreconditionerSmoother::BlockJacobi;
+  unsigned int    smoother_iterations_velocity_block = 5;
+  VertexPatchData patch_data;
 };
 
 } // namespace IncNS

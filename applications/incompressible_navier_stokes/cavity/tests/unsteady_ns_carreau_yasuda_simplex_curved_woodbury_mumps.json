@@ -1,0 +1,58 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "1",
+        "RefineSpaceMax": "1"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "ProblemType": "Unsteady",
+        "EquationType": "NavierStokes",
+        "SolverType": "Unsteady",
+        "EndTime": "0.02",
+        "TimeStepSize": "0.01",
+        "MaxNumberOfTimeSteps": "2",
+        "ElementType": "Simplex",
+        "MeshType": "Curved",
+        "MeshDeformation": "0.05",
+        "SmoothLid": "true",
+        "Viscosity": "1.0e-5",
+        "UseGeneralizedNewtonianModel": "true",
+        "ViscosityMargin": "1.0e-1",
+        "CarreauKappa": "1.0",
+        "CarreauLambda": "3.313",
+        "CarreauA": "2.0",
+        "CarreauN": "0.3568",
+        "TreatmentOfVariableViscosity": "Implicit",
+        "PenaltyTermsInVelocityPreconditioner": "true",
+        "GradDivCoefficient": "1.0",
+        "GradDivFormulation": "AugmentationExactPreconditioner",
+        "NewtonSolverRelativeTolerance": "1.0e-6",
+        "LinearSolverRelativeTolerance": "1.0e-6",
+        "LinearSolverAbsoluteTolerance": "1.0e-12",
+        "PreconditionerPressureBlock": "CahouetChabard",
+        "MultigridTypeVelocityBlock": "pMG",
+        "MultigridCoarseSolverVelocityBlock": "Direct",
+        "MultigridCoarseDirectSolverVelocityBlock": "PETScMUMPS",
+        "SmootherVelocityBlock": "GMRES",
+        "SmootherPreconditionerVelocityBlock": "VertexPatch",
+        "SmootherIterations": "3",
+        "VertexPatchCombination": "Additive",
+        "PatchSolver": "Woodbury",
+        "PatchWoodburyInnerIterations": "0"
+    },
+    "Output": {
+        "OutputDirectory": "results/",
+        "OutputName": "cavity",
+        "WriteOutput": "false"
+    }
+}

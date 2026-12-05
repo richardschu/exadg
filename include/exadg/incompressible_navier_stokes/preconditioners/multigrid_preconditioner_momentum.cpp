@@ -176,42 +176,39 @@ MultigridPreconditioner<dim, Number>::update()
   if(update_convective_data or update_viscous_data)
   {
     VectorType const & vector_linearization = pde_operator->get_velocity();
+    unsigned int const finest_level         = this->get_number_of_levels() - 1;
 
-    // convert Number --> MultigridNumber, e.g., double --> float, but only if necessary
-    VectorTypeMG         vector_multigrid_type_copy;
-    VectorTypeMG const * vector_multigrid_type_ptr;
-    if(std::is_same<MultigridNumber, Number>::value)
-    {
-      vector_multigrid_type_ptr = reinterpret_cast<VectorTypeMG const *>(&vector_linearization);
-    }
-    else
-    {
-      vector_multigrid_type_copy = vector_linearization;
-      vector_multigrid_type_ptr  = &vector_multigrid_type_copy;
-    }
+    // Initialize on the finest MG level's own MatrixFree partitioner so that
+    // level-specific ghost sets (e.g., hold_all_faces_to_owned_cells = true on
+    // augmented levels) match when updating convection and variable viscosity.
+    VectorTypeMG vel_fine_level;
+    this->get_operator(finest_level)->initialize_dof_vector(vel_fine_level);
+    AssertDimension(vel_fine_level.locally_owned_size(), vector_linearization.locally_owned_size());
+    for(unsigned int i = 0; i < vel_fine_level.locally_owned_size(); ++i)
+      vel_fine_level.local_element(i) =
+        static_cast<MultigridNumber>(vector_linearization.local_element(i));
 
     // copy velocity to finest level
-    this->get_operator(this->get_number_of_levels() - 1)
-      ->set_velocity_copy(*vector_multigrid_type_ptr);
+    this->get_operator(finest_level)->set_velocity_copy(vel_fine_level);
 
     // update variable viscosity on finest level
     if(update_viscous_data)
     {
-      this->get_operator(this->get_number_of_levels() - 1)
-        ->update_viscosity(*vector_multigrid_type_ptr);
+      this->get_operator(finest_level)->update_viscosity(vel_fine_level);
     }
 
     // interpolate velocity from fine to coarse level and update data
     this->transfer_from_fine_to_coarse_levels(
       [&](unsigned int const fine_level, unsigned int const coarse_level) {
-        auto const & vector_fine_level   = this->get_operator(fine_level)->get_velocity();
-        auto         vector_coarse_level = this->get_operator(coarse_level)->get_velocity();
+        auto const & vector_fine_level = this->get_operator(fine_level)->get_velocity();
+        VectorTypeMG vector_coarse_level;
+        this->get_operator(coarse_level)->initialize_dof_vector(vector_coarse_level);
         this->transfers->interpolate(fine_level, vector_coarse_level, vector_fine_level);
 
         // set velocity vector
         this->get_operator(coarse_level)->set_velocity_copy(vector_coarse_level);
 
-        // update variable variable viscosity
+        // update variable viscosity
         if(update_viscous_data)
         {
           this->get_operator(coarse_level)->update_viscosity(vector_coarse_level);

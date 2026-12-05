@@ -72,6 +72,20 @@ GeneralizedNewtonianModel<dim, Number>::add_viscosity(VectorType const & velocit
                           this,
                           dummy,
                           velocity);
+
+  unsigned int const n_ghost_inner = this->matrix_free->n_ghost_inner_face_batches();
+  if(n_ghost_inner > 0)
+  {
+    unsigned int const begin_ghost =
+      this->matrix_free->n_inner_face_batches() + this->matrix_free->n_boundary_face_batches();
+    unsigned int const end_ghost  = begin_ghost + n_ghost_inner;
+    bool const         had_ghosts = velocity.has_ghost_elements();
+    if(not had_ghosts)
+      velocity.update_ghost_values();
+    face_loop_set_coefficients(*this->matrix_free, dummy, velocity, {begin_ghost, end_ghost});
+    if(not had_ghosts)
+      velocity.zero_out_ghost_values();
+  }
 }
 
 template<int dim, typename Number>
