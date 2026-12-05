@@ -154,6 +154,14 @@ public:
       prm.add_parameter("PatchWoodburyInnerIterations",
                         patch_data.woodbury_inner_iterations,
                         "Inner patch GMRES iterations for Woodbury.");
+      prm.add_parameter("UpdatePreconditionerEveryNewtonIterations",
+                        update_preconditioner_every_newton_iter,
+                        "Update coupled preconditioner every N nonlinear iterations.",
+                        dealii::Patterns::Integer(1));
+      prm.add_parameter("UpdatePreconditionerEveryTimeSteps",
+                        update_preconditioner_every_time_steps,
+                        "Update coupled preconditioner every N time steps.",
+                        dealii::Patterns::Integer(1));
     }
     prm.leave_subsection();
   }
@@ -337,6 +345,10 @@ private:
     // preconditioning linear solver
     this->param.preconditioner_coupled        = PreconditionerCoupled::BlockTriangular;
     this->param.update_preconditioner_coupled = true;
+    this->param.update_preconditioner_coupled_every_newton_iter =
+      update_preconditioner_every_newton_iter;
+    this->param.update_preconditioner_coupled_every_time_steps =
+      update_preconditioner_every_time_steps;
 
     // preconditioner velocity/momentum block
     this->param.preconditioner_velocity_block = MomentumPreconditioner::Multigrid;
@@ -592,8 +604,10 @@ private:
   MultigridSmoother      smoother_velocity_block = MultigridSmoother::Jacobi;
   PreconditionerSmoother smoother_preconditioner_velocity_block =
     PreconditionerSmoother::BlockJacobi;
-  unsigned int    smoother_iterations_velocity_block = 5;
+  unsigned int    smoother_iterations_velocity_block      = 5;
   VertexPatchData patch_data;
+  unsigned int    update_preconditioner_every_newton_iter = 1;
+  unsigned int    update_preconditioner_every_time_steps  = 1;
 };
 
 } // namespace IncNS

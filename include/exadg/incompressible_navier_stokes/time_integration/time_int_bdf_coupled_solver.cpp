@@ -369,11 +369,14 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
         rhs, false /* residual_evaluation */, solution_np, transport_velocity, sum_alphai_ui);
 
       // Solve the linearized coupled problem.
+      bool const update_preconditioner_picard =
+        update_preconditioner and
+        (picard_iterations % this->param.update_preconditioner_coupled_every_newton_iter == 0);
       linear_iterations +=
         pde_operator->solve_linear_problem(solution_np,
                                            rhs,
                                            transport_velocity,
-                                           update_preconditioner,
+                                           update_preconditioner_picard,
                                            this->get_scaling_factor_time_derivative_term());
 
       if(this->param.nonlinear_viscous_problem())
