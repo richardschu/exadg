@@ -50,19 +50,25 @@ calculate_penalty_parameter(
   unsigned int n_cells = matrix_free.n_cell_batches() + matrix_free.n_ghost_cell_batches();
   array_penalty_parameter.resize(n_cells);
 
+  if(n_cells == 0)
+    return;
+
   dealii::Mapping<dim> const &       mapping = *matrix_free.get_mapping_info().mapping;
   dealii::FiniteElement<dim> const & fe      = matrix_free.get_dof_handler(dof_index).get_fe();
   unsigned int const                 degree  = fe.degree;
 
   auto const reference_cells =
     matrix_free.get_dof_handler(dof_index).get_triangulation().get_reference_cells();
-  AssertThrow(reference_cells.size() == 1, dealii::ExcMessage("No mixed meshes allowed."));
+  AssertThrow(reference_cells.size() <= 1, dealii::ExcMessage("No mixed meshes allowed."));
 
-  auto const            quadrature = reference_cells[0].get_gauss_type_quadrature(degree + 1);
+  dealii::ReferenceCell const reference_cell =
+    reference_cells.empty() ? fe.reference_cell() : reference_cells[0];
+
+  auto const            quadrature = reference_cell.get_gauss_type_quadrature(degree + 1);
   dealii::FEValues<dim> fe_values(mapping, fe, quadrature, dealii::update_JxW_values);
 
   auto const face_quadrature =
-    reference_cells[0].face_reference_cell(0).get_gauss_type_quadrature(degree + 1);
+    reference_cell.face_reference_cell(0).get_gauss_type_quadrature(degree + 1);
   dealii::FEFaceValues<dim> fe_face_values(mapping, fe, face_quadrature, dealii::update_JxW_values);
 
   for(unsigned int i = 0; i < n_cells; ++i)
