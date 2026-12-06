@@ -31,13 +31,21 @@
 
 // deal.II
 #include <deal.II/base/quadrature_lib.h>
+#include <deal.II/fe/fe_simplex_p.h>
+#include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/fe_values.h>
+#include <deal.II/fe/mapping_fe.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/grid/grid_tools.h>
 #include <deal.II/grid/manifold_lib.h>
+#include <deal.II/lac/full_matrix.h>
+#include <deal.II/multigrid/mg_transfer_global_coarsening.h>
 
 // ExaDG
 #include <exadg/incompressible_navier_stokes/postprocessor/postprocessor.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operator_coupled.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/divergence_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/gradient_operator.h>
 
 namespace ExaDG
 {
@@ -52,6 +60,16 @@ namespace IncNS
  * singularity along the centerline r = 0 and produces smooth high-order curved
  * tetrahedra across all nested geometric refinement levels for phMG.
  */
+/*
+ * Bijective Cartesian ChartManifold<3, 3> mapping the unit-radius reference
+ * cylinder (x, Y, Z) with x in [-L, L], Y^2 + Z^2 <= 1 to either:
+ *  - Smooth axisymmetric contraction: R(x) = R_out + 0.5*(R_in - R_out)*(1 - tanh((x - x_c)/w)),
+ *    y_c(x) = 0;
+ *  - Smooth 3D curved pipe: R(x) = R_in, y_c(x) = A_bend * cos^2(pi * x / (2 * L)),
+ *    which has flat x-orthogonal inlet/outlet disks at x = +-L (y_c(+-L) = y_c'(+-L) = 0)
+ *    and interior 3D Dean curvature without polar axis singularities, supporting
+ *    nested geometric h-coarsening for phMG across all levels.
+ */
 template<int dim>
 class ContractionManifold : public dealii::ChartManifold<dim, dim>
 {
@@ -59,24 +77,56 @@ public:
   ContractionManifold(double const r_in_in,
                       double const r_out_in,
                       double const x_center_in,
-                      double const width_in)
-    : r_in(r_in_in), r_out(r_out_in), x_center(x_center_in), width(width_in)
+                      double const width_in,
+                      bool const   curved_pipe_in    = false,
+                      double const half_length_in    = 2.0,
+                      double const bend_amplitude_in = 0.0)
+    : r_in(r_in_in),
+      r_out(r_out_in),
+      x_center(x_center_in),
+      width(width_in),
+      curved_pipe(curved_pipe_in),
+      half_length(half_length_in),
+      bend_amplitude(bend_amplitude_in)
   {
   }
 
   double
   radius(double const x) const
   {
+    if(curved_pipe)
+      return r_in;
     return r_out + 0.5 * (r_in - r_out) * (1.0 - std::tanh((x - x_center) / width));
+  }
+
+  double
+  centerline_y(double const x) const
+  {
+    if(not curved_pipe or bend_amplitude == 0.0)
+      return 0.0;
+    double const c = std::cos(dealii::numbers::PI * x / (2.0 * half_length));
+    return bend_amplitude * c * c;
+  }
+
+  double
+  centerline_dy(double const x) const
+  {
+    if(not curved_pipe or bend_amplitude == 0.0)
+      return 0.0;
+    double const arg = dealii::numbers::PI * x / (2.0 * half_length);
+    return -bend_amplitude * (dealii::numbers::PI / half_length) * std::cos(arg) * std::sin(arg);
   }
 
   dealii::Point<dim>
   pull_back(dealii::Point<dim> const & space_point) const override
   {
-    double const       r = radius(space_point[0]);
+    double const       r  = radius(space_point[0]);
+    double const       yc = centerline_y(space_point[0]);
     dealii::Point<dim> chart_point;
     chart_point[0] = space_point[0];
-    for(unsigned int d = 1; d < dim; ++d)
+    if constexpr(dim >= 2)
+      chart_point[1] = (space_point[1] - yc) / r;
+    for(unsigned int d = 2; d < dim; ++d)
       chart_point[d] = space_point[d] / r;
     return chart_point;
   }
@@ -84,10 +134,13 @@ public:
   dealii::Point<dim>
   push_forward(dealii::Point<dim> const & chart_point) const override
   {
-    double const       r = radius(chart_point[0]);
+    double const       r  = radius(chart_point[0]);
+    double const       yc = centerline_y(chart_point[0]);
     dealii::Point<dim> space_point;
     space_point[0] = chart_point[0];
-    for(unsigned int d = 1; d < dim; ++d)
+    if constexpr(dim >= 2)
+      space_point[1] = yc + chart_point[1] * r;
+    for(unsigned int d = 2; d < dim; ++d)
       space_point[d] = chart_point[d] * r;
     return space_point;
   }
@@ -95,7 +148,8 @@ public:
   std::unique_ptr<dealii::Manifold<dim>>
   clone() const override
   {
-    return std::make_unique<ContractionManifold<dim>>(r_in, r_out, x_center, width);
+    return std::make_unique<ContractionManifold<dim>>(
+      r_in, r_out, x_center, width, curved_pipe, half_length, bend_amplitude);
   }
 
 private:
@@ -103,17 +157,26 @@ private:
   double const r_out;
   double const x_center;
   double const width;
+  bool const   curved_pipe;
+  double const half_length;
+  double const bend_amplitude;
 };
 
 template<int dim>
 class InflowVelocityBC : public dealii::Function<dim>
 {
 public:
-  InflowVelocityBC(double const u_max_in, double const r_in_at_inlet_in, double const ramp_time_in)
+  InflowVelocityBC(double const u_max_in,
+                   double const r_in_at_inlet_in,
+                   double const ramp_time_in,
+                   double const pulse_amp_in    = 0.0,
+                   double const pulse_period_in = 1.0)
     : dealii::Function<dim>(dim, 0.0),
       u_max(u_max_in),
       r_in_at_inlet(r_in_at_inlet_in),
-      ramp_time(ramp_time_in)
+      ramp_time(ramp_time_in),
+      pulse_amp(pulse_amp_in),
+      pulse_period(pulse_period_in)
   {
   }
 
@@ -128,13 +191,12 @@ public:
       r2 += p[d] * p[d];
 
     double const profile = std::max(0.0, 1.0 - r2 / (r_in_at_inlet * r_in_at_inlet));
+    double const t       = this->get_time();
     double       scale   = 1.0;
-    if(ramp_time > 0.0)
-    {
-      double const t = this->get_time();
-      if(t < ramp_time)
-        scale = 0.5 * (1.0 - std::cos(dealii::numbers::PI * t / ramp_time));
-    }
+    if(ramp_time > 0.0 and t < ramp_time)
+      scale = 0.5 * (1.0 - std::cos(dealii::numbers::PI * t / ramp_time));
+    if(pulse_amp != 0.0 and pulse_period > 0.0)
+      scale *= (1.0 + pulse_amp * std::sin(2.0 * dealii::numbers::PI * t / pulse_period));
     return u_max * scale * profile;
   }
 
@@ -142,6 +204,8 @@ private:
   double const u_max;
   double const r_in_at_inlet;
   double const ramp_time;
+  double const pulse_amp;
+  double const pulse_period;
 };
 
 /*
@@ -157,17 +221,23 @@ public:
   typedef typename Base::VectorType  VectorType;
   typedef typename Base::Operator    Operator;
 
-  PostProcessorPolymer(PostProcessorData<dim> const & postprocessor_data,
-                       MPI_Comm const &               mpi_comm_in,
-                       double const                   nu_inf_in,
-                       double const                   nu_margin_in,
-                       double const                   kappa_in,
-                       double const                   lambda_in,
-                       double const                   a_in,
-                       double const                   n_in,
-                       bool const                     use_gnn_in,
-                       double const                   end_time_in,
-                       bool const                     steady_in)
+  PostProcessorPolymer(PostProcessorData<dim> const &                 postprocessor_data,
+                       MPI_Comm const &                               mpi_comm_in,
+                       double const                                   nu_inf_in,
+                       double const                                   nu_margin_in,
+                       double const                                   kappa_in,
+                       double const                                   lambda_in,
+                       double const                                   a_in,
+                       double const                                   n_in,
+                       bool const                                     use_gnn_in,
+                       double const                                   end_time_in,
+                       bool const                                     steady_in,
+                       bool const                                     measure_prolong_in,
+                       Grid<dim> const *                              grid_in,
+                       std::shared_ptr<BoundaryDescriptor<dim> const> bd_in,
+                       ContractionManifold<dim> const                 manifold_in,
+                       double const                                   half_length_in,
+                       unsigned int const                             mapping_degree_coarse_in)
     : Base(postprocessor_data, mpi_comm_in),
       nu_inf(nu_inf_in),
       nu_margin(nu_margin_in),
@@ -178,6 +248,12 @@ public:
       use_gnn(use_gnn_in),
       end_time(end_time_in),
       steady(steady_in),
+      measure_prolong(measure_prolong_in),
+      grid_ptr(grid_in),
+      bd_ptr(bd_in),
+      tube_manifold(manifold_in),
+      half_length(half_length_in),
+      mapping_degree_coarse(mapping_degree_coarse_in),
       pcout(std::cout, dealii::Utilities::MPI::this_mpi_process(mpi_comm_in) == 0)
   {
   }
@@ -187,6 +263,9 @@ public:
   {
     Base::setup(pde_operator, restarted_simulation);
     op_ptr = &pde_operator;
+
+    if(measure_prolong and grid_ptr != nullptr and not grid_ptr->coarse_triangulations.empty())
+      run_prolongation_divergence_check(pde_operator);
   }
 
   void
@@ -197,7 +276,8 @@ public:
   {
     Base::do_postprocessing(velocity, pressure, time, time_step_number);
 
-    bool const is_final = steady or (time >= end_time - 1e-12);
+    bool const is_final = (steady and time_step_number == numbers::steady_timestep) or
+                          (not steady and time >= end_time - 1e-12);
     if(not is_final or op_ptr == nullptr)
       return;
 
@@ -241,10 +321,16 @@ public:
     double area_in_local  = 0.0;
     double p_in_int_local = 0.0;
     double div_l2_sq      = 0.0;
+    double u_l2_sq        = 0.0;
     double nu_min_local   = std::numeric_limits<double>::max();
     double nu_max_local   = 0.0;
     double gdot_max_local = 0.0;
 
+    dealii::FEValues<dim>               fe_val_u_val(*mapping,
+                                       fe_u,
+                                       quad_cell,
+                                       dealii::update_values | dealii::update_JxW_values);
+    std::vector<dealii::Tensor<1, dim>> val_u_cell(quad_cell.size());
     std::vector<dealii::Tensor<2, dim>> grad_u(quad_cell.size());
     std::vector<dealii::Tensor<1, dim>> val_u_face(quad_face.size());
     std::vector<Number>                 val_p_face(quad_face.size());
@@ -254,11 +340,14 @@ public:
     {
       if(cell_u->is_locally_owned())
       {
+        fe_val_u_val.reinit(cell_u);
+        fe_val_u_val[vel_extractor].get_function_values(vel_ghosted, val_u_cell);
         fe_val_u.reinit(cell_u);
         fe_val_u[vel_extractor].get_function_gradients(vel_ghosted, grad_u);
 
         for(unsigned int q = 0; q < quad_cell.size(); ++q)
         {
+          u_l2_sq += (val_u_cell[q] * val_u_cell[q]) * fe_val_u.JxW(q);
           double const div_u = dealii::trace(grad_u[q]);
           div_l2_sq += div_u * div_u * fe_val_u.JxW(q);
 
@@ -318,6 +407,7 @@ public:
     double const area_in  = dealii::Utilities::MPI::sum(area_in_local, this->mpi_comm);
     double const p_in_int = dealii::Utilities::MPI::sum(p_in_int_local, this->mpi_comm);
     double const div_l2   = std::sqrt(dealii::Utilities::MPI::sum(div_l2_sq, this->mpi_comm));
+    double const u_l2     = std::sqrt(dealii::Utilities::MPI::sum(u_l2_sq, this->mpi_comm));
     double const nu_min   = dealii::Utilities::MPI::min(nu_min_local, this->mpi_comm);
     double const nu_max   = dealii::Utilities::MPI::max(nu_max_local, this->mpi_comm);
     double const gdot_max = dealii::Utilities::MPI::max(gdot_max_local, this->mpi_comm);
@@ -327,14 +417,22 @@ public:
     double const p_in_avg = (area_in > 0.0) ? p_in_int / area_in : 0.0;
     double const nu_ratio = (nu_min > 0.0) ? nu_max / nu_min : 1.0;
 
+    // Also evaluate discrete continuity residual ||B_h u - b_h||_2 on ALL schemes!
+    VectorType disc_div_p;
+    op_ptr->initialize_vector_pressure(disc_div_p);
+    op_ptr->evaluate_velocity_divergence_term(disc_div_p, velocity, time);
+    double const disc_div_l2 = disc_div_p.l2_norm();
+
     pcout << std::endl
-          << "Polymer contraction diagnostics (t = " << std::scientific << std::setprecision(4)
+          << "Polymer contraction diagnostics (t = " << std::scientific << std::setprecision(6)
           << time << "):" << std::endl
           << "  Flow rate inlet  (Q_in):      " << q_in << std::endl
           << "  Flow rate outlet (Q_out):     " << q_out << std::endl
           << "  Relative mass error:          " << mass_err_rel << std::endl
           << "  Mean inlet pressure (dp):     " << p_in_avg << std::endl
+          << "  Velocity ||u||_L2:            " << u_l2 << std::endl
           << "  Broken ||div u||_L2:          " << div_l2 << std::endl
+          << "  Discrete ||B u - b||_2:       " << disc_div_l2 << std::endl
           << "  Max shear rate (gdot_max):    " << gdot_max << std::endl
           << "  Realized viscosity min:       " << nu_min << std::endl
           << "  Realized viscosity max:       " << nu_max << std::endl
@@ -342,17 +440,407 @@ public:
   }
 
 private:
-  double const               nu_inf;
-  double const               nu_margin;
-  double const               kappa;
-  double const               lambda;
-  double const               a_param;
-  double const               n_param;
-  bool const                 use_gnn;
-  double const               end_time;
-  bool const                 steady;
-  dealii::ConditionalOStream pcout;
-  Operator const *           op_ptr = nullptr;
+  void
+  run_prolongation_divergence_check(Operator const & pde_operator)
+  {
+    if constexpr(dim == 3)
+    {
+      auto const &       fine_tria   = *grid_ptr->triangulation;
+      auto const &       coarse_tria = *grid_ptr->coarse_triangulations.back();
+      auto const &       fine_map    = *pde_operator.get_mapping();
+      unsigned int const deg_u       = pde_operator.get_dof_handler_u().get_fe().degree;
+
+      dealii::FE_SimplexP<dim>    fe_map_c(mapping_degree_coarse);
+      dealii::MappingFE<dim, dim> coarse_map(fe_map_c);
+
+      dealii::FESystem<dim>      fe_c1(dealii::FE_SimplexDGP<dim>(1), dim);
+      dealii::FE_SimplexDGP<dim> fe_pc1(1);
+      dealii::FESystem<dim>      fe_f1(dealii::FE_SimplexDGP<dim>(1), dim);
+
+      dealii::DoFHandler<dim> dof_c1(coarse_tria);
+      dealii::DoFHandler<dim> dof_pc1(coarse_tria);
+      dealii::DoFHandler<dim> dof_f1(fine_tria);
+      dof_c1.distribute_dofs(fe_c1);
+      dof_pc1.distribute_dofs(fe_pc1);
+      dof_f1.distribute_dofs(fe_f1);
+
+      dealii::AffineConstraints<Number> empty_c;
+      empty_c.close();
+
+      // Build coarse MatrixFree + Divergence/Gradient operators to project onto ker(B_{2h})
+      MatrixFreeData<dim, Number> mf_data_c;
+      mf_data_c.data.tasks_parallel_scheme = dealii::MatrixFree<dim, Number>::AdditionalData::none;
+      mf_data_c.append_mapping_flags(Operators::DivergenceKernel<dim, Number>::get_mapping_flags());
+      mf_data_c.append_mapping_flags(Operators::GradientKernel<dim, Number>::get_mapping_flags());
+      mf_data_c.insert_dof_handler(&dof_c1, "u_c");
+      mf_data_c.insert_dof_handler(&dof_pc1, "p_c");
+      mf_data_c.insert_constraint(&empty_c, "u_c");
+      mf_data_c.insert_constraint(&empty_c, "p_c");
+      mf_data_c.insert_quadrature(dealii::QGaussSimplex<dim>(2), "q_c");
+
+      dealii::MatrixFree<dim, Number> mf_c;
+      mf_c.reinit(coarse_map,
+                  mf_data_c.get_dof_handler_vector(),
+                  mf_data_c.get_constraint_vector(),
+                  mf_data_c.get_quadrature_vector(),
+                  mf_data_c.data);
+
+      DivergenceOperatorData<dim> div_data_c;
+      div_data_c.dof_index_velocity = 0;
+      div_data_c.dof_index_pressure = 1;
+      div_data_c.quad_index         = 0;
+      div_data_c.bc                 = bd_ptr->velocity;
+      DivergenceOperator<dim, Number> div_op_c;
+      div_op_c.initialize(mf_c, div_data_c);
+
+      GradientOperatorData<dim> grad_data_c;
+      grad_data_c.dof_index_velocity = 0;
+      grad_data_c.dof_index_pressure = 1;
+      grad_data_c.quad_index         = 0;
+      grad_data_c.bc                 = bd_ptr->pressure;
+      GradientOperator<dim, Number> grad_op_c;
+      grad_op_c.initialize(mf_c, grad_data_c);
+
+      VectorType u_c1, u_f1, u_fk;
+      mf_c.initialize_dof_vector(u_c1, 0);
+      u_f1.reinit(dof_f1.locally_owned_dofs(), this->mpi_comm);
+      pde_operator.initialize_vector_velocity(u_fk);
+
+      // Exact solenoidal bubble w(x) = curl(phi, 0.5*phi, 0) vanishing on dOmega
+      auto eval_solenoidal = [&](dealii::Point<dim> const & x) {
+        double const R   = tube_manifold.radius(x[0]);
+        double const yc  = tube_manifold.centerline_y(x[0]);
+        double const dyc = tube_manifold.centerline_dy(x[0]);
+        double const dy  = x[1] - yc;
+        double const dz  = x[2];
+        double const xi  = (dy * dy + dz * dz) / (R * R);
+
+        dealii::Tensor<1, dim> w;
+        if(xi >= 1.0 or std::abs(x[0]) >= half_length)
+          return w;
+
+        double const k_ax = dealii::numbers::PI / (2.0 * half_length);
+        double const cx   = std::cos(k_ax * x[0]);
+        double const sx   = std::sin(k_ax * x[0]);
+        double const ax   = cx * cx;
+        double const dax  = -2.0 * k_ax * cx * sx;
+        double const bub  = (1.0 - xi) * (1.0 - xi);
+        double const dbub = -2.0 * (1.0 - xi);
+
+        // dR/dx for contraction (0 for pipe)
+        double const dxi_dx = -2.0 * dy * dyc / (R * R);
+        double const dxi_dy = 2.0 * dy / (R * R);
+        double const dxi_dz = 2.0 * dz / (R * R);
+
+        double const dphi_dx = dax * bub + ax * dbub * dxi_dx;
+        double const dphi_dy = ax * dbub * dxi_dy;
+        double const dphi_dz = ax * dbub * dxi_dz;
+
+        // psi = (phi, 0.5*phi, 0) => curl(psi) = (-0.5*dphi_dz, dphi_dz, 0.5*dphi_dx - dphi_dy)
+        w[0] = -0.5 * dphi_dz;
+        w[1] = dphi_dz;
+        w[2] = 0.5 * dphi_dx - dphi_dy;
+        return w;
+      };
+
+      // Cellwise L2 projection onto coarse V_{2h}^{(1)}
+      dealii::QGaussSimplex<dim> quad_c(3);
+      dealii::FEValues<dim>      fe_val_c(coarse_map,
+                                     fe_c1,
+                                     quad_c,
+                                     dealii::update_values | dealii::update_gradients |
+                                       dealii::update_quadrature_points |
+                                       dealii::update_JxW_values);
+      unsigned int const         n_dofs_c = fe_c1.n_dofs_per_cell();
+      dealii::FullMatrix<double> M_loc(n_dofs_c, n_dofs_c), M_inv(n_dofs_c, n_dofs_c);
+      dealii::Vector<double>     rhs_loc(n_dofs_c), sol_loc(n_dofs_c);
+      std::vector<dealii::types::global_dof_index> dofs_loc(n_dofs_c);
+      dealii::FEValuesExtractors::Vector const     vel_ex(0);
+
+      double u_c_sq = 0.0, div_c_sq = 0.0;
+      for(auto const & cell : dof_c1.active_cell_iterators())
+      {
+        if(not cell->is_locally_owned())
+          continue;
+        fe_val_c.reinit(cell);
+        M_loc   = 0.0;
+        rhs_loc = 0.0;
+        for(unsigned int q = 0; q < quad_c.size(); ++q)
+        {
+          auto const   w_q = eval_solenoidal(fe_val_c.quadrature_point(q));
+          double const jxw = fe_val_c.JxW(q);
+          for(unsigned int i = 0; i < n_dofs_c; ++i)
+          {
+            auto const phi_i = fe_val_c[vel_ex].value(i, q);
+            rhs_loc[i] += (w_q * phi_i) * jxw;
+            for(unsigned int j = 0; j < n_dofs_c; ++j)
+              M_loc(i, j) += (phi_i * fe_val_c[vel_ex].value(j, q)) * jxw;
+          }
+        }
+        M_inv = M_loc;
+        M_inv.gauss_jordan();
+        M_inv.vmult(sol_loc, rhs_loc);
+
+        cell->get_dof_indices(dofs_loc);
+        for(unsigned int i = 0; i < n_dofs_c; ++i)
+          u_c1[dofs_loc[i]] = sol_loc[i];
+
+        for(unsigned int q = 0; q < quad_c.size(); ++q)
+        {
+          dealii::Tensor<1, dim> u_q;
+          double                 div_q = 0.0;
+          for(unsigned int i = 0; i < n_dofs_c; ++i)
+          {
+            u_q += sol_loc[i] * fe_val_c[vel_ex].value(i, q);
+            div_q += sol_loc[i] * fe_val_c[vel_ex].divergence(i, q);
+          }
+          u_c_sq += (u_q * u_q) * fe_val_c.JxW(q);
+          div_c_sq += div_q * div_q * fe_val_c.JxW(q);
+        }
+      }
+      u_c1.compress(dealii::VectorOperation::insert);
+
+      // Precompute coarse cellwise M_{p,2h}^{-1} and project u_c1 onto discrete ker(B_{2h})
+      unsigned int const                                        npc_dofs = fe_pc1.n_dofs_per_cell();
+      dealii::FEValues<dim>                                     fe_val_pc(coarse_map,
+                                      fe_pc1,
+                                      quad_c,
+                                      dealii::update_values | dealii::update_JxW_values);
+      std::vector<dealii::FullMatrix<double>>                   Mpc_inv_vec;
+      std::vector<std::vector<dealii::types::global_dof_index>> pc_dof_idx_vec;
+      for(auto const & cell_p : dof_pc1.active_cell_iterators())
+      {
+        if(not cell_p->is_locally_owned())
+          continue;
+        fe_val_pc.reinit(cell_p);
+        dealii::FullMatrix<double> Mpc(npc_dofs, npc_dofs);
+        for(unsigned int q = 0; q < quad_c.size(); ++q)
+          for(unsigned int i = 0; i < npc_dofs; ++i)
+            for(unsigned int j = 0; j < npc_dofs; ++j)
+              Mpc(i, j) +=
+                fe_val_pc.shape_value(i, q) * fe_val_pc.shape_value(j, q) * fe_val_pc.JxW(q);
+        Mpc.gauss_jordan();
+        Mpc_inv_vec.push_back(Mpc);
+        std::vector<dealii::types::global_dof_index> idx(npc_dofs);
+        cell_p->get_dof_indices(idx);
+        pc_dof_idx_vec.push_back(idx);
+      }
+
+      auto apply_Mpc_inv = [&](VectorType & dst_p, VectorType const & src_p) {
+        dst_p = 0.0;
+        dealii::Vector<double> loc_in(npc_dofs), loc_out(npc_dofs);
+        for(std::size_t c = 0; c < Mpc_inv_vec.size(); ++c)
+        {
+          for(unsigned int i = 0; i < npc_dofs; ++i)
+            loc_in[i] = src_p[pc_dof_idx_vec[c][i]];
+          Mpc_inv_vec[c].vmult(loc_out, loc_in);
+          for(unsigned int i = 0; i < npc_dofs; ++i)
+            dst_p[pc_dof_idx_vec[c][i]] = loc_out[i];
+        }
+      };
+
+      VectorType bp_c, mp_bp_c, gu_c;
+      mf_c.initialize_dof_vector(bp_c, 1);
+      mf_c.initialize_dof_vector(mp_bp_c, 1);
+      mf_c.initialize_dof_vector(gu_c, 0);
+
+      div_op_c.apply(bp_c, u_c1);
+      apply_Mpc_inv(mp_bp_c, bp_c);
+      grad_op_c.apply(gu_c, mp_bp_c);
+      double const bt_sgn    = ((u_c1 * gu_c) >= 0.0) ? 1.0 : -1.0;
+      double const gamma_ker = 1.0e5;
+
+      auto apply_A_ker = [&](VectorType & dst_u, VectorType const & src_u) {
+        div_op_c.apply(bp_c, src_u);
+        apply_Mpc_inv(mp_bp_c, bp_c);
+        grad_op_c.apply(gu_c, mp_bp_c);
+        dst_u = src_u;
+        dst_u.add(gamma_ker * bt_sgn, gu_c);
+      };
+
+      // 150 CG steps to obtain a discrete coarse near-kernel vector w_{2h} in V_{2h}^1
+      VectorType cg_r(u_c1), cg_p(u_c1), cg_Ap;
+      mf_c.initialize_dof_vector(cg_Ap, 0);
+      VectorType u_ker(u_c1);
+      apply_A_ker(cg_Ap, u_ker);
+      cg_r.add(-1.0, cg_Ap);
+      cg_p        = cg_r;
+      double rs_o = cg_r * cg_r;
+      for(unsigned int it = 0; it < 150 and rs_o > 1e-28; ++it)
+      {
+        apply_A_ker(cg_Ap, cg_p);
+        double const denom = cg_p * cg_Ap;
+        if(std::abs(denom) < 1e-30)
+          break;
+        double const alpha = rs_o / denom;
+        u_ker.add(alpha, cg_p);
+        cg_r.add(-alpha, cg_Ap);
+        double const rs_n = cg_r * cg_r;
+        if(rs_n < 1e-26)
+          break;
+        cg_p.sadd(rs_n / rs_o, 1.0, cg_r);
+        rs_o = rs_n;
+      }
+      u_c1 = u_ker;
+
+      // Recompute coarse norms on the projected coarse near-kernel mode u_c1
+      div_op_c.apply(bp_c, u_c1);
+      apply_Mpc_inv(mp_bp_c, bp_c);
+      double const b_mpc_n = std::sqrt(std::max(0.0, double(bp_c * mp_bp_c)));
+
+      VectorType u_c1_gh;
+      mf_c.initialize_dof_vector(u_c1_gh, 0);
+      u_c1_gh.copy_locally_owned_data_from(u_c1);
+      u_c1_gh.update_ghost_values();
+      u_c_sq   = 0.0;
+      div_c_sq = 0.0;
+      std::vector<dealii::Tensor<1, dim>> val_c_q(quad_c.size());
+      std::vector<dealii::Tensor<2, dim>> grad_c_q(quad_c.size());
+      for(auto const & cell : dof_c1.active_cell_iterators())
+      {
+        if(not cell->is_locally_owned())
+          continue;
+        fe_val_c.reinit(cell);
+        fe_val_c[vel_ex].get_function_values(u_c1_gh, val_c_q);
+        fe_val_c[vel_ex].get_function_gradients(u_c1_gh, grad_c_q);
+        for(unsigned int q = 0; q < quad_c.size(); ++q)
+        {
+          double const d = dealii::trace(grad_c_q[q]);
+          u_c_sq += (val_c_q[q] * val_c_q[q]) * fe_val_c.JxW(q);
+          div_c_sq += d * d * fe_val_c.JxW(q);
+        }
+      }
+
+      // Exact ExaDG phMG prolongation: V_{2h}^{(1)} -> V_h^{(1)} -> V_h^{(k)}
+      dealii::MGTwoLevelTransfer<dim, VectorType> transfer_h;
+      transfer_h.reinit_geometric_transfer(dof_f1, dof_c1, empty_c, empty_c);
+      u_f1 = 0.0;
+      transfer_h.prolongate_and_add(u_f1, u_c1);
+
+      if(deg_u > 1)
+      {
+        dealii::MGTwoLevelTransfer<dim, VectorType> transfer_p;
+        transfer_p.reinit_polynomial_transfer(pde_operator.get_dof_handler_u(),
+                                              dof_f1,
+                                              empty_c,
+                                              empty_c);
+        u_fk = 0.0;
+        transfer_p.prolongate_and_add(u_fk, u_f1);
+      }
+      else
+      {
+        u_fk.copy_locally_owned_data_from(u_f1);
+      }
+
+      // Measure fine norms on mapped curved cells + exact discrete ||M_p^{-1/2} B_h u_fk||
+      VectorType u_fk_gh;
+      u_fk_gh.reinit(u_fk);
+      u_fk_gh.copy_locally_owned_data_from(u_fk);
+      u_fk_gh.update_ghost_values();
+
+      dealii::QGaussSimplex<dim>          quad_f(deg_u + 1);
+      dealii::FEValues<dim>               fe_val_f(fine_map,
+                                     pde_operator.get_dof_handler_u().get_fe(),
+                                     quad_f,
+                                     dealii::update_values | dealii::update_gradients |
+                                       dealii::update_JxW_values);
+      std::vector<dealii::Tensor<1, dim>> val_f(quad_f.size());
+      std::vector<dealii::Tensor<2, dim>> grad_f(quad_f.size());
+      double                              u_f_sq = 0.0, div_f_sq = 0.0;
+      for(auto const & cell : pde_operator.get_dof_handler_u().active_cell_iterators())
+      {
+        if(not cell->is_locally_owned())
+          continue;
+        fe_val_f.reinit(cell);
+        fe_val_f[vel_ex].get_function_values(u_fk_gh, val_f);
+        fe_val_f[vel_ex].get_function_gradients(u_fk_gh, grad_f);
+        for(unsigned int q = 0; q < quad_f.size(); ++q)
+        {
+          double const d = dealii::trace(grad_f[q]);
+          u_f_sq += (val_f[q] * val_f[q]) * fe_val_f.JxW(q);
+          div_f_sq += d * d * fe_val_f.JxW(q);
+        }
+      }
+
+      // Discrete homogeneous L2-DG divergence energy ||M_p^{-1/2} B_h u_fk||_2
+      VectorType b_ufk, b_zero, u_zero;
+      pde_operator.initialize_vector_pressure(b_ufk);
+      pde_operator.initialize_vector_pressure(b_zero);
+      pde_operator.initialize_vector_velocity(u_zero);
+      u_zero = 0.0;
+      pde_operator.evaluate_velocity_divergence_term(b_ufk, u_fk, 0.0);
+      pde_operator.evaluate_velocity_divergence_term(b_zero, u_zero, 0.0);
+      b_ufk -= b_zero;
+
+      auto const &                                 dof_p = pde_operator.get_dof_handler_p();
+      auto const &                                 fe_p  = dof_p.get_fe();
+      unsigned int const                           np_c  = fe_p.n_dofs_per_cell();
+      dealii::FEValues<dim>                        fe_val_p(fine_map,
+                                     fe_p,
+                                     quad_f,
+                                     dealii::update_values | dealii::update_JxW_values);
+      dealii::FullMatrix<double>                   Mp_loc(np_c, np_c), Mp_inv(np_c, np_c);
+      dealii::Vector<double>                       bp_loc(np_c), mp_bp(np_c);
+      std::vector<dealii::types::global_dof_index> pdofs(np_c);
+      double                                       disc_div_energy_sq = 0.0;
+      for(auto const & cell_p : dof_p.active_cell_iterators())
+      {
+        if(not cell_p->is_locally_owned())
+          continue;
+        fe_val_p.reinit(cell_p);
+        Mp_loc = 0.0;
+        for(unsigned int q = 0; q < quad_f.size(); ++q)
+          for(unsigned int i = 0; i < np_c; ++i)
+            for(unsigned int j = 0; j < np_c; ++j)
+              Mp_loc(i, j) +=
+                fe_val_p.shape_value(i, q) * fe_val_p.shape_value(j, q) * fe_val_p.JxW(q);
+        Mp_inv = Mp_loc;
+        Mp_inv.gauss_jordan();
+        cell_p->get_dof_indices(pdofs);
+        for(unsigned int i = 0; i < np_c; ++i)
+          bp_loc[i] = b_ufk[pdofs[i]];
+        Mp_inv.vmult(mp_bp, bp_loc);
+        disc_div_energy_sq += bp_loc * mp_bp;
+      }
+
+      double const u_c_n   = std::sqrt(dealii::Utilities::MPI::sum(u_c_sq, this->mpi_comm));
+      double const div_c_n = std::sqrt(dealii::Utilities::MPI::sum(div_c_sq, this->mpi_comm));
+      double const u_f_n   = std::sqrt(dealii::Utilities::MPI::sum(u_f_sq, this->mpi_comm));
+      double const div_f_n = std::sqrt(dealii::Utilities::MPI::sum(div_f_sq, this->mpi_comm));
+      double const b_mp_n =
+        std::sqrt(dealii::Utilities::MPI::sum(disc_div_energy_sq, this->mpi_comm));
+
+      pcout << std::endl
+            << "Prolongation divergence check on coarse near-kernel mode (V_2h^1 -> V_h^" << deg_u
+            << "):" << std::endl
+            << "  Coarse ||M_p,2h^{-1/2} B_2h w_2h|| / ||w_2h||: " << std::scientific
+            << std::setprecision(4) << (b_mpc_n / std::max(u_c_n, 1e-30)) << std::endl
+            << "  Fine   ||M_p,h^{-1/2} B_h(I w_2h)|| / ||I w||: "
+            << (b_mp_n / std::max(u_f_n, 1e-30)) << std::endl
+            << "  Coarse ||div_h w_2h|| / ||w_2h||:              "
+            << (div_c_n / std::max(u_c_n, 1e-30)) << std::endl
+            << "  Fine   ||div_h(I w_2h)|| / ||I w_2h||:         "
+            << (div_f_n / std::max(u_f_n, 1e-30)) << std::endl;
+    }
+  }
+
+  double const                                   nu_inf;
+  double const                                   nu_margin;
+  double const                                   kappa;
+  double const                                   lambda;
+  double const                                   a_param;
+  double const                                   n_param;
+  bool const                                     use_gnn;
+  double const                                   end_time;
+  bool const                                     steady;
+  bool const                                     measure_prolong;
+  Grid<dim> const *                              grid_ptr = nullptr;
+  std::shared_ptr<BoundaryDescriptor<dim> const> bd_ptr;
+  ContractionManifold<dim>                       tube_manifold;
+  double const                                   half_length;
+  unsigned int const                             mapping_degree_coarse;
+  dealii::ConditionalOStream                     pcout;
+  Operator const *                               op_ptr = nullptr;
 };
 
 template<int dim, typename Number>
@@ -380,9 +868,14 @@ public:
       prm.add_parameter("TimeStepSize", time_step_size, "Fixed time step size.", dealii::Patterns::Double(0.0, 1e6), false);
       prm.add_parameter("EndTime", end_time, "End time for unsteady run.", dealii::Patterns::Double(0.0, 1e6), false);
       prm.add_parameter("RampTime", ramp_time, "Smooth cosine inflow ramp duration (0 = none).", dealii::Patterns::Double(0.0, 1e6), false);
+      prm.add_parameter("PulseAmplitude", pulse_amplitude, "Sinusoidal pulsatile inflow amplitude.", dealii::Patterns::Double(0.0, 10.0), false);
+      prm.add_parameter("PulsePeriod", pulse_period, "Pulsatile inflow period.", dealii::Patterns::Double(1e-6, 1e6), false);
 
-      // Geometry: smooth 4:1 axisymmetric curved contraction die
-      prm.add_parameter("RadiusIn", radius_in, "Upstream reservoir radius.", dealii::Patterns::Double(1e-6, 1e6), false);
+      // Geometry: smooth 4:1 axisymmetric curved contraction die or 3D curved pipe
+      prm.add_parameter("GeometryType", geometry_type, "Contraction or CurvedPipe.");
+      prm.add_parameter("PipeBendAmplitude", pipe_bend_amplitude, "Centerline bend amplitude for CurvedPipe.", dealii::Patterns::Double(0.0, 1e3), false);
+      prm.add_parameter("MeasureProlongationDivergence", measure_prolongation_div, "Measure discrete divergence introduced by phMG prolongation.", dealii::Patterns::Bool(), false);
+      prm.add_parameter("RadiusIn", radius_in, "Upstream reservoir / pipe radius.", dealii::Patterns::Double(1e-6, 1e6), false);
       prm.add_parameter("RadiusOut", radius_out, "Downstream capillary die radius.", dealii::Patterns::Double(1e-6, 1e6), false);
       prm.add_parameter("HalfLength", half_length, "Half length of die along x in [-L, L].", dealii::Patterns::Double(1e-6, 1e6), false);
       prm.add_parameter("TransitionWidth", transition_width, "Smooth tanh contraction width.", dealii::Patterns::Double(1e-6, 1e6), false);
@@ -403,10 +896,17 @@ public:
       prm.add_parameter("CarreauN", carreau_n, "Carreau-Yasuda power-law index n.", dealii::Patterns::Double(0.05, 1.0), false);
 
       // Solver & AL preconditioner
-      prm.add_parameter("AbsTol", abs_tol, "Linear solver absolute tolerance.", dealii::Patterns::Double(0.0, 1.0), false);
+      prm.add_parameter("AbsTol", abs_tol, "Linear solver absolute tolerance.", dealii::Patterns::Double(0.0, 1e12), false);
       prm.add_parameter("RelTol", rel_tol, "Linear solver relative tolerance.", dealii::Patterns::Double(0.0, 1.0), false);
-      prm.add_parameter("AbsTolNewton", abs_tol_newton, "Newton absolute tolerance.", dealii::Patterns::Double(0.0, 1.0), false);
-      prm.add_parameter("RelTolNewton", rel_tol_newton, "Newton relative tolerance.", dealii::Patterns::Double(0.0, 1.0), false);
+      prm.add_parameter("AbsTolNewton", abs_tol_newton, "Newton / steady absolute tolerance.", dealii::Patterns::Double(0.0, 1e12), false);
+      prm.add_parameter("RelTolNewton", rel_tol_newton, "Newton / steady relative tolerance.", dealii::Patterns::Double(0.0, 1.0), false);
+      prm.add_parameter("UseDivergencePenalty", use_div_penalty, "Enable DG divergence penalty.", dealii::Patterns::Bool(), false);
+      prm.add_parameter("DivergencePenaltyFactor", div_penalty_factor, "DG divergence penalty factor.", dealii::Patterns::Double(0.0, 1e6), false);
+      prm.add_parameter("UseContinuityPenalty", use_conti_penalty, "Enable DG normal-continuity penalty.", dealii::Patterns::Bool(), false);
+      prm.add_parameter("ContinuityPenaltyFactor", conti_penalty_factor, "DG continuity penalty factor.", dealii::Patterns::Double(0.0, 1e6), false);
+      prm.add_parameter("PreconditionerProjection", preconditioner_projection, "Preconditioner for splitting penalty/projection step.");
+      prm.add_parameter("RotationalFormulation", rotational_formulation, "Rotational pressure-correction form.", dealii::Patterns::Bool(), false);
+      prm.add_parameter("OrderPressureExtrapolation", order_pressure_extrapolation, "Pressure extrapolation order in pressure-correction (0, 1, or 2).", dealii::Patterns::Integer(0, 2), false);
       prm.add_parameter("MaxIterLinear", max_iter_linear, "Max linear solver iterations.", dealii::Patterns::Integer(1, 10000), false);
       prm.add_parameter("MaxIterNewton", max_iter_newton, "Max Newton iterations.", dealii::Patterns::Integer(1, 500), false);
       prm.add_parameter("GradDivCoefficient", grad_div_coefficient, "Grad-div / AL coefficient gamma.", dealii::Patterns::Double(0.0, 1e12), false);
@@ -463,9 +963,23 @@ private:
 
     this->param.treatment_of_variable_viscosity = treatment_of_variable_viscosity;
 
-    // TEMPORAL DISCRETIZATION
+    // TEMPORAL DISCRETIZATION (supports direct Steady Coupled AND pseudo-time Steady Splitting!)
     this->param.solver_type =
-      (problem_type == ProblemType::Steady) ? SolverType::Steady : SolverType::Unsteady;
+      (problem_type == ProblemType::Steady and
+       temporal_discretization == TemporalDiscretization::BDFCoupledSolution) ?
+        SolverType::Steady :
+        SolverType::Unsteady;
+    if(problem_type == ProblemType::Steady and this->param.solver_type == SolverType::Unsteady)
+    {
+      this->param.convergence_criterion_steady_problem =
+        (temporal_discretization == TemporalDiscretization::BDFPressureCorrection) ?
+          ConvergenceCriterionSteadyProblem::ResidualSteadyNavierStokes :
+          ConvergenceCriterionSteadyProblem::SolutionIncrement;
+      this->param.abs_tol_steady           = abs_tol_newton;
+      this->param.rel_tol_steady           = rel_tol_newton;
+      this->param.end_time                 = std::max(end_time, 1.0e6);
+      this->param.max_number_of_time_steps = 5000;
+    }
     this->param.temporal_discretization              = temporal_discretization;
     this->param.treatment_of_convective_term         = treatment_of_convective_term;
     this->param.order_time_integrator                = order_time_integrator;
@@ -474,6 +988,8 @@ private:
     this->param.adaptive_time_stepping               = false;
     this->param.time_step_size                       = time_step_size;
     this->param.solver_info_data.interval_time_steps = 1;
+    this->param.rotational_formulation               = rotational_formulation;
+    this->param.order_pressure_extrapolation         = order_pressure_extrapolation;
 
     // SPATIAL DISCRETIZATION
     this->param.grid.element_type                 = ElementType::Simplex;
@@ -484,14 +1000,14 @@ private:
     this->param.degree_p                          = DegreePressure::MixedOrder;
 
     // Penalty terms
-    this->param.use_divergence_penalty               = true;
-    this->param.divergence_penalty_factor            = 1.0;
-    this->param.use_continuity_penalty               = true;
-    this->param.continuity_penalty_factor            = 1.0;
+    this->param.use_divergence_penalty               = use_div_penalty;
+    this->param.divergence_penalty_factor            = div_penalty_factor;
+    this->param.use_continuity_penalty               = use_conti_penalty;
+    this->param.continuity_penalty_factor            = conti_penalty_factor;
     this->param.continuity_penalty_components        = ContinuityPenaltyComponents::Normal;
     this->param.continuity_penalty_use_boundary_data = true;
     this->param.apply_penalty_terms_in_postprocessing_step =
-      (this->param.solver_type == SolverType::Unsteady and
+      (this->param.problem_type == ProblemType::Unsteady and
        this->param.temporal_discretization != TemporalDiscretization::BDFCoupledSolution);
     this->param.include_penalty_terms_in_velocity_preconditioner =
       penalty_terms_in_velocity_preconditioner;
@@ -527,8 +1043,22 @@ private:
 
     this->param.solver_data_projection =
       SolverData(max_iter_linear, abs_tol, rel_tol, LinearSolver::CG);
-    this->param.preconditioner_projection        = PreconditionerProjection::InverseMassMatrix;
-    this->param.update_preconditioner_projection = false;
+    this->param.preconditioner_projection                = preconditioner_projection;
+    this->param.preconditioner_block_diagonal_projection = Elementwise::Preconditioner::PointJacobi;
+    this->param.multigrid_data_projection.type           = MultigridType::cphMG;
+    this->param.multigrid_data_projection.p_sequence     = PSequenceType::DecreaseByOne;
+    this->param.multigrid_data_projection.smoother_data.iterations = 5;
+    this->param.multigrid_data_projection.smoother_data.smoother   = MultigridSmoother::Chebyshev;
+    this->param.multigrid_data_projection.smoother_data.preconditioner =
+      PreconditionerSmoother::PointJacobi;
+    this->param.multigrid_data_projection.coarse_problem.solver = MultigridCoarseGridSolver::CG;
+    this->param.multigrid_data_projection.coarse_problem.preconditioner =
+      MultigridCoarseGridPreconditioner::AMG;
+    this->param.update_preconditioner_projection =
+      (preconditioner_projection == PreconditionerProjection::Multigrid or
+       preconditioner_projection == PreconditionerProjection::PointJacobi or
+       preconditioner_projection == PreconditionerProjection::BlockJacobi);
+    this->param.update_preconditioner_projection_every_time_steps = update_prec_ts;
 
     this->param.newton_solver_data_momentum =
       Newton::SolverData(max_iter_newton, abs_tol_newton, rel_tol_newton);
@@ -595,10 +1125,30 @@ private:
       MultigridCoarseGridPreconditioner::AMG;
     this->param.iterative_solve_of_pressure_block = false;
 
-    this->param.grad_div_coefficient    = grad_div_coefficient;
-    this->param.grad_div_penalty_factor = 1.0;
-    this->param.grad_div_formulation    = grad_div_formulation;
-    this->param.grad_div_weighting      = grad_div_weighting;
+    if(temporal_discretization == TemporalDiscretization::BDFCoupledSolution)
+    {
+      this->param.grad_div_coefficient    = grad_div_coefficient;
+      this->param.grad_div_penalty_factor = 1.0;
+      this->param.grad_div_formulation    = grad_div_formulation;
+      this->param.grad_div_weighting      = grad_div_weighting;
+    }
+    else
+    {
+      this->param.grad_div_coefficient = 0.0;
+    }
+  }
+
+  ContractionManifold<dim>
+  make_tube_manifold() const
+  {
+    bool const is_pipe = (geometry_type == "CurvedPipe");
+    return ContractionManifold<dim>(radius_in,
+                                    radius_out,
+                                    0.0 /* x_center */,
+                                    transition_width,
+                                    is_pipe,
+                                    half_length,
+                                    pipe_bend_amplitude);
   }
 
   void
@@ -606,10 +1156,8 @@ private:
               std::shared_ptr<dealii::Mapping<dim>> &           mapping,
               std::shared_ptr<MultigridMappings<dim, Number>> & multigrid_mappings) final
   {
-    ContractionManifold<dim> const contraction_manifold(radius_in,
-                                                        radius_out,
-                                                        0.0 /* x_center */,
-                                                        transition_width);
+    this->grid_ptr                                      = &grid;
+    ContractionManifold<dim> const contraction_manifold = make_tube_manifold();
 
     auto const lambda_create_triangulation =
       [&](dealii::Triangulation<dim, dim> &                        tria,
@@ -696,23 +1244,22 @@ private:
   void
   set_boundary_descriptor() final
   {
-    ContractionManifold<dim> const contraction_manifold(radius_in,
-                                                        radius_out,
-                                                        0.0,
-                                                        transition_width);
-    double const                   r_at_inlet = contraction_manifold.radius(-half_length);
+    ContractionManifold<dim> const contraction_manifold = make_tube_manifold();
+    double const                   r_at_inlet           = contraction_manifold.radius(-half_length);
 
     typedef typename std::pair<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>>
       pair;
 
-    // 0: no-slip curved contraction die wall
+    // 0: no-slip curved contraction / pipe wall
     this->boundary_descriptor->velocity->dirichlet_bc.insert(
       pair(0, new dealii::Functions::ZeroFunction<dim>(dim)));
     this->boundary_descriptor->pressure->neumann_bc.insert(0);
 
     // 1: parabolic inflow at x = -half_length
     this->boundary_descriptor->velocity->dirichlet_bc.insert(
-      pair(1, new InflowVelocityBC<dim>(inlet_max_velocity, r_at_inlet, ramp_time)));
+      pair(1,
+           new InflowVelocityBC<dim>(
+             inlet_max_velocity, r_at_inlet, ramp_time, pulse_amplitude, pulse_period)));
     this->boundary_descriptor->pressure->neumann_bc.insert(1);
 
     // 2: open stress-free Neumann outflow at x = +half_length
@@ -756,7 +1303,13 @@ private:
                                                                carreau_n,
                                                                use_gnn,
                                                                end_time,
-                                                               problem_type == ProblemType::Steady);
+                                                               problem_type == ProblemType::Steady,
+                                                               measure_prolongation_div,
+                                                               this->grid_ptr,
+                                                               this->boundary_descriptor,
+                                                               make_tube_manifold(),
+                                                               half_length,
+                                                               mapping_degree_coarse_grids);
   }
 
   ProblemType                  problem_type            = ProblemType::Unsteady;
@@ -769,7 +1322,12 @@ private:
   double       time_step_size        = 0.1;
   double       end_time              = 1.0;
   double       ramp_time             = 0.5;
+  double       pulse_amplitude       = 0.0;
+  double       pulse_period          = 1.0;
 
+  std::string  geometry_type               = "Contraction";
+  double       pipe_bend_amplitude         = 1.0;
+  bool         measure_prolongation_div    = false;
   double       radius_in                   = 1.0;
   double       radius_out                  = 0.25;
   double       half_length                 = 2.0;
@@ -796,6 +1354,14 @@ private:
   unsigned int max_iter_linear = 500;
   unsigned int max_iter_newton = 30;
 
+  bool                     use_div_penalty           = true;
+  double                   div_penalty_factor        = 1.0;
+  bool                     use_conti_penalty         = true;
+  double                   conti_penalty_factor      = 1.0;
+  PreconditionerProjection preconditioner_projection = PreconditionerProjection::InverseMassMatrix;
+  bool                     rotational_formulation    = true;
+  unsigned int             order_pressure_extrapolation = 2;
+
   double             grad_div_coefficient = 10.0;
   GradDivFormulation grad_div_formulation = GradDivFormulation::AugmentationExactPreconditioner;
   GradDivWeighting   grad_div_weighting   = GradDivWeighting::Viscosity;
@@ -810,12 +1376,13 @@ private:
   MultigridSmoother      smoother_velocity_block = MultigridSmoother::GMRES;
   PreconditionerSmoother smoother_preconditioner_velocity_block =
     PreconditionerSmoother::VertexPatch;
-  unsigned int    smoother_iterations_velocity_block = 2;
-  VertexPatchData patch_data;
-  bool            print_newton_iterations   = false;
-  unsigned int    update_prec_newton        = 5;
-  double          update_prec_krylov_factor = 0.0;
-  unsigned int    update_prec_ts            = 1;
+  unsigned int      smoother_iterations_velocity_block = 2;
+  VertexPatchData   patch_data;
+  bool              print_newton_iterations   = false;
+  unsigned int      update_prec_newton        = 5;
+  double            update_prec_krylov_factor = 0.0;
+  unsigned int      update_prec_ts            = 1;
+  Grid<dim> const * grid_ptr                  = nullptr;
 };
 
 } // namespace IncNS

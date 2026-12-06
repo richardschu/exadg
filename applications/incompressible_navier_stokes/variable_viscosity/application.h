@@ -25,15 +25,19 @@
 // C/C++
 #include <array>
 #include <cmath>
+#include <iomanip>
 #include <vector>
 
 // deal.II
+#include <deal.II/base/quadrature_lib.h>
+#include <deal.II/fe/fe_values.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/grid/grid_tools.h>
 #include <deal.II/grid/manifold_lib.h>
 
 // ExaDG
 #include <exadg/grid/deformed_cube_manifold.h>
+#include <exadg/incompressible_navier_stokes/postprocessor/postprocessor.h>
 
 namespace ExaDG
 {
@@ -292,6 +296,117 @@ public:
 };
 
 template<int dim, typename Number>
+class PostProcessorVarVisc : public PostProcessor<dim, Number>
+{
+public:
+  typedef PostProcessor<dim, Number> Base;
+  typedef typename Base::VectorType  VectorType;
+  typedef typename Base::Operator    Operator;
+
+  PostProcessorVarVisc(PostProcessorData<dim> const & postprocessor_data,
+                       MPI_Comm const &               mpi_comm_in,
+                       bool const                     print_norms_in)
+    : Base(postprocessor_data, mpi_comm_in),
+      print_norms(print_norms_in),
+      pcout(std::cout, dealii::Utilities::MPI::this_mpi_process(mpi_comm_in) == 0)
+  {
+  }
+
+  void
+  setup(Operator const & pde_operator, bool const restarted_simulation) override
+  {
+    Base::setup(pde_operator, restarted_simulation);
+    op_ptr = &pde_operator;
+  }
+
+  void
+  do_postprocessing(VectorType const &     velocity,
+                    VectorType const &     pressure,
+                    double const           time             = 0.0,
+                    types::time_step const time_step_number = numbers::steady_timestep) override
+  {
+    Base::do_postprocessing(velocity, pressure, time, time_step_number);
+    if(not print_norms or op_ptr == nullptr)
+      return;
+
+    auto const & dof_u   = op_ptr->get_dof_handler_u();
+    auto const & dof_p   = op_ptr->get_dof_handler_p();
+    auto const & mapping = op_ptr->get_mapping();
+    auto const & fe_u    = dof_u.get_fe();
+    auto const & fe_p    = dof_p.get_fe();
+
+    VectorType u_gh, p_gh;
+    u_gh.reinit(velocity);
+    u_gh.copy_locally_owned_data_from(velocity);
+    u_gh.update_ghost_values();
+    p_gh.reinit(pressure);
+    p_gh.copy_locally_owned_data_from(pressure);
+    p_gh.update_ghost_values();
+
+    dealii::Quadrature<dim> quad =
+      fe_u.reference_cell().is_simplex() ?
+        dealii::Quadrature<dim>(dealii::QGaussSimplex<dim>(fe_u.degree + 1)) :
+        dealii::Quadrature<dim>(dealii::QGauss<dim>(fe_u.degree + 1));
+
+    dealii::FEValues<dim> fe_val_u(*mapping,
+                                   fe_u,
+                                   quad,
+                                   dealii::update_values | dealii::update_gradients |
+                                     dealii::update_JxW_values);
+    dealii::FEValues<dim> fe_val_p(*mapping,
+                                   fe_p,
+                                   quad,
+                                   dealii::update_values | dealii::update_JxW_values);
+
+    dealii::FEValuesExtractors::Vector const vel_ex(0);
+    std::vector<dealii::Tensor<1, dim>>      val_u(quad.size());
+    std::vector<dealii::Tensor<2, dim>>      grad_u(quad.size());
+    std::vector<Number>                      val_p(quad.size());
+
+    double u_sq = 0.0, div_sq = 0.0, p_sq = 0.0;
+    auto   cell_p = dof_p.begin_active();
+    for(auto const & cell_u : dof_u.active_cell_iterators())
+    {
+      if(cell_u->is_locally_owned())
+      {
+        fe_val_u.reinit(cell_u);
+        fe_val_p.reinit(cell_p);
+        fe_val_u[vel_ex].get_function_values(u_gh, val_u);
+        fe_val_u[vel_ex].get_function_gradients(u_gh, grad_u);
+        fe_val_p.get_function_values(p_gh, val_p);
+        for(unsigned int q = 0; q < quad.size(); ++q)
+        {
+          double const d = dealii::trace(grad_u[q]);
+          u_sq += (val_u[q] * val_u[q]) * fe_val_u.JxW(q);
+          div_sq += d * d * fe_val_u.JxW(q);
+          p_sq += double(val_p[q]) * double(val_p[q]) * fe_val_p.JxW(q);
+        }
+      }
+      ++cell_p;
+    }
+
+    VectorType disc_div;
+    op_ptr->initialize_vector_pressure(disc_div);
+    op_ptr->evaluate_velocity_divergence_term(disc_div, velocity, time);
+
+    pcout << std::endl
+          << "Solution diagnostics:" << std::endl
+          << "  Velocity ||u||_L2:      " << std::scientific << std::setprecision(8)
+          << std::sqrt(dealii::Utilities::MPI::sum(u_sq, this->mpi_comm)) << std::endl
+          << "  Pressure ||p||_L2:      "
+          << std::sqrt(dealii::Utilities::MPI::sum(p_sq, this->mpi_comm)) << std::endl
+          << "  Broken ||div u||_L2:    "
+          << std::sqrt(dealii::Utilities::MPI::sum(div_sq, this->mpi_comm)) << std::endl
+          << "  Discrete ||B u - b||_2: " << disc_div.l2_norm() << std::endl;
+  }
+
+private:
+  bool const                 print_norms;
+  dealii::ConditionalOStream pcout;
+  Operator const *           op_ptr = nullptr;
+};
+
+template<int dim, typename Number>
 class Application : public ApplicationBase<dim, Number>
 {
 public:
@@ -432,6 +547,12 @@ public:
       prm.add_parameter("PatchRelativeTolerance",
                         patch_data.solver_data.rel_tol,
                         "Relative tolerance of the iterative vertex patch solver.");
+      prm.add_parameter("PatchPrintTimings",
+                        patch_data.print_timings,
+                        "Print Woodbury/Schwarz timing breakdown.");
+      prm.add_parameter("PrintSolutionNorms",
+                        print_solution_norms,
+                        "Print L2 velocity/pressure/divergence norms.");
     }
     prm.leave_subsection();
   }
@@ -686,9 +807,10 @@ private:
           {
             // 24-tet (3D) / 8-tri (2D) barycentric-face split preserves exact
             // conformality across all merged hex faces and projects new face
-            // centers onto each SphericalManifold.
+            // centers onto each SphericalManifold. Refine flat BEFORE attaching
+            // SphericalManifold on tria so serial partitioner and FullyDistributed
+            // ranks pick identical interior octahedron diagonals at ref >= 2.
             dealii::GridGenerator::convert_hypercube_to_simplex_mesh(hex_tria, tria);
-            attach_sphere_manifolds(tria);
             tria.refine_global(global_refinements);
           }
           else
@@ -726,9 +848,38 @@ private:
 
     if(mesh_type == VarViscMeshType::FittedSpheres)
     {
-      attach_sphere_manifolds(*grid.triangulation);
+      auto project_and_attach = [&](dealii::Triangulation<dim> & tria) {
+        attach_sphere_manifolds(tria);
+        if(element_type == ElementType::Simplex)
+        {
+          std::vector<bool> vertex_touched(tria.n_vertices(), false);
+          for(auto const & cell : tria.cell_iterators())
+            for(unsigned int const f : cell->face_indices())
+            {
+              auto const mid = cell->face(f)->manifold_id();
+              if(mid >= 1 and mid <= spheres.size())
+              {
+                auto const & center = spheres[mid - 1].first;
+                double const radius = spheres[mid - 1].second;
+                for(unsigned int const v : cell->face(f)->vertex_indices())
+                {
+                  unsigned int const vid = cell->face(f)->vertex_index(v);
+                  if(not vertex_touched[vid])
+                  {
+                    auto const   dir = cell->face(f)->vertex(v) - center;
+                    double const len = dir.norm();
+                    if(len > 1.e-14)
+                      cell->face(f)->vertex(v) = center + (radius / len) * dir;
+                    vertex_touched[vid] = true;
+                  }
+                }
+              }
+            }
+        }
+      };
+      project_and_attach(*grid.triangulation);
       for(auto const & coarse_tria : grid.coarse_triangulations)
-        attach_sphere_manifolds(const_cast<dealii::Triangulation<dim> &>(*coarse_tria));
+        project_and_attach(const_cast<dealii::Triangulation<dim> &>(*coarse_tria));
     }
     else if(element_type == ElementType::Simplex and
             (mesh_type == VarViscMeshType::Deformed or mesh_type == VarViscMeshType::Curved))
@@ -817,7 +968,7 @@ private:
     pp_data.mass_data.filename                           = this->output_parameters.filename;
 
     std::shared_ptr<PostProcessorBase<dim, Number>> pp;
-    pp.reset(new PostProcessor<dim, Number>(pp_data, this->mpi_comm));
+    pp.reset(new PostProcessorVarVisc<dim, Number>(pp_data, this->mpi_comm, print_solution_norms));
 
     return pp;
   }
@@ -871,6 +1022,7 @@ private:
   double       smoother_relaxation_factor_velocity_block = 1.0;
 
   VertexPatchData patch_data;
+  bool            print_solution_norms = false;
 };
 
 } // namespace IncNS

@@ -152,27 +152,31 @@ Setup incompressible Navier-Stokes operator ...
 
 ... done!
 
-Polymer contraction diagnostics (t = 0.0000e+00):
-  Flow rate inlet  (Q_in):      0.0000e+00
-  Flow rate outlet (Q_out):     0.0000e+00
-  Relative mass error:          0.0000e+00
-  Mean inlet pressure (dp):     0.0000e+00
-  Broken ||div u||_L2:          0.0000e+00
-  Max shear rate (gdot_max):    0.0000e+00
-  Realized viscosity min:       1.0000e+02
-  Realized viscosity max:       1.0000e+02
-  Realized viscosity contrast:  1.0000e+00
+Polymer contraction diagnostics (t = 0.000000e+00):
+  Flow rate inlet  (Q_in):      0.000000e+00
+  Flow rate outlet (Q_out):     0.000000e+00
+  Relative mass error:          0.000000e+00
+  Mean inlet pressure (dp):     0.000000e+00
+  Velocity ||u||_L2:            0.000000e+00
+  Broken ||div u||_L2:          0.000000e+00
+  Discrete ||B u - b||_2:       2.545025e-01
+  Max shear rate (gdot_max):    0.000000e+00
+  Realized viscosity min:       1.000000e+02
+  Realized viscosity max:       1.000000e+02
+  Realized viscosity contrast:  1.000000e+00
 
 Solve steady state problem:
 
-Polymer contraction diagnostics (t = 0.0000e+00):
-  Flow rate inlet  (Q_in):      -1.3070e+00
-  Flow rate outlet (Q_out):     1.3308e+00
-  Relative mass error:          1.8225e-02
-  Mean inlet pressure (dp):     5.4134e+03
-  Broken ||div u||_L2:          1.2636e+00
-  Max shear rate (gdot_max):    2.6266e+02
-  Realized viscosity min:       1.4000e+00
-  Realized viscosity max:       5.9021e+01
-  Realized viscosity contrast:  4.2158e+01
+Polymer contraction diagnostics (t = 0.000000e+00):
+  Flow rate inlet  (Q_in):      -1.306973e+00
+  Flow rate outlet (Q_out):     1.330793e+00
+  Relative mass error:          1.822514e-02
+  Mean inlet pressure (dp):     5.413351e+03
+  Velocity ||u||_L2:            5.405365e+00
+  Broken ||div u||_L2:          1.263637e+00
+  Discrete ||B u - b||_2:       1.723745e-10
+  Max shear rate (gdot_max):    2.626565e+02
+  Realized viscosity min:       1.400003e+00
+  Realized viscosity max:       5.902124e+01
+  Realized viscosity contrast:  4.215793e+01
 Vertex patch solver (3600 dofs): 1596 applications
