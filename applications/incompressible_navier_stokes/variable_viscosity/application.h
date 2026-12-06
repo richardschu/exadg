@@ -30,6 +30,7 @@
 
 // deal.II
 #include <deal.II/base/quadrature_lib.h>
+#include <deal.II/base/timer.h>
 #include <deal.II/fe/fe_values.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/grid/grid_tools.h>
@@ -38,6 +39,7 @@
 // ExaDG
 #include <exadg/grid/deformed_cube_manifold.h>
 #include <exadg/incompressible_navier_stokes/postprocessor/postprocessor.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operator_coupled.h>
 
 namespace ExaDG
 {
@@ -303,11 +305,19 @@ public:
   typedef typename Base::VectorType  VectorType;
   typedef typename Base::Operator    Operator;
 
-  PostProcessorVarVisc(PostProcessorData<dim> const & postprocessor_data,
-                       MPI_Comm const &               mpi_comm_in,
-                       bool const                     print_norms_in)
+  PostProcessorVarVisc(PostProcessorData<dim> const &               postprocessor_data,
+                       MPI_Comm const &                             mpi_comm_in,
+                       bool const                                   print_norms_in,
+                       unsigned int const                           num_visc_updates_in,
+                       std::shared_ptr<FieldFunctions<dim>> const & field_functions_in,
+                       double const                                 viscosity_min_in,
+                       double const                                 viscosity_contrast_in)
     : Base(postprocessor_data, mpi_comm_in),
       print_norms(print_norms_in),
+      num_visc_updates(num_visc_updates_in),
+      field_functions(field_functions_in),
+      viscosity_min(viscosity_min_in),
+      viscosity_contrast(viscosity_contrast_in),
       pcout(std::cout, dealii::Utilities::MPI::this_mpi_process(mpi_comm_in) == 0)
   {
   }
@@ -326,7 +336,37 @@ public:
                     types::time_step const time_step_number = numbers::steady_timestep) override
   {
     Base::do_postprocessing(velocity, pressure, time, time_step_number);
-    if(not print_norms or op_ptr == nullptr)
+    if(op_ptr == nullptr)
+      return;
+
+    if(num_visc_updates > 0 and not visc_bench_done and velocity.l2_norm() > 0.0)
+    {
+      visc_bench_done = true;
+      auto * coupled_op =
+        dynamic_cast<OperatorCoupled<dim, Number> *>(const_cast<Operator *>(op_ptr));
+      if(coupled_op != nullptr and field_functions != nullptr)
+      {
+        MPI_Barrier(this->mpi_comm);
+        dealii::Timer timer;
+        for(unsigned int k = 0; k < num_visc_updates; ++k)
+        {
+          double const scale = 1.0 + 0.5 * double(k + 1);
+          if(not field_functions->material_viscosities.empty())
+            field_functions->material_viscosities[1] = viscosity_min * viscosity_contrast * scale;
+          coupled_op->refresh_viscosity_and_preconditioner(velocity, time + double(k + 1));
+        }
+        MPI_Barrier(this->mpi_comm);
+        double const t_all = dealii::Utilities::MPI::max(timer.wall_time(), this->mpi_comm);
+        pcout << std::endl
+              << "Prescribed viscosity update benchmark (" << num_visc_updates
+              << " updates):" << std::endl
+              << "  Total refresh time (s): " << std::scientific << std::setprecision(6) << t_all
+              << std::endl
+              << "  Mean per update (s):    " << (t_all / double(num_visc_updates)) << std::endl;
+      }
+    }
+
+    if(not print_norms)
       return;
 
     auto const & dof_u   = op_ptr->get_dof_handler_u();
@@ -401,9 +441,14 @@ public:
   }
 
 private:
-  bool const                 print_norms;
-  dealii::ConditionalOStream pcout;
-  Operator const *           op_ptr = nullptr;
+  bool const                           print_norms;
+  unsigned int const                   num_visc_updates;
+  bool                                 visc_bench_done = false;
+  std::shared_ptr<FieldFunctions<dim>> field_functions;
+  double const                         viscosity_min;
+  double const                         viscosity_contrast;
+  dealii::ConditionalOStream           pcout;
+  Operator const *                     op_ptr = nullptr;
 };
 
 template<int dim, typename Number>
@@ -546,6 +591,19 @@ public:
       prm.add_parameter("PatchWoodburyInnerIterations",
                         patch_data.woodbury_inner_iterations,
                         "Inner local patch GMRES iterations (0 = single Woodbury apply).");
+      prm.add_parameter("WoodburyCompressTraces",
+                        patch_data.woodbury_compress_traces,
+                        "Compress exterior pressure-cell traces in Woodbury patches.");
+      prm.add_parameter("WoodburyShareCellFactors",
+                        patch_data.woodbury_share_cell_factors,
+                        "Share cell-diagonal LU factors across overlapping Woodbury patches.");
+      prm.add_parameter("WoodburyCacheUnweightedTraces",
+                        patch_data.woodbury_cache_unweighted_traces,
+                        "Cache unweighted pressure-trace bases across viscosity updates.");
+      prm.add_parameter("NumPrescribedViscosityUpdates",
+                        num_visc_updates,
+                        "Benchmark N prescribed viscosity preconditioner refreshes after solve.",
+                        dealii::Patterns::Integer(0, 100));
       prm.add_parameter("PatchPreconditioner",
                         patch_data.preconditioner,
                         "Preconditioner of the iterative vertex patch solver.");
@@ -599,7 +657,7 @@ private:
       this->param.grid.create_coarse_triangulations = true;
       this->param.mapping_degree =
         (mesh_type == VarViscMeshType::Curved or mesh_type == VarViscMeshType::FittedSpheres) ?
-          this->param.degree_u :
+          std::min(this->param.degree_u, 3u) :
           1;
       this->param.mapping_degree_coarse_grids                     = 1;
       this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
@@ -978,7 +1036,13 @@ private:
     pp_data.mass_data.filename                           = this->output_parameters.filename;
 
     std::shared_ptr<PostProcessorBase<dim, Number>> pp;
-    pp.reset(new PostProcessorVarVisc<dim, Number>(pp_data, this->mpi_comm, print_solution_norms));
+    pp.reset(new PostProcessorVarVisc<dim, Number>(pp_data,
+                                                   this->mpi_comm,
+                                                   print_solution_norms,
+                                                   num_visc_updates,
+                                                   this->field_functions,
+                                                   viscosity_min,
+                                                   viscosity_contrast));
 
     return pp;
   }
@@ -1035,6 +1099,7 @@ private:
 
   VertexPatchData patch_data;
   bool            print_solution_norms = false;
+  unsigned int    num_visc_updates     = 0;
 };
 
 } // namespace IncNS

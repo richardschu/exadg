@@ -28,7 +28,10 @@
 #include <vector>
 
 // deal.II
+#include <deal.II/base/conditional_ostream.h>
+#include <deal.II/base/mpi.h>
 #include <deal.II/base/partitioner.h>
+#include <deal.II/base/timer.h>
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/lac/full_matrix.h>
 #include <deal.II/lac/la_parallel_block_vector.h>
@@ -203,9 +206,13 @@ public:
   void
   update() final
   {
+    ++n_updates;
+    dealii::Timer                             timer;
     std::vector<dealii::FullMatrix<LUNumber>> full_matrices;
     op.compute_patch_matrices(patch_dofs.global_indices, full_matrices);
+    time_matrix_assembly += timer.wall_time();
 
+    timer.restart();
     patch_matrices.resize(full_matrices.size());
     for(unsigned int p = 0; p < full_matrices.size(); ++p)
     {
@@ -213,6 +220,7 @@ public:
       patch_matrices[p] = full_matrices[p];
       patch_matrices[p].compute_lu_factorization();
     }
+    time_patch_factorization += timer.wall_time();
   }
 
   unsigned int
@@ -240,6 +248,19 @@ public:
     return false;
   }
 
+  void
+  print_timings(dealii::ConditionalOStream const & pcout, MPI_Comm const & comm) const final
+  {
+    double const t_asm      = dealii::Utilities::MPI::max(time_matrix_assembly, comm);
+    double const t_fact     = dealii::Utilities::MPI::max(time_patch_factorization, comm);
+    double const t_slv_loc  = dealii::Utilities::MPI::max(time_solve_local, comm);
+    double const t_slv_comm = dealii::Utilities::MPI::max(time_solve_communication, comm);
+
+    pcout << "  DenseLU timings (updates=" << n_updates << "): matrix_assembly=" << t_asm
+          << " s, patch_factor=" << t_fact << " s, solve_local=" << t_slv_loc
+          << " s, solve_comm=" << t_slv_comm << " s" << std::endl;
+  }
+
 private:
   /*
    * Solves the problems of the patches p with is_active(p) == true.
@@ -248,8 +269,12 @@ private:
   void
   solve_patches(VectorType & dst, VectorType const & src, IsActive const & is_active) const
   {
+    dealii::Timer timer;
     src_extended.copy_locally_owned_data_from(src);
     src_extended.update_ghost_values();
+    time_solve_communication += timer.wall_time();
+
+    timer.restart();
     dst_extended = 0.0;
 
     dealii::Vector<LUNumber> local_vector;
@@ -269,11 +294,14 @@ private:
       for(unsigned int i = 0; i < indices.size(); ++i)
         dst_extended.local_element(indices[i]) += local_vector[i];
     }
+    time_solve_local += timer.wall_time();
 
+    timer.restart();
     dst_extended.compress(dealii::VectorOperation::add);
     src_extended.zero_out_ghost_values();
 
     dst.copy_locally_owned_data_from(dst_extended);
+    time_solve_communication += timer.wall_time();
   }
 
   Operator const & op;
@@ -285,6 +313,12 @@ private:
 
   mutable VectorType src_extended;
   mutable VectorType dst_extended;
+
+  double         time_matrix_assembly     = 0.0;
+  double         time_patch_factorization = 0.0;
+  mutable double time_solve_local         = 0.0;
+  mutable double time_solve_communication = 0.0;
+  unsigned int   n_updates                = 0;
 };
 
 /*

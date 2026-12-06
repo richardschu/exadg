@@ -96,7 +96,8 @@ struct WoodburyPatchSystem
 
   struct PatchInfo
   {
-    unsigned int                     r_eff = 0;
+    unsigned int                     r_eff          = 0;
+    unsigned int                     r_uncompressed = 0;
     std::vector<PatchCellConstraint> cells;
     std::vector<PatchInteriorFace>   interior_faces;
   };
@@ -164,6 +165,11 @@ struct WoodburyPatchSystem
   // Local cell index lookup for locally owned cells present in `cells`.
   std::vector<std::pair<std::pair<int, int>, unsigned int>> local_cell_targets;
 
+  // Ablation configuration flags (all enabled by default).
+  bool compress_traces         = true;
+  bool share_cell_factors      = true;
+  bool cache_unweighted_traces = true;
+
   // Optional off-diagonal interior face communication schedule (used only when
   // inner patch Krylov iterations > 0).
   bool                                                has_face_schedule       = false;
@@ -196,6 +202,7 @@ struct WoodburyPatchSystem
   double         time_communication       = 0.0;
   double         time_cell_factorization  = 0.0;
   double         time_patch_factorization = 0.0;
+  double         time_total_update        = 0.0;
   mutable double time_solve_local         = 0.0;
   mutable double time_solve_communication = 0.0;
   unsigned int   n_setups                 = 0;

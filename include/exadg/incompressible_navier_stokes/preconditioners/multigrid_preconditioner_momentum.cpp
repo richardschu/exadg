@@ -608,17 +608,20 @@ MultigridPreconditioner<dim, Number>::initialize_multigrid_algorithm()
 
     bool const all_levels =
       augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsProlongation or
-      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsSymmetric;
-    bool const symmetric =
+      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsSymmetric or
+      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsBothTransfers;
+    bool const both_transfers =
       augmentation_data.transfer_correction == GradDivTransferCorrection::Symmetric or
-      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsSymmetric;
+      augmentation_data.transfer_correction == GradDivTransferCorrection::BothTransfers or
+      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsSymmetric or
+      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsBothTransfers;
 
     bool any_active = false;
     for(unsigned int l = 1; l < n_levels; ++l)
     {
-      // Restrict standard Prolongation / Symmetric modes strictly to geometric
-      // h-transfers (low-order P_1 levels in phMG), avoiding extra work on
-      // high-order fine p-levels; AllLevels* enables p-transfers as well.
+      // Restrict standard Prolongation / BothTransfers modes strictly to
+      // geometric h-transfers (low-order P_1 levels in phMG), avoiding extra
+      // work on high-order fine p-levels; AllLevels* enables p-transfers too.
       bool const h_transition =
         (this->level_info[l].h_level() != this->level_info[l - 1].h_level());
       if(all_levels or h_transition)
@@ -628,7 +631,7 @@ MultigridPreconditioner<dim, Number>::initialize_multigrid_algorithm()
         if(aug_ops[l] != nullptr and smoothers_obj[l] != nullptr)
         {
           do_prolong[l]  = true;
-          do_restrict[l] = symmetric;
+          do_restrict[l] = both_transfers;
           any_active     = true;
         }
       }

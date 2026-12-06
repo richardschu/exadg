@@ -318,6 +318,24 @@ public:
    */
 
   /*
+   * Diagnostic helper: updates the viscosity field (prescribed or nonlinear)
+   * and rebuilds the coupled block preconditioner.
+   */
+  void
+  refresh_viscosity_and_preconditioner(VectorType const & velocity, double const time = 0.0);
+
+  /*
+   * Diagnostic helper: solves a single frozen linearized Newton system at the
+   * provided (velocity, pressure) state, returning (linear_iterations,
+   * preconditioner_update_time, linear_solve_time, increment_l2_norm).
+   */
+  std::tuple<unsigned int, double, double, double>
+  solve_frozen_newton_step(BlockVectorType const & state,
+                           VectorType const &      rhs_vector,
+                           double const            time                = 0.0,
+                           double const            scaling_factor_mass = 0.0);
+
+  /*
    * This function solves the nonlinear problem.
    */
   std::tuple<unsigned int, unsigned int>

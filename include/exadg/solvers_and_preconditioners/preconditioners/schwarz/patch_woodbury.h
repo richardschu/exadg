@@ -176,27 +176,61 @@ public:
       inner_iterations(data_in.woodbury_inner_iterations),
       rel_tol(data_in.solver_data.rel_tol)
   {
-    op.setup_woodbury_patch_data(layout, system, inner_iterations > 0);
+    system.compress_traces         = data_in.woodbury_compress_traces;
+    system.share_cell_factors      = data_in.woodbury_share_cell_factors;
+    system.cache_unweighted_traces = data_in.woodbury_cache_unweighted_traces;
 
-    src_extended.reinit(system.partitioner);
-    dst_extended.reinit(system.partitioner);
-
-    cell_A_lu.resize(system.cells.size());
-    S_lu.resize(system.patches.size());
+    if(system.cache_unweighted_traces)
+    {
+      op.setup_woodbury_patch_data(layout, system, inner_iterations > 0);
+      src_extended.reinit(system.partitioner);
+      dst_extended.reinit(system.partitioner);
+      cell_A_lu.resize(system.cells.size());
+      S_lu.resize(system.patches.size());
+    }
   }
 
   void
   update() final
   {
+    dealii::Timer total_timer;
+
+    // Uncached ablation mode: rebuild geometric B_{Q,P}, QR compression, and
+    // MPI schedules from scratch on every viscosity-metric update.
+    if(not system.cache_unweighted_traces and
+       (system.n_setups == 0 or system.refresh_b_hat_on_update))
+    {
+      op.setup_woodbury_patch_data(layout, system, inner_iterations > 0);
+      src_extended.reinit(system.partitioner);
+      dst_extended.reinit(system.partitioner);
+    }
+
     op.update_woodbury_patch_data(system, inner_iterations > 0);
 
     unsigned int const n_u_cell = system.n_u_cell;
 
-    // 1) Factor shared cell diagonal blocks A_c (once per active/ghost cell).
+    // 1) Factor cell diagonal blocks A_c (shared once per cell, or per
+    //    patch-cell incidence in unshared ablation mode).
     dealii::Timer timer;
-    cell_A_lu.resize(system.cells.size());
-    for(unsigned int c = 0; c < system.cells.size(); ++c)
-      cell_A_lu[c].factor(system.cell_A[c]);
+    if(system.share_cell_factors)
+    {
+      cell_A_lu.resize(system.cells.size());
+      for(unsigned int c = 0; c < system.cells.size(); ++c)
+        cell_A_lu[c].factor(system.cell_A[c]);
+      unshared_cell_A_lu.clear();
+    }
+    else
+    {
+      cell_A_lu.clear();
+      unshared_cell_A_lu.resize(system.patches.size());
+      for(unsigned int p = 0; p < system.patches.size(); ++p)
+      {
+        auto const & patch = system.patches[p];
+        unshared_cell_A_lu[p].resize(patch.cells.size());
+        for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
+          unshared_cell_A_lu[p][lc].factor(system.cell_A[patch.cells[lc].cell_index]);
+      }
+    }
     system.time_cell_factorization += timer.wall_time();
 
     // 2) Assemble and factor compressed Schur complements S_P per owned patch.
@@ -220,18 +254,22 @@ public:
         for(unsigned int i = 0; i < r_eff; ++i)
           S_mat(i, i) = inv_gamma;
 
-        for(auto const & pc : patch.cells)
+        for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
         {
-          unsigned int const m = pc.row_indices.size();
+          auto const &       pc = patch.cells[lc];
+          unsigned int const m  = pc.row_indices.size();
           if(m == 0)
             continue;
+
+          FlatLU const & cell_lu =
+            system.share_cell_factors ? cell_A_lu[pc.cell_index] : unshared_cell_A_lu[p][lc];
 
           // Solve y_col = A_c^{-1} (B_hat_c^T e_col) for each row col = 0 .. m-1
           for(unsigned int col = 0; col < m; ++col)
           {
             for(unsigned int j = 0; j < n_u_cell; ++j)
               y_col[j] = pc.B_hat(col, j);
-            cell_A_lu[pc.cell_index].solve(y_col.data());
+            cell_lu.solve(y_col.data());
 
             unsigned int const r_col = pc.row_indices[col];
             for(unsigned int row = 0; row < m; ++row)
@@ -292,6 +330,8 @@ public:
     v_c_buf.reinit(n_u_cell);
     y_c_buf.reinit(n_u_cell);
     b_patch_buf.resize(max_patch_cells * n_u_cell);
+
+    system.time_total_update += total_timer.wall_time();
   }
 
   unsigned int
@@ -329,14 +369,37 @@ public:
     double const t_comm       = dealii::Utilities::MPI::max(system.time_communication, comm);
     double const t_cell_fact  = dealii::Utilities::MPI::max(system.time_cell_factorization, comm);
     double const t_patch_fact = dealii::Utilities::MPI::max(system.time_patch_factorization, comm);
+    double const t_upd_total  = dealii::Utilities::MPI::max(system.time_total_update, comm);
     double const t_slv_loc    = dealii::Utilities::MPI::max(system.time_solve_local, comm);
     double const t_slv_comm   = dealii::Utilities::MPI::max(system.time_solve_communication, comm);
 
+    unsigned long long local_n_p    = system.patches.size();
+    unsigned long long local_r_sum  = 0;
+    unsigned long long local_ru_sum = 0;
+    unsigned int       local_r_max  = 0;
+    unsigned int       local_ru_max = 0;
+    for(auto const & patch : system.patches)
+    {
+      local_r_sum += patch.r_eff;
+      local_ru_sum += patch.r_uncompressed;
+      local_r_max  = std::max(local_r_max, patch.r_eff);
+      local_ru_max = std::max(local_ru_max, patch.r_uncompressed);
+    }
+    unsigned long long const tot_n_p    = dealii::Utilities::MPI::sum(local_n_p, comm);
+    unsigned long long const tot_r_sum  = dealii::Utilities::MPI::sum(local_r_sum, comm);
+    unsigned long long const tot_ru_sum = dealii::Utilities::MPI::sum(local_ru_sum, comm);
+    unsigned int const       max_r      = dealii::Utilities::MPI::max(local_r_max, comm);
+    unsigned int const       max_ru     = dealii::Utilities::MPI::max(local_ru_max, comm);
+    double const             mean_r     = (tot_n_p > 0) ? double(tot_r_sum) / double(tot_n_p) : 0.0;
+    double const             mean_ru = (tot_n_p > 0) ? double(tot_ru_sum) / double(tot_n_p) : 0.0;
+
     pcout << "  Woodbury timings (setups=" << system.n_setups << ", updates=" << system.n_updates
+          << ", r_eff=" << mean_r << "/" << max_r << ", r_uncomp=" << mean_ru << "/" << max_ru
           << "): compression=" << t_comp << " s, cell_assembly=" << t_cell_asm
           << " s, setup_comm=" << t_comm << " s, cell_factor=" << t_cell_fact
-          << " s, patch_factor=" << t_patch_fact << " s, solve_local=" << t_slv_loc
-          << " s, solve_comm=" << t_slv_comm << " s" << std::endl;
+          << " s, patch_factor=" << t_patch_fact << " s, total_update=" << t_upd_total
+          << " s, solve_local=" << t_slv_loc << " s, solve_comm=" << t_slv_comm << " s"
+          << std::endl;
   }
 
 private:
@@ -367,7 +430,9 @@ private:
       for(unsigned int j = 0; j < n_u_cell; ++j)
         z_ptr[j] = src[offset + j];
 
-      cell_A_lu[pc.cell_index].solve(z_ptr);
+      FlatLU const & cell_lu =
+        system.share_cell_factors ? cell_A_lu[pc.cell_index] : unshared_cell_A_lu[p][lc];
+      cell_lu.solve(z_ptr);
 
       for(unsigned int j = 0; j < n_u_cell; ++j)
         dst[offset + j] = z_ptr[j];
@@ -414,7 +479,9 @@ private:
           z_ptr[j] += qi * row[j];
       }
 
-      cell_A_lu[pc.cell_index].solve(z_ptr);
+      FlatLU const & cell_lu =
+        system.share_cell_factors ? cell_A_lu[pc.cell_index] : unshared_cell_A_lu[p][lc];
+      cell_lu.solve(z_ptr);
 
       for(unsigned int j = 0; j < n_u_cell; ++j)
         dst[offset + j] -= z_ptr[j];
@@ -638,7 +705,7 @@ private:
     unsigned int const n_u_cell = system.n_u_cell;
     unsigned int       max_it   = 0;
 
-    if(inner_iterations == 0)
+    if(inner_iterations == 0 and system.share_cell_factors)
     {
       unsigned int const                n_sys_cells = system.cells.size();
       std::vector<unsigned int> const * counts_ptr  = &cell_all_patch_count;
@@ -749,6 +816,52 @@ private:
         }
       }
     }
+    else if(inner_iterations == 0)
+    {
+      // Unshared cell-factor ablation path: applies Woodbury independently
+      // per patch using per-patch cell LU factors, accumulating into double
+      // before casting to Number so float V-cycles match the shared path to
+      // double roundoff.
+      dealii::Vector<double> b_patch;
+      dealii::Vector<double> x_patch;
+      std::vector<double>    dst_accum(dst_extended.locally_owned_size() +
+                                      dst_extended.get_partitioner()->n_ghost_indices(),
+                                    0.0);
+
+      for(unsigned int p = 0; p < system.patches.size(); ++p)
+      {
+        if constexpr(not AllActive)
+          if(not is_active(p))
+            continue;
+
+        auto const &       patch = system.patches[p];
+        unsigned int const n_P   = patch.cells.size() * n_u_cell;
+        b_patch.reinit(n_P);
+        x_patch.reinit(n_P);
+
+        for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
+        {
+          auto const &       dofs   = system.cells[patch.cells[lc].cell_index].dof_local_indices;
+          unsigned int const offset = lc * n_u_cell;
+          for(unsigned int j = 0; j < n_u_cell; ++j)
+            b_patch[offset + j] = double(src_extended.local_element(dofs[j]));
+        }
+
+        apply_woodbury(p, x_patch, b_patch);
+
+        for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
+        {
+          auto const &       dofs   = system.cells[patch.cells[lc].cell_index].dof_local_indices;
+          unsigned int const offset = lc * n_u_cell;
+          for(unsigned int j = 0; j < n_u_cell; ++j)
+            dst_accum[dofs[j]] += x_patch[offset + j];
+        }
+      }
+
+      for(unsigned int i = 0; i < dst_accum.size(); ++i)
+        if(dst_accum[i] != 0.0)
+          dst_extended.local_element(i) = Number(dst_accum[i]);
+    }
     else
     {
       dealii::Vector<double> b_patch;
@@ -806,6 +919,7 @@ private:
   WoodburyPatchSystem<dim> system;
 
   std::vector<FlatLU>                           cell_A_lu;
+  std::vector<std::vector<FlatLU>>              unshared_cell_A_lu;
   std::vector<FlatLU>                           S_lu;
   std::vector<unsigned int>                     cell_all_patch_count;
   std::vector<std::vector<std::vector<double>>> patch_b_hat_flat;

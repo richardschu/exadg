@@ -378,6 +378,9 @@ struct VertexPatchData
       solver(VertexPatchSolver::Direct),
       lu_precision(VertexPatchLUPrecision::Auto),
       woodbury_inner_iterations(0),
+      woodbury_compress_traces(true),
+      woodbury_share_cell_factors(true),
+      woodbury_cache_unweighted_traces(true),
       preconditioner(VertexPatchSolverPreconditioner::PointJacobi),
       cell_blocks(VertexPatchCellBlocks::DenseInverse),
       solver_data(SolverData(100, 1.e-12, 1.e-2)),
@@ -402,6 +405,13 @@ struct VertexPatchData
   // only for VertexPatchSolver::Woodbury: 0 = single Woodbury apply,
   // > 0 = max inner local patch GMRES iterations preconditioned by Woodbury
   unsigned int woodbury_inner_iterations;
+
+  // ablation toggles for VertexPatchSolver::Woodbury (all true by default):
+  // compress exterior pressure traces, share cell-diagonal LU factors across
+  // overlapping stars, and reuse unweighted trace bases across updates
+  bool woodbury_compress_traces;
+  bool woodbury_share_cell_factors;
+  bool woodbury_cache_unweighted_traces;
 
   // only for VertexPatchSolver::CG and VertexPatchSolver::GMRES
   VertexPatchSolverPreconditioner preconditioner;

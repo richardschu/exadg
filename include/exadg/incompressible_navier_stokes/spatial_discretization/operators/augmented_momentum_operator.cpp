@@ -1188,12 +1188,42 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   Assert(lex_u_mom == lex_u_div, dealii::ExcInternalError());
   (void)lex_u_div;
 
-  system                         = Schwarz::WoodburyPatchSystem<dim>();
-  system.n_u_cell                = n_u_cell;
-  system.gamma                   = augmentation_data.gamma;
-  system.has_face_schedule       = need_off_diagonal_faces;
-  system.refresh_b_hat_on_update = augmentation_data.use_variable_viscosity_weighting;
-  system.n_setups                = 1;
+  // Preserve ablation flags and cumulative timers across full rebuilds.
+  bool const         keep_compress     = system.compress_traces;
+  bool const         keep_share        = system.share_cell_factors;
+  bool const         keep_cache        = system.cache_unweighted_traces;
+  double const       prev_t_comp       = system.time_compression;
+  double const       prev_t_cell_asm   = system.time_cell_assembly;
+  double const       prev_t_comm       = system.time_communication;
+  double const       prev_t_cell_fact  = system.time_cell_factorization;
+  double const       prev_t_patch_fact = system.time_patch_factorization;
+  double const       prev_t_total_upd  = system.time_total_update;
+  double const       prev_t_solve_loc  = system.time_solve_local;
+  double const       prev_t_solve_comm = system.time_solve_communication;
+  unsigned int const prev_n_setups     = system.n_setups;
+  unsigned int const prev_n_updates    = system.n_updates;
+
+  system                          = Schwarz::WoodburyPatchSystem<dim>();
+  system.compress_traces          = keep_compress;
+  system.share_cell_factors       = keep_share;
+  system.cache_unweighted_traces  = keep_cache;
+  system.time_compression         = prev_t_comp;
+  system.time_cell_assembly       = prev_t_cell_asm;
+  system.time_communication       = prev_t_comm;
+  system.time_cell_factorization  = prev_t_cell_fact;
+  system.time_patch_factorization = prev_t_patch_fact;
+  system.time_total_update        = prev_t_total_upd;
+  system.time_solve_local         = prev_t_solve_loc;
+  system.time_solve_communication = prev_t_solve_comm;
+  system.n_u_cell                 = n_u_cell;
+  system.gamma                    = augmentation_data.gamma;
+  system.has_face_schedule        = need_off_diagonal_faces;
+  system.refresh_b_hat_on_update  = augmentation_data.use_variable_viscosity_weighting;
+  system.n_setups                 = prev_n_setups + 1;
+  system.n_updates                = prev_n_updates;
+
+  bool const use_cached_metric_schedule =
+    system.refresh_b_hat_on_update and system.cache_unweighted_traces;
 
   dealii::Timer timer;
 
@@ -1447,7 +1477,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   std::vector<bool>                                                             cell_valid;
   std::vector<dealii::FullMatrix<double>>                                       M_inv;
   std::vector<std::vector<std::pair<unsigned int, dealii::FullMatrix<double>>>> B_Q;
-  if(system.refresh_b_hat_on_update)
+  if(use_cached_metric_schedule)
     compute_local_divergence_only(cell_valid, B_Q);
   else
     compute_local_divergence_and_inverse_mass(cell_valid, M_inv, B_Q);
@@ -1516,7 +1546,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
       unsigned int const owner = patch_owner.at(rec.global_patch_id);
       if(owner == this_rank)
       {
-        if(system.refresh_b_hat_on_update)
+        if(use_cached_metric_schedule)
         {
           typename Schwarz::WoodburyPatchSystem<dim>::LocalMetricCopy lmc;
           lmc.q_slot       = q_slot;
@@ -1528,7 +1558,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
       }
       else
       {
-        if(system.refresh_b_hat_on_update)
+        if(use_cached_metric_schedule)
         {
           typename Schwarz::WoodburyPatchSystem<dim>::MetricSendSource mss;
           mss.q_slot      = q_slot;
@@ -1553,7 +1583,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
 
     unsigned int const                      n_blocks = B_Q[Q].size();
     std::vector<dealii::FullMatrix<double>> W_blocks;
-    if(not system.refresh_b_hat_on_update)
+    if(not use_cached_metric_schedule)
     {
       cholesky_lower(M_inv[Q], L_Q);
       W_blocks.resize(n_blocks);
@@ -1582,7 +1612,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         if(std::find(P_c.begin(), P_c.end(), gp) == P_c.end())
           continue;
 
-        auto const & src_mat = system.refresh_b_hat_on_update ? B_Q[Q][b].second : W_blocks[b];
+        auto const &        src_mat = use_cached_metric_schedule ? B_Q[Q][b].second : W_blocks[b];
         std::vector<double> flat(n_p_cell * n_u_cell);
         for(unsigned int i = 0; i < n_p_cell; ++i)
           for(unsigned int j = 0; j < n_u_cell; ++j)
@@ -1619,12 +1649,30 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
 
     for(auto const & [gp, block_indices] : outer_patch_blocks)
     {
-      if(block_indices.size() == 1)
+      if(not system.compress_traces)
+      {
+        CompressedRowRecord rec;
+        rec.global_patch_id = gp;
+        rec.Q_id            = Q_id;
+        rec.n_rows          = n_p_cell;
+        rec.cell_blocks.reserve(block_indices.size());
+        for(unsigned int const b : block_indices)
+        {
+          auto const &        src_mat = use_cached_metric_schedule ? B_Q[Q][b].second : W_blocks[b];
+          std::vector<double> flat(n_p_cell * n_u_cell);
+          for(unsigned int i = 0; i < n_p_cell; ++i)
+            for(unsigned int j = 0; j < n_u_cell; ++j)
+              flat[i * n_u_cell + j] = src_mat(i, j);
+          rec.cell_blocks.emplace_back(slot_cellid.at(B_Q[Q][b].first), std::move(flat));
+        }
+        dispatch_record(std::move(rec), Q, dealii::numbers::invalid_unsigned_int);
+      }
+      else if(block_indices.size() == 1)
       {
         unsigned int const b = block_indices[0];
         if(not single_compressed[b])
         {
-          if(system.refresh_b_hat_on_update)
+          if(use_cached_metric_schedule)
           {
             decompose_rows_unweighted(B_Q[Q][b].second, U_basis, R_unw);
             single_r[b] = R_unw.m();
@@ -1666,7 +1714,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         unsigned int                       b_idx   = dealii::numbers::invalid_unsigned_int;
         dealii::FullMatrix<double> const * out_mat = nullptr;
 
-        if(system.refresh_b_hat_on_update)
+        if(use_cached_metric_schedule)
         {
           dealii::FullMatrix<double> B_concat(n_p_cell, m_blk * n_u_cell);
           for(unsigned int bi = 0; bi < m_blk; ++bi)
@@ -1731,7 +1779,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
 
     for(auto const & [src_rank, recs] : received)
     {
-      if(system.refresh_b_hat_on_update)
+      if(use_cached_metric_schedule)
       {
         auto & recv_targets = system.metric_recv_targets[src_rank];
         recv_targets.reserve(recs.size());
@@ -1743,7 +1791,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   }
 
   timer.restart();
-  if(system.refresh_b_hat_on_update)
+  if(use_cached_metric_schedule)
     system.metric_targets.resize(local_records.size());
 
   // Group records by local owned patch index
@@ -1787,7 +1835,8 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
       }
     }
 
-    patch.r_eff = r_eff;
+    patch.r_eff          = r_eff;
+    patch.r_uncompressed = static_cast<unsigned int>(recs.size()) * n_p_cell;
     for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
     {
       patch.cells[lc].row_indices.clear();
@@ -1800,7 +1849,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
     for(auto const * rec : recs)
     {
       typename Schwarz::WoodburyPatchSystem<dim>::MetricRecordTarget * mt = nullptr;
-      if(system.refresh_b_hat_on_update)
+      if(use_cached_metric_schedule)
       {
         unsigned int const t_idx = static_cast<unsigned int>(rec - local_records.data());
         mt                       = &system.metric_targets[t_idx];
@@ -1820,7 +1869,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         for(unsigned int i = 0; i < rec->n_rows; ++i)
           pc.row_indices.push_back(row_offset + i);
 
-        if(system.refresh_b_hat_on_update)
+        if(use_cached_metric_schedule)
         {
           typename Schwarz::WoodburyPatchSystem<dim>::PatchMetricBlockTarget bt;
           bt.lc         = lc;
@@ -1996,7 +2045,7 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
 
   // Refresh viscosity-weighted B_hat blocks from the cached unweighted trace
   // row-space basis without recomputing geometric divergence/face integrals or QR.
-  if(system.refresh_b_hat_on_update)
+  if(system.refresh_b_hat_on_update and system.cache_unweighted_traces)
   {
     dealii::Timer                           timer_mass;
     std::vector<bool>                       cell_valid;

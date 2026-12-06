@@ -327,6 +327,48 @@ OperatorCoupled<dim, Number>::apply_velocity_block(VectorType & dst, VectorType 
 }
 
 template<int dim, typename Number>
+void
+OperatorCoupled<dim, Number>::refresh_viscosity_and_preconditioner(VectorType const & velocity,
+                                                                   double const /*time*/)
+{
+  if(this->param.viscous_problem() and this->param.viscosity_is_variable())
+    this->update_viscosity(velocity);
+  this->update_block_preconditioner();
+}
+
+template<int dim, typename Number>
+std::tuple<unsigned int, double, double, double>
+OperatorCoupled<dim, Number>::solve_frozen_newton_step(BlockVectorType const & state,
+                                                       VectorType const &      rhs_vector,
+                                                       double const            time,
+                                                       double const            scaling_factor_mass)
+{
+  nonlinear_operator.update(rhs_vector, time, scaling_factor_mass);
+  this->momentum_operator.set_time(time);
+  this->momentum_operator.set_scaling_factor_mass_operator(scaling_factor_mass);
+
+  BlockVectorType residual, increment;
+  residual.reinit(state, true /* omit_zeroing_entries */);
+  increment.reinit(state, true /* omit_zeroing_entries */);
+  increment = 0.0;
+
+  nonlinear_operator.evaluate_residual(residual, state);
+  residual *= -1.0;
+
+  linear_operator.set_solution_linearization(state);
+
+  dealii::Timer timer;
+  linear_solver->update_preconditioner(true);
+  double const t_update = timer.wall_time();
+
+  timer.restart();
+  unsigned int const n_iter  = linear_solver->solve(increment, residual);
+  double const       t_solve = timer.wall_time();
+
+  return std::make_tuple(n_iter, t_update, t_solve, double(increment.l2_norm()));
+}
+
+template<int dim, typename Number>
 std::tuple<unsigned int, unsigned int>
 OperatorCoupled<dim, Number>::solve_nonlinear_problem(BlockVectorType &  dst,
                                                       VectorType const & rhs_vector,
@@ -878,10 +920,15 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
     AssertThrow(type == SchurComplementPreconditioner::None, dealii::ExcNotImplemented());
   }
 
-  if(this->param.grad_div_coefficient > 0.0 and this->param.viscosity_is_variable() and
-     this->param.grad_div_weighting == GradDivWeighting::Constant and
-     (type == SchurComplementPreconditioner::InverseMassMatrix or
-      type == SchurComplementPreconditioner::CahouetChabard))
+  bool const need_unweighted_mass =
+    this->param.viscosity_is_variable() and
+    ((this->param.grad_div_coefficient > 0.0 and
+      this->param.grad_div_weighting == GradDivWeighting::Constant and
+      (type == SchurComplementPreconditioner::InverseMassMatrix or
+       type == SchurComplementPreconditioner::CahouetChabard)) or
+     type == SchurComplementPreconditioner::PressureConvectionDiffusion);
+
+  if(need_unweighted_mass)
   {
     InverseMassOperatorData<Number> inverse_mass_grad_div_data;
     inverse_mass_grad_div_data.dof_index  = this->get_dof_index_pressure();
@@ -1040,7 +1087,10 @@ OperatorCoupled<dim, Number>::setup_pressure_convection_diffusion_operator()
 
   operator_data.unsteady_problem   = this->unsteady_problem_has_to_be_solved();
   operator_data.convective_problem = this->param.non_explicit_convective_problem();
-  operator_data.diffusive_problem  = this->param.viscous_problem();
+  // For variable viscosity, the viscous part M_p(1/nu)^{-1} is applied
+  // directly rather than through a constant-diffusivity pressure Laplacian.
+  operator_data.diffusive_problem =
+    this->param.viscous_problem() and not this->param.viscosity_is_variable();
 
   operator_data.convective_kernel_data = convective_kernel_data;
   operator_data.diffusive_kernel_data  = diffusive_kernel_data;
@@ -1481,28 +1531,68 @@ OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &  
   }
   else if(type == SchurComplementPreconditioner::PressureConvectionDiffusion)
   {
-    // -S^{-1} = M_p^{-1} A_p (-L)^{-1}
-
-    // I. inverse, negative Laplace operator (-L)^{-1}
-    apply_inverse_negative_laplace_operator(tmp_scp_pressure, src);
-
-    // II. pressure convection-diffusion operator A_p
-    if(this->unsteady_problem_has_to_be_solved())
+    if(not this->param.viscosity_is_variable())
     {
-      pressure_conv_diff_operator->set_scaling_factor_mass_operator(
-        this->momentum_operator.get_scaling_factor_mass_operator());
-    }
+      // Constant viscosity (KLW ordering): -S^{-1} = M_p^{-1} A_p (-L)^{-1}
 
-    if(this->param.non_explicit_convective_problem())
+      // I. inverse, negative Laplace operator (-L)^{-1}
+      apply_inverse_negative_laplace_operator(tmp_scp_pressure, src);
+
+      // II. pressure convection-diffusion operator A_p
+      if(this->unsteady_problem_has_to_be_solved())
+      {
+        pressure_conv_diff_operator->set_scaling_factor_mass_operator(
+          this->momentum_operator.get_scaling_factor_mass_operator());
+      }
+
+      if(this->param.non_explicit_convective_problem())
+      {
+        pressure_conv_diff_operator->set_velocity_ptr(this->convective_kernel->get_velocity());
+      }
+
+      pressure_conv_diff_operator->apply(dst, tmp_scp_pressure);
+
+      // III. inverse pressure mass operator M_p^{-1}
+      inverse_mass_preconditioner_schur_complement->vmult(dst, dst);
+    }
+    else
     {
-      pressure_conv_diff_operator->set_velocity_ptr(this->convective_kernel->get_velocity());
+      // Variable viscosity PCD:
+      //   KLW ordering (default):
+      //     -S^{-1} = M_p(1/nu)^{-1} + M_p^{-1} (g0/dt M_p + C_p) (-L)^{-1}
+      //   Reverse ordering (Bootland et al. 2019):
+      //     -S^{-1} = M_p(1/nu)^{-1} + (-L)^{-1} (g0/dt M_p + C_p) M_p^{-1}
+      inverse_mass_preconditioner_schur_complement->vmult(dst, src);
+
+      if(this->unsteady_problem_has_to_be_solved() or this->param.non_explicit_convective_problem())
+      {
+        if(this->unsteady_problem_has_to_be_solved())
+        {
+          pressure_conv_diff_operator->set_scaling_factor_mass_operator(
+            this->momentum_operator.get_scaling_factor_mass_operator());
+        }
+
+        if(this->param.non_explicit_convective_problem())
+        {
+          pressure_conv_diff_operator->set_velocity_ptr(this->convective_kernel->get_velocity());
+        }
+
+        if(not this->param.pcd_reverse_ordering)
+        {
+          apply_inverse_negative_laplace_operator(tmp_scp_pressure, src);
+          pressure_conv_diff_operator->apply(tmp_scp_grad_div, tmp_scp_pressure);
+          inverse_mass_preconditioner_grad_div->vmult(tmp_scp_grad_div, tmp_scp_grad_div);
+          dst += tmp_scp_grad_div;
+        }
+        else
+        {
+          inverse_mass_preconditioner_grad_div->vmult(tmp_scp_grad_div, src);
+          pressure_conv_diff_operator->apply(tmp_scp_pressure, tmp_scp_grad_div);
+          apply_inverse_negative_laplace_operator(tmp_scp_grad_div, tmp_scp_pressure);
+          dst += tmp_scp_grad_div;
+        }
+      }
     }
-
-    pressure_conv_diff_operator->apply(dst, tmp_scp_pressure);
-
-    // III. inverse pressure mass operator M_p^{-1}
-    // Variable viscosit is accounted for in mass operator.
-    inverse_mass_preconditioner_schur_complement->vmult(dst, dst);
   }
   else
   {

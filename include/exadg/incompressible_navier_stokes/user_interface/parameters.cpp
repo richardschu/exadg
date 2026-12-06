@@ -238,6 +238,7 @@ Parameters::Parameters()
 
     // preconditioner pressure/Schur-complement block
     preconditioner_pressure_block(SchurComplementPreconditioner::PressureConvectionDiffusion),
+    pcd_reverse_ordering(false),
     multigrid_data_pressure_block(MultigridData()),
     iterative_solve_of_pressure_block(false),
     solver_data_pressure_block(SolverData(1e4, 1.e-12, 1.e-6, LinearSolver::CG, 100))

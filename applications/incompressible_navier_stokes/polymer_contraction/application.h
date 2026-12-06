@@ -25,9 +25,11 @@
 // C/C++
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <iomanip>
 #include <limits>
 #include <memory>
+#include <string>
 
 // deal.II
 #include <deal.II/base/quadrature_lib.h>
@@ -237,7 +239,10 @@ public:
                        std::shared_ptr<BoundaryDescriptor<dim> const> bd_in,
                        ContractionManifold<dim> const                 manifold_in,
                        double const                                   half_length_in,
-                       unsigned int const                             mapping_degree_coarse_in)
+                       unsigned int const                             mapping_degree_coarse_in,
+                       std::string const &                            save_solution_file_in,
+                       std::string const &                            load_reference_file_in,
+                       std::string const &                            load_frozen_state_file_in)
     : Base(postprocessor_data, mpi_comm_in),
       nu_inf(nu_inf_in),
       nu_margin(nu_margin_in),
@@ -254,6 +259,9 @@ public:
       tube_manifold(manifold_in),
       half_length(half_length_in),
       mapping_degree_coarse(mapping_degree_coarse_in),
+      save_solution_file(save_solution_file_in),
+      load_reference_file(load_reference_file_in),
+      load_frozen_state_file(load_frozen_state_file_in),
       pcout(std::cout, dealii::Utilities::MPI::this_mpi_process(mpi_comm_in) == 0)
   {
   }
@@ -277,6 +285,65 @@ public:
                           (not steady and time >= end_time - 1e-12);
     if(not is_final or op_ptr == nullptr)
       return;
+
+    auto rank_file = [&](std::string const & prefix) {
+      return prefix + ".rank" +
+             std::to_string(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm)) + ".bin";
+    };
+
+    if(not save_solution_file.empty())
+    {
+      std::ofstream out(rank_file(save_solution_file), std::ios::binary);
+      AssertThrow(out.good(),
+                  dealii::ExcMessage("Cannot open SaveSolutionFile for writing: " +
+                                     rank_file(save_solution_file)));
+      std::size_t const nu = velocity.locally_owned_size();
+      std::size_t const np = pressure.locally_owned_size();
+      out.write(reinterpret_cast<char const *>(&nu), sizeof(std::size_t));
+      out.write(reinterpret_cast<char const *>(&np), sizeof(std::size_t));
+      out.write(reinterpret_cast<char const *>(velocity.begin()), nu * sizeof(Number));
+      out.write(reinterpret_cast<char const *>(pressure.begin()), np * sizeof(Number));
+    }
+
+    if(not load_frozen_state_file.empty() and not frozen_bench_done)
+    {
+      frozen_bench_done = true;
+      auto * coupled_op =
+        dynamic_cast<OperatorCoupled<dim, Number> *>(const_cast<Operator *>(op_ptr));
+      AssertThrow(coupled_op != nullptr,
+                  dealii::ExcMessage("LoadFrozenStateFile requires BDFCoupledSolution."));
+
+      dealii::LinearAlgebra::distributed::BlockVector<Number> state(2);
+      op_ptr->initialize_vector_velocity(state.block(0));
+      op_ptr->initialize_vector_pressure(state.block(1));
+      state.collect_sizes();
+
+      std::ifstream in(rank_file(load_frozen_state_file), std::ios::binary);
+      AssertThrow(in.good(),
+                  dealii::ExcMessage("Cannot open LoadFrozenStateFile for reading: " +
+                                     rank_file(load_frozen_state_file)));
+      std::size_t nu = 0, np = 0;
+      in.read(reinterpret_cast<char *>(&nu), sizeof(std::size_t));
+      in.read(reinterpret_cast<char *>(&np), sizeof(std::size_t));
+      AssertDimension(nu, state.block(0).locally_owned_size());
+      AssertDimension(np, state.block(1).locally_owned_size());
+      in.read(reinterpret_cast<char *>(state.block(0).begin()), nu * sizeof(Number));
+      in.read(reinterpret_cast<char *>(state.block(1).begin()), np * sizeof(Number));
+
+      VectorType rhs_zero;
+      op_ptr->initialize_vector_velocity(rhs_zero);
+      rhs_zero = 0.0;
+
+      auto const [n_lin, t_upd, t_slv, inc_norm] =
+        coupled_op->solve_frozen_newton_step(state, rhs_zero, time, 0.0);
+      pcout << std::endl
+            << "Frozen Jacobian linear solve:" << std::endl
+            << "  Frozen linear iterations:     " << n_lin << std::endl
+            << "  Frozen prec update time (s):  " << std::scientific << std::setprecision(6)
+            << t_upd << std::endl
+            << "  Frozen linear solve time (s): " << t_slv << std::endl
+            << "  Frozen increment ||dx||_2:    " << inc_norm << std::endl;
+    }
 
     if(measure_prolong and not prolong_measured and grid_ptr != nullptr and
        not grid_ptr->coarse_triangulations.empty())
@@ -426,6 +493,71 @@ public:
     op_ptr->initialize_vector_pressure(disc_div_p);
     op_ptr->evaluate_velocity_divergence_term(disc_div_p, velocity, time);
     double const disc_div_l2 = disc_div_p.l2_norm();
+
+    if(not load_reference_file.empty())
+    {
+      VectorType u_ref, p_ref;
+      op_ptr->initialize_vector_velocity(u_ref);
+      op_ptr->initialize_vector_pressure(p_ref);
+      std::ifstream in(rank_file(load_reference_file), std::ios::binary);
+      AssertThrow(in.good(),
+                  dealii::ExcMessage("Cannot open LoadReferenceSolutionFile for reading: " +
+                                     rank_file(load_reference_file)));
+      std::size_t nu = 0, np = 0;
+      in.read(reinterpret_cast<char *>(&nu), sizeof(std::size_t));
+      in.read(reinterpret_cast<char *>(&np), sizeof(std::size_t));
+      AssertDimension(nu, u_ref.locally_owned_size());
+      AssertDimension(np, p_ref.locally_owned_size());
+      in.read(reinterpret_cast<char *>(u_ref.begin()), nu * sizeof(Number));
+      in.read(reinterpret_cast<char *>(p_ref.begin()), np * sizeof(Number));
+
+      VectorType u_diff(velocity), p_diff(pressure);
+      u_diff -= u_ref;
+      p_diff -= p_ref;
+      u_diff.update_ghost_values();
+      u_ref.update_ghost_values();
+      p_diff.update_ghost_values();
+      p_ref.update_ghost_values();
+
+      dealii::FEValues<dim>               fe_val_p_cell(*mapping,
+                                          fe_p,
+                                          quad_cell,
+                                          dealii::update_values | dealii::update_JxW_values);
+      std::vector<dealii::Tensor<1, dim>> val_du(quad_cell.size()), val_ur(quad_cell.size());
+      std::vector<Number>                 val_dp(quad_cell.size()), val_pr(quad_cell.size());
+      double                              du_sq = 0.0, ur_sq = 0.0, dp_sq = 0.0, pr_sq = 0.0;
+      auto                                cp_it = dof_p.begin_active();
+      for(auto const & cu_it : dof_u.active_cell_iterators())
+      {
+        if(cu_it->is_locally_owned())
+        {
+          fe_val_u_val.reinit(cu_it);
+          fe_val_u_val[vel_extractor].get_function_values(u_diff, val_du);
+          fe_val_u_val[vel_extractor].get_function_values(u_ref, val_ur);
+          fe_val_p_cell.reinit(cp_it);
+          fe_val_p_cell.get_function_values(p_diff, val_dp);
+          fe_val_p_cell.get_function_values(p_ref, val_pr);
+          for(unsigned int q = 0; q < quad_cell.size(); ++q)
+          {
+            du_sq += (val_du[q] * val_du[q]) * fe_val_u_val.JxW(q);
+            ur_sq += (val_ur[q] * val_ur[q]) * fe_val_u_val.JxW(q);
+            dp_sq += double(val_dp[q]) * double(val_dp[q]) * fe_val_p_cell.JxW(q);
+            pr_sq += double(val_pr[q]) * double(val_pr[q]) * fe_val_p_cell.JxW(q);
+          }
+        }
+        ++cp_it;
+      }
+      double const du_l2 = std::sqrt(dealii::Utilities::MPI::sum(du_sq, this->mpi_comm));
+      double const ur_l2 = std::sqrt(dealii::Utilities::MPI::sum(ur_sq, this->mpi_comm));
+      double const dp_l2 = std::sqrt(dealii::Utilities::MPI::sum(dp_sq, this->mpi_comm));
+      double const pr_l2 = std::sqrt(dealii::Utilities::MPI::sum(pr_sq, this->mpi_comm));
+      pcout << std::endl
+            << "Reference field comparison:" << std::endl
+            << "  Rel L2 field err ||u-u_ref||/||u_ref||: " << std::scientific
+            << std::setprecision(6) << (du_l2 / std::max(ur_l2, 1e-30)) << std::endl
+            << "  Rel L2 field err ||p-p_ref||/||p_ref||: " << (dp_l2 / std::max(pr_l2, 1e-30))
+            << std::endl;
+    }
 
     pcout << std::endl
           << "Polymer contraction diagnostics (t = " << std::scientific << std::setprecision(6)
@@ -905,6 +1037,10 @@ private:
   ContractionManifold<dim>                       tube_manifold;
   double const                                   half_length;
   unsigned int const                             mapping_degree_coarse;
+  std::string const                              save_solution_file;
+  std::string const                              load_reference_file;
+  std::string const                              load_frozen_state_file;
+  bool                                           frozen_bench_done = false;
   dealii::ConditionalOStream                     pcout;
   Operator const *                               op_ptr = nullptr;
 };
@@ -974,7 +1110,7 @@ public:
       prm.add_parameter("RotationalFormulation", rotational_formulation, "Rotational pressure-correction form.", dealii::Patterns::Bool(), false);
       prm.add_parameter("OrderPressureExtrapolation", order_pressure_extrapolation, "Pressure extrapolation order in pressure-correction (0, 1, or 2).", dealii::Patterns::Integer(0, 2), false);
       prm.add_parameter("MaxIterLinear", max_iter_linear, "Max linear solver iterations.", dealii::Patterns::Integer(1, 10000), false);
-      prm.add_parameter("MaxIterNewton", max_iter_newton, "Max Newton iterations.", dealii::Patterns::Integer(1, 500), false);
+      prm.add_parameter("MaxIterNewton", max_iter_newton, "Max Newton iterations.", dealii::Patterns::Integer(0, 500), false);
       prm.add_parameter("GradDivCoefficient", grad_div_coefficient, "Grad-div / AL coefficient gamma.", dealii::Patterns::Double(0.0, 1e12), false);
       prm.add_parameter("GradDivFormulation", grad_div_formulation, "Grad-div formulation.");
       prm.add_parameter("GradDivWeighting", grad_div_weighting, "Grad-div weighting (Constant or Viscosity).");
@@ -982,6 +1118,11 @@ public:
       prm.add_parameter("GradDivTransferCorrectionIterations", grad_div_transfer_correction_iterations, "Smoother iterations used in GradDivTransferCorrection.", dealii::Patterns::Integer(0, 20), false);
       prm.add_parameter("PenaltyTermsInVelocityPreconditioner", penalty_terms_in_velocity_preconditioner, "Include div/conti penalties in velocity MG.", dealii::Patterns::Bool(), false);
       prm.add_parameter("PreconditionerPressureBlock", preconditioner_pressure_block, "Pressure Schur preconditioner.");
+      prm.add_parameter("PCDReverseOrdering", pcd_reverse_ordering, "Use reverse (-L_p)^{-1} C_p M_p^{-1} ordering in variable-viscosity PCD.", dealii::Patterns::Bool(), false);
+      prm.add_parameter("IterativeSolveOfPressureBlock", iterative_solve_of_pressure_block, "Solve -L_p iteratively inside Schur preconditioner.", dealii::Patterns::Bool(), false);
+      prm.add_parameter("MultigridTypePressureBlock", multigrid_type_pressure_block, "Pressure-block MG type (cphMG, phMG, etc.).");
+      prm.add_parameter("MultigridCoarseSolverPressureBlock", multigrid_coarse_solver_pressure_block, "Pressure-block MG coarse solver.");
+      prm.add_parameter("MultigridCoarseDirectSolverPressureBlock", multigrid_coarse_direct_solver_pressure_block, "Direct coarse backend for pressure MG.");
       prm.add_parameter("MultigridTypeVelocityBlock", multigrid_type_velocity_block, "Velocity MG type (pMG, phMG, etc.).");
       prm.add_parameter("MultigridCoarseSolverVelocityBlock", multigrid_coarse_solver_velocity_block, "Velocity MG coarse solver.");
       prm.add_parameter("MultigridCoarseDirectSolverVelocityBlock", multigrid_coarse_direct_solver_velocity_block, "Direct coarse backend (AmesosKLU, PETScMUMPS, PETScMUMPSBLR).");
@@ -991,11 +1132,15 @@ public:
       prm.add_parameter("PatchSolver", patch_data.solver, "Vertex patch solver.");
       prm.add_parameter("PatchCombination", patch_data.combination, "Vertex patch combination.");
       prm.add_parameter("PatchWoodburyInnerIterations", patch_data.woodbury_inner_iterations, "Inner GMRES iterations for Woodbury.", dealii::Patterns::Integer(0, 50), false);
+      prm.add_parameter("WoodburyCacheUnweightedTraces", patch_data.woodbury_cache_unweighted_traces, "Cache unweighted trace bases across viscosity updates.", dealii::Patterns::Bool(), false);
       prm.add_parameter("PatchPrintTimings", patch_data.print_timings, "Print Woodbury/Schwarz timing breakdown.", dealii::Patterns::Bool(), false);
       prm.add_parameter("PrintNewtonIterations", print_newton_iterations, "Print per-iteration Newton diagnostics.", dealii::Patterns::Bool(), false);
       prm.add_parameter("UpdatePreconditionerEveryNewtonIterations", update_prec_newton, "Update coupled preconditioner every N Newton iters (0 = disable periodic).", dealii::Patterns::Integer(0, 1000), false);
       prm.add_parameter("UpdatePreconditionerKrylovGrowthFactor", update_prec_krylov_factor, "Rebuild coupled preconditioner if Krylov iters grow by this factor (>0).", dealii::Patterns::Double(0.0, 100.0), false);
       prm.add_parameter("UpdatePreconditionerEveryTimeSteps", update_prec_ts, "Update coupled preconditioner every N time steps.", dealii::Patterns::Integer(1, 1000), false);
+      prm.add_parameter("SaveSolutionFile", save_solution_file, "Optional binary prefix to save rank-local (u,p) DoF vectors.");
+      prm.add_parameter("LoadReferenceSolutionFile", load_reference_file, "Optional binary prefix to compute exact L2 field error vs reference.");
+      prm.add_parameter("LoadFrozenStateFile", load_frozen_state_file, "Optional binary prefix to solve one frozen Newton linearization.");
     prm.leave_subsection();
     // clang-format on
   }
@@ -1186,12 +1331,17 @@ private:
       multigrid_coarse_direct_solver_velocity_block;
     this->param.iterative_solve_of_velocity_block = false;
 
-    this->param.preconditioner_pressure_block                       = preconditioner_pressure_block;
-    this->param.multigrid_data_pressure_block.type                  = MultigridType::cphMG;
-    this->param.multigrid_data_pressure_block.coarse_problem.solver = MultigridCoarseGridSolver::CG;
+    this->param.preconditioner_pressure_block      = preconditioner_pressure_block;
+    this->param.pcd_reverse_ordering               = pcd_reverse_ordering;
+    this->param.multigrid_data_pressure_block.type = multigrid_type_pressure_block;
+    this->param.multigrid_data_pressure_block.coarse_problem.solver =
+      multigrid_coarse_solver_pressure_block;
+    this->param.multigrid_data_pressure_block.coarse_problem.direct_solver =
+      multigrid_coarse_direct_solver_pressure_block;
     this->param.multigrid_data_pressure_block.coarse_problem.preconditioner =
       MultigridCoarseGridPreconditioner::AMG;
-    this->param.iterative_solve_of_pressure_block = false;
+    this->param.iterative_solve_of_pressure_block = iterative_solve_of_pressure_block;
+    this->param.solver_data_pressure_block = SolverData(200, 1.e-12, 1.e-6, LinearSolver::CG);
 
     if(temporal_discretization == TemporalDiscretization::BDFCoupledSolution)
     {
@@ -1379,7 +1529,10 @@ private:
                                                                this->boundary_descriptor,
                                                                make_tube_manifold(),
                                                                half_length,
-                                                               mapping_degree_coarse_grids);
+                                                               mapping_degree_coarse_grids,
+                                                               save_solution_file,
+                                                               load_reference_file,
+                                                               load_frozen_state_file);
   }
 
   ProblemType                  problem_type            = ProblemType::Unsteady;
@@ -1440,6 +1593,12 @@ private:
   bool                          penalty_terms_in_velocity_preconditioner = true;
   SchurComplementPreconditioner preconditioner_pressure_block =
     SchurComplementPreconditioner::CahouetChabard;
+  bool                      pcd_reverse_ordering                   = false;
+  bool                      iterative_solve_of_pressure_block      = false;
+  MultigridType             multigrid_type_pressure_block          = MultigridType::cphMG;
+  MultigridCoarseGridSolver multigrid_coarse_solver_pressure_block = MultigridCoarseGridSolver::CG;
+  MultigridCoarseGridDirectSolver multigrid_coarse_direct_solver_pressure_block =
+    MultigridCoarseGridDirectSolver::PETScMUMPS;
   MultigridType             multigrid_type_velocity_block = MultigridType::phMG;
   MultigridCoarseGridSolver multigrid_coarse_solver_velocity_block =
     MultigridCoarseGridSolver::Direct;
@@ -1454,7 +1613,10 @@ private:
   unsigned int      update_prec_newton        = 5;
   double            update_prec_krylov_factor = 0.0;
   unsigned int      update_prec_ts            = 1;
-  Grid<dim> const * grid_ptr                  = nullptr;
+  std::string       save_solution_file;
+  std::string       load_reference_file;
+  std::string       load_frozen_state_file;
+  Grid<dim> const * grid_ptr = nullptr;
 };
 
 } // namespace IncNS
