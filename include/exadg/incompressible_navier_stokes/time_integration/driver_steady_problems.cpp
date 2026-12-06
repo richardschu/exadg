@@ -260,6 +260,9 @@ DriverSteadyProblems<dim, Number>::solve_fixed_point(double const time)
     pcout << "  Fixed-point iteration 0: residual " << norm_r_0 << std::endl;
 
   unsigned int  n_iter = 0, n_iter_linear = 0;
+  unsigned int  n_prec_updates   = 0;
+  unsigned int  ref_linear_iter  = 0;
+  unsigned int  prev_linear_iter = 0;
   dealii::Timer timer;
   while(norm_r > solver_data.abs_tol and norm_r / norm_r_0 > solver_data.rel_tol and
         n_iter < solver_data.max_iter)
@@ -272,9 +275,18 @@ DriverSteadyProblems<dim, Number>::solve_fixed_point(double const time)
     pde_operator->rhs_linear_problem(rhs_vector, transport_velocity, time);
     solution_linear = solution;
 
-    bool const update_preconditioner =
-      this->param.update_preconditioner_coupled and
-      n_iter % this->param.update_preconditioner_coupled_every_newton_iter == 0;
+    bool const periodic_trigger =
+      (this->param.update_preconditioner_coupled_every_newton_iter > 0) and
+      (n_iter % this->param.update_preconditioner_coupled_every_newton_iter == 0);
+    bool const krylov_trigger =
+      (n_iter > 0) and (this->param.update_preconditioner_coupled_krylov_growth_factor > 0.0) and
+      (ref_linear_iter > 0) and
+      (double(prev_linear_iter) >
+       this->param.update_preconditioner_coupled_krylov_growth_factor * double(ref_linear_iter));
+    bool const update_preconditioner = this->param.update_preconditioner_coupled and
+                                       (n_iter == 0 or periodic_trigger or krylov_trigger);
+    if(update_preconditioner)
+      ++n_prec_updates;
 
     timer.restart();
     unsigned int const n_iter_linear_current =
@@ -284,6 +296,10 @@ DriverSteadyProblems<dim, Number>::solve_fixed_point(double const time)
                                          update_preconditioner,
                                          1.0 /* no mass term in steady problems */);
     double const time_linear = timer.wall_time();
+
+    if(update_preconditioner)
+      ref_linear_iter = std::max(1u, n_iter_linear_current);
+    prev_linear_iter = n_iter_linear_current;
 
     // relaxed update
     solution.sadd(1.0 - omega, omega, solution_linear);
@@ -297,9 +313,14 @@ DriverSteadyProblems<dim, Number>::solve_fixed_point(double const time)
     if(print)
       pcout << "  Fixed-point iteration " << n_iter << ": residual " << norm_r << ", relative "
             << norm_r / norm_r_0 << ", linear iterations " << n_iter_linear_current
-            << ", wall time linear solver (incl. preconditioner update) " << time_linear << " s"
+            << " (prec_update=" << update_preconditioner
+            << "), wall time linear solver (incl. preconditioner update) " << time_linear << " s"
             << std::endl;
   }
+
+  if(print)
+    pcout << "  Fixed-point summary: " << n_iter << " iterations, " << n_prec_updates
+          << " preconditioner updates, " << n_iter_linear << " linear iterations" << std::endl;
 
   // A single iteration is one Oseen solve with the initial velocity as
   // advector, without a convergence requirement.

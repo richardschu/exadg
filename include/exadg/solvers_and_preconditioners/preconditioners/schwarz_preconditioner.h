@@ -31,6 +31,7 @@
 // deal.II
 #include <deal.II/base/conditional_ostream.h>
 #include <deal.II/base/mpi.h>
+#include <deal.II/base/timer.h>
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
@@ -113,6 +114,7 @@ public:
     : underlying_operator(underlying_operator_in),
       combination(data.combination),
       ordering(data.ordering),
+      print_timings(data.print_timings),
       name(name_in)
   {
     bool const direct   = (data.solver == VertexPatchSolver::Direct);
@@ -185,11 +187,11 @@ public:
   {
     if(n_applications > 0)
     {
+      MPI_Comm const comm = underlying_operator.get_matrix_free()
+                              .get_dof_handler(underlying_operator.get_dof_index())
+                              .get_mpi_communicator();
       dealii::ConditionalOStream pcout(std::cout,
-                                       dealii::Utilities::MPI::this_mpi_process(
-                                         underlying_operator.get_matrix_free()
-                                           .get_dof_handler(underlying_operator.get_dof_index())
-                                           .get_mpi_communicator()) == 0);
+                                       dealii::Utilities::MPI::this_mpi_process(comm) == 0);
       pcout << name << " (" << underlying_operator.m() << " dofs): " << n_applications
             << " applications";
       if(combination != VertexPatchCombination::Additive)
@@ -198,6 +200,16 @@ public:
         pcout << ", average of max patch iterations "
               << double(n_patch_iterations) / double(n_patch_solves);
       pcout << std::endl;
+
+      if(print_timings)
+      {
+        patch_solver->print_timings(pcout, comm);
+        if(combination != VertexPatchCombination::Additive)
+        {
+          double const t_matvec = dealii::Utilities::MPI::max(time_color_matvec, comm);
+          pcout << "  Schwarz color residual matvec: " << t_matvec << " s" << std::endl;
+        }
+      }
     }
   }
 
@@ -263,8 +275,18 @@ private:
   void
   add_color_correction(VectorType & dst, VectorType const & src, unsigned int const color) const
   {
-    underlying_operator.vmult(residual, dst);
-    residual.sadd(-1.0, 1.0, src);
+    if(print_timings)
+    {
+      dealii::Timer timer;
+      underlying_operator.vmult(residual, dst);
+      residual.sadd(-1.0, 1.0, src);
+      time_color_matvec += timer.wall_time();
+    }
+    else
+    {
+      underlying_operator.vmult(residual, dst);
+      residual.sadd(-1.0, 1.0, src);
+    }
 
     solve_color(correction, residual, color);
     dst += correction;
@@ -344,6 +366,7 @@ private:
 
   VertexPatchCombination const combination;
   VertexPatchOrdering const    ordering;
+  bool const                   print_timings;
 
   std::string const name;
 
@@ -365,6 +388,7 @@ private:
   mutable unsigned int       n_applications     = 0;
   mutable unsigned long long n_patch_solves     = 0;
   mutable unsigned long long n_patch_iterations = 0;
+  mutable double             time_color_matvec  = 0.0;
 };
 
 } // namespace ExaDG

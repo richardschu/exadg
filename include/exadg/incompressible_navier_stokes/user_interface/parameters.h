@@ -766,6 +766,11 @@ public:
   // This variable is only used if update_preconditioner_coupled = true.
   unsigned int update_preconditioner_coupled_every_newton_iter;
 
+  // Optional adaptive preconditioner rebuild trigger: when > 0, rebuilds the
+  // coupled preconditioner whenever the previous linear iteration count exceeds
+  // update_preconditioner_coupled_krylov_growth_factor * (linear iterations at last rebuild).
+  double update_preconditioner_coupled_krylov_growth_factor;
+
   // Update preconditioner every ... time steps.
   // This variable is only used if update_preconditioner_coupled = true.
   unsigned int update_preconditioner_coupled_every_time_steps;

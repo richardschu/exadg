@@ -381,7 +381,8 @@ struct VertexPatchData
       preconditioner(VertexPatchSolverPreconditioner::PointJacobi),
       cell_blocks(VertexPatchCellBlocks::DenseInverse),
       solver_data(SolverData(100, 1.e-12, 1.e-2)),
-      divergence_free_correction(VertexPatchDivergenceFreeCorrection::None)
+      divergence_free_correction(VertexPatchDivergenceFreeCorrection::None),
+      print_timings(false)
   {
   }
 
@@ -420,6 +421,9 @@ struct VertexPatchData
   // for VertexPatchSolver::Multigrid and
   // VertexPatchSolverPreconditioner::Multigrid
   VertexPatchMultigridData multigrid;
+
+  // optional diagnostic wall-time breakdown printed at destruction
+  bool print_timings;
 };
 
 struct SmootherData

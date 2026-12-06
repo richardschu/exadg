@@ -29,6 +29,7 @@
 #include <deal.II/base/exceptions.h>
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/timer.h>
+#include <deal.II/lac/solver_control.h>
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/nonlinear_solvers/newton_solver_data.h>
@@ -99,6 +100,11 @@ public:
       std::cout << "  Newton iteration 0: residual " << norm_r_0 << std::endl;
     dealii::Timer timer;
 
+    bool const   cold_start_zero  = (solution.l2_norm() == 0.0);
+    unsigned int n_prec_updates   = 0;
+    unsigned int ref_linear_iter  = 0;
+    unsigned int prev_linear_iter = 0;
+
     while(norm_r > this->solver_data.abs_tol and norm_r / norm_r_0 > solver_data.rel_tol and
           newton_iterations < solver_data.max_iter)
     {
@@ -111,19 +117,55 @@ public:
       // update linear operator (set linearization point)
       linear_operator.set_solution_linearization(solution);
 
-      // determine whether to update the operator/preconditioner of the linearized problem
-      bool const update_now =
-        update.do_update and (newton_iterations % update.update_every_newton_iter == 0);
+      // determine whether to update the operator/preconditioner of the linearized problem:
+      // periodic stride OR adaptive Krylov-deterioration trigger relative to last rebuild
+      bool const periodic_trigger = (update.update_every_newton_iter > 0) and
+                                    (newton_iterations % update.update_every_newton_iter == 0);
+      bool const cold_start_first_nonzero =
+        cold_start_zero and (newton_iterations == 1) and (update.update_krylov_growth_factor > 0.0);
+      bool const krylov_trigger =
+        (newton_iterations > 0) and (update.update_krylov_growth_factor > 0.0) and
+        (ref_linear_iter > 0) and
+        (double(prev_linear_iter) > update.update_krylov_growth_factor * double(ref_linear_iter));
+      bool update_now = update.do_update and (newton_iterations == 0 or periodic_trigger or
+                                              cold_start_first_nonzero or krylov_trigger);
 
       // update the preconditioner
       timer.restart();
       linear_solver.update_preconditioner(update_now);
-      double const time_preconditioner = timer.wall_time();
+      double time_preconditioner = timer.wall_time();
+      if(update_now)
+        ++n_prec_updates;
 
-      // solve linear problem
+      // solve linear problem (if lagging stalled, rebuild preconditioner once and retry)
       timer.restart();
-      unsigned int const n_iter_linear = linear_solver.solve(increment, residual);
-      double const       time_linear   = timer.wall_time();
+      unsigned int n_iter_linear = 0;
+      try
+      {
+        n_iter_linear = linear_solver.solve(increment, residual);
+      }
+      catch(dealii::SolverControl::NoConvergence const &)
+      {
+        if(update.do_update and not update_now)
+        {
+          update_now = true;
+          ++n_prec_updates;
+          dealii::Timer timer_retry;
+          linear_solver.update_preconditioner(true);
+          time_preconditioner += timer_retry.wall_time();
+          increment     = 0.0;
+          n_iter_linear = linear_solver.solve(increment, residual);
+        }
+        else
+        {
+          throw;
+        }
+      }
+      double const time_linear = timer.wall_time();
+
+      if(update_now)
+        ref_linear_iter = std::max(1u, n_iter_linear);
+      prev_linear_iter = n_iter_linear;
 
       // damped Newton scheme
       double             omega         = 1.0; // damping factor (begin with 1)
@@ -154,9 +196,9 @@ public:
       if(print)
         std::cout << "  Newton iteration " << newton_iterations + 1 << ": residual " << norm_r_damp
                   << ", relative " << norm_r_damp / norm_r_0 << ", damping " << 2.0 * omega
-                  << ", linear iterations " << n_iter_linear << ", wall time preconditioner "
-                  << time_preconditioner << " s, linear solver " << time_linear << " s"
-                  << std::endl;
+                  << ", linear iterations " << n_iter_linear << " (prec_update=" << update_now
+                  << "), wall time preconditioner " << time_preconditioner << " s, linear solver "
+                  << time_linear << " s" << std::endl;
 
       if(norm_r_damp >= (1.0 - tau * omega) * norm_r)
       {
@@ -184,6 +226,11 @@ public:
       // update preconditioner
       linear_solver.update_preconditioner(true);
     }
+
+    if(print)
+      std::cout << "  Newton summary: " << newton_iterations << " iterations, " << n_prec_updates
+                << " preconditioner updates, " << linear_iterations << " linear iterations"
+                << std::endl;
 
     return std::tuple<unsigned int, unsigned int>(newton_iterations, linear_iterations);
   }

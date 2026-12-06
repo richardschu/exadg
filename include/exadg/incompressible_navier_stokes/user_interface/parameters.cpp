@@ -224,6 +224,7 @@ Parameters::Parameters()
     preconditioner_coupled(PreconditionerCoupled::BlockTriangular),
     update_preconditioner_coupled(false),
     update_preconditioner_coupled_every_newton_iter(1),
+    update_preconditioner_coupled_krylov_growth_factor(0.0),
     update_preconditioner_coupled_every_time_steps(1),
 
     // preconditioner velocity/momentum block
@@ -1575,6 +1576,12 @@ Parameters::print_parameters_coupled_solver(dealii::ConditionalOStream const & p
       print_parameter(pcout,
                       "Update every Newton iterations",
                       update_preconditioner_coupled_every_newton_iter);
+      if(update_preconditioner_coupled_krylov_growth_factor > 0.0)
+      {
+        print_parameter(pcout,
+                        "Update Krylov growth factor",
+                        update_preconditioner_coupled_krylov_growth_factor);
+      }
     }
 
     print_parameter(pcout,

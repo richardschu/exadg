@@ -423,7 +423,10 @@ public:
       prm.add_parameter("PatchSolver", patch_data.solver, "Vertex patch solver.");
       prm.add_parameter("PatchCombination", patch_data.combination, "Vertex patch combination.");
       prm.add_parameter("PatchWoodburyInnerIterations", patch_data.woodbury_inner_iterations, "Inner GMRES iterations for Woodbury.", dealii::Patterns::Integer(0, 50), false);
-      prm.add_parameter("UpdatePreconditionerEveryNewtonIterations", update_prec_newton, "Update coupled preconditioner every N Newton iters.", dealii::Patterns::Integer(1, 100), false);
+      prm.add_parameter("PatchPrintTimings", patch_data.print_timings, "Print Woodbury/Schwarz timing breakdown.", dealii::Patterns::Bool(), false);
+      prm.add_parameter("PrintNewtonIterations", print_newton_iterations, "Print per-iteration Newton diagnostics.", dealii::Patterns::Bool(), false);
+      prm.add_parameter("UpdatePreconditionerEveryNewtonIterations", update_prec_newton, "Update coupled preconditioner every N Newton iters (0 = disable periodic).", dealii::Patterns::Integer(0, 1000), false);
+      prm.add_parameter("UpdatePreconditionerKrylovGrowthFactor", update_prec_krylov_factor, "Rebuild coupled preconditioner if Krylov iters grow by this factor (>0).", dealii::Patterns::Double(0.0, 100.0), false);
       prm.add_parameter("UpdatePreconditionerEveryTimeSteps", update_prec_ts, "Update coupled preconditioner every N time steps.", dealii::Patterns::Integer(1, 1000), false);
     prm.leave_subsection();
     // clang-format on
@@ -556,13 +559,15 @@ private:
     // COUPLED SOLVER SETTINGS
     this->param.newton_solver_data_coupled =
       Newton::SolverData(max_iter_newton, abs_tol_newton, rel_tol_newton);
-    this->param.solver_data_coupled = SolverData(
+    this->param.newton_solver_data_coupled.print_iterations = print_newton_iterations;
+    this->param.solver_data_coupled                         = SolverData(
       max_iter_linear, abs_tol, rel_tol, LinearSolver::FGMRES, std::min(max_iter_linear, 200u));
 
     this->param.preconditioner_coupled        = PreconditionerCoupled::BlockTriangular;
     this->param.update_preconditioner_coupled = true;
-    this->param.update_preconditioner_coupled_every_newton_iter = update_prec_newton;
-    this->param.update_preconditioner_coupled_every_time_steps  = update_prec_ts;
+    this->param.update_preconditioner_coupled_every_newton_iter    = update_prec_newton;
+    this->param.update_preconditioner_coupled_krylov_growth_factor = update_prec_krylov_factor;
+    this->param.update_preconditioner_coupled_every_time_steps     = update_prec_ts;
 
     this->param.preconditioner_velocity_block = MomentumPreconditioner::Multigrid;
     this->param.multigrid_operator_type_velocity_block =
@@ -807,8 +812,10 @@ private:
     PreconditionerSmoother::VertexPatch;
   unsigned int    smoother_iterations_velocity_block = 2;
   VertexPatchData patch_data;
-  unsigned int    update_prec_newton = 5;
-  unsigned int    update_prec_ts     = 1;
+  bool            print_newton_iterations   = false;
+  unsigned int    update_prec_newton        = 5;
+  double          update_prec_krylov_factor = 0.0;
+  unsigned int    update_prec_ts            = 1;
 };
 
 } // namespace IncNS

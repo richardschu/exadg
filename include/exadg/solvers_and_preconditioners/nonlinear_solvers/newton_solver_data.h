@@ -62,12 +62,17 @@ struct SolverData
 
 struct UpdateData
 {
-  UpdateData() : do_update(true), update_every_newton_iter(1), update_once_converged(false)
+  UpdateData()
+    : do_update(true),
+      update_every_newton_iter(1),
+      update_krylov_growth_factor(0.0),
+      update_once_converged(false)
   {
   }
 
   bool         do_update;
   unsigned int update_every_newton_iter;
+  double       update_krylov_growth_factor;
   bool         update_once_converged;
 };
 

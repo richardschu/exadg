@@ -198,10 +198,24 @@ private:
   add_augmentation(VectorType & dst, VectorType const & src) const;
 
   void
+  compute_local_inverse_mass_only(std::vector<bool> &                       cell_valid,
+                                  std::vector<dealii::FullMatrix<double>> & M_inv) const;
+
+  void
+  compute_local_divergence_only(
+    std::vector<bool> &                                                             cell_valid,
+    std::vector<std::vector<std::pair<unsigned int, dealii::FullMatrix<double>>>> & B_Q) const;
+
+  void
   compute_local_divergence_and_inverse_mass(
     std::vector<bool> &                                                             cell_valid,
     std::vector<dealii::FullMatrix<double>> &                                       M_inv,
     std::vector<std::vector<std::pair<unsigned int, dealii::FullMatrix<double>>>> & B_Q) const;
+
+  void
+  refresh_woodbury_b_hat_from_cache(Schwarz::WoodburyPatchSystem<dim> &             system,
+                                    std::vector<bool> const &                       cell_valid,
+                                    std::vector<dealii::FullMatrix<double>> const & M_inv) const;
 
   template<typename SparseMatrix>
   void

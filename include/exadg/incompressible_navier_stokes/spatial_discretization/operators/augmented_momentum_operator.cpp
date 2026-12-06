@@ -29,6 +29,7 @@
 
 // deal.II
 #include <deal.II/base/mpi.h>
+#include <deal.II/base/timer.h>
 #include <deal.II/grid/cell_id.h>
 #include <deal.II/lac/sparse_matrix_tools.h>
 
@@ -230,6 +231,191 @@ compress_rows_exact(dealii::FullMatrix<double> const & W, dealii::FullMatrix<dou
         s += L(b, a) * Q[b][j];
       W_hat(a, j) = s;
     }
+}
+
+/*
+ * Exact thin row-space decomposition B = U * R of an unweighted divergence block
+ * B (m x n) into U (m x r) with orthonormal columns (U^T U = I_r) and R (r x n),
+ * r <= min(m, n), so that for any SPD inverse pressure mass matrix M_inv (m x m),
+ *   B^T M_inv B = R^T (U^T M_inv U) R = (L_G^T R)^T (L_G^T R)
+ * with G = U^T M_inv U = L_G L_G^T (r x r SPD).
+ */
+void
+decompose_rows_unweighted(dealii::FullMatrix<double> const & B,
+                          dealii::FullMatrix<double> &       U,
+                          dealii::FullMatrix<double> &       R)
+{
+  unsigned int const m = B.m();
+  unsigned int const n = B.n();
+
+  if(m == 0 or n == 0)
+  {
+    U.reinit(m, 0);
+    R.reinit(0, n);
+    return;
+  }
+
+  std::vector<std::vector<double>> rem(m, std::vector<double>(n));
+  std::vector<double>              row_norm2(m, 0.0);
+  double                           max_norm2 = 0.0;
+  for(unsigned int i = 0; i < m; ++i)
+  {
+    double s = 0.0;
+    for(unsigned int j = 0; j < n; ++j)
+    {
+      double const val = B(i, j);
+      rem[i][j]        = val;
+      s += val * val;
+    }
+    row_norm2[i] = s;
+    max_norm2    = std::max(max_norm2, s);
+  }
+
+  if(max_norm2 <= 1.e-30)
+  {
+    U.reinit(m, 0);
+    R.reinit(0, n);
+    return;
+  }
+
+  double const tol2 = 1.e-24 * max_norm2;
+
+  std::vector<std::vector<double>> Q;
+  std::vector<bool>                used(m, false);
+  unsigned int const               max_r = std::min(m, n);
+
+  for(unsigned int step = 0; step < max_r; ++step)
+  {
+    unsigned int pivot     = m;
+    double       best_norm = -1.0;
+    for(unsigned int i = 0; i < m; ++i)
+    {
+      if(not used[i] and row_norm2[i] > best_norm)
+      {
+        best_norm = row_norm2[i];
+        pivot     = i;
+      }
+    }
+
+    if(pivot == m or best_norm <= tol2)
+      break;
+
+    used[pivot] = true;
+
+    std::vector<double> q = rem[pivot];
+    for(auto const & qk : Q)
+    {
+      double dot = 0.0;
+      for(unsigned int j = 0; j < n; ++j)
+        dot += q[j] * qk[j];
+      for(unsigned int j = 0; j < n; ++j)
+        q[j] -= dot * qk[j];
+    }
+
+    double n2 = 0.0;
+    for(unsigned int j = 0; j < n; ++j)
+      n2 += q[j] * q[j];
+    if(n2 <= tol2)
+      break;
+
+    double const inv_norm = 1.0 / std::sqrt(n2);
+    for(unsigned int j = 0; j < n; ++j)
+      q[j] *= inv_norm;
+
+    for(unsigned int i = 0; i < m; ++i)
+    {
+      if(used[i])
+        continue;
+      double dot = 0.0;
+      for(unsigned int j = 0; j < n; ++j)
+        dot += rem[i][j] * q[j];
+      double s = 0.0;
+      for(unsigned int j = 0; j < n; ++j)
+      {
+        rem[i][j] -= dot * q[j];
+        s += rem[i][j] * rem[i][j];
+      }
+      row_norm2[i] = s;
+    }
+
+    Q.push_back(std::move(q));
+  }
+
+  unsigned int const r = Q.size();
+  if(r == 0)
+  {
+    U.reinit(m, 0);
+    R.reinit(0, n);
+    return;
+  }
+
+  if(r == m)
+  {
+    U.reinit(m, m);
+    U = 0.0;
+    for(unsigned int i = 0; i < m; ++i)
+      U(i, i) = 1.0;
+    R = B;
+    return;
+  }
+
+  // C = B * Q^T  (m x r), full column rank r
+  dealii::FullMatrix<double> C(m, r);
+  for(unsigned int i = 0; i < m; ++i)
+    for(unsigned int a = 0; a < r; ++a)
+    {
+      double s = 0.0;
+      for(unsigned int j = 0; j < n; ++j)
+        s += B(i, j) * Q[a][j];
+      C(i, a) = s;
+    }
+
+  // G0 = C^T * C = L0 * L0^T  (r x r SPD)
+  dealii::FullMatrix<double> G0(r, r);
+  C.Tmmult(G0, C);
+  for(unsigned int a = 0; a < r; ++a)
+    for(unsigned int b = a + 1; b < r; ++b)
+    {
+      double const sym = 0.5 * (G0(a, b) + G0(b, a));
+      G0(a, b)         = sym;
+      G0(b, a)         = sym;
+    }
+
+  dealii::FullMatrix<double> L0(r, r);
+  cholesky_lower(G0, L0);
+
+  // Orthonormalize columns: U = C * L0^{-T}  =>  U * L0^T = C, U^T U = I_r
+  U.reinit(m, r);
+  for(unsigned int i = 0; i < m; ++i)
+    for(unsigned int a = 0; a < r; ++a)
+    {
+      double sum = C(i, a);
+      for(unsigned int b = 0; b < a; ++b)
+        sum -= U(i, b) * L0(a, b);
+      U(i, a) = sum / L0(a, a);
+    }
+
+  // R = L0^T * Q  (r x n)  =>  U * R = C * Q = B
+  R.reinit(r, n);
+  for(unsigned int a = 0; a < r; ++a)
+    for(unsigned int j = 0; j < n; ++j)
+    {
+      double s = 0.0;
+      for(unsigned int b = a; b < r; ++b)
+        s += L0(b, a) * Q[b][j];
+      R(a, j) = s;
+    }
+}
+
+void
+pack_upper_cholesky_transpose(dealii::FullMatrix<double> const & L, std::vector<double> & packed)
+{
+  unsigned int const r = L.m();
+  packed.resize((r * (r + 1)) / 2);
+  unsigned int idx = 0;
+  for(unsigned int a = 0; a < r; ++a)
+    for(unsigned int b = a; b < r; ++b)
+      packed[idx++] = L(b, a);
 }
 
 struct CompressedRowRecord
@@ -556,13 +742,11 @@ AugmentedMomentumOperator<dim, Number>::add_additional_sparsity(
 
 template<int dim, typename Number>
 void
-AugmentedMomentumOperator<dim, Number>::compute_local_divergence_and_inverse_mass(
-  std::vector<bool> &                                                             cell_valid,
-  std::vector<dealii::FullMatrix<double>> &                                       M_inv,
-  std::vector<std::vector<std::pair<unsigned int, dealii::FullMatrix<double>>>> & B_Q) const
+AugmentedMomentumOperator<dim, Number>::compute_local_inverse_mass_only(
+  std::vector<bool> &                       cell_valid,
+  std::vector<dealii::FullMatrix<double>> & M_inv) const
 {
   dealii::MatrixFree<dim, Number> const & matrix_free = this->get_matrix_free();
-  unsigned int const                      dof_index_u = this->get_dof_index();
   unsigned int const                      dof_index_p = augmentation_data.dof_index_pressure;
   unsigned int const                      quad_div    = augmentation_data.quad_index_velocity;
   unsigned int const quad_p = augmentation_data.use_variable_viscosity_weighting ?
@@ -572,16 +756,92 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_and_inverse_mas
   constexpr unsigned int n_lanes   = dealii::VectorizedArray<Number>::size();
   unsigned int const     n_batches = matrix_free.n_cell_batches();
   unsigned int const     n_cells   = n_batches * n_lanes;
+  unsigned int const n_p_cell = matrix_free.get_dof_handler(dof_index_p).get_fe().n_dofs_per_cell();
+
+  cell_valid.assign(n_cells, false);
+  for(unsigned int batch = 0; batch < n_batches; ++batch)
+  {
+    unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(batch);
+    for(unsigned int v = 0; v < n_filled; ++v)
+      cell_valid[batch * n_lanes + v] = true;
+  }
+
+  std::vector<unsigned int> const & lex_p_div =
+    matrix_free.get_shape_info(dof_index_p, quad_div).lexicographic_numbering;
+  std::vector<unsigned int> const & lex_p_mass =
+    matrix_free.get_shape_info(dof_index_p, quad_p).lexicographic_numbering;
+  Assert(lex_p_div == lex_p_mass, dealii::ExcInternalError());
+  (void)lex_p_div;
+  (void)lex_p_mass;
+
+  M_inv.clear();
+  M_inv.resize(n_cells);
+  for(unsigned int Q = 0; Q < n_cells; ++Q)
+    if(cell_valid[Q])
+      M_inv[Q].reinit(n_p_cell, n_p_cell);
+
+  CellIntegrator<dim, 1, Number> pressure_mass(matrix_free, dof_index_p, quad_p);
+  for(unsigned int j = 0; j < n_p_cell; ++j)
+  {
+    tmp_pressure = 0.0;
+    for(unsigned int batch = 0; batch < n_batches; ++batch)
+    {
+      pressure_mass.reinit(batch);
+      for(unsigned int i = 0; i < n_p_cell; ++i)
+        pressure_mass.begin_dof_values()[i] = (i == j) ?
+                                                dealii::make_vectorized_array<Number>(1.0) :
+                                                dealii::make_vectorized_array<Number>(0.0);
+      pressure_mass.set_dof_values(tmp_pressure);
+    }
+
+    inverse_mass_pressure.apply(tmp_pressure_2, tmp_pressure);
+
+    for(unsigned int batch = 0; batch < n_batches; ++batch)
+    {
+      unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(batch);
+      pressure_mass.reinit(batch);
+      pressure_mass.read_dof_values(tmp_pressure_2);
+      for(unsigned int v = 0; v < n_filled; ++v)
+      {
+        unsigned int const Q = batch * n_lanes + v;
+        for(unsigned int i = 0; i < n_p_cell; ++i)
+          M_inv[Q](i, j) = double(pressure_mass.begin_dof_values()[i][v]);
+      }
+    }
+  }
+
+  for(unsigned int Q = 0; Q < n_cells; ++Q)
+    if(cell_valid[Q])
+      for(unsigned int i = 0; i < n_p_cell; ++i)
+        for(unsigned int j = i + 1; j < n_p_cell; ++j)
+        {
+          double const sym = 0.5 * (M_inv[Q](i, j) + M_inv[Q](j, i));
+          M_inv[Q](i, j)   = sym;
+          M_inv[Q](j, i)   = sym;
+        }
+}
+
+template<int dim, typename Number>
+void
+AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
+  std::vector<bool> &                                                             cell_valid,
+  std::vector<std::vector<std::pair<unsigned int, dealii::FullMatrix<double>>>> & B_Q) const
+{
+  dealii::MatrixFree<dim, Number> const & matrix_free = this->get_matrix_free();
+  unsigned int const                      dof_index_u = this->get_dof_index();
+  unsigned int const                      dof_index_p = augmentation_data.dof_index_pressure;
+  unsigned int const                      quad_div    = augmentation_data.quad_index_velocity;
+
+  constexpr unsigned int n_lanes   = dealii::VectorizedArray<Number>::size();
+  unsigned int const     n_batches = matrix_free.n_cell_batches();
+  unsigned int const     n_cells   = n_batches * n_lanes;
 
   unsigned int const n_u_cell = matrix_free.get_dof_handler(dof_index_u).get_fe().n_dofs_per_cell();
   unsigned int const n_p_cell = matrix_free.get_dof_handler(dof_index_p).get_fe().n_dofs_per_cell();
 
-  // 1) Identify valid locally owned cell slots and initialize per-cell block lists
-  //    B_Q[Q] = {(u_cell_slot, D_{Q, u_cell_slot})}, with B_Q[Q][0] = self block.
   cell_valid.assign(n_cells, false);
   B_Q.clear();
   B_Q.resize(n_cells);
-
   for(unsigned int batch = 0; batch < n_batches; ++batch)
   {
     unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(batch);
@@ -601,64 +861,6 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_and_inverse_mas
     B_Q[Q].emplace_back(u_slot, dealii::FullMatrix<double>(n_p_cell, n_u_cell));
     return B_Q[Q].back().second;
   };
-
-  // 2) Extract exact cell inverse mass matrices M_Q^{-1} of InverseMassOperator
-  //    in the local FEEvaluation basis ordering of CellIntegratorP.
-  std::vector<unsigned int> const & lex_p_div =
-    matrix_free.get_shape_info(dof_index_p, quad_div).lexicographic_numbering;
-  std::vector<unsigned int> const & lex_p_mass =
-    matrix_free.get_shape_info(dof_index_p, quad_p).lexicographic_numbering;
-  Assert(lex_p_div == lex_p_mass, dealii::ExcInternalError());
-  (void)lex_p_div;
-  (void)lex_p_mass;
-
-  M_inv.clear();
-  M_inv.resize(n_cells);
-  for(unsigned int Q = 0; Q < n_cells; ++Q)
-    if(cell_valid[Q])
-      M_inv[Q].reinit(n_p_cell, n_p_cell);
-
-  {
-    CellIntegrator<dim, 1, Number> pressure_mass(matrix_free, dof_index_p, quad_p);
-    for(unsigned int j = 0; j < n_p_cell; ++j)
-    {
-      tmp_pressure = 0.0;
-      for(unsigned int batch = 0; batch < n_batches; ++batch)
-      {
-        pressure_mass.reinit(batch);
-        for(unsigned int i = 0; i < n_p_cell; ++i)
-          pressure_mass.begin_dof_values()[i] = (i == j) ?
-                                                  dealii::make_vectorized_array<Number>(1.0) :
-                                                  dealii::make_vectorized_array<Number>(0.0);
-        pressure_mass.set_dof_values(tmp_pressure);
-      }
-
-      inverse_mass_pressure.apply(tmp_pressure_2, tmp_pressure);
-
-      for(unsigned int batch = 0; batch < n_batches; ++batch)
-      {
-        unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(batch);
-        pressure_mass.reinit(batch);
-        pressure_mass.read_dof_values(tmp_pressure_2);
-        for(unsigned int v = 0; v < n_filled; ++v)
-        {
-          unsigned int const Q = batch * n_lanes + v;
-          for(unsigned int i = 0; i < n_p_cell; ++i)
-            M_inv[Q](i, j) = double(pressure_mass.begin_dof_values()[i][v]);
-        }
-      }
-    }
-
-    for(unsigned int Q = 0; Q < n_cells; ++Q)
-      if(cell_valid[Q])
-        for(unsigned int i = 0; i < n_p_cell; ++i)
-          for(unsigned int j = i + 1; j < n_p_cell; ++j)
-          {
-            double const sym = 0.5 * (M_inv[Q](i, j) + M_inv[Q](j, i));
-            M_inv[Q](i, j)   = sym;
-            M_inv[Q](j, i)   = sym;
-          }
-  }
 
   // 3) Volume integrals of DivergenceOperator on locally owned cells.
   DivergenceOperatorData<dim> const & div_data = divergence_operator.get_operator_data();
@@ -850,6 +1052,17 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_and_inverse_mas
 }
 
 template<int dim, typename Number>
+void
+AugmentedMomentumOperator<dim, Number>::compute_local_divergence_and_inverse_mass(
+  std::vector<bool> &                                                             cell_valid,
+  std::vector<dealii::FullMatrix<double>> &                                       M_inv,
+  std::vector<std::vector<std::pair<unsigned int, dealii::FullMatrix<double>>>> & B_Q) const
+{
+  compute_local_inverse_mass_only(cell_valid, M_inv);
+  compute_local_divergence_only(cell_valid, B_Q);
+}
+
+template<int dim, typename Number>
 template<typename SparseMatrix>
 void
 AugmentedMomentumOperator<dim, Number>::assemble_augmented_matrix(
@@ -964,6 +1177,9 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   system.gamma                   = augmentation_data.gamma;
   system.has_face_schedule       = need_off_diagonal_faces;
   system.refresh_b_hat_on_update = augmentation_data.use_variable_viscosity_weighting;
+  system.n_setups                = 1;
+
+  dealii::Timer timer;
 
   // ---------------------------------------------------------------------------
   // 1) Patch cells, deduplicated active+ghost cell table, and velocity partitioner.
@@ -1072,7 +1288,9 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   }
 
   {
+    timer.restart();
     auto const received = dealii::Utilities::MPI::some_to_some(mpi_comm, cell_requests);
+    system.time_communication += timer.wall_time();
     for(auto const & [dest_rank, ids] : received)
     {
       auto & send_vec = system.cell_send_list[dest_rank];
@@ -1185,7 +1403,9 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
 
     system.n_unique_faces = next_face_idx;
 
+    timer.restart();
     auto const received = dealii::Utilities::MPI::some_to_some(mpi_comm, face_requests);
+    system.time_communication += timer.wall_time();
     for(auto const & [dest_rank, keys] : received)
     {
       auto & send_vec = system.face_send_list[dest_rank];
@@ -1207,10 +1427,15 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   // ---------------------------------------------------------------------------
   // 4) Exact face-trace-compressed augmented constraints B_hat_P per patch.
   // ---------------------------------------------------------------------------
+  timer.restart();
   std::vector<bool>                                                             cell_valid;
   std::vector<dealii::FullMatrix<double>>                                       M_inv;
   std::vector<std::vector<std::pair<unsigned int, dealii::FullMatrix<double>>>> B_Q;
-  compute_local_divergence_and_inverse_mass(cell_valid, M_inv, B_Q);
+  if(system.refresh_b_hat_on_update)
+    compute_local_divergence_only(cell_valid, B_Q);
+  else
+    compute_local_divergence_and_inverse_mass(cell_valid, M_inv, B_Q);
+  system.time_compression += timer.wall_time();
 
   constexpr unsigned int n_lanes = dealii::VectorizedArray<Number>::size();
   unsigned int const     n_cells = cell_valid.size();
@@ -1255,8 +1480,10 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   lookup_patches.add_indices(all_touched_patches.begin(), all_touched_patches.end());
   lookup_patches.compress();
 
+  timer.restart();
   std::vector<unsigned int> const patch_owners_vec =
     dealii::Utilities::MPI::compute_index_owner(owned_patch_range, lookup_patches, mpi_comm);
+  system.time_communication += timer.wall_time();
 
   std::map<dealii::types::global_dof_index, unsigned int> patch_owner;
   {
@@ -1268,31 +1495,57 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   std::vector<CompressedRowRecord>                         local_records;
   std::map<unsigned int, std::vector<CompressedRowRecord>> remote_records;
 
-  auto dispatch_record = [&](CompressedRowRecord && rec) {
-    unsigned int const owner = patch_owner.at(rec.global_patch_id);
-    if(owner == this_rank)
-      local_records.push_back(std::move(rec));
-    else
-      remote_records[owner].push_back(std::move(rec));
-  };
+  auto dispatch_record =
+    [&](CompressedRowRecord && rec, unsigned int const q_slot, unsigned int const basis_idx) {
+      unsigned int const owner = patch_owner.at(rec.global_patch_id);
+      if(owner == this_rank)
+      {
+        if(system.refresh_b_hat_on_update)
+        {
+          typename Schwarz::WoodburyPatchSystem<dim>::LocalMetricCopy lmc;
+          lmc.q_slot       = q_slot;
+          lmc.basis_index  = basis_idx;
+          lmc.target_index = local_records.size();
+          system.local_metric_copies.push_back(lmc);
+        }
+        local_records.push_back(std::move(rec));
+      }
+      else
+      {
+        if(system.refresh_b_hat_on_update)
+        {
+          typename Schwarz::WoodburyPatchSystem<dim>::MetricSendSource mss;
+          mss.q_slot      = q_slot;
+          mss.basis_index = basis_idx;
+          mss.n_rows      = rec.n_rows;
+          system.metric_send_list[owner].push_back(mss);
+        }
+        remote_records[owner].push_back(std::move(rec));
+      }
+    };
 
+  timer.restart();
   dealii::FullMatrix<double> L_Q(n_p_cell, n_p_cell);
-  dealii::FullMatrix<double> W_tmp(n_p_cell, n_u_cell);
   dealii::FullMatrix<double> W_hat;
+  dealii::FullMatrix<double> U_basis;
+  dealii::FullMatrix<double> R_unw;
 
   for(unsigned int Q = 0; Q < n_cells; ++Q)
   {
     if(not cell_valid[Q])
       continue;
 
-    cholesky_lower(M_inv[Q], L_Q);
-
     unsigned int const                      n_blocks = B_Q[Q].size();
-    std::vector<dealii::FullMatrix<double>> W_blocks(n_blocks);
-    for(unsigned int b = 0; b < n_blocks; ++b)
+    std::vector<dealii::FullMatrix<double>> W_blocks;
+    if(not system.refresh_b_hat_on_update)
     {
-      W_blocks[b].reinit(n_p_cell, n_u_cell);
-      L_Q.Tmmult(W_blocks[b], B_Q[Q][b].second);
+      cholesky_lower(M_inv[Q], L_Q);
+      W_blocks.resize(n_blocks);
+      for(unsigned int b = 0; b < n_blocks; ++b)
+      {
+        W_blocks[b].reinit(n_p_cell, n_u_cell);
+        L_Q.Tmmult(W_blocks[b], B_Q[Q][b].second);
+      }
     }
 
     auto const &                      P_Q  = slot_patches.at(Q);
@@ -1313,16 +1566,17 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         if(std::find(P_c.begin(), P_c.end(), gp) == P_c.end())
           continue;
 
+        auto const & src_mat = system.refresh_b_hat_on_update ? B_Q[Q][b].second : W_blocks[b];
         std::vector<double> flat(n_p_cell * n_u_cell);
         for(unsigned int i = 0; i < n_p_cell; ++i)
           for(unsigned int j = 0; j < n_u_cell; ++j)
-            flat[i * n_u_cell + j] = W_blocks[b](i, j);
+            flat[i * n_u_cell + j] = src_mat(i, j);
 
         rec.cell_blocks.emplace_back(slot_cellid.at(u_slot), std::move(flat));
       }
 
       if(not rec.cell_blocks.empty())
-        dispatch_record(std::move(rec));
+        dispatch_record(std::move(rec), Q, dealii::numbers::invalid_unsigned_int);
     }
 
     // Type 2: outer face-neighbor pressure cell Q for patches touching one or
@@ -1342,8 +1596,9 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
     }
 
     // Cache single-block compressions for the common case where Q touches one cell of gp.
-    std::vector<bool>                single_compressed(n_blocks, false);
-    std::vector<unsigned int>        single_r(n_blocks, 0);
+    std::vector<bool>         single_compressed(n_blocks, false);
+    std::vector<unsigned int> single_r(n_blocks, 0);
+    std::vector<unsigned int> single_basis_idx(n_blocks, dealii::numbers::invalid_unsigned_int);
     std::vector<std::vector<double>> single_flat(n_blocks);
 
     for(auto const & [gp, block_indices] : outer_patch_blocks)
@@ -1353,12 +1608,29 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         unsigned int const b = block_indices[0];
         if(not single_compressed[b])
         {
-          compress_rows_exact(W_blocks[b], W_hat);
-          single_r[b] = W_hat.m();
-          single_flat[b].resize(single_r[b] * n_u_cell);
-          for(unsigned int i = 0; i < single_r[b]; ++i)
-            for(unsigned int j = 0; j < n_u_cell; ++j)
-              single_flat[b][i * n_u_cell + j] = W_hat(i, j);
+          if(system.refresh_b_hat_on_update)
+          {
+            decompose_rows_unweighted(B_Q[Q][b].second, U_basis, R_unw);
+            single_r[b] = R_unw.m();
+            if(single_r[b] > 0 and single_r[b] < n_p_cell)
+            {
+              single_basis_idx[b] = system.owned_trace_bases.size();
+              system.owned_trace_bases.push_back(U_basis);
+            }
+            single_flat[b].resize(single_r[b] * n_u_cell);
+            for(unsigned int i = 0; i < single_r[b]; ++i)
+              for(unsigned int j = 0; j < n_u_cell; ++j)
+                single_flat[b][i * n_u_cell + j] = R_unw(i, j);
+          }
+          else
+          {
+            compress_rows_exact(W_blocks[b], W_hat);
+            single_r[b] = W_hat.m();
+            single_flat[b].resize(single_r[b] * n_u_cell);
+            for(unsigned int i = 0; i < single_r[b]; ++i)
+              for(unsigned int j = 0; j < n_u_cell; ++j)
+                single_flat[b][i * n_u_cell + j] = W_hat(i, j);
+          }
           single_compressed[b] = true;
         }
         if(single_r[b] == 0)
@@ -1369,22 +1641,49 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         rec.Q_id            = Q_id;
         rec.n_rows          = single_r[b];
         rec.cell_blocks.emplace_back(slot_cellid.at(B_Q[Q][b].first), single_flat[b]);
-        dispatch_record(std::move(rec));
+        dispatch_record(std::move(rec), Q, single_basis_idx[b]);
       }
       else
       {
-        unsigned int const         m_blk = block_indices.size();
-        dealii::FullMatrix<double> W_concat(n_p_cell, m_blk * n_u_cell);
-        for(unsigned int bi = 0; bi < m_blk; ++bi)
+        unsigned int const                 m_blk   = block_indices.size();
+        unsigned int                       r       = 0;
+        unsigned int                       b_idx   = dealii::numbers::invalid_unsigned_int;
+        dealii::FullMatrix<double> const * out_mat = nullptr;
+
+        if(system.refresh_b_hat_on_update)
         {
-          auto const & Wb = W_blocks[block_indices[bi]];
-          for(unsigned int i = 0; i < n_p_cell; ++i)
-            for(unsigned int j = 0; j < n_u_cell; ++j)
-              W_concat(i, bi * n_u_cell + j) = Wb(i, j);
+          dealii::FullMatrix<double> B_concat(n_p_cell, m_blk * n_u_cell);
+          for(unsigned int bi = 0; bi < m_blk; ++bi)
+          {
+            auto const & Bb = B_Q[Q][block_indices[bi]].second;
+            for(unsigned int i = 0; i < n_p_cell; ++i)
+              for(unsigned int j = 0; j < n_u_cell; ++j)
+                B_concat(i, bi * n_u_cell + j) = Bb(i, j);
+          }
+          decompose_rows_unweighted(B_concat, U_basis, R_unw);
+          r = R_unw.m();
+          if(r > 0 and r < n_p_cell)
+          {
+            b_idx = system.owned_trace_bases.size();
+            system.owned_trace_bases.push_back(U_basis);
+          }
+          out_mat = &R_unw;
+        }
+        else
+        {
+          dealii::FullMatrix<double> W_concat(n_p_cell, m_blk * n_u_cell);
+          for(unsigned int bi = 0; bi < m_blk; ++bi)
+          {
+            auto const & Wb = W_blocks[block_indices[bi]];
+            for(unsigned int i = 0; i < n_p_cell; ++i)
+              for(unsigned int j = 0; j < n_u_cell; ++j)
+                W_concat(i, bi * n_u_cell + j) = Wb(i, j);
+          }
+          compress_rows_exact(W_concat, W_hat);
+          r       = W_hat.m();
+          out_mat = &W_hat;
         }
 
-        compress_rows_exact(W_concat, W_hat);
-        unsigned int const r = W_hat.m();
         if(r == 0)
           continue;
 
@@ -1398,24 +1697,38 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
           std::vector<double> flat(r * n_u_cell);
           for(unsigned int i = 0; i < r; ++i)
             for(unsigned int j = 0; j < n_u_cell; ++j)
-              flat[i * n_u_cell + j] = W_hat(i, bi * n_u_cell + j);
+              flat[i * n_u_cell + j] = (*out_mat)(i, bi * n_u_cell + j);
           rec.cell_blocks.emplace_back(slot_cellid.at(B_Q[Q][block_indices[bi]].first),
                                        std::move(flat));
         }
-        dispatch_record(std::move(rec));
+        dispatch_record(std::move(rec), Q, b_idx);
       }
     }
   }
+  system.time_compression += timer.wall_time();
 
   // Exchange remote compressed row records
   {
+    timer.restart();
     auto const received = dealii::Utilities::MPI::some_to_some(mpi_comm, remote_records);
+    system.time_communication += timer.wall_time();
+
     for(auto const & [src_rank, recs] : received)
     {
-      (void)src_rank;
+      if(system.refresh_b_hat_on_update)
+      {
+        auto & recv_targets = system.metric_recv_targets[src_rank];
+        recv_targets.reserve(recs.size());
+        for(unsigned int k = 0; k < recs.size(); ++k)
+          recv_targets.push_back(local_records.size() + k);
+      }
       local_records.insert(local_records.end(), recs.begin(), recs.end());
     }
   }
+
+  timer.restart();
+  if(system.refresh_b_hat_on_update)
+    system.metric_targets.resize(local_records.size());
 
   // Group records by local owned patch index
   std::vector<std::vector<CompressedRowRecord const *>> patch_records(n_owned_patches);
@@ -1470,6 +1783,17 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
     unsigned int              row_offset = 0;
     for(auto const * rec : recs)
     {
+      typename Schwarz::WoodburyPatchSystem<dim>::MetricRecordTarget * mt = nullptr;
+      if(system.refresh_b_hat_on_update)
+      {
+        unsigned int const t_idx = static_cast<unsigned int>(rec - local_records.data());
+        mt                       = &system.metric_targets[t_idx];
+        mt->patch_index          = p;
+        mt->n_rows               = rec->n_rows;
+        mt->cell_targets.clear();
+        mt->cell_targets.reserve(rec->cell_blocks.size());
+      }
+
       for(auto const & cb : rec->cell_blocks)
       {
         unsigned int const sys_c = cellid_to_idx.at(cb.first);
@@ -1478,16 +1802,168 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         unsigned int &     cur   = cell_row_cursor[lc];
 
         for(unsigned int i = 0; i < rec->n_rows; ++i)
-        {
           pc.row_indices.push_back(row_offset + i);
-          for(unsigned int j = 0; j < n_u_cell; ++j)
-            pc.B_hat(cur + i, j) = cb.second[i * n_u_cell + j];
+
+        if(system.refresh_b_hat_on_update)
+        {
+          typename Schwarz::WoodburyPatchSystem<dim>::PatchMetricBlockTarget bt;
+          bt.lc         = lc;
+          bt.row_cursor = cur;
+          bt.R_unweighted.reinit(rec->n_rows, n_u_cell);
+          for(unsigned int i = 0; i < rec->n_rows; ++i)
+            for(unsigned int j = 0; j < n_u_cell; ++j)
+              bt.R_unweighted(i, j) = cb.second[i * n_u_cell + j];
+          mt->cell_targets.push_back(std::move(bt));
+        }
+        else
+        {
+          for(unsigned int i = 0; i < rec->n_rows; ++i)
+            for(unsigned int j = 0; j < n_u_cell; ++j)
+              pc.B_hat(cur + i, j) = cb.second[i * n_u_cell + j];
         }
         cur += rec->n_rows;
       }
       row_offset += rec->n_rows;
     }
   }
+  system.time_compression += timer.wall_time();
+}
+
+template<int dim, typename Number>
+void
+AugmentedMomentumOperator<dim, Number>::refresh_woodbury_b_hat_from_cache(
+  Schwarz::WoodburyPatchSystem<dim> &             system,
+  std::vector<bool> const &                       cell_valid,
+  std::vector<dealii::FullMatrix<double>> const & M_inv) const
+{
+  dealii::MatrixFree<dim, Number> const & matrix_free = this->get_matrix_free();
+  unsigned int const                      dof_index_u = this->get_dof_index();
+  unsigned int const                      dof_index_p = augmentation_data.dof_index_pressure;
+  MPI_Comm const     mpi_comm = matrix_free.get_dof_handler(dof_index_u).get_mpi_communicator();
+  unsigned int const n_p_cell = matrix_free.get_dof_handler(dof_index_p).get_fe().n_dofs_per_cell();
+  unsigned int const n_u_cell = system.n_u_cell;
+  unsigned int const n_cells  = cell_valid.size();
+
+  dealii::Timer timer;
+
+  std::vector<bool>                full_ready(n_cells, false);
+  std::vector<std::vector<double>> full_packed(n_cells);
+
+  unsigned int const               n_bases = system.owned_trace_bases.size();
+  std::vector<bool>                basis_ready(n_bases, false);
+  std::vector<std::vector<double>> basis_packed(n_bases);
+
+  dealii::FullMatrix<double> L_full(n_p_cell, n_p_cell);
+  dealii::FullMatrix<double> MU;
+  dealii::FullMatrix<double> G_sub;
+  dealii::FullMatrix<double> L_sub;
+
+  auto get_packed_factor = [&](unsigned int const q_slot,
+                               unsigned int const basis_idx) -> std::vector<double> const & {
+    Assert(cell_valid[q_slot], dealii::ExcInternalError());
+    if(basis_idx == dealii::numbers::invalid_unsigned_int)
+    {
+      if(not full_ready[q_slot])
+      {
+        cholesky_lower(M_inv[q_slot], L_full);
+        pack_upper_cholesky_transpose(L_full, full_packed[q_slot]);
+        full_ready[q_slot] = true;
+      }
+      return full_packed[q_slot];
+    }
+    else
+    {
+      AssertIndexRange(basis_idx, n_bases);
+      if(not basis_ready[basis_idx])
+      {
+        auto const &       U = system.owned_trace_bases[basis_idx];
+        unsigned int const r = U.n();
+        MU.reinit(n_p_cell, r);
+        M_inv[q_slot].mmult(MU, U);
+        G_sub.reinit(r, r);
+        U.Tmmult(G_sub, MU);
+        for(unsigned int a = 0; a < r; ++a)
+          for(unsigned int b = a + 1; b < r; ++b)
+          {
+            double const sym = 0.5 * (G_sub(a, b) + G_sub(b, a));
+            G_sub(a, b)      = sym;
+            G_sub(b, a)      = sym;
+          }
+        L_sub.reinit(r, r);
+        cholesky_lower(G_sub, L_sub);
+        pack_upper_cholesky_transpose(L_sub, basis_packed[basis_idx]);
+        basis_ready[basis_idx] = true;
+      }
+      return basis_packed[basis_idx];
+    }
+  };
+
+  auto apply_packed_to_target =
+    [&](typename Schwarz::WoodburyPatchSystem<dim>::MetricRecordTarget const & mt,
+        double const *                                                         packed) {
+      auto &             patch = system.patches[mt.patch_index];
+      unsigned int const r     = mt.n_rows;
+      for(auto const & ct : mt.cell_targets)
+      {
+        auto & pc = patch.cells[ct.lc];
+        for(unsigned int a = 0; a < r; ++a)
+        {
+          unsigned int const row_idx  = ct.row_cursor + a;
+          unsigned int const base_idx = a * r - (a * (a - 1)) / 2;
+          for(unsigned int j = 0; j < n_u_cell; ++j)
+          {
+            double s = 0.0;
+            for(unsigned int b = a; b < r; ++b)
+              s += packed[base_idx + (b - a)] * ct.R_unweighted(b, j);
+            pc.B_hat(row_idx, j) = s;
+          }
+        }
+      }
+    };
+
+  for(auto const & lmc : system.local_metric_copies)
+  {
+    auto const & packed = get_packed_factor(lmc.q_slot, lmc.basis_index);
+    apply_packed_to_target(system.metric_targets[lmc.target_index], packed.data());
+  }
+
+  std::map<unsigned int, std::vector<double>> send_buf;
+  for(auto const & [dest_rank, sources] : system.metric_send_list)
+  {
+    unsigned int total_doubles = 0;
+    for(auto const & s : sources)
+      total_doubles += (s.n_rows * (s.n_rows + 1)) / 2;
+
+    auto & buf = send_buf[dest_rank];
+    buf.reserve(total_doubles);
+    for(auto const & s : sources)
+    {
+      auto const & packed = get_packed_factor(s.q_slot, s.basis_index);
+      buf.insert(buf.end(), packed.begin(), packed.end());
+    }
+  }
+  system.time_compression += timer.wall_time();
+
+  timer.restart();
+  auto const recv_buf = dealii::Utilities::MPI::some_to_some(mpi_comm, send_buf);
+  system.time_communication += timer.wall_time();
+
+  timer.restart();
+  for(auto const & [src_rank, buf] : recv_buf)
+  {
+    auto const & targets = system.metric_recv_targets.at(src_rank);
+    unsigned int cursor  = 0;
+    for(unsigned int const t_idx : targets)
+    {
+      auto const &       mt  = system.metric_targets[t_idx];
+      unsigned int const len = (mt.n_rows * (mt.n_rows + 1)) / 2;
+      Assert(cursor + len <= buf.size(), dealii::ExcInternalError());
+      apply_packed_to_target(mt, &buf[cursor]);
+      cursor += len;
+    }
+    AssertDimension(cursor, buf.size());
+  }
+  system.time_compression += timer.wall_time();
 }
 
 template<int dim, typename Number>
@@ -1500,6 +1976,22 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
               dealii::ExcMessage("Woodbury face schedule was not initialized."));
 
   system.gamma = augmentation_data.gamma;
+  ++system.n_updates;
+
+  // Refresh viscosity-weighted B_hat blocks from the cached unweighted trace
+  // row-space basis without recomputing geometric divergence/face integrals or QR.
+  if(system.refresh_b_hat_on_update)
+  {
+    dealii::Timer                           timer_mass;
+    std::vector<bool>                       cell_valid;
+    std::vector<dealii::FullMatrix<double>> M_inv;
+    compute_local_inverse_mass_only(cell_valid, M_inv);
+    system.time_compression += timer_mass.wall_time();
+
+    refresh_woodbury_b_hat_from_cache(system, cell_valid, M_inv);
+  }
+
+  dealii::Timer timer_asm;
 
   dealii::MatrixFree<dim, Number> const & matrix_free = this->get_matrix_free();
   unsigned int const                      dof_index_u = this->get_dof_index();
@@ -1765,8 +2257,13 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
             buf[k * n_entries + i * n_u_cell + j] = mat(i, j);
       }
     }
+    system.time_cell_assembly += timer_asm.wall_time();
 
-    auto const recv_buf = dealii::Utilities::MPI::some_to_some(mpi_comm, send_buf);
+    dealii::Timer timer_comm;
+    auto const    recv_buf = dealii::Utilities::MPI::some_to_some(mpi_comm, send_buf);
+    system.time_communication += timer_comm.wall_time();
+
+    timer_asm.restart();
     for(auto const & [src_rank, buf] : recv_buf)
     {
       auto const & targets = system.cell_recv_indices.at(src_rank);
@@ -1780,11 +2277,13 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
             mat(i, j) = buf[k * n_entries + i * n_u_cell + j];
       }
     }
+    system.time_cell_assembly += timer_asm.wall_time();
   }
 
   // 3) Optional off-diagonal interior face blocks.
   if(need_off_diagonal_faces)
   {
+    timer_asm.restart();
     system.face_A_ab.resize(system.n_unique_faces);
     system.face_A_ba.resize(system.n_unique_faces);
 
@@ -1817,8 +2316,13 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
           }
       }
     }
+    system.time_cell_assembly += timer_asm.wall_time();
 
-    auto const recv_buf = dealii::Utilities::MPI::some_to_some(mpi_comm, send_buf);
+    dealii::Timer timer_comm;
+    auto const    recv_buf = dealii::Utilities::MPI::some_to_some(mpi_comm, send_buf);
+    system.time_communication += timer_comm.wall_time();
+
+    timer_asm.restart();
     for(auto const & [src_rank, buf] : recv_buf)
     {
       auto const & targets = system.face_recv_indices.at(src_rank);
@@ -1837,6 +2341,7 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
           }
       }
     }
+    system.time_cell_assembly += timer_asm.wall_time();
   }
 }
 

@@ -111,6 +111,37 @@ struct WoodburyPatchSystem
     int tria_index_b = -1;
   };
 
+  // Cached unweighted trace row-space block for fast variable-viscosity updates:
+  // writes K * R_unweighted (with upper-triangular r x r Cholesky factor K = L_G^T)
+  // into `patches[patch_index].cells[lc].B_hat` starting at row `row_cursor`.
+  struct PatchMetricBlockTarget
+  {
+    unsigned int               lc         = 0;
+    unsigned int               row_cursor = 0;
+    dealii::FullMatrix<double> R_unweighted;
+  };
+
+  struct MetricRecordTarget
+  {
+    unsigned int                        patch_index = 0;
+    unsigned int                        n_rows      = 0;
+    std::vector<PatchMetricBlockTarget> cell_targets;
+  };
+
+  struct MetricSendSource
+  {
+    unsigned int q_slot      = 0;
+    unsigned int basis_index = dealii::numbers::invalid_unsigned_int;
+    unsigned int n_rows      = 0;
+  };
+
+  struct LocalMetricCopy
+  {
+    unsigned int q_slot       = 0;
+    unsigned int basis_index  = dealii::numbers::invalid_unsigned_int;
+    unsigned int target_index = 0;
+  };
+
   unsigned int n_u_cell = 0;
   double       gamma    = 0.0;
 
@@ -150,6 +181,25 @@ struct WoodburyPatchSystem
   // face_A_ab[f] couples cell_b -> cell_a, face_A_ba[f] couples cell_a -> cell_b.
   std::vector<dealii::FullMatrix<double>> face_A_ab;
   std::vector<dealii::FullMatrix<double>> face_A_ba;
+
+  // Cached unweighted trace row-space bases U_{Q,P} (n_p_cell x r, orthonormal columns)
+  // and static MPI metric-factor schedule for refresh_b_hat_on_update:
+  std::vector<dealii::FullMatrix<double>>               owned_trace_bases;
+  std::vector<MetricRecordTarget>                       metric_targets;
+  std::vector<LocalMetricCopy>                          local_metric_copies;
+  std::map<unsigned int, std::vector<MetricSendSource>> metric_send_list;
+  std::map<unsigned int, std::vector<unsigned int>>     metric_recv_targets;
+
+  // Cumulative wall-time breakdown (seconds) across setup(), update(), and solve():
+  double         time_compression         = 0.0;
+  double         time_cell_assembly       = 0.0;
+  double         time_communication       = 0.0;
+  double         time_cell_factorization  = 0.0;
+  double         time_patch_factorization = 0.0;
+  mutable double time_solve_local         = 0.0;
+  mutable double time_solve_communication = 0.0;
+  unsigned int   n_setups                 = 0;
+  unsigned int   n_updates                = 0;
 };
 
 } // namespace Schwarz

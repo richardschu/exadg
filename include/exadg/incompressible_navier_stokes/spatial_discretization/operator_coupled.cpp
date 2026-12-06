@@ -345,6 +345,8 @@ OperatorCoupled<dim, Number>::solve_nonlinear_problem(BlockVectorType &  dst,
   Newton::UpdateData update;
   update.do_update                = update_preconditioner;
   update.update_every_newton_iter = this->param.update_preconditioner_coupled_every_newton_iter;
+  update.update_krylov_growth_factor =
+    this->param.update_preconditioner_coupled_krylov_growth_factor;
 
   auto const iter = newton_solver->solve(dst, update);
 
@@ -783,7 +785,10 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
     inverse_mass_operator_data.consider_inverse_coefficient = true;
     inverse_mass_operator_data.variable_coefficients =
       this->viscous_kernel->get_viscosity_coefficients();
-    if(this->param.grad_div_weighting == GradDivWeighting::Viscosity)
+    if(this->param.grad_div_weighting == GradDivWeighting::Viscosity or
+       this->param.grid.element_type == ElementType::Simplex or
+       inverse_mass_operator_data.parameters.implementation_type !=
+         InverseMassType::MatrixfreeOperator)
     {
       // Match the viscous kernel quadrature rule and invert exact cell-wise
       // weighted pressure mass blocks M_K(1/nu).

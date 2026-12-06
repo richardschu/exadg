@@ -96,6 +96,11 @@ public:
    */
   virtual bool
   is_iterative() const = 0;
+
+  virtual void
+  print_timings(dealii::ConditionalOStream const & /*pcout*/, MPI_Comm const & /*comm*/) const
+  {
+  }
 };
 
 /*

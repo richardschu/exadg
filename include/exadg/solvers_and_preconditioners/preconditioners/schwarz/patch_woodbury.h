@@ -28,7 +28,9 @@
 #include <vector>
 
 // deal.II
+#include <deal.II/base/conditional_ostream.h>
 #include <deal.II/base/mpi.h>
+#include <deal.II/base/timer.h>
 #include <deal.II/lac/full_matrix.h>
 #include <deal.II/lac/lapack_full_matrix.h>
 #include <deal.II/lac/vector.h>
@@ -62,6 +64,101 @@ class PatchSolverBase;
  *   steps of right-preconditioned local patch GMRES on K_P preconditioned by
  *   K_tilde_P^{-1} to relative tolerance `solver_data.rel_tol`.
  */
+/*
+ * Inlined column-major LU factorization with partial pivoting and pre-inverted
+ * diagonal entries for fast SIMD back-substitution on small dense cell and
+ * compressed-Schur blocks without external Fortran BLAS/LAPACK call overhead.
+ */
+struct FlatLU
+{
+  unsigned int              n = 0;
+  std::vector<double>       lu;
+  std::vector<unsigned int> piv;
+
+  template<typename MatrixType>
+  void
+  factor(MatrixType const & A)
+  {
+    n = A.m();
+    AssertDimension(A.n(), n);
+    lu.resize(n * n);
+    piv.resize(n);
+    for(unsigned int j = 0; j < n; ++j)
+    {
+      piv[j]           = j;
+      double * col_ptr = lu.data() + j * n;
+      for(unsigned int i = 0; i < n; ++i)
+        col_ptr[i] = A(i, j);
+    }
+
+    for(unsigned int k = 0; k < n; ++k)
+    {
+      double *     col_k = lu.data() + k * n;
+      unsigned int p_row = k;
+      double       max_v = std::abs(col_k[k]);
+      for(unsigned int i = k + 1; i < n; ++i)
+      {
+        double const v = std::abs(col_k[i]);
+        if(v > max_v)
+        {
+          max_v = v;
+          p_row = i;
+        }
+      }
+      piv[k] = p_row;
+      if(p_row != k)
+      {
+        for(unsigned int j = 0; j < n; ++j)
+          std::swap(lu[j * n + k], lu[j * n + p_row]);
+      }
+
+      Assert(std::abs(col_k[k]) > 1.e-300, dealii::ExcMessage("Singular block in FlatLU."));
+      double const inv_piv = 1.0 / col_k[k];
+      col_k[k]             = inv_piv;
+      for(unsigned int i = k + 1; i < n; ++i)
+        col_k[i] *= inv_piv;
+
+      for(unsigned int j = k + 1; j < n; ++j)
+      {
+        double * __restrict col_j = lu.data() + j * n;
+        double const u_kj         = col_j[k];
+        if(u_kj == 0.0)
+          continue;
+        for(unsigned int i = k + 1; i < n; ++i)
+          col_j[i] -= col_k[i] * u_kj;
+      }
+    }
+  }
+
+  inline void
+  solve(double * __restrict x) const
+  {
+    for(unsigned int k = 0; k < n; ++k)
+    {
+      unsigned int const p = piv[k];
+      if(p != k)
+        std::swap(x[k], x[p]);
+    }
+
+    for(unsigned int k = 0; k < n; ++k)
+    {
+      double const xk                 = x[k];
+      double const * __restrict col_k = lu.data() + k * n;
+      for(unsigned int i = k + 1; i < n; ++i)
+        x[i] -= col_k[i] * xk;
+    }
+
+    for(int k = int(n) - 1; k >= 0; --k)
+    {
+      double const * __restrict col_k = lu.data() + static_cast<unsigned int>(k) * n;
+      double const xk                 = x[k] * col_k[k];
+      x[k]                            = xk;
+      for(int i = 0; i < k; ++i)
+        x[i] -= col_k[i] * xk;
+    }
+  }
+};
+
 template<typename Operator>
 class PatchSolverWoodbury : public PatchSolverBase<Operator>
 {
@@ -91,26 +188,22 @@ public:
   void
   update() final
   {
-    if(system.refresh_b_hat_on_update)
-      op.setup_woodbury_patch_data(layout, system, inner_iterations > 0);
-
     op.update_woodbury_patch_data(system, inner_iterations > 0);
 
     unsigned int const n_u_cell = system.n_u_cell;
 
     // 1) Factor shared cell diagonal blocks A_c (once per active/ghost cell).
+    dealii::Timer timer;
     cell_A_lu.resize(system.cells.size());
     for(unsigned int c = 0; c < system.cells.size(); ++c)
-    {
-      cell_A_lu[c].reinit(n_u_cell);
-      cell_A_lu[c] = system.cell_A[c];
-      cell_A_lu[c].compute_lu_factorization();
-    }
+      cell_A_lu[c].factor(system.cell_A[c]);
+    system.time_cell_factorization += timer.wall_time();
 
     // 2) Assemble and factor compressed Schur complements S_P per owned patch.
+    timer.restart();
     S_lu.resize(system.patches.size());
-    dealii::LAPACKFullMatrix<double> Y;
-    dealii::LAPACKFullMatrix<double> S_c;
+    dealii::FullMatrix<double> S_mat;
+    std::vector<double>        y_col(n_u_cell);
 
     if(system.gamma > 0.0)
     {
@@ -122,10 +215,10 @@ public:
         if(r_eff == 0)
           continue;
 
-        S_lu[p].reinit(r_eff);
-        S_lu[p] = 0.0;
+        S_mat.reinit(r_eff, r_eff);
+        S_mat = 0.0;
         for(unsigned int i = 0; i < r_eff; ++i)
-          S_lu[p](i, i) = inv_gamma;
+          S_mat(i, i) = inv_gamma;
 
         for(auto const & pc : patch.cells)
         {
@@ -133,35 +226,78 @@ public:
           if(m == 0)
             continue;
 
-          // Y = A_c^{-1} B_hat_c^T  (n_u_cell x m)
-          Y.reinit(n_u_cell, m);
-          for(unsigned int i = 0; i < m; ++i)
-            for(unsigned int j = 0; j < n_u_cell; ++j)
-              Y(j, i) = pc.B_hat(i, j);
-
-          cell_A_lu[pc.cell_index].solve(Y);
-
-          // S_c = B_hat_c * Y  (m x m)
-          S_c.reinit(m, m);
-          pc.B_hat.mmult(S_c, Y);
-
-          for(unsigned int i = 0; i < m; ++i)
+          // Solve y_col = A_c^{-1} (B_hat_c^T e_col) for each row col = 0 .. m-1
+          for(unsigned int col = 0; col < m; ++col)
           {
-            unsigned int const ri = pc.row_indices[i];
-            for(unsigned int j = 0; j < m; ++j)
-              S_lu[p](ri, pc.row_indices[j]) += S_c(i, j);
+            for(unsigned int j = 0; j < n_u_cell; ++j)
+              y_col[j] = pc.B_hat(col, j);
+            cell_A_lu[pc.cell_index].solve(y_col.data());
+
+            unsigned int const r_col = pc.row_indices[col];
+            for(unsigned int row = 0; row < m; ++row)
+            {
+              double s = 0.0;
+              for(unsigned int j = 0; j < n_u_cell; ++j)
+                s += pc.B_hat(row, j) * y_col[j];
+              S_mat(pc.row_indices[row], r_col) += s;
+            }
           }
         }
 
-        S_lu[p].compute_lu_factorization();
+        S_lu[p].factor(S_mat);
       }
     }
+    system.time_patch_factorization += timer.wall_time();
+
+    // 3) Pre-allocate flat row-major B_hat buffers and per-patch/cell work
+    //    vectors once per update() so solve() performs ZERO heap allocations.
+    unsigned int const n_sys_cells = system.cells.size();
+    unsigned int const n_patches   = system.patches.size();
+
+    cell_all_patch_count.assign(n_sys_cells, 0);
+    patch_q_bufs.resize(n_patches);
+    patch_b_hat_flat.resize(n_patches);
+
+    unsigned int max_patch_cells = 0;
+    for(unsigned int p = 0; p < n_patches; ++p)
+    {
+      auto const & patch = system.patches[p];
+      max_patch_cells    = std::max<unsigned int>(max_patch_cells, patch.cells.size());
+      patch_q_bufs[p].reinit(patch.r_eff);
+      patch_b_hat_flat[p].resize(patch.cells.size());
+
+      for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
+      {
+        auto const & pc = patch.cells[lc];
+        ++cell_all_patch_count[pc.cell_index];
+
+        unsigned int const m    = pc.row_indices.size();
+        auto &             flat = patch_b_hat_flat[p][lc];
+        flat.resize(m * n_u_cell);
+        for(unsigned int i = 0; i < m; ++i)
+          for(unsigned int j = 0; j < n_u_cell; ++j)
+            flat[i * n_u_cell + j] = pc.B_hat(i, j);
+      }
+    }
+
+    cell_active_count.resize(n_sys_cells);
+    cell_z.resize(n_sys_cells);
+    cell_t.resize(n_sys_cells);
+    for(unsigned int c = 0; c < n_sys_cells; ++c)
+    {
+      cell_z[c].reinit(n_u_cell);
+      cell_t[c].reinit(n_u_cell);
+    }
+    z_c_buf.reinit(n_u_cell);
+    v_c_buf.reinit(n_u_cell);
+    y_c_buf.reinit(n_u_cell);
+    b_patch_buf.resize(max_patch_cells * n_u_cell);
   }
 
   unsigned int
   solve(VectorType & dst, VectorType const & src) const final
   {
-    return solve_patches(dst, src, [](unsigned int const) { return true; });
+    return solve_patches<true>(dst, src, [](unsigned int const) { return true; });
   }
 
   unsigned int
@@ -170,13 +306,37 @@ public:
               std::vector<unsigned int> const & colors,
               unsigned int const                color) const final
   {
-    return solve_patches(dst, src, [&](unsigned int const p) { return colors[p] == color; });
+    return solve_patches<false>(dst, src, [&](unsigned int const p) { return colors[p] == color; });
   }
 
   bool
   is_iterative() const final
   {
     return inner_iterations > 0;
+  }
+
+  WoodburyPatchSystem<dim> const &
+  get_system() const
+  {
+    return system;
+  }
+
+  void
+  print_timings(dealii::ConditionalOStream const & pcout, MPI_Comm const & comm) const final
+  {
+    double const t_comp       = dealii::Utilities::MPI::max(system.time_compression, comm);
+    double const t_cell_asm   = dealii::Utilities::MPI::max(system.time_cell_assembly, comm);
+    double const t_comm       = dealii::Utilities::MPI::max(system.time_communication, comm);
+    double const t_cell_fact  = dealii::Utilities::MPI::max(system.time_cell_factorization, comm);
+    double const t_patch_fact = dealii::Utilities::MPI::max(system.time_patch_factorization, comm);
+    double const t_slv_loc    = dealii::Utilities::MPI::max(system.time_solve_local, comm);
+    double const t_slv_comm   = dealii::Utilities::MPI::max(system.time_solve_communication, comm);
+
+    pcout << "  Woodbury timings (setups=" << system.n_setups << ", updates=" << system.n_updates
+          << "): compression=" << t_comp << " s, cell_assembly=" << t_cell_asm
+          << " s, setup_comm=" << t_comm << " s, cell_factor=" << t_cell_fact
+          << " s, patch_factor=" << t_patch_fact << " s, solve_local=" << t_slv_loc
+          << " s, solve_comm=" << t_slv_comm << " s" << std::endl;
   }
 
 private:
@@ -191,33 +351,40 @@ private:
     unsigned int const r_eff    = patch.r_eff;
 
     // 1) z_c = A_c^{-1} b_c  and  q = sum_c B_hat_c z_c
-    bool const use_schur = (system.gamma > 0.0 and r_eff > 0);
+    bool const use_schur      = (system.gamma > 0.0 and r_eff > 0);
+    auto &     q_vec          = patch_q_bufs[p];
+    double * __restrict q_ptr = use_schur ? q_vec.begin() : nullptr;
     if(use_schur)
-    {
-      q_buf.reinit(r_eff);
-      q_buf = 0.0;
-    }
+      std::fill_n(q_ptr, r_eff, 0.0);
 
-    z_c_buf.reinit(n_u_cell);
+    auto const & b_flats      = patch_b_hat_flat[p];
+    double * __restrict z_ptr = z_c_buf.begin();
     for(unsigned int lc = 0; lc < n_cells; ++lc)
     {
       auto const &       pc     = patch.cells[lc];
       unsigned int const offset = lc * n_u_cell;
 
       for(unsigned int j = 0; j < n_u_cell; ++j)
-        z_c_buf[j] = src[offset + j];
+        z_ptr[j] = src[offset + j];
 
-      cell_A_lu[pc.cell_index].solve(z_c_buf);
+      cell_A_lu[pc.cell_index].solve(z_ptr);
 
       for(unsigned int j = 0; j < n_u_cell; ++j)
-        dst[offset + j] = z_c_buf[j];
+        dst[offset + j] = z_ptr[j];
 
-      if(use_schur and not pc.row_indices.empty())
+      unsigned int const m = pc.row_indices.size();
+      if(use_schur and m > 0)
       {
-        q_c_buf.reinit(pc.row_indices.size());
-        pc.B_hat.vmult(q_c_buf, z_c_buf);
-        for(unsigned int i = 0; i < pc.row_indices.size(); ++i)
-          q_buf[pc.row_indices[i]] += q_c_buf[i];
+        double const * __restrict b_ptr       = b_flats[lc].data();
+        unsigned int const * __restrict r_idx = pc.row_indices.data();
+        for(unsigned int i = 0; i < m; ++i)
+        {
+          double sum                    = 0.0;
+          double const * __restrict row = b_ptr + i * n_u_cell;
+          for(unsigned int j = 0; j < n_u_cell; ++j)
+            sum += row[j] * z_ptr[j];
+          q_ptr[r_idx[i]] += sum;
+        }
       }
     }
 
@@ -225,25 +392,32 @@ private:
       return;
 
     // 2) q <- S_P^{-1} q
-    S_lu[p].solve(q_buf);
+    S_lu[p].solve(q_ptr);
 
     // 3) dst_c <- z_c - A_c^{-1} (B_hat_c^T q_c)
     for(unsigned int lc = 0; lc < n_cells; ++lc)
     {
-      auto const & pc = patch.cells[lc];
-      if(pc.row_indices.empty())
+      auto const &       pc = patch.cells[lc];
+      unsigned int const m  = pc.row_indices.size();
+      if(m == 0)
         continue;
 
-      unsigned int const offset = lc * n_u_cell;
-      q_c_buf.reinit(pc.row_indices.size());
-      for(unsigned int i = 0; i < pc.row_indices.size(); ++i)
-        q_c_buf[i] = q_buf[pc.row_indices[i]];
+      unsigned int const offset             = lc * n_u_cell;
+      double const * __restrict b_ptr       = b_flats[lc].data();
+      unsigned int const * __restrict r_idx = pc.row_indices.data();
+      std::fill_n(z_ptr, n_u_cell, 0.0);
+      for(unsigned int i = 0; i < m; ++i)
+      {
+        double const qi               = q_ptr[r_idx[i]];
+        double const * __restrict row = b_ptr + i * n_u_cell;
+        for(unsigned int j = 0; j < n_u_cell; ++j)
+          z_ptr[j] += qi * row[j];
+      }
 
-      pc.B_hat.Tvmult(z_c_buf, q_c_buf);
-      cell_A_lu[pc.cell_index].solve(z_c_buf);
+      cell_A_lu[pc.cell_index].solve(z_ptr);
 
       for(unsigned int j = 0; j < n_u_cell; ++j)
-        dst[offset + j] -= z_c_buf[j];
+        dst[offset + j] -= z_ptr[j];
     }
   }
 
@@ -258,15 +432,15 @@ private:
     unsigned int const r_eff    = patch.r_eff;
 
     // 1) Cell-diagonal A_c v_c and augmented q = B_hat_P v
-    bool const use_aug = (system.gamma > 0.0 and r_eff > 0);
+    bool const use_aug        = (system.gamma > 0.0 and r_eff > 0);
+    auto &     q_vec          = patch_q_bufs[p];
+    double * __restrict q_ptr = use_aug ? q_vec.begin() : nullptr;
     if(use_aug)
-    {
-      q_buf.reinit(r_eff);
-      q_buf = 0.0;
-    }
+      std::fill_n(q_ptr, r_eff, 0.0);
 
-    v_c_buf.reinit(n_u_cell);
-    y_c_buf.reinit(n_u_cell);
+    auto const & b_flats      = patch_b_hat_flat[p];
+    double * __restrict v_ptr = v_c_buf.begin();
+    double * __restrict y_ptr = y_c_buf.begin();
 
     for(unsigned int lc = 0; lc < n_cells; ++lc)
     {
@@ -274,19 +448,26 @@ private:
       unsigned int const offset = lc * n_u_cell;
 
       for(unsigned int j = 0; j < n_u_cell; ++j)
-        v_c_buf[j] = src[offset + j];
+        v_ptr[j] = src[offset + j];
 
       system.cell_A[pc.cell_index].vmult(y_c_buf, v_c_buf);
 
       for(unsigned int j = 0; j < n_u_cell; ++j)
-        dst[offset + j] = y_c_buf[j];
+        dst[offset + j] = y_ptr[j];
 
-      if(use_aug and not pc.row_indices.empty())
+      unsigned int const m = pc.row_indices.size();
+      if(use_aug and m > 0)
       {
-        q_c_buf.reinit(pc.row_indices.size());
-        pc.B_hat.vmult(q_c_buf, v_c_buf);
-        for(unsigned int i = 0; i < pc.row_indices.size(); ++i)
-          q_buf[pc.row_indices[i]] += q_c_buf[i];
+        double const * __restrict b_ptr       = b_flats[lc].data();
+        unsigned int const * __restrict r_idx = pc.row_indices.data();
+        for(unsigned int i = 0; i < m; ++i)
+        {
+          double sum                    = 0.0;
+          double const * __restrict row = b_ptr + i * n_u_cell;
+          for(unsigned int j = 0; j < n_u_cell; ++j)
+            sum += row[j] * v_ptr[j];
+          q_ptr[r_idx[i]] += sum;
+        }
       }
     }
 
@@ -303,37 +484,40 @@ private:
 
       // dst_a += A_ab * src_b
       for(unsigned int j = 0; j < n_u_cell; ++j)
-        v_c_buf[j] = src[off_b + j];
+        v_ptr[j] = src[off_b + j];
       A_ab.vmult(y_c_buf, v_c_buf);
       for(unsigned int j = 0; j < n_u_cell; ++j)
-        dst[off_a + j] += y_c_buf[j];
+        dst[off_a + j] += y_ptr[j];
 
       // dst_b += A_ba * src_a
       for(unsigned int j = 0; j < n_u_cell; ++j)
-        v_c_buf[j] = src[off_a + j];
+        v_ptr[j] = src[off_a + j];
       A_ba.vmult(y_c_buf, v_c_buf);
       for(unsigned int j = 0; j < n_u_cell; ++j)
-        dst[off_b + j] += y_c_buf[j];
+        dst[off_b + j] += y_ptr[j];
     }
 
     // 3) Augmented term: dst_c += gamma * B_hat_c^T q_c
     if(use_aug)
     {
-      q_buf *= system.gamma;
+      double const gamma = system.gamma;
       for(unsigned int lc = 0; lc < n_cells; ++lc)
       {
-        auto const & pc = patch.cells[lc];
-        if(pc.row_indices.empty())
+        auto const &       pc = patch.cells[lc];
+        unsigned int const m  = pc.row_indices.size();
+        if(m == 0)
           continue;
 
-        unsigned int const offset = lc * n_u_cell;
-        q_c_buf.reinit(pc.row_indices.size());
-        for(unsigned int i = 0; i < pc.row_indices.size(); ++i)
-          q_c_buf[i] = q_buf[pc.row_indices[i]];
-
-        pc.B_hat.Tvmult(y_c_buf, q_c_buf);
-        for(unsigned int j = 0; j < n_u_cell; ++j)
-          dst[offset + j] += y_c_buf[j];
+        unsigned int const offset             = lc * n_u_cell;
+        double const * __restrict b_ptr       = b_flats[lc].data();
+        unsigned int const * __restrict r_idx = pc.row_indices.data();
+        for(unsigned int i = 0; i < m; ++i)
+        {
+          double const gqi              = gamma * q_ptr[r_idx[i]];
+          double const * __restrict row = b_ptr + i * n_u_cell;
+          for(unsigned int j = 0; j < n_u_cell; ++j)
+            dst[offset + j] += gqi * row[j];
+        }
       }
     }
   }
@@ -439,12 +623,16 @@ private:
     return k_done;
   }
 
-  template<typename IsActive>
+  template<bool AllActive, typename IsActive>
   unsigned int
   solve_patches(VectorType & dst, VectorType const & src, IsActive const & is_active) const
   {
+    dealii::Timer timer;
     src_extended.copy_locally_owned_data_from(src);
     src_extended.update_ghost_values();
+    system.time_solve_communication += timer.wall_time();
+
+    timer.restart();
     dst_extended = 0.0;
 
     unsigned int const n_u_cell = system.n_u_cell;
@@ -452,96 +640,112 @@ private:
 
     if(inner_iterations == 0)
     {
-      // Fast linear Woodbury path: since A_c^{-1} is shared across all patches
-      // touching cell c and all active patches see the same RHS b_c, we solve
-      // z_c = A_c^{-1} b_c ONCE per touched cell, accumulate the Schur back-
-      // projection t_c = sum_{P ni c} B_hat_{P,c}^T q_{P,c}, and apply A_c^{-1}
-      // ONCE per touched cell at the end (8x fewer cell LU solves in 3D!).
-      unsigned int const n_sys_cells = system.cells.size();
-      cell_active_count.assign(n_sys_cells, 0);
-
-      for(unsigned int p = 0; p < system.patches.size(); ++p)
+      unsigned int const                n_sys_cells = system.cells.size();
+      std::vector<unsigned int> const * counts_ptr  = &cell_all_patch_count;
+      if constexpr(not AllActive)
       {
-        if(not is_active(p))
-          continue;
-        for(auto const & pc : system.patches[p].cells)
-          ++cell_active_count[pc.cell_index];
+        std::fill_n(cell_active_count.data(), n_sys_cells, 0u);
+        for(unsigned int p = 0; p < system.patches.size(); ++p)
+        {
+          if(not is_active(p))
+            continue;
+          for(auto const & pc : system.patches[p].cells)
+            ++cell_active_count[pc.cell_index];
+        }
+        counts_ptr = &cell_active_count;
       }
-
-      if(cell_z.size() != n_sys_cells)
-      {
-        cell_z.resize(n_sys_cells, dealii::Vector<double>(n_u_cell));
-        cell_t.resize(n_sys_cells, dealii::Vector<double>(n_u_cell));
-      }
+      auto const & counts = *counts_ptr;
 
       for(unsigned int c = 0; c < n_sys_cells; ++c)
       {
-        if(cell_active_count[c] == 0)
+        if(counts[c] == 0)
           continue;
-        auto const & dofs = system.cells[c].dof_local_indices;
-        auto &       zc   = cell_z[c];
+        auto const & dofs         = system.cells[c].dof_local_indices;
+        double * __restrict z_ptr = cell_z[c].begin();
         for(unsigned int j = 0; j < n_u_cell; ++j)
-          zc[j] = double(src_extended.local_element(dofs[j]));
-        cell_A_lu[c].solve(zc);
-        cell_t[c] = 0.0;
+          z_ptr[j] = double(src_extended.local_element(dofs[j]));
+        cell_A_lu[c].solve(z_ptr);
+        std::fill_n(cell_t[c].begin(), n_u_cell, 0.0);
       }
 
       if(system.gamma > 0.0)
       {
         for(unsigned int p = 0; p < system.patches.size(); ++p)
         {
-          if(not is_active(p))
-            continue;
+          if constexpr(not AllActive)
+            if(not is_active(p))
+              continue;
+
           auto const &       patch = system.patches[p];
           unsigned int const r_eff = patch.r_eff;
           if(r_eff == 0)
             continue;
 
-          q_buf.reinit(r_eff);
-          q_buf = 0.0;
+          auto & q_vec              = patch_q_bufs[p];
+          double * __restrict q_ptr = q_vec.begin();
+          std::fill_n(q_ptr, r_eff, 0.0);
 
-          for(auto const & pc : patch.cells)
+          auto const &       b_flats = patch_b_hat_flat[p];
+          unsigned int const n_pc    = patch.cells.size();
+          for(unsigned int lc = 0; lc < n_pc; ++lc)
           {
-            if(pc.row_indices.empty())
+            auto const &       pc = patch.cells[lc];
+            unsigned int const m  = pc.row_indices.size();
+            if(m == 0)
               continue;
-            q_c_buf.reinit(pc.row_indices.size());
-            pc.B_hat.vmult(q_c_buf, cell_z[pc.cell_index]);
-            for(unsigned int i = 0; i < pc.row_indices.size(); ++i)
-              q_buf[pc.row_indices[i]] += q_c_buf[i];
+            double const * __restrict z_ptr       = cell_z[pc.cell_index].begin();
+            double const * __restrict b_ptr       = b_flats[lc].data();
+            unsigned int const * __restrict r_idx = pc.row_indices.data();
+            for(unsigned int i = 0; i < m; ++i)
+            {
+              double sum                    = 0.0;
+              double const * __restrict row = b_ptr + i * n_u_cell;
+              for(unsigned int j = 0; j < n_u_cell; ++j)
+                sum += row[j] * z_ptr[j];
+              q_ptr[r_idx[i]] += sum;
+            }
           }
 
-          S_lu[p].solve(q_buf);
+          S_lu[p].solve(q_ptr);
 
-          for(auto const & pc : patch.cells)
+          for(unsigned int lc = 0; lc < n_pc; ++lc)
           {
-            if(pc.row_indices.empty())
+            auto const &       pc = patch.cells[lc];
+            unsigned int const m  = pc.row_indices.size();
+            if(m == 0)
               continue;
-            q_c_buf.reinit(pc.row_indices.size());
-            for(unsigned int i = 0; i < pc.row_indices.size(); ++i)
-              q_c_buf[i] = q_buf[pc.row_indices[i]];
-            pc.B_hat.Tvmult(cell_t[pc.cell_index], q_c_buf, true /* adding */);
+            double * __restrict t_ptr             = cell_t[pc.cell_index].begin();
+            double const * __restrict b_ptr       = b_flats[lc].data();
+            unsigned int const * __restrict r_idx = pc.row_indices.data();
+            for(unsigned int i = 0; i < m; ++i)
+            {
+              double const qi               = q_ptr[r_idx[i]];
+              double const * __restrict row = b_ptr + i * n_u_cell;
+              for(unsigned int j = 0; j < n_u_cell; ++j)
+                t_ptr[j] += qi * row[j];
+            }
           }
         }
       }
 
       for(unsigned int c = 0; c < n_sys_cells; ++c)
       {
-        unsigned int const mult = cell_active_count[c];
+        unsigned int const mult = counts[c];
         if(mult == 0)
           continue;
-        auto const & dofs = system.cells[c].dof_local_indices;
-        auto const & zc   = cell_z[c];
+        auto const & dofs               = system.cells[c].dof_local_indices;
+        double const * __restrict z_ptr = cell_z[c].begin();
         if(system.gamma > 0.0)
         {
-          auto & tc = cell_t[c];
-          cell_A_lu[c].solve(tc);
+          double * __restrict t_ptr = cell_t[c].begin();
+          cell_A_lu[c].solve(t_ptr);
           for(unsigned int j = 0; j < n_u_cell; ++j)
-            dst_extended.local_element(dofs[j]) += Number(double(mult) * zc[j] - tc[j]);
+            dst_extended.local_element(dofs[j]) += Number(double(mult) * z_ptr[j] - t_ptr[j]);
         }
         else
         {
           for(unsigned int j = 0; j < n_u_cell; ++j)
-            dst_extended.local_element(dofs[j]) += Number(double(mult) * zc[j]);
+            dst_extended.local_element(dofs[j]) += Number(double(mult) * z_ptr[j]);
         }
       }
     }
@@ -580,9 +784,13 @@ private:
       }
     }
 
+    system.time_solve_local += timer.wall_time();
+
+    timer.restart();
     dst_extended.compress(dealii::VectorOperation::add);
     src_extended.zero_out_ghost_values();
     dst.copy_locally_owned_data_from(dst_extended);
+    system.time_solve_communication += timer.wall_time();
 
     if(inner_iterations > 0)
       max_it = dealii::Utilities::MPI::max(max_it, system.partitioner->get_mpi_communicator());
@@ -597,19 +805,21 @@ private:
 
   WoodburyPatchSystem<dim> system;
 
-  std::vector<dealii::LAPACKFullMatrix<double>> cell_A_lu;
-  std::vector<dealii::LAPACKFullMatrix<double>> S_lu;
+  std::vector<FlatLU>                           cell_A_lu;
+  std::vector<FlatLU>                           S_lu;
+  std::vector<unsigned int>                     cell_all_patch_count;
+  std::vector<std::vector<std::vector<double>>> patch_b_hat_flat;
 
   mutable VectorType                          src_extended;
   mutable VectorType                          dst_extended;
   mutable std::vector<unsigned int>           cell_active_count;
+  mutable std::vector<dealii::Vector<double>> patch_q_bufs;
   mutable std::vector<dealii::Vector<double>> cell_z;
   mutable std::vector<dealii::Vector<double>> cell_t;
   mutable dealii::Vector<double>              z_c_buf;
   mutable dealii::Vector<double>              v_c_buf;
   mutable dealii::Vector<double>              y_c_buf;
-  mutable dealii::Vector<double>              q_buf;
-  mutable dealii::Vector<double>              q_c_buf;
+  mutable std::vector<double>                 b_patch_buf;
 };
 
 } // namespace Schwarz
