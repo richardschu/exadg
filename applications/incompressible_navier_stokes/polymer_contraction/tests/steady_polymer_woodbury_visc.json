@@ -1,0 +1,69 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "0",
+        "RefineSpaceMax": "0"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "ProblemType": "Steady",
+        "EquationType": "NavierStokes",
+        "TemporalDiscretization": "BDFCoupledSolution",
+        "TreatmentOfConvectiveTerm": "Implicit",
+        "TreatmentOfVariableViscosity": "Implicit",
+        "RampTime": "0.0",
+        "RadiusIn": "1.0",
+        "RadiusOut": "0.25",
+        "HalfLength": "2.0",
+        "TransitionWidth": "0.6",
+        "AxialSubdivisions": "4",
+        "PreRefineHex": "0",
+        "SimplexDivisions": "6",
+        "MappingDegree": "2",
+        "MappingDegreeCoarseGrids": "1",
+        "InletMaxVelocity": "1.0",
+        "KinematicViscosity": "1.0",
+        "UseGeneralizedNewtonianModel": "true",
+        "ViscosityContrast": "100.0",
+        "CarreauKappa": "1.0",
+        "CarreauLambda": "10.0",
+        "CarreauA": "2.0",
+        "CarreauN": "0.3",
+        "AbsTol": "1e-14",
+        "RelTol": "1e-6",
+        "AbsTolNewton": "1e-10",
+        "RelTolNewton": "1e-6",
+        "MaxIterLinear": "200",
+        "MaxIterNewton": "25",
+        "GradDivCoefficient": "10.0",
+        "GradDivFormulation": "AugmentationExactPreconditioner",
+        "GradDivWeighting": "Viscosity",
+        "PenaltyTermsInVelocityPreconditioner": "true",
+        "PreconditionerPressureBlock": "InverseMassMatrix",
+        "MultigridTypeVelocityBlock": "pMG",
+        "MultigridCoarseSolverVelocityBlock": "Direct",
+        "MultigridCoarseDirectSolverVelocityBlock": "PETScMUMPS",
+        "SmootherVelocityBlock": "GMRES",
+        "SmootherPreconditionerVelocityBlock": "VertexPatch",
+        "SmootherIterationsVelocityBlock": "2",
+        "PatchSolver": "Woodbury",
+        "PatchCombination": "Additive",
+        "PatchWoodburyInnerIterations": "0",
+        "UpdatePreconditionerEveryNewtonIterations": "1",
+        "UpdatePreconditionerEveryTimeSteps": "1"
+    },
+    "Output": {
+        "OutputDirectory": "./output_test/polymer_contraction/",
+        "OutputName": "flow",
+        "WriteOutput": "false"
+    }
+}

@@ -1,0 +1,178 @@
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up incompressible Navier-Stokes solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Steady
+  Equation type:                             NavierStokes
+  Formulation of viscous term:               DivergenceFormulation
+  Formulation of convective term:            ConvectiveFormulation
+  Outflow BC for convective term:            true
+  Right-hand side:                           false
+  Boussinesq term:                           false
+  Boussinesq - dynamic part only:            false
+  Use ALE formulation:                       false
+
+Physical quantities:
+  Viscosity:                                 1.0000e+00
+  Density:                                   1.0000e+00
+
+Spatial discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Simplex
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              0
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  FE space:                                  L2
+  Polynomial degree velocity:                2
+  Polynomial degree pressure:                MixedOrder
+  Convective term - Upwind factor:           1.0000e+00
+  Convective term - Type of Dirichlet BC's:  Mirror
+  Viscous term - IP formulation:             SIPG
+  Viscous term - IP factor:                  1.0000e+00
+  Penalty term formulation viscous term:     Symmetrized
+  Grad(p) - integration by parts:            true
+  Grad(p) - formulation:                     Weak
+  Grad(p) - use boundary data:               true
+  Div(u) . integration by parts:             true
+  Div(u) - formulation:                      Weak
+  Div(u) - use boundary data:                true
+  Adjust pressure level (if undefined):      ApplyZeroMeanValue
+  Use divergence penalty term:               true
+  Penalty factor divergence:                 1.0000e+00
+  Use continuity penalty term:               true
+  Apply penalty terms in postprocessing step:false
+  Use boundary data:                         true
+  Penalty factor continuity:                 1.0000e+00
+  Continuity penalty term components:        Normal
+  Type of penalty parameter:                 ConvectiveTerm
+  Include penalty terms in velocity preconditioner:true
+  Grad-div coefficient:                      1.0000e+01
+  Grad-div penalty factor:                   1.0000e+00
+  Grad-div formulation:                      AugmentationExactPreconditioner
+  Grad-div weighting:                        Viscosity
+
+Turbulence:
+  Use turbulence model:                      false
+
+Rheology:
+  Use generalized Newtonian model:           true
+  Generalized Newtonian model:               GeneralizedCarreauYasuda
+  viscosity margin:                          9.9000e+01
+  parameter kappa:                           1.0000e+00
+  parameter lambda:                          1.0000e+01
+  parameter a:                               2.0000e+00
+  parameter n:                               3.0000e-01
+
+Numerical parameters:
+  Block Jacobi matrix-free:                  false
+  Use cell-based face loops:                 false
+  Quadrature rule linearization:             Standard
+
+Coupled Navier-Stokes solver:
+  Use scaling of continuity equation:        false
+
+Newton solver:
+  Maximum number of iterations:              25
+  Absolute solver tolerance:                 1.0000e-10
+  Relative solver tolerance:                 1.0000e-06
+
+Linear solver:
+  Solver:                                    FGMRES
+  Maximum number of iterations:              200
+  Absolute solver tolerance:                 1.0000e-14
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              200
+  Initial guess type:                        Extrapolation
+  Preconditioner:                            BlockTriangular
+  Update preconditioner:                     true
+  Update every Newton iterations:            1
+  Update every time steps:                   1
+
+  Velocity/momentum block:
+  Preconditioner:                            Multigrid
+  Multigrid operator type:                   ReactionConvectionDiffusion
+  Multigrid type:                            pMG
+  p-sequence:                                DecreaseByOne
+  Min degree matrix-free:                    1
+  Smoother:                                  GMRES
+  Preconditioner smoother:                   VertexPatch
+  Iterations smoother:                       2
+  Vertex patch solver:                       Woodbury
+  Vertex patch Woodbury inner iterations:    0
+  Coarse grid solver:                        Direct
+  Coarse grid direct solver:                 PETScMUMPS
+  Exact inversion of velocity block:         false
+
+  Pressure/Schur-complement block:
+  Preconditioner:                            InverseMassMatrix
+
+Generating grid for 3-dimensional problem:
+
+  Max. number of refinements:                0
+  Number of cells:                           120
+
+Construct incompressible Navier-Stokes operator ...
+Velocity:
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   30
+  number of dofs (total):                    3600
+Pressure:
+  degree of 1D polynomials:                  1
+  number of dofs per cell:                   4
+  number of dofs (total):                    480
+Velocity and pressure:
+  number of dofs per cell:                   34
+  number of dofs (total):                    4080
+
+... done!
+
+Setup incompressible Navier-Stokes operator ...
+
+... done!
+
+Polymer contraction diagnostics (t = 0.0000e+00):
+  Flow rate inlet  (Q_in):      0.0000e+00
+  Flow rate outlet (Q_out):     0.0000e+00
+  Relative mass error:          0.0000e+00
+  Mean inlet pressure (dp):     0.0000e+00
+  Broken ||div u||_L2:          0.0000e+00
+  Max shear rate (gdot_max):    0.0000e+00
+  Realized viscosity min:       1.0000e+02
+  Realized viscosity max:       1.0000e+02
+  Realized viscosity contrast:  1.0000e+00
+
+Solve steady state problem:
+
+Polymer contraction diagnostics (t = 0.0000e+00):
+  Flow rate inlet  (Q_in):      -1.3070e+00
+  Flow rate outlet (Q_out):     1.3308e+00
+  Relative mass error:          1.8225e-02
+  Mean inlet pressure (dp):     5.4134e+03
+  Broken ||div u||_L2:          1.2636e+00
+  Max shear rate (gdot_max):    2.6266e+02
+  Realized viscosity min:       1.4000e+00
+  Realized viscosity max:       5.9021e+01
+  Realized viscosity contrast:  4.2158e+01
+Vertex patch solver (3600 dofs): 1608 applications
