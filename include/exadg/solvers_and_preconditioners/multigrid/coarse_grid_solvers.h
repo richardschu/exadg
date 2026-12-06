@@ -518,7 +518,11 @@ public:
         AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
         // METIS nested dissection (ICNTL(7)=5) significantly reduces 3D fill-in
         // and factorization time compared to deal.II's AMF default (ICNTL(7)=2).
+        // Increase pivot workspace relaxation ICNTL(14) from 20% to 100% so
+        // high-contrast/augmented parallel dynamic pivoting does not hit INFOG(1)=-9.
         ierr = MatMumpsSetIcntl(F, 7, 5);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
+        ierr = MatMumpsSetIcntl(F, 14, 100);
         AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
         if(direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPSBLR)
         {
@@ -528,6 +532,8 @@ public:
           AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
         }
 
+        ierr = KSPSetErrorIfNotConverged(petsc_ksp, PETSC_TRUE);
+        AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
         ierr = KSPSetFromOptions(petsc_ksp);
         AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
         ierr = KSPSetUp(petsc_ksp);
