@@ -1,0 +1,57 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "1",
+        "RefineSpaceMax": "1"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "EquationType": "Stokes",
+        "FormulationViscousTerm": "DivergenceFormulation",
+        "ViscosityProfile": "PlanarJump",
+        "ViscosityMin": "1.0",
+        "ViscosityContrast": "1.0e6",
+        "ViscosityTransitionWidth": "0.0",
+        "ForcingType": "Buoyancy",
+        "ElementType": "Simplex",
+        "SimplexSubdivisions": "2",
+        "MeshType": "Curved",
+        "MeshDeformation": "0.05",
+        "UseDivergencePenalty": "false",
+        "UseContinuityPenalty": "false",
+        "GradDivCoefficient": "10.0",
+        "GradDivFormulation": "AugmentationExactPreconditioner",
+        "GradDivWeighting": "Viscosity",
+        "GradDivTransferCorrection": "Symmetric",
+        "GradDivTransferCorrectionIterations": "2",
+        "LinearSolverAbsoluteTolerance": "1.0e-14",
+        "LinearSolverRelativeTolerance": "1.0e-10",
+        "LinearSolverMaxIterations": "300",
+        "PreconditionerPressureBlock": "InverseMassMatrix",
+        "MultigridTypeVelocityBlock": "phMG",
+        "MultigridCoarseSolverVelocityBlock": "Direct",
+        "MultigridCoarseDirectSolverVelocityBlock": "PETScMUMPS",
+        "SmootherVelocityBlock": "GMRES",
+        "SmootherPreconditionerVelocityBlock": "VertexPatch",
+        "SmootherIterations": "2",
+        "SmootherRelaxationFactor": "1.0",
+        "VertexPatchCombination": "Additive",
+        "PatchSolver": "Woodbury",
+        "PatchWoodburyInnerIterations": "0",
+        "PrintSolutionNorms": "true"
+    },
+    "Output": {
+        "OutputDirectory": "results/",
+        "OutputName": "solcx_phmg",
+        "WriteOutput": "false"
+    }
+}

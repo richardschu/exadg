@@ -41,7 +41,9 @@ struct MomentumMultigridAugmentationData
       n_q_points_1d_velocity(0),
       n_q_points_1d_pressure(0),
       gamma(0.0),
-      use_variable_viscosity_weighting(false)
+      use_variable_viscosity_weighting(false),
+      transfer_correction(GradDivTransferCorrection::None),
+      transfer_correction_iterations(2)
   {
   }
 
@@ -51,6 +53,8 @@ struct MomentumMultigridAugmentationData
   unsigned int                    n_q_points_1d_pressure;
   double                          gamma;
   bool                            use_variable_viscosity_weighting;
+  GradDivTransferCorrection       transfer_correction;
+  unsigned int                    transfer_correction_iterations;
 
   InverseMassParameters       inverse_mass_parameters;
   DivergenceOperatorData<dim> divergence_data;
@@ -134,7 +138,19 @@ public:
   void
   update() final;
 
+  /*
+   * Prolongates a coarse vector from the (h_max - 1, coarse_degree) level to
+   * the finest velocity level using the active multigrid transfer operator.
+   */
+  bool
+  prolongate_from_2h_to_fine(VectorType & dst_fine, VectorType const & src_2h) const;
+
 private:
+  MultigridTransferBase<VectorTypeMG> const &
+  get_multigrid_transfer() const final;
+
+  void
+  initialize_multigrid_algorithm() final;
   void
   fill_matrix_free_data(MatrixFreeData<dim, MultigridNumber> & matrix_free_data,
                         unsigned int const                     level,
@@ -163,6 +179,8 @@ private:
 
   bool       has_penalty_velocity;
   VectorType penalty_velocity;
+
+  std::shared_ptr<MultigridTransferBase<VectorTypeMG>> corrected_transfer;
 };
 
 } // namespace IncNS

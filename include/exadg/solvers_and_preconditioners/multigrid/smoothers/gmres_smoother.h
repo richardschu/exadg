@@ -121,9 +121,24 @@ public:
   }
 
   void
+  vmult_n(VectorType & dst, VectorType const & src, unsigned int const n_iterations) const final
+  {
+    dst = 0.0;
+    if(n_iterations > 0)
+      step_n(dst, src, n_iterations);
+  }
+
+  void
   step(VectorType & dst, VectorType const & src) const final
   {
-    dealii::IterationNumberControl control(data.number_of_iterations, 1.e-20);
+    step_n(dst, src, data.number_of_iterations);
+  }
+
+private:
+  void
+  step_n(VectorType & dst, VectorType const & src, unsigned int const n_iterations) const
+  {
+    dealii::IterationNumberControl control(n_iterations, 1.e-20);
 
     // GMRES with right preconditioning applies the preconditioner once more to
     // the combined Krylov vectors. This is expensive for vertex patches and

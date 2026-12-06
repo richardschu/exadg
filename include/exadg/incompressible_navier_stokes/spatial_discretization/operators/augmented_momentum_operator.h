@@ -122,6 +122,11 @@ public:
   apply_add(VectorType & dst, VectorType const & src) const final;
 
   void
+  apply_augmentation(VectorType &       dst,
+                     VectorType const & src,
+                     Number const       scale = Number(1.0)) const;
+
+  void
   apply_before_after(
     VectorType &                                                        dst,
     VectorType const &                                                  src,

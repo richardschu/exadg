@@ -472,6 +472,14 @@ public:
         "GradDivWeighting",
         grad_div_weighting,
         "Grad-div weighting: Constant or Viscosity (gamma * B^T M_p(1/nu)^{-1} B).");
+      prm.add_parameter("GradDivTransferCorrection",
+                        grad_div_transfer_correction,
+                        "Optional divergence correction of phMG intergrid transfers.");
+      prm.add_parameter("GradDivTransferCorrectionIterations",
+                        grad_div_transfer_correction_iterations,
+                        "Smoother iterations used in GradDivTransferCorrection.",
+                        dealii::Patterns::Integer(0, 20),
+                        false);
       prm.add_parameter("LinearSolverAbsoluteTolerance",
                         linear_solver_abs_tol,
                         "Absolute tolerance of the linear solver of the coupled system.");
@@ -682,10 +690,12 @@ private:
     this->param.preconditioner_pressure_block = preconditioner_pressure_block;
 
     // grad-div augmented Lagrangian parameters
-    this->param.grad_div_coefficient    = grad_div_coefficient;
-    this->param.grad_div_penalty_factor = 1.0;
-    this->param.grad_div_formulation    = grad_div_formulation;
-    this->param.grad_div_weighting      = grad_div_weighting;
+    this->param.grad_div_coefficient                    = grad_div_coefficient;
+    this->param.grad_div_penalty_factor                 = 1.0;
+    this->param.grad_div_formulation                    = grad_div_formulation;
+    this->param.grad_div_weighting                      = grad_div_weighting;
+    this->param.grad_div_transfer_correction            = grad_div_transfer_correction;
+    this->param.grad_div_transfer_correction_iterations = grad_div_transfer_correction_iterations;
   }
 
   void
@@ -994,6 +1004,8 @@ private:
   double             grad_div_coefficient = 1.0;
   GradDivFormulation grad_div_formulation = GradDivFormulation::AugmentationExactPreconditioner;
   GradDivWeighting   grad_div_weighting   = GradDivWeighting::Viscosity;
+  GradDivTransferCorrection grad_div_transfer_correction = GradDivTransferCorrection::None;
+  unsigned int              grad_div_transfer_correction_iterations = 2;
 
   double       linear_solver_abs_tol  = 1.e-14;
   double       linear_solver_rel_tol  = 1.e-10;

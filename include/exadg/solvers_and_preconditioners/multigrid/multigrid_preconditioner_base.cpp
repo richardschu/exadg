@@ -1047,11 +1047,19 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::do_initialize_transfe
 }
 
 template<int dim, typename Number, typename MultigridNumber>
+MultigridTransferBase<
+  typename MultigridPreconditionerBase<dim, Number, MultigridNumber>::VectorTypeMG> const &
+MultigridPreconditionerBase<dim, Number, MultigridNumber>::get_multigrid_transfer() const
+{
+  return *transfers;
+}
+
+template<int dim, typename Number, typename MultigridNumber>
 void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_algorithm()
 {
   multigrid_algorithm = std::make_shared<MultigridAlgorithm<VectorTypeMG, Operator, Smoother>>(
-    operators, *coarse_grid_solver, *transfers, smoothers, mpi_comm);
+    operators, *coarse_grid_solver, this->get_multigrid_transfer(), smoothers, mpi_comm);
 }
 
 template class MultigridPreconditionerBase<2, float>;

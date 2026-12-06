@@ -581,6 +581,22 @@ AugmentedMomentumOperator<dim, Number>::add_augmentation(VectorType &       dst,
 
 template<int dim, typename Number>
 void
+AugmentedMomentumOperator<dim, Number>::apply_augmentation(VectorType &       dst,
+                                                           VectorType const & src,
+                                                           Number const       scale) const
+{
+  dst = 0.0;
+  if(augmentation_data.gamma == 0.0 or scale == Number(0.0))
+    return;
+
+  divergence_operator.apply(tmp_pressure, src);
+  inverse_mass_pressure.apply(tmp_pressure_2, tmp_pressure);
+  gradient_operator.apply(tmp_velocity, tmp_pressure_2);
+  dst.equ(Number(-augmentation_data.gamma) * scale, tmp_velocity);
+}
+
+template<int dim, typename Number>
+void
 AugmentedMomentumOperator<dim, Number>::apply(VectorType & dst, VectorType const & src) const
 {
   Base::apply(dst, src);

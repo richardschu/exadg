@@ -257,6 +257,9 @@ public:
    */
   virtual ~OperatorCoupled();
 
+  bool
+  prolongate_velocity_from_2h_to_fine(VectorType & dst_fine, VectorType const & src_2h) const;
+
 private:
   void
   setup_derived() final;

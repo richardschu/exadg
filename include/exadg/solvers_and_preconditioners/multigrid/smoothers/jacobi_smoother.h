@@ -139,11 +139,19 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const final
   {
+    vmult_n(dst, src, data.number_of_smoothing_steps);
+  }
+
+  void
+  vmult_n(VectorType & dst, VectorType const & src, unsigned int const n_iterations) const final
+  {
     dst = 0;
+    if(n_iterations == 0)
+      return;
 
     VectorType tmp(src), residual(src);
 
-    for(unsigned int k = 0; k < data.number_of_smoothing_steps; ++k)
+    for(unsigned int k = 0; k < n_iterations; ++k)
     {
       if(k > 0)
       {

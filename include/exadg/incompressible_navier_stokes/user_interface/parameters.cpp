@@ -138,6 +138,8 @@ Parameters::Parameters()
     grad_div_penalty_factor(1.0),
     grad_div_formulation(GradDivFormulation::Penalty),
     grad_div_weighting(GradDivWeighting::Constant),
+    grad_div_transfer_correction(GradDivTransferCorrection::None),
+    grad_div_transfer_correction_iterations(2),
 
     // VARIABLE VISCOSITY MODELS
     prescribed_viscosity(false),
@@ -1237,6 +1239,13 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
     print_parameter(pcout, "Grad-div formulation", grad_div_formulation);
     if(grad_div_weighting != GradDivWeighting::Constant)
       print_parameter(pcout, "Grad-div weighting", grad_div_weighting);
+    if(grad_div_transfer_correction != GradDivTransferCorrection::None)
+    {
+      print_parameter(pcout, "Grad-div transfer correction", grad_div_transfer_correction);
+      print_parameter(pcout,
+                      "Grad-div transfer correction iterations",
+                      grad_div_transfer_correction_iterations);
+    }
   }
 }
 

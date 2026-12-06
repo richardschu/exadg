@@ -706,9 +706,12 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_momentum()
                                                  this->param.grad_div_coefficient * this->param.viscosity :
                                                  this->param.grad_div_coefficient;
     augmentation_data.use_variable_viscosity_weighting = variable_weighted;
-    augmentation_data.inverse_mass_parameters          = this->param.inverse_mass_operator;
-    augmentation_data.divergence_data = this->divergence_operator.get_operator_data();
-    augmentation_data.gradient_data   = this->gradient_operator.get_operator_data();
+    augmentation_data.transfer_correction              = this->param.grad_div_transfer_correction;
+    augmentation_data.transfer_correction_iterations =
+      this->param.grad_div_transfer_correction_iterations;
+    augmentation_data.inverse_mass_parameters = this->param.inverse_mass_operator;
+    augmentation_data.divergence_data         = this->divergence_operator.get_operator_data();
+    augmentation_data.gradient_data           = this->gradient_operator.get_operator_data();
   }
 
   MomentumMultigridPenaltyData<dim> penalty_data;
@@ -737,6 +740,19 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_momentum()
                                 dirichlet_bc_component_mask,
                                 augmentation_data,
                                 penalty_data);
+}
+
+template<int dim, typename Number>
+bool
+OperatorCoupled<dim, Number>::prolongate_velocity_from_2h_to_fine(VectorType &       dst_fine,
+                                                                  VectorType const & src_2h) const
+{
+  auto const * mg_prec =
+    dynamic_cast<MultigridPreconditioner<dim, Number> const *>(preconditioner_momentum.get());
+  if(mg_prec == nullptr)
+    return false;
+
+  return mg_prec->prolongate_from_2h_to_fine(dst_fine, src_2h);
 }
 
 template<int dim, typename Number>

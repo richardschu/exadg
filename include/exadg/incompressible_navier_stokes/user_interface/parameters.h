@@ -456,6 +456,11 @@ public:
   // weighting of the augmented Lagrangian mass matrix, see GradDivWeighting
   GradDivWeighting grad_div_weighting;
 
+  // optional divergence correction of phMG/pMG intergrid transfers for the
+  // augmented momentum preconditioner, see GradDivTransferCorrection
+  GradDivTransferCorrection grad_div_transfer_correction;
+  unsigned int              grad_div_transfer_correction_iterations;
+
   /**************************************************************************************/
   /*                                                                                    */
   /*                            Variable viscosity models                               */

@@ -358,6 +358,27 @@ enum class GradDivWeighting
   Viscosity
 };
 
+/*
+ * Divergence correction of multigrid intergrid transfers for the augmented
+ * momentum operator (GradDivFormulation::AugmentationExactPreconditioner):
+ * - None: standard polynomial and geometric L2-DG transfers.
+ * - Prolongation: projects prolonged updates toward ker(B_l) on levels where
+ *   h_level or pressure degree increases.
+ * - Symmetric: applies both prolongation projection and dual restriction
+ *   filtering on levels where h_level or pressure degree increases.
+ * - AllLevelsProlongation: applies prolongation projection on every MG level.
+ * - AllLevelsSymmetric: applies both projection and restriction filtering on
+ *   every MG level.
+ */
+enum class GradDivTransferCorrection
+{
+  None,
+  Prolongation,
+  Symmetric,
+  AllLevelsProlongation,
+  AllLevelsSymmetric
+};
+
 /**************************************************************************************/
 /*                                                                                    */
 /*                           NUMERICAL PARAMETERS AND SOLVERS                         */

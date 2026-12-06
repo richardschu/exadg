@@ -1,0 +1,149 @@
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up incompressible Navier-Stokes solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Steady
+  Equation type:                             Stokes
+  Formulation of viscous term:               DivergenceFormulation
+  Right-hand side:                           true
+  Boussinesq term:                           false
+  Boussinesq - dynamic part only:            false
+  Use ALE formulation:                       false
+
+Physical quantities:
+  Viscosity:                                 1.0000e+00
+  Density:                                   1.0000e+00
+
+Spatial discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Simplex
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              1
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Mapping degree coarse grids:               1
+  FE space:                                  L2
+  Polynomial degree velocity:                2
+  Polynomial degree pressure:                MixedOrder
+  Viscous term - IP formulation:             SIPG
+  Viscous term - IP factor:                  1.0000e+00
+  Penalty term formulation viscous term:     Symmetrized
+  Grad(p) - integration by parts:            true
+  Grad(p) - formulation:                     Weak
+  Grad(p) - use boundary data:               true
+  Div(u) . integration by parts:             true
+  Div(u) - formulation:                      Weak
+  Div(u) - use boundary data:                true
+  Adjust pressure level (if undefined):      ApplyZeroMeanValue
+  Use divergence penalty term:               false
+  Use continuity penalty term:               false
+  Grad-div coefficient:                      1.0000e+01
+  Grad-div penalty factor:                   1.0000e+00
+  Grad-div formulation:                      AugmentationExactPreconditioner
+  Grad-div weighting:                        Viscosity
+  Grad-div transfer correction:              Symmetric
+  Grad-div transfer correction iterations:   2
+
+Turbulence:
+  Use turbulence model:                      false
+
+Rheology:
+  Use generalized Newtonian model:           false
+
+Numerical parameters:
+  Block Jacobi matrix-free:                  false
+  Use cell-based face loops:                 false
+  Quadrature rule linearization:             Standard
+
+Coupled Navier-Stokes solver:
+  Use scaling of continuity equation:        false
+
+Linear solver:
+  Solver:                                    FGMRES
+  Maximum number of iterations:              300
+  Absolute solver tolerance:                 1.0000e-14
+  Relative solver tolerance:                 1.0000e-10
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              300
+  Initial guess type:                        Extrapolation
+  Preconditioner:                            BlockTriangular
+  Update preconditioner:                     true
+  Update every time steps:                   1
+
+  Velocity/momentum block:
+  Preconditioner:                            Multigrid
+  Multigrid operator type:                   ReactionDiffusion
+  Multigrid type:                            phMG
+  p-sequence:                                Bisect
+  Min degree matrix-free:                    1
+  Smoother:                                  GMRES
+  Preconditioner smoother:                   VertexPatch
+  Iterations smoother:                       2
+  Vertex patch solver:                       Woodbury
+  Vertex patch Woodbury inner iterations:    0
+  Coarse grid solver:                        Direct
+  Coarse grid direct solver:                 PETScMUMPS
+  Exact inversion of velocity block:         false
+
+  Pressure/Schur-complement block:
+  Preconditioner:                            InverseMassMatrix
+
+Generating grid for 3-dimensional problem:
+
+  Max. number of refinements:                1
+  Number of cells:                           320
+
+Construct incompressible Navier-Stokes operator ...
+Velocity:
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   30
+  number of dofs (total):                    9600
+Pressure:
+  degree of 1D polynomials:                  1
+  number of dofs per cell:                   4
+  number of dofs (total):                    1280
+Velocity and pressure:
+  number of dofs per cell:                   34
+  number of dofs (total):                    10880
+
+... done!
+
+Setup incompressible Navier-Stokes operator ...
+
+... done!
+
+Solution diagnostics:
+  Velocity ||u||_L2:      0.00000000e+00
+  Pressure ||p||_L2:      0.00000000e+00
+  Broken ||div u||_L2:    0.00000000e+00
+  Discrete ||B u - b||_2: 0.00000000e+00
+
+Solve steady state problem:
+
+Solution diagnostics:
+  Velocity ||u||_L2:      5.27440597e-04
+  Pressure ||p||_L2:      1.19546529e-01
+  Broken ||div u||_L2:    3.95102154e-04
+  Discrete ||B u - b||_2: 4.63367960e-15
+Vertex patch solver (3840 dofs): 400 applications
+Vertex patch solver (9600 dofs): 200 applications

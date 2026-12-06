@@ -263,9 +263,6 @@ public:
   {
     Base::setup(pde_operator, restarted_simulation);
     op_ptr = &pde_operator;
-
-    if(measure_prolong and grid_ptr != nullptr and not grid_ptr->coarse_triangulations.empty())
-      run_prolongation_divergence_check(pde_operator);
   }
 
   void
@@ -280,6 +277,13 @@ public:
                           (not steady and time >= end_time - 1e-12);
     if(not is_final or op_ptr == nullptr)
       return;
+
+    if(measure_prolong and not prolong_measured and grid_ptr != nullptr and
+       not grid_ptr->coarse_triangulations.empty())
+    {
+      prolong_measured = true;
+      run_prolongation_divergence_check(*op_ptr);
+    }
 
     auto const & dof_u   = op_ptr->get_dof_handler_u();
     auto const & dof_p   = op_ptr->get_dof_handler_p();
@@ -821,6 +825,67 @@ private:
             << (div_c_n / std::max(u_c_n, 1e-30)) << std::endl
             << "  Fine   ||div_h(I w_2h)|| / ||I w_2h||:         "
             << (div_f_n / std::max(u_f_n, 1e-30)) << std::endl;
+
+      auto const * coupled_op = dynamic_cast<OperatorCoupled<dim, Number> const *>(&pde_operator);
+      VectorType   u_fk_corr;
+      pde_operator.initialize_vector_velocity(u_fk_corr);
+      if(coupled_op != nullptr and coupled_op->prolongate_velocity_from_2h_to_fine(u_fk_corr, u_c1))
+      {
+        VectorType u_corr_gh;
+        u_corr_gh.reinit(u_fk_corr);
+        u_corr_gh.copy_locally_owned_data_from(u_fk_corr);
+        u_corr_gh.update_ghost_values();
+
+        double u_fc_sq = 0.0, div_fc_sq = 0.0;
+        for(auto const & cell : pde_operator.get_dof_handler_u().active_cell_iterators())
+        {
+          if(not cell->is_locally_owned())
+            continue;
+          fe_val_f.reinit(cell);
+          fe_val_f[vel_ex].get_function_values(u_corr_gh, val_f);
+          fe_val_f[vel_ex].get_function_gradients(u_corr_gh, grad_f);
+          for(unsigned int q = 0; q < quad_f.size(); ++q)
+          {
+            double const d = dealii::trace(grad_f[q]);
+            u_fc_sq += (val_f[q] * val_f[q]) * fe_val_f.JxW(q);
+            div_fc_sq += d * d * fe_val_f.JxW(q);
+          }
+        }
+
+        pde_operator.evaluate_velocity_divergence_term(b_ufk, u_fk_corr, 0.0);
+        b_ufk -= b_zero;
+
+        double disc_div_corr_sq = 0.0;
+        for(auto const & cell_p : dof_p.active_cell_iterators())
+        {
+          if(not cell_p->is_locally_owned())
+            continue;
+          fe_val_p.reinit(cell_p);
+          Mp_loc = 0.0;
+          for(unsigned int q = 0; q < quad_f.size(); ++q)
+            for(unsigned int i = 0; i < np_c; ++i)
+              for(unsigned int j = 0; j < np_c; ++j)
+                Mp_loc(i, j) +=
+                  fe_val_p.shape_value(i, q) * fe_val_p.shape_value(j, q) * fe_val_p.JxW(q);
+          Mp_inv = Mp_loc;
+          Mp_inv.gauss_jordan();
+          cell_p->get_dof_indices(pdofs);
+          for(unsigned int i = 0; i < np_c; ++i)
+            bp_loc[i] = b_ufk[pdofs[i]];
+          Mp_inv.vmult(mp_bp, bp_loc);
+          disc_div_corr_sq += bp_loc * mp_bp;
+        }
+
+        double const u_fc_n   = std::sqrt(dealii::Utilities::MPI::sum(u_fc_sq, this->mpi_comm));
+        double const div_fc_n = std::sqrt(dealii::Utilities::MPI::sum(div_fc_sq, this->mpi_comm));
+        double const b_mpc_f =
+          std::sqrt(dealii::Utilities::MPI::sum(disc_div_corr_sq, this->mpi_comm));
+
+        pcout << "  Corr   ||M_p,h^{-1/2} B_h(I~ w_2h)|| / ||I~ w||: "
+              << (b_mpc_f / std::max(u_fc_n, 1e-30)) << std::endl
+              << "  Corr   ||div_h(I~ w_2h)|| / ||I~ w_2h||:       "
+              << (div_fc_n / std::max(u_fc_n, 1e-30)) << std::endl;
+      }
     }
   }
 
@@ -834,7 +899,8 @@ private:
   double const                                   end_time;
   bool const                                     steady;
   bool const                                     measure_prolong;
-  Grid<dim> const *                              grid_ptr = nullptr;
+  bool                                           prolong_measured = false;
+  Grid<dim> const *                              grid_ptr         = nullptr;
   std::shared_ptr<BoundaryDescriptor<dim> const> bd_ptr;
   ContractionManifold<dim>                       tube_manifold;
   double const                                   half_length;
@@ -912,6 +978,8 @@ public:
       prm.add_parameter("GradDivCoefficient", grad_div_coefficient, "Grad-div / AL coefficient gamma.", dealii::Patterns::Double(0.0, 1e12), false);
       prm.add_parameter("GradDivFormulation", grad_div_formulation, "Grad-div formulation.");
       prm.add_parameter("GradDivWeighting", grad_div_weighting, "Grad-div weighting (Constant or Viscosity).");
+      prm.add_parameter("GradDivTransferCorrection", grad_div_transfer_correction, "Optional divergence correction of phMG intergrid transfers.");
+      prm.add_parameter("GradDivTransferCorrectionIterations", grad_div_transfer_correction_iterations, "Smoother iterations used in GradDivTransferCorrection.", dealii::Patterns::Integer(0, 20), false);
       prm.add_parameter("PenaltyTermsInVelocityPreconditioner", penalty_terms_in_velocity_preconditioner, "Include div/conti penalties in velocity MG.", dealii::Patterns::Bool(), false);
       prm.add_parameter("PreconditionerPressureBlock", preconditioner_pressure_block, "Pressure Schur preconditioner.");
       prm.add_parameter("MultigridTypeVelocityBlock", multigrid_type_velocity_block, "Velocity MG type (pMG, phMG, etc.).");
@@ -1127,10 +1195,12 @@ private:
 
     if(temporal_discretization == TemporalDiscretization::BDFCoupledSolution)
     {
-      this->param.grad_div_coefficient    = grad_div_coefficient;
-      this->param.grad_div_penalty_factor = 1.0;
-      this->param.grad_div_formulation    = grad_div_formulation;
-      this->param.grad_div_weighting      = grad_div_weighting;
+      this->param.grad_div_coefficient                    = grad_div_coefficient;
+      this->param.grad_div_penalty_factor                 = 1.0;
+      this->param.grad_div_formulation                    = grad_div_formulation;
+      this->param.grad_div_weighting                      = grad_div_weighting;
+      this->param.grad_div_transfer_correction            = grad_div_transfer_correction;
+      this->param.grad_div_transfer_correction_iterations = grad_div_transfer_correction_iterations;
     }
     else
     {
@@ -1365,7 +1435,9 @@ private:
   double             grad_div_coefficient = 10.0;
   GradDivFormulation grad_div_formulation = GradDivFormulation::AugmentationExactPreconditioner;
   GradDivWeighting   grad_div_weighting   = GradDivWeighting::Viscosity;
-  bool               penalty_terms_in_velocity_preconditioner = true;
+  GradDivTransferCorrection     grad_div_transfer_correction = GradDivTransferCorrection::None;
+  unsigned int                  grad_div_transfer_correction_iterations  = 2;
+  bool                          penalty_terms_in_velocity_preconditioner = true;
   SchurComplementPreconditioner preconditioner_pressure_block =
     SchurComplementPreconditioner::CahouetChabard;
   MultigridType             multigrid_type_velocity_block = MultigridType::phMG;

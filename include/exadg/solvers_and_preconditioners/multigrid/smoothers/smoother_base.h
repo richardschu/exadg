@@ -36,6 +36,13 @@ public:
   vmult(VectorType & dst, VectorType const & src) const = 0;
 
   virtual void
+  vmult_n(VectorType & dst, VectorType const & src, unsigned int const n_iterations) const
+  {
+    (void)n_iterations;
+    this->vmult(dst, src);
+  }
+
+  virtual void
   step(VectorType & dst, VectorType const & src) const = 0;
 
   virtual void

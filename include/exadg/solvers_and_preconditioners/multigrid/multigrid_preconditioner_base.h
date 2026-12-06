@@ -210,6 +210,15 @@ protected:
   virtual void
   initialize_transfer_operators();
 
+  virtual MultigridTransferBase<VectorTypeMG> const &
+  get_multigrid_transfer() const;
+
+  std::shared_ptr<Smoother>
+  get_smoother_ptr(unsigned int const level) const
+  {
+    return smoothers[level];
+  }
+
   void
   do_initialize_transfer_operators(
     std::shared_ptr<MultigridTransfer<dim, MultigridNumber, VectorTypeMG>> & transfers,
@@ -298,18 +307,24 @@ protected:
 
   std::vector<unsigned int> dof_renumbering;
 
+  /**
+   * Returns the number of h-levels.
+   */
+  unsigned int
+  get_number_of_h_levels() const;
+
+  /*
+   * Initialization of actual multigrid algorithm.
+   */
+  virtual void
+  initialize_multigrid_algorithm();
+
 private:
   /**
    * Initializes multigrid levels according to coarsening strategy (h-/p-/hp-/ph-MG).
    */
   void
   initialize_levels(unsigned int const degree, bool const is_dg);
-
-  /**
-   * Returns the number of h-levels.
-   */
-  unsigned int
-  get_number_of_h_levels() const;
 
   /*
    * Data structures needed for matrix-free operator evaluation.
@@ -353,12 +368,6 @@ private:
    */
   void
   initialize_coarse_solver(bool const operator_is_singular, bool const initialize_preconditioners);
-
-  /*
-   * Initialization of actual multigrid algorithm.
-   */
-  virtual void
-  initialize_multigrid_algorithm();
 
   MPI_Comm const mpi_comm;
 
