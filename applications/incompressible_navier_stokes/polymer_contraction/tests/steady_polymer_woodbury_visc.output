@@ -159,7 +159,7 @@ Polymer contraction diagnostics (t = 0.000000e+00):
   Mean inlet pressure (dp):     0.000000e+00
   Velocity ||u||_L2:            0.000000e+00
   Broken ||div u||_L2:          0.000000e+00
-  Discrete ||B u - b||_2:       2.545025e-01
+  Discrete ||B u - b||_2:       2.998889e-01
   Max shear rate (gdot_max):    0.000000e+00
   Realized viscosity min:       1.000000e+02
   Realized viscosity max:       1.000000e+02
@@ -168,15 +168,15 @@ Polymer contraction diagnostics (t = 0.000000e+00):
 Solve steady state problem:
 
 Polymer contraction diagnostics (t = 0.000000e+00):
-  Flow rate inlet  (Q_in):      -1.306973e+00
-  Flow rate outlet (Q_out):     1.330793e+00
-  Relative mass error:          1.822514e-02
-  Mean inlet pressure (dp):     5.413351e+03
-  Velocity ||u||_L2:            5.405365e+00
-  Broken ||div u||_L2:          1.263637e+00
-  Discrete ||B u - b||_2:       1.723745e-10
-  Max shear rate (gdot_max):    2.626565e+02
-  Realized viscosity min:       1.400003e+00
-  Realized viscosity max:       5.902124e+01
-  Realized viscosity contrast:  4.215793e+01
-Vertex patch solver (3600 dofs): 1596 applications
+  Flow rate inlet  (Q_in):      -1.568446e+00
+  Flow rate outlet (Q_out):     1.567409e+00
+  Relative mass error:          6.613754e-04
+  Mean inlet pressure (dp):     2.745183e+03
+  Velocity ||u||_L2:            5.059632e+00
+  Broken ||div u||_L2:          1.122689e+00
+  Discrete ||B u - b||_2:       1.713377e-10
+  Max shear rate (gdot_max):    1.543030e+02
+  Realized viscosity min:       1.580461e+00
+  Realized viscosity max:       8.959146e+01
+  Realized viscosity contrast:  5.668691e+01
+Vertex patch solver (3600 dofs): 1192 applications

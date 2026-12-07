@@ -63,14 +63,47 @@ namespace IncNS
  * tetrahedra across all nested geometric refinement levels for phMG.
  */
 /*
- * Bijective Cartesian ChartManifold<3, 3> mapping the unit-radius reference
- * cylinder (x, Y, Z) with x in [-L, L], Y^2 + Z^2 <= 1 to either:
- *  - Smooth axisymmetric contraction: R(x) = R_out + 0.5*(R_in - R_out)*(1 - tanh((x - x_c)/w)),
- *    y_c(x) = 0;
- *  - Smooth 3D curved pipe: R(x) = R_in, y_c(x) = A_bend * cos^2(pi * x / (2 * L)),
- *    which has flat x-orthogonal inlet/outlet disks at x = +-L (y_c(+-L) = y_c'(+-L) = 0)
- *    and interior 3D Dean curvature without polar axis singularities, supporting
- *    nested geometric h-coarsening for phMG across all levels.
+ * Equiangular radial O-grid map sending a cross-section point (y0, z0) of
+ * deal.II's unrefined 5-hex `subdivided_cylinder` ([-a, a]^2, a = 1/sqrt(2),
+ * central square s <= 0.5 and four collar sectors 0.5 < s <= 1) smoothly onto
+ * the unit disk Y^2 + Z^2 <= 1 with uniform angular spacing on s = 1.
+ */
+inline void
+map_ogrid_square_to_unit_disk(double const y0, double const z0, double & Y, double & Z)
+{
+  constexpr double a  = dealii::numbers::SQRT1_2;
+  double const     ay = std::abs(y0);
+  double const     az = std::abs(z0);
+  double const     s  = std::max(ay, az) / a;
+  if(s <= 0.5 or s < 1.e-14)
+  {
+    Y = y0;
+    Z = z0;
+    return;
+  }
+  double const xi  = 2.0 * s - 1.0;
+  double const yin = y0 / (2.0 * s);
+  double const zin = z0 / (2.0 * s);
+  double       th  = 0.0;
+  if(ay >= az)
+    th = (y0 >= 0.0) ? (dealii::numbers::PI_4 * (z0 / y0)) :
+                       (dealii::numbers::PI + dealii::numbers::PI_4 * (z0 / y0));
+  else
+    th = (z0 >= 0.0) ? (dealii::numbers::PI_2 - dealii::numbers::PI_4 * (y0 / z0)) :
+                       (-dealii::numbers::PI_2 - dealii::numbers::PI_4 * (y0 / z0));
+  Y = (1.0 - xi) * yin + xi * std::cos(th);
+  Z = (1.0 - xi) * zin + xi * std::sin(th);
+}
+
+/*
+ * Bijective radial-transfinite ChartManifold<3, 3> mapping the 5-hex O-grid
+ * reference cylinder (x, y0, z0) to either:
+ *  - Smooth axisymmetric circular contraction:
+ *      R(x) = R_out + 0.5*(R_in - R_out)*(1 - tanh((x - x_c)/w)), y_c(x) = 0;
+ *  - Smooth 3D circular curved pipe:
+ *      R(x) = R_in, y_c(x) = A_bend * cos^2(pi * x / (2 * L)),
+ *    with flat x-orthogonal circular inlet/outlet disks at x = +-L and smooth
+ *    3D curvature free of polar axis singularities across all phMG levels.
  */
 template<int dim>
 class ContractionManifold : public dealii::ChartManifold<dim, dim>
@@ -126,10 +159,36 @@ public:
     double const       yc = centerline_y(space_point[0]);
     dealii::Point<dim> chart_point;
     chart_point[0] = space_point[0];
-    if constexpr(dim >= 2)
+    if constexpr(dim == 3)
+    {
+      constexpr double a       = dealii::numbers::SQRT1_2;
+      double const     Y       = (space_point[1] - yc) / r;
+      double const     Z       = space_point[2] / r;
+      double const     rho_hat = std::sqrt(Y * Y + Z * Z);
+      if(rho_hat < 1.e-14)
+      {
+        chart_point[1] = 0.0;
+        chart_point[2] = 0.0;
+      }
+      else
+      {
+        double const m_unit = std::max(std::abs(Y), std::abs(Z)) / rho_hat;
+        double const r_sq   = a / m_unit;
+        double       rho_0  = rho_hat;
+        if(rho_hat > 0.5 * r_sq)
+        {
+          double const s = (rho_hat + 1.0 - r_sq) / (2.0 - r_sq);
+          rho_0          = s * r_sq;
+        }
+        double const scale = rho_0 / rho_hat;
+        chart_point[1]     = Y * scale;
+        chart_point[2]     = Z * scale;
+      }
+    }
+    else if constexpr(dim == 2)
+    {
       chart_point[1] = (space_point[1] - yc) / r;
-    for(unsigned int d = 2; d < dim; ++d)
-      chart_point[d] = space_point[d] / r;
+    }
     return chart_point;
   }
 
@@ -140,11 +199,48 @@ public:
     double const       yc = centerline_y(chart_point[0]);
     dealii::Point<dim> space_point;
     space_point[0] = chart_point[0];
-    if constexpr(dim >= 2)
+    if constexpr(dim == 3)
+    {
+      constexpr double a     = dealii::numbers::SQRT1_2;
+      double const     y_ref = chart_point[1];
+      double const     z_ref = chart_point[2];
+      double const     rho_0 = std::sqrt(y_ref * y_ref + z_ref * z_ref);
+      double           Y     = y_ref;
+      double           Z     = z_ref;
+      if(rho_0 > 1.e-14)
+      {
+        double const s = std::max(std::abs(y_ref), std::abs(z_ref)) / a;
+        if(s > 0.5)
+        {
+          double const r_sq    = rho_0 / s;
+          double const rho_hat = (1.0 - s) * r_sq + (2.0 * s - 1.0);
+          double const scale   = rho_hat / rho_0;
+          Y *= scale;
+          Z *= scale;
+        }
+      }
+      space_point[1] = yc + Y * r;
+      space_point[2] = Z * r;
+    }
+    else if constexpr(dim == 2)
+    {
       space_point[1] = yc + chart_point[1] * r;
-    for(unsigned int d = 2; d < dim; ++d)
-      space_point[d] = chart_point[d] * r;
+    }
     return space_point;
+  }
+
+  dealii::Point<dim>
+  push_forward_unit_disk(double const x, double const Y, double const Z) const
+  {
+    double const       r  = radius(x);
+    double const       yc = centerline_y(x);
+    dealii::Point<dim> p;
+    p[0] = x;
+    if constexpr(dim >= 2)
+      p[1] = yc + r * Y;
+    if constexpr(dim >= 3)
+      p[2] = r * Z;
+    return p;
   }
 
   std::unique_ptr<dealii::Manifold<dim>>
@@ -162,6 +258,74 @@ private:
   bool const   curved_pipe;
   double const half_length;
   double const bend_amplitude;
+};
+
+/*
+ * Branch-cut-free circular hull manifold for lateral boundary 0: pulls points
+ * back to the unit reference cylinder, normalizes transverse direction onto the
+ * exact unit circle Y^2 + Z^2 = 1, and maps back to physical space.
+ */
+template<int dim>
+class TubeWallManifold : public dealii::Manifold<dim, dim>
+{
+public:
+  explicit TubeWallManifold(ContractionManifold<dim> const & base_in) : base(base_in)
+  {
+  }
+
+  std::unique_ptr<dealii::Manifold<dim, dim>>
+  clone() const override
+  {
+    return std::make_unique<TubeWallManifold<dim>>(base);
+  }
+
+  dealii::Point<dim>
+  get_new_point(dealii::ArrayView<dealii::Point<dim> const> const & surrounding_points,
+                dealii::ArrayView<double const> const &             weights) const override
+  {
+    if constexpr(dim == 3)
+    {
+      double x  = 0.0;
+      double cy = 0.0;
+      double cz = 0.0;
+      for(unsigned int i = 0; i < surrounding_points.size(); ++i)
+      {
+        double const r  = base.radius(surrounding_points[i][0]);
+        double const yc = base.centerline_y(surrounding_points[i][0]);
+        x += weights[i] * surrounding_points[i][0];
+        cy += weights[i] * (surrounding_points[i][1] - yc) / r;
+        cz += weights[i] * surrounding_points[i][2] / r;
+      }
+      double const nrm = std::sqrt(cy * cy + cz * cz);
+      if(nrm > 1.e-14)
+      {
+        cy /= nrm;
+        cz /= nrm;
+      }
+      return base.push_forward_unit_disk(x, cy, cz);
+    }
+    else
+    {
+      return base.get_new_point(surrounding_points, weights);
+    }
+  }
+
+  void
+  get_new_points(dealii::ArrayView<dealii::Point<dim> const> const & surrounding_points,
+                 dealii::Table<2, double> const &                    weights,
+                 dealii::ArrayView<dealii::Point<dim>>               new_points) const override
+  {
+    std::vector<double> row(surrounding_points.size());
+    for(unsigned int k = 0; k < new_points.size(); ++k)
+    {
+      for(unsigned int i = 0; i < surrounding_points.size(); ++i)
+        row[i] = weights(k, i);
+      new_points[k] = get_new_point(surrounding_points, dealii::make_array_view(row));
+    }
+  }
+
+private:
+  ContractionManifold<dim> base;
 };
 
 template<int dim>
@@ -1428,13 +1592,19 @@ private:
                                                             lambda_create_triangulation,
                                                             {} /* no local refinements */);
 
-    // Map every level (fine + coarse_triangulations) into the smooth 4:1 curved
-    // contraction die and attach ContractionManifold identically on all levels.
-    // Move vertices directly via cell_iterators() rather than GridTools::transform()
-    // so multi-level FullyDistributed simplex meshes with artificial cells work cleanly.
-    auto map_and_attach_manifold = [&](dealii::Triangulation<dim> & tria) {
+    // Map every level (fine + coarse_triangulations) onto the circular curved
+    // tube/contraction and attach ContractionManifold (interior ID 0) plus
+    // TubeWallManifold (circular hull ID 1 on boundary 0) on all levels.
+    TubeWallManifold<dim> const tube_wall_manifold(contraction_manifold);
+    auto                        map_and_attach_manifold = [&](dealii::Triangulation<dim> & tria) {
       tria.set_all_manifold_ids(0);
+      for(auto const & cell : tria.cell_iterators())
+        for(unsigned int const f : cell->face_indices())
+          if(cell->face(f)->at_boundary() and cell->face(f)->boundary_id() == 0)
+            cell->face(f)->set_all_manifold_ids(1);
       tria.set_manifold(0, contraction_manifold);
+      tria.set_manifold(1, tube_wall_manifold);
+
       std::vector<bool> vertex_touched(tria.n_vertices(), false);
       for(auto const & cell : tria.cell_iterators())
       {
@@ -1443,7 +1613,26 @@ private:
           unsigned int const vid = cell->vertex_index(v);
           if(not vertex_touched[vid])
           {
-            cell->vertex(v)     = contraction_manifold.push_forward(cell->vertex(v));
+            dealii::Point<dim> const p_ref = cell->vertex(v);
+            if constexpr(dim == 3)
+            {
+              if(pre_refine_hex == 0)
+              {
+                double Y = p_ref[1];
+                double Z = p_ref[2];
+                map_ogrid_square_to_unit_disk(p_ref[1], p_ref[2], Y, Z);
+                cell->vertex(v) = contraction_manifold.push_forward_unit_disk(p_ref[0], Y, Z);
+              }
+              else
+              {
+                cell->vertex(v) =
+                  contraction_manifold.push_forward_unit_disk(p_ref[0], p_ref[1], p_ref[2]);
+              }
+            }
+            else
+            {
+              cell->vertex(v) = contraction_manifold.push_forward(p_ref);
+            }
             vertex_touched[vid] = true;
           }
         }

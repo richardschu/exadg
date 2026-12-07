@@ -226,7 +226,7 @@ private:
   void
   cell_loop(dealii::MatrixFree<dim, Number> const & matrix_free,
             VectorType &                            dst_scalar_valued,
-            VectorType const &                      src_scalar_valued,
+            int const &                             dummy,
             Range const &                           cell_range) const;
 
   dealii::MatrixFree<dim, Number> const * matrix_free;

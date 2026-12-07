@@ -168,21 +168,20 @@ template<int dim, typename Number>
 void
 ViscosityCalculator<dim, Number>::compute_projection_rhs(VectorType & dst_scalar_valued) const
 {
-  matrix_free->cell_loop(&This::cell_loop,
-                         this,
-                         dst_scalar_valued,
-                         dst_scalar_valued /* not used */,
-                         true /* zero_dst_vector */);
+  dst_scalar_valued.zero_out_ghost_values();
+  int const dummy = 0;
+  matrix_free->cell_loop(
+    &This::cell_loop, this, dst_scalar_valued, dummy, true /* zero_dst_vector */);
 }
 
 template<int dim, typename Number>
 void
 ViscosityCalculator<dim, Number>::cell_loop(dealii::MatrixFree<dim, Number> const & matrix_free,
-                                            VectorType &       dst_scalar_valued,
-                                            VectorType const & src_scalar_valued,
-                                            Range const &      cell_range) const
+                                            VectorType &  dst_scalar_valued,
+                                            int const &   dummy,
+                                            Range const & cell_range) const
 {
-  (void)src_scalar_valued;
+  (void)dummy;
 
   CellIntegratorScalar integrator_scalar(matrix_free, dof_index_scalar, quad_index);
 
