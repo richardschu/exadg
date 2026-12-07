@@ -82,6 +82,48 @@ public:
     }
 
     timer_tree = std::make_shared<TimerTree>();
+
+    unsigned int const n_levels = maxlevel + 1;
+    time_level_smoother.assign(n_levels, 0.0);
+    time_level_residual.assign(n_levels, 0.0);
+    time_level_transfer.assign(n_levels, 0.0);
+  }
+
+  void
+  set_record_level_timings(bool const flag)
+  {
+    record_level_timings = flag;
+  }
+
+  void
+  print_level_timings(dealii::ConditionalOStream const & pcout) const
+  {
+    if(not record_level_timings or n_vcycles == 0)
+      return;
+
+    unsigned int const n_procs =
+      std::max<unsigned int>(1, dealii::Utilities::MPI::n_mpi_processes(mpi_comm));
+    auto const stats = [&](double const v) {
+      double const vmin = dealii::Utilities::MPI::min(v, mpi_comm);
+      double const vavg = dealii::Utilities::MPI::sum(v, mpi_comm) / double(n_procs);
+      double const vmax = dealii::Utilities::MPI::max(v, mpi_comm);
+      return std::make_tuple(vmin, vavg, vmax);
+    };
+
+    pcout << "  Multigrid V-cycle per-level timings (" << n_vcycles
+          << " V-cycles, min/avg/max across ranks):" << std::endl;
+    auto const [cmin, cavg, cmax] = stats(time_coarse_solve);
+    pcout << "    level " << minlevel << " (coarse solve): " << cmin << "/" << cavg << "/" << cmax
+          << " s" << std::endl;
+    for(unsigned int lvl = minlevel + 1; lvl <= maxlevel; ++lvl)
+    {
+      auto const [smin, savg, smax] = stats(time_level_smoother[lvl]);
+      auto const [rmin, ravg, rmax] = stats(time_level_residual[lvl]);
+      auto const [tmin, tavg, tmax] = stats(time_level_transfer[lvl]);
+      pcout << "    level " << lvl << ": smoother=" << smin << "/" << savg << "/" << smax
+            << " s, residual=" << rmin << "/" << ravg << "/" << rmax << " s, transfer=" << tmin
+            << "/" << tavg << "/" << tmax << " s" << std::endl;
+    }
   }
 
   template<class OtherVectorType>
@@ -220,18 +262,29 @@ private:
     // call coarse grid solver
     if(level == minlevel)
     {
+      dealii::Timer lvl_timer;
+      if(record_level_timings)
+        lvl_timer.restart();
 #if ENABLE_TIMING
       timer.restart();
 #endif
 
       (*coarse)(level, solution[level], defect[level]);
 
+      if(record_level_timings)
+      {
+        time_coarse_solve += lvl_timer.wall_time();
+        ++n_vcycles;
+      }
 #if ENABLE_TIMING
       timer_tree->insert({"Multigrid", "level " + std::to_string(level)}, timer.wall_time());
 #endif
     }
     else
     {
+      dealii::Timer lvl_timer;
+      if(record_level_timings)
+        lvl_timer.restart();
 #if ENABLE_TIMING
       timer.restart();
 #endif
@@ -252,10 +305,26 @@ private:
         (*smoother)[level]->vmult(solution[level], defect[level]);
       }
 
+      if(record_level_timings)
+      {
+        time_level_smoother[level] += lvl_timer.wall_time();
+        lvl_timer.restart();
+      }
+
       // restriction
       (*matrix)[level]->vmult_interface_down(t[level], solution[level]);
       t[level].sadd(-1.0, 1.0, defect[level]);
+
+      if(record_level_timings)
+      {
+        time_level_residual[level] += lvl_timer.wall_time();
+        lvl_timer.restart();
+      }
+
       transfer.restrict_and_add(level, defect[level - 1], t[level]);
+
+      if(record_level_timings)
+        time_level_transfer[level] += lvl_timer.wall_time();
 
 #if ENABLE_TIMING
       timer_tree->insert({"Multigrid", "level " + std::to_string(level)}, timer.wall_time());
@@ -264,6 +333,8 @@ private:
       // coarse grid correction
       v_cycle(level - 1, false);
 
+      if(record_level_timings)
+        lvl_timer.restart();
 #if ENABLE_TIMING
       timer.restart();
 #endif
@@ -271,8 +342,17 @@ private:
       // prolongation
       transfer.prolongate_and_add(level, solution[level], solution[level - 1]);
 
+      if(record_level_timings)
+      {
+        time_level_transfer[level] += lvl_timer.wall_time();
+        lvl_timer.restart();
+      }
+
       // post-smoothing
       (*smoother)[level]->step(solution[level], defect[level]);
+
+      if(record_level_timings)
+        time_level_smoother[level] += lvl_timer.wall_time();
 
 #if ENABLE_TIMING
       timer_tree->insert({"Multigrid", "level " + std::to_string(level)}, timer.wall_time());
@@ -331,6 +411,13 @@ private:
   unsigned int const n_cycles;
 
   std::shared_ptr<TimerTree> timer_tree;
+
+  bool                        record_level_timings = false;
+  mutable unsigned int        n_vcycles            = 0;
+  mutable double              time_coarse_solve    = 0.0;
+  mutable std::vector<double> time_level_smoother;
+  mutable std::vector<double> time_level_residual;
+  mutable std::vector<double> time_level_transfer;
 };
 
 } // namespace ExaDG

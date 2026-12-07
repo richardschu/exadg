@@ -54,18 +54,18 @@ Vertex patch solver (512 dofs): 3 applications, average of color steps 53
 Laplace, Deformed, simplex, dim = 2, components = 1, degree = 2, cells = 32, dofs = 192
   Multiplicative: not symmetric
   Residual of last color: ok
-Vertex patch solver (192 dofs): 2 applications, average of color steps 8
+Vertex patch solver (192 dofs): 2 applications, average of color steps 6
   SymmetricMultiplicative: symmetric
-Vertex patch solver (192 dofs): 2 applications, average of color steps 15
+Vertex patch solver (192 dofs): 2 applications, average of color steps 11
   SymmetricMultiplicative, CG: ok
-Vertex patch solver (192 dofs): 1 applications, average of color steps 15, average of max patch iterations 36.5333
+Vertex patch solver (192 dofs): 1 applications, average of color steps 11, average of max patch iterations 36.5455
   SymmetricMultiplicative, Multigrid: ok
-Vertex patch solver (192 dofs): 1 applications, average of color steps 15, average of max patch iterations 60
-Vertex patch solver (192 dofs): 1 applications, average of color steps 15
+Vertex patch solver (192 dofs): 1 applications, average of color steps 11, average of max patch iterations 60
+Vertex patch solver (192 dofs): 1 applications, average of color steps 11
   CG, Additive: 18 iterations
 Vertex patch solver (192 dofs): 18 applications
   CG, SymmetricMultiplicative: 6 iterations
-Vertex patch solver (192 dofs): 6 applications, average of color steps 15
+Vertex patch solver (192 dofs): 6 applications, average of color steps 11
 
 Convection-diffusion, Cartesian, dim = 2, components = 1, degree = 2, cells = 256, dofs = 2304
  Diffusivity 1
@@ -219,23 +219,23 @@ Convection-diffusion, Deformed, simplex, dim = 2, components = 1, degree = 2, ce
   GMRES, Additive: 16 iterations
 Vertex patch solver (192 dofs): 17 applications
   GMRES, Multiplicative: 7 iterations
-Vertex patch solver (192 dofs): 8 applications, average of color steps 8
+Vertex patch solver (192 dofs): 8 applications, average of color steps 6
   GMRES, SymmetricMultiplicative: 5 iterations
-Vertex patch solver (192 dofs): 6 applications, average of color steps 15
+Vertex patch solver (192 dofs): 6 applications, average of color steps 11
   GMRES, Multiplicative, downwind: 6 iterations
   GMRES, Multiplicative, upwind: 8 iterations
   Update of the order: ok
 Vertex patch solver (192 dofs): 18 applications, average of color steps 22
  Diffusivity 0.01
   Multiplicative, GMRES: ok
-Vertex patch solver (192 dofs): 1 applications, average of color steps 8, average of max patch iterations 35.375
-Vertex patch solver (192 dofs): 1 applications, average of color steps 8
+Vertex patch solver (192 dofs): 1 applications, average of color steps 6, average of max patch iterations 35.6667
+Vertex patch solver (192 dofs): 1 applications, average of color steps 6
   GMRES, Additive: 12 iterations
 Vertex patch solver (192 dofs): 13 applications
   GMRES, Multiplicative: 4 iterations
-Vertex patch solver (192 dofs): 5 applications, average of color steps 8
+Vertex patch solver (192 dofs): 5 applications, average of color steps 6
   GMRES, SymmetricMultiplicative: 3 iterations
-Vertex patch solver (192 dofs): 4 applications, average of color steps 15
+Vertex patch solver (192 dofs): 4 applications, average of color steps 11
   GMRES, Multiplicative, downwind: 3 iterations
   GMRES, Multiplicative, upwind: 6 iterations
   Update of the order: ok
@@ -244,9 +244,9 @@ Vertex patch solver (192 dofs): 13 applications, average of color steps 22
   GMRES, Additive: 11 iterations
 Vertex patch solver (192 dofs): 12 applications
   GMRES, Multiplicative: 3 iterations
-Vertex patch solver (192 dofs): 4 applications, average of color steps 8
+Vertex patch solver (192 dofs): 4 applications, average of color steps 6
   GMRES, SymmetricMultiplicative: 2 iterations
-Vertex patch solver (192 dofs): 3 applications, average of color steps 15
+Vertex patch solver (192 dofs): 3 applications, average of color steps 11
   GMRES, Multiplicative, downwind: 1 iterations
   GMRES, Multiplicative, upwind: 5 iterations
   Update of the order: ok
@@ -255,9 +255,9 @@ Vertex patch solver (192 dofs): 10 applications, average of color steps 22
   GMRES, Additive: 11 iterations
 Vertex patch solver (192 dofs): 12 applications
   GMRES, Multiplicative: 3 iterations
-Vertex patch solver (192 dofs): 4 applications, average of color steps 8
+Vertex patch solver (192 dofs): 4 applications, average of color steps 6
   GMRES, SymmetricMultiplicative: 2 iterations
-Vertex patch solver (192 dofs): 3 applications, average of color steps 15
+Vertex patch solver (192 dofs): 3 applications, average of color steps 11
   GMRES, Multiplicative, downwind: 1 iterations
   GMRES, Multiplicative, upwind: 5 iterations
   Update of the order: ok

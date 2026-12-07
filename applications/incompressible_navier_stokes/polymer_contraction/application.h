@@ -1505,12 +1505,15 @@ private:
   create_postprocessor() final
   {
     PostProcessorData<dim> pp_data;
-    pp_data.output_data.time_control_data.is_active = this->output_parameters.write;
-    pp_data.output_data.directory                   = this->output_parameters.directory;
-    pp_data.output_data.filename                    = this->output_parameters.filename;
-    pp_data.output_data.write_viscosity             = true;
-    pp_data.output_data.write_shear_rate            = true;
-    pp_data.output_data.degree                      = this->param.degree_u;
+    pp_data.output_data.time_control_data.is_active        = this->output_parameters.write;
+    pp_data.output_data.time_control_data.start_time       = 0.0;
+    pp_data.output_data.time_control_data.trigger_interval = end_time;
+    pp_data.output_data.directory                          = this->output_parameters.directory;
+    pp_data.output_data.filename                           = this->output_parameters.filename;
+    pp_data.output_data.write_viscosity                    = true;
+    pp_data.output_data.write_shear_rate                   = true;
+    pp_data.output_data.write_velocity_magnitude           = true;
+    pp_data.output_data.degree                             = this->param.degree_u;
 
     double const nu_margin = (viscosity_contrast - 1.0) * kinematic_viscosity;
     return std::make_shared<PostProcessorPolymer<dim, Number>>(pp_data,

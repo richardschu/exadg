@@ -52,13 +52,64 @@ OperatorCoupled<dim, Number>::OperatorCoupled(
          parameters_in,
          field_in,
          mpi_comm_in),
-    scaling_factor_continuity(1.0)
+    scaling_factor_continuity(1.0),
+    print_coupled_timings(
+      parameters_in.multigrid_data_velocity_block.smoother_data.vertex_patch.print_timings)
 {
 }
 
 template<int dim, typename Number>
 OperatorCoupled<dim, Number>::~OperatorCoupled()
 {
+  if(print_coupled_timings and (n_outer_matvec > 0 or n_vel_prec > 0 or n_prec_updates > 0))
+  {
+    dealii::ConditionalOStream pcout(std::cout,
+                                     dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0);
+    unsigned int const         n_procs =
+      std::max<unsigned int>(1, dealii::Utilities::MPI::n_mpi_processes(this->mpi_comm));
+    auto const stats = [&](double const v) {
+      double const vmin = dealii::Utilities::MPI::min(v, this->mpi_comm);
+      double const vavg = dealii::Utilities::MPI::sum(v, this->mpi_comm) / double(n_procs);
+      double const vmax = dealii::Utilities::MPI::max(v, this->mpi_comm);
+      return std::make_tuple(vmin, vavg, vmax);
+    };
+
+    auto const [mv_min, mv_avg, mv_max] = stats(time_outer_matvec);
+    auto const [vp_min, vp_avg, vp_max] = stats(time_vel_prec);
+    auto const [pp_min, pp_avg, pp_max] = stats(time_pres_prec);
+    auto const [uv_min, uv_avg, uv_max] = stats(time_upd_vel_mg);
+    auto const [up_min, up_avg, up_max] = stats(time_upd_pres);
+
+    unsigned long long const n_dofs =
+      this->get_dof_handler_u().n_dofs() + this->get_dof_handler_p().n_dofs();
+    double const t_iter_sum      = mv_max + vp_max + pp_max;
+    double const us_per_dof_iter = (n_dofs > 0 and n_vel_prec > 0) ?
+                                     (1.0e6 * t_iter_sum / (double(n_dofs) * double(n_vel_prec))) :
+                                     0.0;
+    double const dofs_per_s_core =
+      (t_iter_sum > 0.0) ? (double(n_dofs) / (t_iter_sum * double(n_procs))) : 0.0;
+
+    pcout << std::endl
+          << "Coupled solver HPC breakdown (ranks=" << n_procs << ", dofs=" << n_dofs
+          << ", calls: matvec=" << n_outer_matvec << ", vel_prec=" << n_vel_prec
+          << ", pres_prec=" << n_pres_prec << ", prec_upd=" << n_prec_updates << "):" << std::endl
+          << "  outer_matvec    (min/avg/max): " << mv_min << "/" << mv_avg << "/" << mv_max << " s"
+          << std::endl
+          << "  vel_prec (phMG) (min/avg/max): " << vp_min << "/" << vp_avg << "/" << vp_max << " s"
+          << std::endl
+          << "  pres_schur      (min/avg/max): " << pp_min << "/" << pp_avg << "/" << pp_max << " s"
+          << std::endl
+          << "  prec_upd_vel_mg (min/avg/max): " << uv_min << "/" << uv_avg << "/" << uv_max << " s"
+          << std::endl
+          << "  prec_upd_pres   (min/avg/max): " << up_min << "/" << up_avg << "/" << up_max << " s"
+          << std::endl
+          << "  linear throughput: " << dofs_per_s_core << " DoFs/s/core, " << us_per_dof_iter
+          << " us/DoF/iter" << std::endl;
+
+    if(auto const mg_prec =
+         std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner_momentum))
+      mg_prec->print_level_timings(pcout);
+  }
 }
 
 template<int dim, typename Number>
@@ -275,6 +326,10 @@ void
 OperatorCoupled<dim, Number>::apply_linearized_problem(BlockVectorType &       dst,
                                                        BlockVectorType const & src) const
 {
+  dealii::Timer timer;
+  if(print_coupled_timings)
+    timer.restart();
+
   // (1,1) block of saddle point matrix
   this->momentum_operator.vmult(dst.block(0), src.block(0));
 
@@ -302,6 +357,12 @@ OperatorCoupled<dim, Number>::apply_linearized_problem(BlockVectorType &       d
 
   if(this->param.grad_div_augmentation())
     add_grad_div_augmentation(dst.block(0), dst.block(1));
+
+  if(print_coupled_timings)
+  {
+    time_outer_matvec += timer.wall_time();
+    ++n_outer_matvec;
+  }
 }
 
 template<int dim, typename Number>
@@ -1203,8 +1264,18 @@ template<int dim, typename Number>
 void
 OperatorCoupled<dim, Number>::update_block_preconditioner()
 {
+  dealii::Timer timer;
+  if(print_coupled_timings)
+    timer.restart();
+
   // momentum block
   preconditioner_momentum->update();
+
+  if(print_coupled_timings)
+  {
+    time_upd_vel_mg += timer.wall_time();
+    timer.restart();
+  }
 
   // Update pressure block preconditioner if mesh is moving or a variable coefficient is present
   if(this->param.ale_formulation or
@@ -1238,6 +1309,12 @@ OperatorCoupled<dim, Number>::update_block_preconditioner()
         multigrid_preconditioner_schur_complement->update();
       }
     }
+  }
+
+  if(print_coupled_timings)
+  {
+    time_upd_pres += timer.wall_time();
+    ++n_prec_updates;
   }
 }
 
@@ -1391,6 +1468,10 @@ void
 OperatorCoupled<dim, Number>::apply_preconditioner_velocity_block(VectorType &       dst,
                                                                   VectorType const & src) const
 {
+  dealii::Timer timer;
+  if(print_coupled_timings)
+    timer.restart();
+
   auto type = this->param.preconditioner_velocity_block;
 
   if(type == MomentumPreconditioner::None)
@@ -1454,6 +1535,12 @@ OperatorCoupled<dim, Number>::apply_preconditioner_velocity_block(VectorType &  
   {
     AssertThrow(false, dealii::ExcNotImplemented());
   }
+
+  if(print_coupled_timings)
+  {
+    time_vel_prec += timer.wall_time();
+    ++n_vel_prec;
+  }
 }
 
 template<int dim, typename Number>
@@ -1461,6 +1548,10 @@ void
 OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &       dst,
                                                                   VectorType const & src) const
 {
+  dealii::Timer timer;
+  if(print_coupled_timings)
+    timer.restart();
+
   auto type = this->param.preconditioner_pressure_block;
 
   if(type == SchurComplementPreconditioner::None)
@@ -1605,6 +1696,12 @@ OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &  
   // complement.
   double inverse_scaling_factor = 1.0 / scaling_factor_continuity;
   dst *= inverse_scaling_factor * inverse_scaling_factor;
+
+  if(print_coupled_timings)
+  {
+    time_pres_prec += timer.wall_time();
+    ++n_pres_prec;
+  }
 }
 
 template<int dim, typename Number>

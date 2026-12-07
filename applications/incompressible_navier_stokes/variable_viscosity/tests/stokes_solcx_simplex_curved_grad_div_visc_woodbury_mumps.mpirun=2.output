@@ -133,4 +133,4 @@ Setup incompressible Navier-Stokes operator ...
 ... done!
 
 Solve steady state problem:
-Vertex patch solver (9600 dofs): 60 applications, average of color steps 1.6000e+01
+Vertex patch solver (9600 dofs): 60 applications, average of color steps 1.7000e+01

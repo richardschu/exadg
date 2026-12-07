@@ -146,16 +146,16 @@ Setup incompressible Navier-Stokes operator ...
 ... done!
 
 Calculate error for velocity for initial data:
-  Relative error (L2-norm): 2.12121e-02
+  Relative error (L2-norm): 2.12120e-02
 
 Calculate error for pressure for initial data:
-  Relative error (L2-norm): 7.86049e-02
+  Relative error (L2-norm): 7.85781e-02
 
 Solve steady state problem:
 
 Calculate error for velocity for solution data:
-  Relative error (L2-norm): 2.28000e-02
+  Relative error (L2-norm): 2.27999e-02
 
 Calculate error for pressure for solution data:
-  Relative error (L2-norm): 3.55570e-02
+  Relative error (L2-norm): 3.55047e-02
 Vertex patch solver (2400 dofs): 132 applications

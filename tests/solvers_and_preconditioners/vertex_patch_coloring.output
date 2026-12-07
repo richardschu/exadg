@@ -154,23 +154,23 @@ Deformed: dim = 3, components = 1, degree = 2, cells = 64, dofs = 1728
 
 Deformed: simplex, dim = 2, components = 1, degree = 2, cells = 128, dofs = 768
  discontinuous
-  No direction      colors   9, checksum 473015, ok
-  Zero velocity     colors   9, checksum 473015, ok
-  Velocity e_x      colors  28, checksum 696674, ok, downwind ok, violated 0
-  Oblique velocity  colors  48, checksum 679017, ok, downwind ok, violated 0
-  Rotation          colors  40, checksum 398720, ok, violated 151
+  No direction      colors   9, checksum 313248, ok
+  Zero velocity     colors   9, checksum 313248, ok
+  Velocity e_x      colors  28, checksum 799424, ok, downwind ok, violated 0
+  Oblique velocity  colors  48, checksum 807755, ok, downwind ok, violated 0
+  Rotation          colors  39, checksum 909481, ok, violated 150
  discontinuous (2-hop)
-  No direction      colors  11, checksum 343692, ok
-  Zero velocity     colors  11, checksum 343692, ok
-  Velocity e_x      colors  30, checksum 873187, ok, downwind ok, violated 0
-  Oblique velocity  colors  48, checksum 679017, ok, downwind ok, violated 0
-  Rotation          colors  43, checksum 829019, ok, violated 216
+  No direction      colors  11, checksum 574611, ok
+  Zero velocity     colors  11, checksum 574611, ok
+  Velocity e_x      colors  30, checksum  18598, ok, downwind ok, violated 0
+  Oblique velocity  colors  48, checksum 807755, ok, downwind ok, violated 0
+  Rotation          colors  51, checksum 792685, ok, violated 218
  continuous
-  No direction      colors  18, checksum 472947, ok
-  Zero velocity     colors  18, checksum 472947, ok
-  Velocity e_x      colors  53, checksum 672640, ok, downwind ok, violated 0
-  Oblique velocity  colors  53, checksum 205654, ok, downwind ok, violated 0
-  Rotation          colors  53, checksum 926932, ok, violated 430
+  No direction      colors  18, checksum  67102, ok
+  Zero velocity     colors  18, checksum  67102, ok
+  Velocity e_x      colors  51, checksum 872587, ok, downwind ok, violated 0
+  Oblique velocity  colors  53, checksum 373639, ok, downwind ok, violated 0
+  Rotation          colors  53, checksum 913278, ok, violated 428
 
 Cartesian: simplex, dim = 3, components = 1, degree = 2, cells = 40, dofs = 400
  discontinuous

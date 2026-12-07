@@ -537,6 +537,18 @@ private:
   // temporary vectors that are necessary when applying the Schur-complement preconditioner (scp)
   VectorType mutable tmp_scp_pressure;
   VectorType mutable tmp_scp_velocity, tmp_scp_velocity_2;
+
+  // Lightweight HPC phase timers (active only when patch print_timings = true).
+  bool                 print_coupled_timings = false;
+  mutable double       time_outer_matvec     = 0.0;
+  mutable double       time_vel_prec         = 0.0;
+  mutable double       time_pres_prec        = 0.0;
+  double               time_upd_vel_mg       = 0.0;
+  double               time_upd_pres         = 0.0;
+  mutable unsigned int n_outer_matvec        = 0;
+  mutable unsigned int n_vel_prec            = 0;
+  mutable unsigned int n_pres_prec           = 0;
+  unsigned int         n_prec_updates        = 0;
 };
 
 } // namespace IncNS

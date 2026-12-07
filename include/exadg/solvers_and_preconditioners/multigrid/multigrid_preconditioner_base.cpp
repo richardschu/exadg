@@ -818,6 +818,15 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::get_timings() const
 
 template<int dim, typename Number, typename MultigridNumber>
 void
+MultigridPreconditionerBase<dim, Number, MultigridNumber>::print_level_timings(
+  dealii::ConditionalOStream const & pcout) const
+{
+  if(multigrid_algorithm)
+    multigrid_algorithm->print_level_timings(pcout);
+}
+
+template<int dim, typename Number, typename MultigridNumber>
+void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::vmult(VectorType &       dst,
                                                                  VectorType const & src) const
 {
@@ -1060,6 +1069,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_
 {
   multigrid_algorithm = std::make_shared<MultigridAlgorithm<VectorTypeMG, Operator, Smoother>>(
     operators, *coarse_grid_solver, this->get_multigrid_transfer(), smoothers, mpi_comm);
+  multigrid_algorithm->set_record_level_timings(data.smoother_data.vertex_patch.print_timings);
 }
 
 template class MultigridPreconditionerBase<2, float>;

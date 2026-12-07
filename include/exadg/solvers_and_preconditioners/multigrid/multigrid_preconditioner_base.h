@@ -136,6 +136,9 @@ public:
   std::shared_ptr<TimerTree>
   get_timings() const override;
 
+  void
+  print_level_timings(dealii::ConditionalOStream const & pcout) const;
+
 protected:
   /*
    * Initialization of mapping depending on multigrid transfer type. Note that the mapping needs to

@@ -400,6 +400,60 @@ public:
           << " s, patch_factor=" << t_patch_fact << " s, total_update=" << t_upd_total
           << " s, solve_local=" << t_slv_loc << " s, solve_comm=" << t_slv_comm << " s"
           << std::endl;
+
+    unsigned int const n_procs =
+      std::max<unsigned int>(1, dealii::Utilities::MPI::n_mpi_processes(comm));
+    auto const print_minmax = [&](double const val) {
+      double const vmin = dealii::Utilities::MPI::min(val, comm);
+      double const vavg = dealii::Utilities::MPI::sum(val, comm) / double(n_procs);
+      double const vmax = dealii::Utilities::MPI::max(val, comm);
+      return std::make_tuple(vmin, vavg, vmax);
+    };
+
+    auto const [p_min, p_avg, p_max]   = print_minmax(double(local_n_p));
+    auto const [sl_min, sl_avg, sl_mx] = print_minmax(system.time_solve_local);
+    auto const [sc_min, sc_avg, sc_mx] = print_minmax(system.time_solve_communication);
+    auto const [pf_min, pf_avg, pf_mx] = print_minmax(system.time_patch_factorization);
+
+    // Exact active solver working-set bytes on this rank (for L3/RAM analysis).
+    std::size_t bytes_b_hat = 0;
+    for(auto const & pv : patch_b_hat_flat)
+      for(auto const & f : pv)
+        bytes_b_hat += f.size() * sizeof(double);
+    std::size_t bytes_schur = 0;
+    for(auto const & s : S_lu)
+      bytes_schur += s.lu.size() * sizeof(double) + s.piv.size() * sizeof(unsigned int);
+    std::size_t bytes_cell_lu = 0;
+    for(auto const & c : cell_A_lu)
+      bytes_cell_lu += c.lu.size() * sizeof(double) + c.piv.size() * sizeof(unsigned int);
+    for(auto const & pv : unshared_cell_A_lu)
+      for(auto const & c : pv)
+        bytes_cell_lu += c.lu.size() * sizeof(double) + c.piv.size() * sizeof(unsigned int);
+    std::size_t bytes_cache = 0;
+    for(auto const & u : system.owned_trace_bases)
+      bytes_cache += u.m() * u.n() * sizeof(double);
+    for(auto const & mt : system.metric_targets)
+      for(auto const & ct : mt.cell_targets)
+        bytes_cache += ct.R_unweighted.m() * ct.R_unweighted.n() * sizeof(double);
+
+    constexpr double inv_mib = 1.0 / (1024.0 * 1024.0);
+    double const     loc_mib =
+      double(bytes_b_hat + bytes_schur + bytes_cell_lu + bytes_cache) * inv_mib;
+    auto const [ws_min, ws_avg, ws_max] = print_minmax(loc_mib);
+    double const tot_mib                = dealii::Utilities::MPI::sum(loc_mib, comm);
+    double const tot_bhat_mib = dealii::Utilities::MPI::sum(double(bytes_b_hat) * inv_mib, comm);
+    double const tot_slu_mib  = dealii::Utilities::MPI::sum(double(bytes_schur) * inv_mib, comm);
+    double const tot_clu_mib  = dealii::Utilities::MPI::sum(double(bytes_cell_lu) * inv_mib, comm);
+    double const tot_cch_mib  = dealii::Utilities::MPI::sum(double(bytes_cache) * inv_mib, comm);
+
+    pcout << "  Woodbury load balance (min/avg/max): patches=" << p_min << "/" << p_avg << "/"
+          << p_max << ", solve_local=" << sl_min << "/" << sl_avg << "/" << sl_mx
+          << " s, solve_comm=" << sc_min << "/" << sc_avg << "/" << sc_mx
+          << " s, patch_factor=" << pf_min << "/" << pf_avg << "/" << pf_mx << " s" << std::endl;
+    pcout << "  Woodbury working set: total=" << tot_mib << " MiB (per rank min/avg/max=" << ws_min
+          << "/" << ws_avg << "/" << ws_max << " MiB; B_hat=" << tot_bhat_mib
+          << ", S_lu=" << tot_slu_mib << ", cell_lu=" << tot_clu_mib
+          << ", trace_cache=" << tot_cch_mib << " MiB)" << std::endl;
   }
 
 private:
