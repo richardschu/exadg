@@ -26,6 +26,7 @@
 #include <array>
 #include <cmath>
 #include <iomanip>
+#include <random>
 #include <vector>
 
 // deal.II
@@ -58,7 +59,8 @@ enum class ViscosityProfile
   PlanarJump,
   Checkerboard,
   SingleSinker,
-  MultiSinker
+  MultiSinker,
+  RandomSinkers
 };
 
 enum class ForcingType
@@ -144,13 +146,43 @@ get_sinker_spheres(ViscosityProfile const profile, bool const fitted_grid)
   return spheres;
 }
 
+/*
+ * Indicator 1 - chi(x) of the multi-sinker benchmark of Rudi, Stadler,
+ * Ghattas (SIAM J. Sci. Comput. 39, 2017), chi = prod_i (1 - exp(-delta
+ * max(0, |x - c_i| - omega / 2)^2)), with delta = 200, omega = 0.1, and
+ * n_sinkers centers drawn with a fixed seed.
+ */
+template<int dim>
+inline double
+evaluate_random_sinkers_indicator(dealii::Point<dim> const & p, unsigned int const n_sinkers)
+{
+  std::mt19937                           generator(1);
+  std::uniform_real_distribution<double> distribution(0.0, 1.0);
+
+  double const delta = 200.0, omega = 0.1;
+  double       chi = 1.0;
+  for(unsigned int s = 0; s < n_sinkers; ++s)
+  {
+    dealii::Point<dim> c;
+    for(unsigned int d = 0; d < dim; ++d)
+      c[d] = distribution(generator);
+    double const dist = std::max(0.0, p.distance(c) - 0.5 * omega);
+    chi *= 1.0 - std::exp(-delta * dist * dist);
+  }
+  return 1.0 - chi;
+}
+
 template<int dim>
 inline double
 evaluate_viscosity_indicator(dealii::Point<dim> const & p,
                              ViscosityProfile const     profile,
                              double const               transition_width,
-                             bool const                 fitted_grid = false)
+                             bool const                 fitted_grid = false,
+                             unsigned int const         n_sinkers   = 0)
 {
+  if(profile == ViscosityProfile::RandomSinkers)
+    return evaluate_random_sinkers_indicator(p, n_sinkers);
+
   auto step_fn = [&](double const signed_dist) -> double {
     if(transition_width > 0.0)
       return 0.5 * (1.0 + std::tanh(signed_dist / transition_width));
@@ -204,20 +236,26 @@ public:
                               double const           viscosity_min_in,
                               double const           viscosity_contrast_in,
                               double const           transition_width_in,
-                              bool const             fitted_grid_in = false)
+                              bool const             fitted_grid_in = false,
+                              unsigned int const     n_sinkers_in   = 0)
     : dealii::Function<dim>(1, 0.0),
       profile(profile_in),
       viscosity_min(viscosity_min_in),
       viscosity_contrast(viscosity_contrast_in),
       transition_width(transition_width_in),
-      fitted_grid(fitted_grid_in)
+      fitted_grid(fitted_grid_in),
+      n_sinkers(n_sinkers_in)
   {
   }
 
   double
   value(dealii::Point<dim> const & p, unsigned int const /*component*/ = 0) const final
   {
-    double const chi = evaluate_viscosity_indicator(p, profile, transition_width, fitted_grid);
+    double const chi =
+      evaluate_viscosity_indicator(p, profile, transition_width, fitted_grid, n_sinkers);
+    // linear blending as in Rudi et al. (2017)
+    if(profile == ViscosityProfile::RandomSinkers)
+      return viscosity_min * (1.0 + (viscosity_contrast - 1.0) * chi);
     if(transition_width > 0.0)
       return viscosity_min * std::pow(viscosity_contrast, chi);
     else
@@ -230,6 +268,7 @@ private:
   double const           viscosity_contrast;
   double const           transition_width;
   bool const             fitted_grid;
+  unsigned int const     n_sinkers;
 };
 
 template<int dim>
@@ -238,11 +277,13 @@ class BuoyancyBodyForce : public dealii::Function<dim>
 public:
   BuoyancyBodyForce(ViscosityProfile const profile_in,
                     double const           transition_width_in,
-                    bool const             fitted_grid_in = false)
+                    bool const             fitted_grid_in = false,
+                    unsigned int const     n_sinkers_in   = 0)
     : dealii::Function<dim>(dim, 0.0),
       profile(profile_in),
       transition_width(transition_width_in),
-      fitted_grid(fitted_grid_in)
+      fitted_grid(fitted_grid_in),
+      n_sinkers(n_sinkers_in)
   {
   }
 
@@ -252,10 +293,11 @@ public:
     if(component != dim - 1)
       return 0.0;
 
-    if(profile == ViscosityProfile::SingleSinker or profile == ViscosityProfile::MultiSinker)
+    if(profile == ViscosityProfile::SingleSinker or profile == ViscosityProfile::MultiSinker or
+       profile == ViscosityProfile::RandomSinkers)
     {
       // Dense high-viscosity sinkers pull downward under gravity.
-      return -evaluate_viscosity_indicator(p, profile, transition_width, fitted_grid);
+      return -evaluate_viscosity_indicator(p, profile, transition_width, fitted_grid, n_sinkers);
     }
     else
     {
@@ -271,6 +313,7 @@ private:
   ViscosityProfile const profile;
   double const           transition_width;
   bool const             fitted_grid;
+  unsigned int const     n_sinkers;
 };
 
 template<int dim>
@@ -473,9 +516,13 @@ public:
       prm.add_parameter("FormulationViscousTerm",
                         formulation_viscous_term,
                         "DivergenceFormulation (physical stress) or LaplaceFormulation.");
-      prm.add_parameter("ViscosityProfile",
-                        viscosity_profile,
-                        "PlanarJump (SolCx), Checkerboard, SingleSinker, or MultiSinker.");
+      prm.add_parameter(
+        "ViscosityProfile",
+        viscosity_profile,
+        "PlanarJump (SolCx), Checkerboard, SingleSinker, MultiSinker, or RandomSinkers.");
+      prm.add_parameter("NumberOfSinkers",
+                        n_random_sinkers,
+                        "Number of sinkers of the RandomSinkers profile.");
       prm.add_parameter("ViscosityMin", viscosity_min, "Minimum (background) kinematic viscosity.");
       prm.add_parameter("ViscosityContrast",
                         viscosity_contrast,
@@ -1005,7 +1052,8 @@ private:
                                            viscosity_min,
                                            viscosity_contrast,
                                            viscosity_transition_width,
-                                           fitted_grid));
+                                           fitted_grid,
+                                           n_random_sinkers));
     this->field_functions->material_viscosities.clear();
     if(fitted_grid and viscosity_transition_width == 0.0)
     {
@@ -1014,8 +1062,8 @@ private:
     }
 
     if(forcing_type == ForcingType::Buoyancy)
-      this->field_functions->right_hand_side.reset(
-        new BuoyancyBodyForce<dim>(viscosity_profile, viscosity_transition_width, fitted_grid));
+      this->field_functions->right_hand_side.reset(new BuoyancyBodyForce<dim>(
+        viscosity_profile, viscosity_transition_width, fitted_grid, n_random_sinkers));
     else
       this->field_functions->right_hand_side.reset(new dealii::Functions::ZeroFunction<dim>(dim));
   }
@@ -1056,6 +1104,7 @@ private:
   FormulationViscousTerm formulation_viscous_term = FormulationViscousTerm::DivergenceFormulation;
 
   ViscosityProfile viscosity_profile          = ViscosityProfile::MultiSinker;
+  unsigned int     n_random_sinkers           = 8;
   double           viscosity_min              = 1.0;
   double           viscosity_contrast         = 1.0e6;
   double           viscosity_transition_width = 0.0;

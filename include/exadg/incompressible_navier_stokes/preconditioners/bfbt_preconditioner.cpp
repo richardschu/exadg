@@ -343,9 +343,9 @@ BFBTPreconditioner<dim, Number>::solve_inner(VectorType & dst, VectorType const 
   copy_to_trilinos(trilinos_src, src);
   trilinos_dst = 0.0;
 
-  dealii::ReductionControl                                control(data.solver_data.max_iter,
-                                   data.solver_data.abs_tol,
-                                   data.solver_data.rel_tol);
+  // relative tolerance only: an absolute tolerance would stop the inner solves
+  // once the outer residual is small and degrade the preconditioner
+  dealii::ReductionControl control(data.solver_data.max_iter, 0.0, data.solver_data.rel_tol);
   dealii::SolverCG<dealii::TrilinosWrappers::MPI::Vector> solver(control);
   solver.solve(schur_matrix, trilinos_dst, trilinos_src, amg);
 

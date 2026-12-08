@@ -51,7 +51,8 @@ struct BFBTPreconditionerData
   // pressure level undefined: B C^{-1} B^T has the constants as kernel
   bool operator_is_singular = false;
 
-  // solver for B C^{-1} B^T: CG preconditioned by one AMG V-cycle
+  // solver for B C^{-1} B^T: CG preconditioned by one AMG V-cycle, with
+  // max_iter and rel_tol (abs_tol unused)
   SolverData solver_data;
 };
 
