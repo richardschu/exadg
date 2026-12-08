@@ -669,6 +669,8 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   data.grad_div_problem                    = param.grad_div_penalty();
   data.grad_div_kernel_data.gamma          = param.grad_div_coefficient;
   data.grad_div_kernel_data.penalty_factor = param.grad_div_penalty_factor;
+  data.grad_div_kernel_data.viscosity_weighting =
+    param.grad_div_weighting == GradDivWeighting::Viscosity;
 
   data.turbulence_model_data            = param.turbulence_model_data;
   data.generalized_newtonian_model_data = param.generalized_newtonian_model_data;

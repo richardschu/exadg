@@ -40,7 +40,7 @@ namespace Operators
 {
 struct GradDivKernelData
 {
-  GradDivKernelData() : gamma(0.0), penalty_factor(1.0)
+  GradDivKernelData() : gamma(0.0), penalty_factor(1.0), viscosity_weighting(false)
   {
   }
 
@@ -50,6 +50,10 @@ struct GradDivKernelData
   // factor of the penalty parameter of the normal jumps, see
   // IP::get_penalty_factor()
   double penalty_factor;
+
+  // multiply the term by the viscosity at the quadrature points, i.e.,
+  // gamma * nu instead of gamma, matching gamma B^T M_p(1/nu)^{-1} B
+  bool viscosity_weighting;
 };
 
 /*

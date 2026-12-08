@@ -184,6 +184,17 @@ private:
   void
   initialize_penalty_kernels();
 
+  // weight of the grad-div term at a quadrature point: the viscosity for
+  // Operators::GradDivKernelData::viscosity_weighting, else one
+  scalar
+  get_grad_div_weight_cell(unsigned int const cell, unsigned int const q) const;
+
+  scalar
+  get_grad_div_weight_interior_face(unsigned int const face, unsigned int const q) const;
+
+  scalar
+  get_grad_div_weight_boundary_face(unsigned int const face, unsigned int const q) const;
+
   void
   reinit_cell_derived(IntegratorCell & integrator, unsigned int const cell) const final;
 
