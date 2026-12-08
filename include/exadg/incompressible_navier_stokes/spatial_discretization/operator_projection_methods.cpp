@@ -243,6 +243,10 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
     inverse_mass_operator_data.dof_index  = this->get_dof_index_velocity();
     inverse_mass_operator_data.quad_index = this->get_quad_index_velocity_standard();
     inverse_mass_operator_data.parameters = this->param.inverse_mass_preconditioner;
+    // overwrite invalid combination for HDIV, keep remaining parameters
+    if(this->param.spatial_discretization == SpatialDiscretization::HDIV)
+      inverse_mass_operator_data.parameters.implementation_type =
+        InverseMassType::GlobalKrylovSolver;
 
     momentum_preconditioner =
       std::make_shared<InverseMassPreconditioner<dim, dim, Number>>(this->get_matrix_free(),
