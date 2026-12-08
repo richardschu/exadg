@@ -49,8 +49,10 @@ namespace Schwarz
 /*
  * Coloring of the vertex patches of a PatchLayout for multiplicative Schwarz
  * methods. Two patches P and Q conflict if R_P A R_Q^T can be nonzero:
- * - discontinuous elements: a cell of P is equal to a cell of Q or shares a
- *   face with it (operators with face integrals),
+ * - discontinuous elements and elements without degrees of freedom on
+ *   vertices (H(div) conforming elements, whose patch degrees of freedom
+ *   are supported on the cells of the patch): a cell of P is equal to a
+ *   cell of Q or shares a face with it (operators with face integrals),
  * - continuous elements: there is a cell that shares a vertex with a cell of
  *   P and with a cell of Q (operators with cell integrals only).
  * Conflicting patches have different colors, so solving all patches of a
@@ -74,9 +76,10 @@ public:
    * Sets up the conflicts of the patches. Call one of the functions
    * compute_colors() or compute_downwind_colors() afterwards.
    *
-   * For discontinuous elements, `conflict_hops` is the face-graph distance up
-   * to which two cells are coupled by the operator (1: shared face, standard
-   * DG operators; 2: two face hops, e.g., operators containing B^T M_p^{-1} B).
+   * For elements without degrees of freedom on vertices, `conflict_hops` is
+   * the face-graph distance up to which two cells are coupled by the operator
+   * (1: shared face, standard DG operators; 2: two face hops, e.g., operators
+   * containing B^T M_p^{-1} B for discontinuous elements).
    */
   template<typename Number>
   void
@@ -220,7 +223,12 @@ private:
       }
     };
 
-    if(layout.is_dg)
+    bool const without_vertex_dofs = layout.get_matrix_free()
+                                       .get_dof_handler(layout.get_dof_index())
+                                       .get_fe()
+                                       .n_dofs_per_vertex() == 0;
+
+    if(layout.is_dg or without_vertex_dofs)
     {
       AssertThrow(conflict_hops == 1 or conflict_hops == 2,
                   dealii::ExcMessage("The coloring requires conflict_hops = 1 or 2."));
@@ -277,12 +285,6 @@ private:
       AssertThrow(conflict_hops == 1,
                   dealii::ExcMessage("conflict_hops > 1 is only implemented for discontinuous "
                                      "elements."));
-      AssertThrow(layout.get_matrix_free()
-                      .get_dof_handler(layout.get_dof_index())
-                      .get_fe()
-                      .n_dofs_per_vertex() > 0,
-                  dealii::ExcMessage("The coloring is only implemented for discontinuous and "
-                                     "continuous elements."));
 
       // patches of the cells around each vertex
       std::map<PatchIndex, std::set<PatchIndex>> patches_around_vertex;
