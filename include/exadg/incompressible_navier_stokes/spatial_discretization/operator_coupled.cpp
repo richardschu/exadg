@@ -1049,10 +1049,15 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
     AssertThrow(type == SchurComplementPreconditioner::None, dealii::ExcNotImplemented());
   }
 
+  bool const penalty_viscosity_weighting =
+    this->param.grad_div_formulation == GradDivFormulation::Penalty and
+    this->param.grad_div_weighting == GradDivWeighting::Viscosity;
+
   bool const need_unweighted_mass =
     this->param.viscosity_is_variable() and
     ((this->param.grad_div_coefficient > 0.0 and
-      this->param.grad_div_weighting == GradDivWeighting::Constant and
+      (this->param.grad_div_weighting == GradDivWeighting::Constant or
+       penalty_viscosity_weighting) and
       (type == SchurComplementPreconditioner::InverseMassMatrix or
        type == SchurComplementPreconditioner::CahouetChabard)) or
      type == SchurComplementPreconditioner::PressureConvectionDiffusion);
@@ -1067,6 +1072,21 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
       std::make_shared<InverseMassPreconditioner<dim, 1, Number>>(this->get_matrix_free(),
                                                                   inverse_mass_grad_div_data);
     this->initialize_vector_pressure(tmp_scp_grad_div);
+
+    if(penalty_viscosity_weighting)
+    {
+      // same quadrature as the viscosity coefficients of the viscous kernel
+      MassOperatorData<dim, Number> mass_data;
+      mass_data.dof_index               = this->get_dof_index_pressure();
+      mass_data.quad_index              = this->get_quad_index_velocity_standard();
+      mass_data.coefficient_is_variable = true;
+      mass_data.variable_coefficients   = this->viscous_kernel->get_viscosity_coefficients();
+      mass_operator_grad_div            = std::make_shared<MassOperator<dim, 1, Number>>();
+      mass_operator_grad_div->initialize(this->get_matrix_free(),
+                                         this->get_constraint_p(),
+                                         mass_data);
+      this->initialize_vector_pressure(tmp_scp_grad_div_2);
+    }
   }
 }
 
@@ -1643,7 +1663,8 @@ OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &  
     if(this->param.viscosity_is_variable())
     {
       // Variable viscosity is accounted for in mass operator.
-      if(this->param.grad_div_weighting == GradDivWeighting::Viscosity)
+      if(this->param.grad_div_weighting == GradDivWeighting::Viscosity and
+         not mass_operator_grad_div)
         dst *= 1.0 + this->param.grad_div_coefficient;
       else
         add_grad_div_part_schur_complement(dst, src);
@@ -1683,7 +1704,8 @@ OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &  
     if(this->param.viscosity_is_variable())
     {
       // Variable viscosity is accounted for in mass operator.
-      if(this->param.grad_div_weighting == GradDivWeighting::Viscosity)
+      if(this->param.grad_div_weighting == GradDivWeighting::Viscosity and
+         not mass_operator_grad_div)
       {
         dst.add(1.0 + this->param.grad_div_coefficient, tmp_scp_pressure);
       }
@@ -1795,6 +1817,13 @@ OperatorCoupled<dim, Number>::add_grad_div_part_schur_complement(VectorType &   
     // gamma M_p^{-1} with constant coefficient, since the inverse mass operator
     // of the Schur complement contains the variable viscosity
     inverse_mass_preconditioner_grad_div->vmult(tmp_scp_grad_div, src);
+    if(mass_operator_grad_div)
+    {
+      // gamma (nu div u, div v) = gamma B^T M_p^{-1} M_p(nu) M_p^{-1} B for
+      // H(div) velocities: gamma M_p^{-1} M_p(nu) M_p^{-1}
+      mass_operator_grad_div->apply(tmp_scp_grad_div_2, tmp_scp_grad_div);
+      inverse_mass_preconditioner_grad_div->vmult(tmp_scp_grad_div, tmp_scp_grad_div_2);
+    }
     dst.add(this->param.grad_div_coefficient, tmp_scp_grad_div);
   }
 }

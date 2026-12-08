@@ -525,6 +525,12 @@ private:
   std::shared_ptr<PreconditionerBase<Number>> inverse_mass_preconditioner_grad_div;
   VectorType mutable tmp_scp_grad_div;
 
+  // pressure mass matrix M_p(nu) for the grad-div part gamma M_p^{-1} M_p(nu)
+  // M_p^{-1} of the Schur complement approximation, GradDivFormulation::Penalty
+  // with GradDivWeighting::Viscosity and variable viscosity
+  std::shared_ptr<MassOperator<dim, 1, Number>> mass_operator_grad_div;
+  VectorType mutable tmp_scp_grad_div_2;
+
   std::shared_ptr<ConvDiff::CombinedOperator<dim, Number>> pressure_conv_diff_operator;
 
   std::shared_ptr<Poisson::LaplaceOperator<dim, Number, 1>> laplace_operator;

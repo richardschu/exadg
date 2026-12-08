@@ -477,9 +477,11 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                 dealii::ExcMessage("GradDivFormulation::AugmentationPenaltyPreconditioner "
                                    "requires MomentumPreconditioner::Multigrid."));
     AssertThrow(grad_div_weighting == GradDivWeighting::Constant or
-                  grad_div_formulation != GradDivFormulation::Penalty,
+                  grad_div_formulation != GradDivFormulation::Penalty or
+                  spatial_discretization == SpatialDiscretization::HDIV,
                 dealii::ExcMessage("GradDivWeighting::Viscosity is only implemented for "
-                                   "augmented-Lagrangian grad-div formulations."));
+                                   "augmented-Lagrangian grad-div formulations, and for "
+                                   "GradDivFormulation::Penalty with HDIV."));
     if(grad_div_formulation == GradDivFormulation::AugmentationExactPreconditioner)
     {
       AssertThrow(preconditioner_velocity_block == MomentumPreconditioner::Multigrid,
