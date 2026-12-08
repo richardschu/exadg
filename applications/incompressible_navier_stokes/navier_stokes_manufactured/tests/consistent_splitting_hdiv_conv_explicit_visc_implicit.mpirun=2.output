@@ -145,10 +145,26 @@ Consistent splitting scheme:
   Relative solver tolerance:                 1.0000e-08
   Relative tolerance reference:              InitialResidual
   Initial guess type:                        Extrapolation
-  Preconditioner:                            PointJacobi
+  Preconditioner:                            Multigrid
   Update of preconditioner:                  true
   Update every Newton iterations:            1
   Update every time steps:                   1
+  Multigrid operator type:                   ReactionDiffusion
+  Multigrid type:                            pMG
+  p-sequence:                                DecreaseByOne
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        CG
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              1000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-08
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
 
 Generating grid for 2-dimensional problem:
 

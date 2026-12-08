@@ -290,6 +290,15 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
         pair(iter, new dealii::Functions::ZeroFunction<dim>(dim)));
     }
 
+    // HDIV: the normal component is zero on symmetry boundaries, which the
+    // multigrid levels treat like Dirichlet boundaries.
+    if(this->param.spatial_discretization == SpatialDiscretization::HDIV)
+    {
+      for(auto const & iter : this->boundary_descriptor->velocity->symmetry_bc)
+        dirichlet_boundary_conditions.insert(
+          std::make_pair(iter.first, std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim)));
+    }
+
     typedef std::map<dealii::types::boundary_id, dealii::ComponentMask> Map_DBC_ComponentMask;
     Map_DBC_ComponentMask                                               dirichlet_bc_component_mask;
 

@@ -523,9 +523,7 @@ private:
       this->param.solver_data_momentum = SolverData(1e4, 1e-12, 1e-8, linear_solver, 100);
       // nonlinear tolerances above the residual reachable with the linear solver
       this->param.newton_solver_data_momentum = Newton::SolverData(100, 1.e-10, 1.e-6);
-      this->param.preconditioner_momentum = spatial_discretization == SpatialDiscretization::L2 ?
-                                             MomentumPreconditioner::Multigrid :
-                                             MomentumPreconditioner::PointJacobi;
+      this->param.preconditioner_momentum = MomentumPreconditioner::Multigrid;
       // as for the pressure-correction scheme, the viscosity changes in time
       this->param.update_preconditioner_momentum = true;
     }
@@ -545,16 +543,15 @@ private:
 
       // linear solver
       this->param.solver_data_momentum           = SolverData(1e4, 1.e-12, 1.e-8, LinearSolver::GMRES, 100);
-      this->param.preconditioner_momentum        = spatial_discretization == SpatialDiscretization::L2 ?
-                                                     MomentumPreconditioner::Multigrid :
-                                                     MomentumPreconditioner::PointJacobi;
+      this->param.preconditioner_momentum        = MomentumPreconditioner::Multigrid;
       this->param.update_preconditioner_momentum = true;
     }
 
     if(this->param.preconditioner_momentum == MomentumPreconditioner::Multigrid)
     {
       // clang-format off
-      this->param.multigrid_data_momentum.type       = MultigridType::cphMG;
+      this->param.multigrid_data_momentum.type       = spatial_discretization == SpatialDiscretization::L2 ?
+        MultigridType::cphMG : MultigridType::pMG;
       this->param.multigrid_data_momentum.p_sequence = PSequenceType::DecreaseByOne;
 
       this->param.multigrid_operator_type_momentum                        = MultigridOperatorType::ReactionDiffusion;
@@ -593,9 +590,7 @@ private:
 
     // preconditioner velocity/momentum block
     this->param.iterative_solve_of_velocity_block = false;
-    this->param.preconditioner_velocity_block =
-      spatial_discretization == SpatialDiscretization::L2 ? MomentumPreconditioner::Multigrid :
-                                                            MomentumPreconditioner::PointJacobi;
+    this->param.preconditioner_velocity_block     = MomentumPreconditioner::Multigrid;
 
     if(this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Implicit &&
        include_convective_term == true)
@@ -603,7 +598,9 @@ private:
         MultigridOperatorType::ReactionConvectionDiffusion;
     else
       this->param.multigrid_operator_type_velocity_block = MultigridOperatorType::ReactionDiffusion;
-    this->param.multigrid_data_velocity_block.type       = MultigridType::cphMG;
+    this->param.multigrid_data_velocity_block.type =
+      spatial_discretization == SpatialDiscretization::L2 ? MultigridType::cphMG :
+                                                            MultigridType::pMG;
     this->param.multigrid_data_velocity_block.p_sequence = PSequenceType::DecreaseByOne;
 
     this->param.multigrid_data_velocity_block.smoother_data.smoother =

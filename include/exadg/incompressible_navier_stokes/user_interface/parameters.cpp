@@ -623,9 +623,10 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
         << "solution. Use the coupled scheme instead if this is desired." << std::endl;
 
       AssertThrow(preconditioner_momentum == MomentumPreconditioner::None or
-                    preconditioner_momentum == MomentumPreconditioner::PointJacobi,
-                  dealii::ExcMessage("Use either PointJacobi or None as preconditioner for the "
-                                     "momentum step in the case of HDIV - Raviart-Thomas."));
+                    preconditioner_momentum == MomentumPreconditioner::PointJacobi or
+                    preconditioner_momentum == MomentumPreconditioner::Multigrid,
+                  dealii::ExcMessage("Use None, PointJacobi, or Multigrid as preconditioner "
+                                     "for the momentum step in the case of HDIV."));
     }
 
     AssertThrow(order_extrapolation_pressure_nbc <= order_time_integrator,
