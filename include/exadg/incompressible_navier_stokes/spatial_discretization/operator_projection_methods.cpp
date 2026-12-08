@@ -326,12 +326,35 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_solver()
       SolverType;
 
   // initialize solver
-  momentum_linear_solver = std::make_shared<SolverType>(this->momentum_operator,
-                                                        *momentum_preconditioner,
-                                                        this->param.solver_data_momentum,
-                                                        use_preconditioner,
-                                                        compute_performance_metrics,
-                                                        compute_eigenvalues);
+  if(this->has_velocity_dirichlet_normal_rows())
+  {
+    auto const & rows = this->get_velocity_dirichlet_normal_dofs();
+    momentum_operator_rows =
+      std::make_shared<OperatorWithIdentityRows<MomentumOperator<dim, Number>, VectorType>>(
+        this->momentum_operator, rows);
+    if(use_preconditioner)
+      momentum_preconditioner_rows =
+        std::make_shared<PreconditionerWithIdentityRows<Number>>(*momentum_preconditioner, rows);
+
+    momentum_linear_solver = std::make_shared<
+      Krylov::KrylovSolver<OperatorWithIdentityRows<MomentumOperator<dim, Number>, VectorType>,
+                           PreconditionerBase<Number>,
+                           VectorType>>(*momentum_operator_rows,
+                                        *momentum_preconditioner_rows,
+                                        this->param.solver_data_momentum,
+                                        use_preconditioner,
+                                        compute_performance_metrics,
+                                        compute_eigenvalues);
+  }
+  else
+  {
+    momentum_linear_solver = std::make_shared<SolverType>(this->momentum_operator,
+                                                          *momentum_preconditioner,
+                                                          this->param.solver_data_momentum,
+                                                          use_preconditioner,
+                                                          compute_performance_metrics,
+                                                          compute_eigenvalues);
+  }
 
   // Navier-Stokes equations with an implicit treatment of the convective term
   if(this->param.nonlinear_problem_has_to_be_solved())
@@ -442,6 +465,11 @@ OperatorProjectionMethods<dim, Number>::solve_linear_momentum_equation(
 
   this->momentum_linear_solver->update_preconditioner(update_preconditioner);
 
+  // initial guess for the identity rows, see
+  // has_velocity_dirichlet_normal_rows()
+  if(this->has_velocity_dirichlet_normal_rows())
+    copy_identity_rows(solution, rhs, this->get_velocity_dirichlet_normal_dofs());
+
   auto linear_iterations = this->momentum_linear_solver->solve(solution, rhs);
 
   return linear_iterations;
@@ -483,6 +511,11 @@ OperatorProjectionMethods<dim, Number>::solve_nonlinear_momentum_equation(
   this->momentum_operator.set_time(time);
   this->momentum_operator.set_scaling_factor_mass_operator(scaling_factor_mass);
 
+  // initial guess for the identity rows, see
+  // has_velocity_dirichlet_normal_rows()
+  if(this->has_velocity_dirichlet_normal_rows())
+    copy_identity_rows(dst, rhs_vector, this->get_velocity_dirichlet_normal_dofs());
+
   // Solve nonlinear problem
   Newton::UpdateData update;
   update.do_update                = update_preconditioner;
@@ -522,6 +555,11 @@ OperatorProjectionMethods<dim, Number>::evaluate_nonlinear_residual(
 
   // rhs vector
   dst.add(-1.0, *rhs_vector);
+
+  // identity rows, see has_velocity_dirichlet_normal_rows()
+  if(this->has_velocity_dirichlet_normal_rows())
+    for(auto const row : this->get_velocity_dirichlet_normal_dofs())
+      dst(row) = src(row) - (*rhs_vector)(row);
 }
 
 template<int dim, typename Number>
@@ -572,6 +610,11 @@ OperatorProjectionMethods<dim, Number>::evaluate_linearized_residual(
 
   // rhs vector
   dst.add(-1.0, *rhs_vector);
+
+  // identity rows, see has_velocity_dirichlet_normal_rows()
+  if(this->has_velocity_dirichlet_normal_rows())
+    for(auto const row : this->get_velocity_dirichlet_normal_dofs())
+      dst(row) = src(row) - (*rhs_vector)(row);
 }
 
 template<int dim, typename Number>
@@ -659,6 +702,14 @@ OperatorProjectionMethods<dim, Number>::interpolate_velocity_dirichlet_bc(Vector
   this->evaluation_time = time;
 
   dst = 0.0;
+
+  // HDIV: the Dirichlet data enters the projection methods via its normal
+  // component only, which is given by the normal DoFs on Dirichlet boundaries
+  if(this->param.spatial_discretization == SpatialDiscretization::HDIV)
+  {
+    this->set_velocity_dirichlet_normal_values(dst, time);
+    return;
+  }
 
   VectorType src_dummy;
   this->get_matrix_free().loop(&This::cell_loop_empty,

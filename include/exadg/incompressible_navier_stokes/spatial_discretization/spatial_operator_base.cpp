@@ -164,18 +164,13 @@ SpatialOperatorBase<dim, Number>::initialize_dof_handler_and_constraints()
     // Dirichlet boundaries
     // The normal component is imposed strongly. The corresponding DoFs are not
     // added to constraint_u, so that all operators read the actual boundary
-    // values. Instead, the coupled solver replaces their rows by identity rows,
-    // see set_velocity_dirichlet_normal_values(). The tangential component is
+    // values. Instead, the solvers replace their rows by identity rows, see
+    // set_velocity_dirichlet_normal_values() and
+    // has_velocity_dirichlet_normal_rows(). The tangential component is
     // imposed weakly via the boundary face integrals of the operators, as for
-    // L2. Only the coupled solver evaluates the Dirichlet data in the
-    // operators, the dual splitting scheme interpolates it assuming
-    // L2-conforming nodal elements.
+    // L2.
     if(not(boundary_descriptor->velocity->dirichlet_bc.empty()))
     {
-      AssertThrow(param.temporal_discretization == TemporalDiscretization::BDFCoupledSolution,
-                  dealii::ExcMessage("Velocity Dirichlet BCs are only implemented for "
-                                     "HDIV in combination with the coupled solver."));
-
       // Collect the DoFs on Dirichlet boundary faces, which are the normal
       // DoFs for Raviart-Thomas elements. These DoFs belong to the adjacent
       // cell only, hence they are locally owned.
@@ -2156,6 +2151,25 @@ template<int dim, typename Number>
 void
 SpatialOperatorBase<dim, Number>::setup_projection_solver()
 {
+  if(has_velocity_dirichlet_normal_rows())
+  {
+    mass_operator_rows =
+      std::make_shared<OperatorWithIdentityRows<MassOperator<dim, dim, Number>, VectorType>>(
+        mass_operator, dirichlet_normal_dofs_u);
+    preconditioner_mass =
+      std::make_shared<JacobiPreconditioner<MassOperator<dim, dim, Number>>>(mass_operator, true);
+    preconditioner_mass_rows =
+      std::make_shared<PreconditionerWithIdentityRows<Number>>(*preconditioner_mass,
+                                                               dirichlet_normal_dofs_u);
+    mass_solver_rows = std::make_shared<
+      Krylov::KrylovSolver<OperatorWithIdentityRows<MassOperator<dim, dim, Number>, VectorType>,
+                           PreconditionerBase<Number>,
+                           VectorType>>(*mass_operator_rows,
+                                        *preconditioner_mass_rows,
+                                        param.inverse_mass_operator.solver_data,
+                                        true /* use_preconditioner */);
+  }
+
   // skip setup of projection solver
   if(param.use_divergence_penalty == false and param.use_continuity_penalty == false)
     return;
@@ -2326,12 +2340,35 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
     typedef Krylov::KrylovSolver<ProjOperator, PreconditionerBase<Number>, VectorType> SolverType;
 
     // initialize solver
-    projection_solver = std::make_shared<SolverType>(*projection_operator,
-                                                     *preconditioner_projection,
-                                                     param.solver_data_projection,
-                                                     use_preconditioner,
-                                                     compute_performance_metrics,
-                                                     compute_eigenvalues);
+    if(has_velocity_dirichlet_normal_rows())
+    {
+      projection_operator_rows =
+        std::make_shared<OperatorWithIdentityRows<ProjOperator, VectorType>>(
+          *projection_operator, dirichlet_normal_dofs_u);
+      if(use_preconditioner)
+        preconditioner_projection_rows =
+          std::make_shared<PreconditionerWithIdentityRows<Number>>(*preconditioner_projection,
+                                                                   dirichlet_normal_dofs_u);
+
+      projection_solver =
+        std::make_shared<Krylov::KrylovSolver<OperatorWithIdentityRows<ProjOperator, VectorType>,
+                                              PreconditionerBase<Number>,
+                                              VectorType>>(*projection_operator_rows,
+                                                           *preconditioner_projection_rows,
+                                                           param.solver_data_projection,
+                                                           use_preconditioner,
+                                                           compute_performance_metrics,
+                                                           compute_eigenvalues);
+    }
+    else
+    {
+      projection_solver = std::make_shared<SolverType>(*projection_operator,
+                                                       *preconditioner_projection,
+                                                       param.solver_data_projection,
+                                                       use_preconditioner,
+                                                       compute_performance_metrics,
+                                                       compute_eigenvalues);
+    }
   }
 }
 
@@ -2374,6 +2411,11 @@ SpatialOperatorBase<dim, Number>::solve_projection(VectorType &       dst,
          dealii::ExcMessage("Projection solver has not been initialized."));
 
   projection_solver->update_preconditioner(update_preconditioner);
+
+  // initial guess for the identity rows, see
+  // has_velocity_dirichlet_normal_rows()
+  if(has_velocity_dirichlet_normal_rows())
+    copy_identity_rows(dst, src, dirichlet_normal_dofs_u);
 
   unsigned int n_iter = projection_solver->solve(dst, src);
 
@@ -2596,6 +2638,45 @@ SpatialOperatorBase<dim, Number>::copy_velocity_dirichlet_normal_values(
   // the DoFs of the neighboring cell.
   if(dst.has_ghost_elements())
     dst.update_ghost_values();
+}
+
+template<int dim, typename Number>
+bool
+SpatialOperatorBase<dim, Number>::has_velocity_dirichlet_normal_rows() const
+{
+  return param.spatial_discretization == SpatialDiscretization::HDIV and
+         not boundary_descriptor->velocity->dirichlet_bc.empty();
+}
+
+template<int dim, typename Number>
+std::vector<dealii::types::global_dof_index> const &
+SpatialOperatorBase<dim, Number>::get_velocity_dirichlet_normal_dofs() const
+{
+  return dirichlet_normal_dofs_u;
+}
+
+template<int dim, typename Number>
+unsigned int
+SpatialOperatorBase<dim, Number>::apply_inverse_mass_operator_dirichlet_normal(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  if(not has_velocity_dirichlet_normal_rows())
+    return apply_inverse_mass_operator(dst, src);
+
+  // the initial guess holds the values of the identity rows, which requires
+  // distinct dst and src vectors
+  VectorType rhs;
+  if(&dst == &src)
+  {
+    rhs = src;
+    return apply_inverse_mass_operator_dirichlet_normal(dst, rhs);
+  }
+
+  dst = 0.0;
+  copy_identity_rows(dst, src, dirichlet_normal_dofs_u);
+
+  return mass_solver_rows->solve(dst, src);
 }
 
 template<int dim, typename Number>

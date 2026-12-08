@@ -545,7 +545,9 @@ private:
 
       // linear solver
       this->param.solver_data_momentum           = SolverData(1e4, 1.e-12, 1.e-8, LinearSolver::GMRES, 100);
-      this->param.preconditioner_momentum        = MomentumPreconditioner::Multigrid;
+      this->param.preconditioner_momentum        = spatial_discretization == SpatialDiscretization::L2 ?
+                                                     MomentumPreconditioner::Multigrid :
+                                                     MomentumPreconditioner::PointJacobi;
       this->param.update_preconditioner_momentum = true;
     }
 

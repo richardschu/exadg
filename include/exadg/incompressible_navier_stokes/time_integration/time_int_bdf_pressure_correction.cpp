@@ -662,7 +662,13 @@ TimeIntBDFPressureCorrection<dim, Number>::momentum_step()
     VectorType transport_velocity_dummy;
     rhs_momentum(rhs, transport_velocity_dummy);
 
-    pde_operator->apply_inverse_mass_operator(velocity_np, rhs);
+    // the identity rows hold the Dirichlet data of the solution, which is
+    // scaled by dt / gamma0 below
+    if(pde_operator->has_velocity_dirichlet_normal_rows())
+      for(auto const row : pde_operator->get_velocity_dirichlet_normal_dofs())
+        rhs(row) *= this->bdf.get_gamma0() / this->get_time_step_size();
+
+    pde_operator->apply_inverse_mass_operator_dirichlet_normal(velocity_np, rhs);
     velocity_np *= this->get_time_step_size() / this->bdf.get_gamma0();
 
     if(this->print_solver_info() and not(this->is_test))
@@ -764,6 +770,10 @@ TimeIntBDFPressureCorrection<dim, Number>::rhs_momentum(VectorType &       rhs,
   {
     pde_operator->rhs_add_viscous_term(rhs, this->get_next_time());
   }
+
+  // HDIV: values of the normal velocity on Dirichlet boundaries, see
+  // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
+  pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
 }
 
 template<int dim, typename Number>
@@ -1012,6 +1022,10 @@ TimeIntBDFPressureCorrection<dim, Number>::rhs_projection(
               temp);
     }
   }
+
+  // HDIV: values of the normal velocity on Dirichlet boundaries, see
+  // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
+  pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
 }
 
 template<int dim, typename Number>
@@ -1027,7 +1041,7 @@ TimeIntBDFPressureCorrection<dim, Number>::projection_step(VectorType const & pr
 
   // apply inverse mass operator: this is the solution if no penalty terms are applied
   // and serves as a good initial guess for the case with penalty terms
-  pde_operator->apply_inverse_mass_operator(velocity_np, rhs);
+  pde_operator->apply_inverse_mass_operator_dirichlet_normal(velocity_np, rhs);
 
   if(this->param.use_divergence_penalty == true or this->param.use_continuity_penalty == true)
   {

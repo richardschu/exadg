@@ -222,38 +222,28 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::initialize_velocity_dbc()
 {
-  if(this->param.spatial_discretization == SpatialDiscretization::L2)
+  // fill vector velocity_dbc: The first entry [0] is already needed if start_with_low_order ==
+  // true
+  if(this->param.ale_formulation)
   {
-    // fill vector velocity_dbc: The first entry [0] is already needed if start_with_low_order ==
-    // true
-    if(this->param.ale_formulation)
-    {
-      this->helpers_ale->move_grid(this->get_time());
-      this->helpers_ale->update_pde_operator_after_grid_motion();
-    }
-    pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc[0], this->get_time());
-
-    // ... and previous times if start_with_low_order == false
-    if(this->start_with_low_order == false)
-    {
-      for(unsigned int i = 1; i < velocity_dbc.size(); ++i)
-      {
-        double const time = this->get_time() - double(i) * this->get_time_step_size();
-        if(this->param.ale_formulation)
-        {
-          this->helpers_ale->move_grid(time);
-          this->helpers_ale->update_pde_operator_after_grid_motion();
-        }
-        pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc[i], time);
-      }
-    }
+    this->helpers_ale->move_grid(this->get_time());
+    this->helpers_ale->update_pde_operator_after_grid_motion();
   }
-  else if(this->param.spatial_discretization == SpatialDiscretization::HDIV)
+  pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc[0], this->get_time());
+
+  // ... and previous times if start_with_low_order == false
+  if(this->start_with_low_order == false)
   {
-    // Velocity Dirichlet BCs are not supported for
-    // `SpatialDiscretization::HDIV`, see the AssertThrow in
-    // initialize_dof_handler_and_constraints(). Hence, velocity_dbc remains
-    // zero.
+    for(unsigned int i = 1; i < velocity_dbc.size(); ++i)
+    {
+      double const time = this->get_time() - double(i) * this->get_time_step_size();
+      if(this->param.ale_formulation)
+      {
+        this->helpers_ale->move_grid(time);
+        this->helpers_ale->update_pde_operator_after_grid_motion();
+      }
+      pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc[i], time);
+    }
   }
 }
 
@@ -385,17 +375,7 @@ void
 TimeIntBDFDualSplitting<dim, Number>::do_timestep_solve()
 {
   // update the vector holding the time derivative of Dirichlet data
-  if(this->param.spatial_discretization == SpatialDiscretization::L2)
-  {
-    pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc_np, this->get_next_time());
-  }
-  else if(this->param.spatial_discretization == SpatialDiscretization::HDIV)
-  {
-    // Velocity Dirichlet BCs are not supported for
-    // `SpatialDiscretization::HDIV`, see the AssertThrow in
-    // initialize_dof_handler_and_constraints(). Hence, velocity_dbc remains
-    // zero.
-  }
+  pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc_np, this->get_next_time());
 
   // perform the sub-steps of the dual-splitting method
   if(this->update_velocity)
@@ -741,7 +721,8 @@ TimeIntBDFDualSplitting<dim, Number>::projection_step()
 
   // apply inverse mass operator: this is the solution if no penalty terms are applied
   // and serves as a good initial guess for the case with penalty terms
-  unsigned int const n_iter_mass = pde_operator->apply_inverse_mass_operator(velocity_np, rhs);
+  unsigned int const n_iter_mass =
+    pde_operator->apply_inverse_mass_operator_dirichlet_normal(velocity_np, rhs);
   iterations_mass.first += 1;
   iterations_mass.second += n_iter_mass;
 
@@ -827,6 +808,10 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_projection(VectorType & rhs) const
    *  II. add mass operator term
    */
   pde_operator->apply_mass_operator_add(rhs, velocity_np);
+
+  // HDIV: values of the normal velocity on Dirichlet boundaries, see
+  // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
+  pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
 }
 
 template<int dim, typename Number>
@@ -1124,6 +1109,10 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_viscous(VectorType &       rhs,
     // inhomogeneous parts of boundary face integrals of viscous operator
     pde_operator->rhs_add_viscous_term(rhs, this->get_next_time());
   }
+
+  // HDIV: values of the normal velocity on Dirichlet boundaries, see
+  // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
+  pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
 }
 
 template<int dim, typename Number>
@@ -1160,6 +1149,10 @@ TimeIntBDFDualSplitting<dim, Number>::penalty_step()
     VectorType rhs;
     rhs.reinit(velocity_np, true /* omit_zeroing_entries */);
     pde_operator->apply_mass_operator(rhs, velocity_np);
+
+    // HDIV: values of the normal velocity on Dirichlet boundaries, see
+    // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
+    pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
 
     // extrapolate velocity to time t_n+1 and use this velocity field to
     // calculate the penalty parameter for the divergence and continuity penalty term

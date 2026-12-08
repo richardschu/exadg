@@ -55,6 +55,7 @@
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
 #include <exadg/poisson/spatial_discretization/laplace_operator.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
+#include <exadg/solvers_and_preconditioners/utilities/identity_rows.h>
 #include <exadg/time_integration/interpolate.h>
 
 namespace ExaDG
@@ -493,6 +494,29 @@ public:
   void
   zero_velocity_dirichlet_normal_values(VectorType & velocity) const;
 
+  /*
+   * True for HDIV with velocity Dirichlet boundaries, on all processes. The
+   * velocity solves of the projection methods (mass and projection solves
+   * here, momentum solves in OperatorProjectionMethods) then replace the rows
+   * of the normal velocity DoFs on Dirichlet boundaries by identity rows and
+   * take the values of these DoFs from the right-hand side, see
+   * identity_rows.h. The time integrators set these values in the right-hand
+   * side with set_velocity_dirichlet_normal_values().
+   */
+  bool
+  has_velocity_dirichlet_normal_rows() const;
+
+  std::vector<dealii::types::global_dof_index> const &
+  get_velocity_dirichlet_normal_dofs() const;
+
+  /*
+   * Inverse mass operator with identity rows if
+   * has_velocity_dirichlet_normal_rows(), apply_inverse_mass_operator()
+   * otherwise. Returns the number of iterations.
+   */
+  unsigned int
+  apply_inverse_mass_operator_dirichlet_normal(VectorType & dst, VectorType const & src) const;
+
 protected:
   /*
    * Projection step.
@@ -674,6 +698,16 @@ protected:
   // global solver/preconditioner to be used if the continuity penalty term is applied.
   std::shared_ptr<Krylov::SolverBase<VectorType>> projection_solver;
   std::shared_ptr<PreconditionerBase<Number>>     preconditioner_projection;
+
+  // identity rows, see has_velocity_dirichlet_normal_rows()
+  std::shared_ptr<OperatorWithIdentityRows<ProjOperator, VectorType>> projection_operator_rows;
+  std::shared_ptr<PreconditionerBase<Number>> preconditioner_projection_rows;
+
+  std::shared_ptr<OperatorWithIdentityRows<MassOperator<dim, dim, Number>, VectorType>>
+                                                  mass_operator_rows;
+  std::shared_ptr<PreconditionerBase<Number>>     preconditioner_mass;
+  std::shared_ptr<PreconditionerBase<Number>>     preconditioner_mass_rows;
+  std::shared_ptr<Krylov::SolverBase<VectorType>> mass_solver_rows;
 
   /*
    * Calculators used to obtain derived quantities.

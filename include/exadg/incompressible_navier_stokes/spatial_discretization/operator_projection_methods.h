@@ -282,6 +282,12 @@ protected:
   std::shared_ptr<PreconditionerBase<Number>>     momentum_preconditioner;
   std::shared_ptr<Krylov::SolverBase<VectorType>> momentum_linear_solver;
 
+  // identity rows, see
+  // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
+  std::shared_ptr<OperatorWithIdentityRows<MomentumOperator<dim, Number>, VectorType>>
+                                              momentum_operator_rows;
+  std::shared_ptr<PreconditionerBase<Number>> momentum_preconditioner_rows;
+
   void
   setup_momentum_preconditioner();
 
