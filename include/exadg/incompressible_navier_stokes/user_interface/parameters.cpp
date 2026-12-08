@@ -1614,6 +1614,9 @@ Parameters::print_parameters_coupled_solver(dealii::ConditionalOStream const & p
 
   print_parameter(pcout, "Preconditioner", preconditioner_pressure_block);
 
+  if(preconditioner_pressure_block == SchurComplementPreconditioner::BFBT)
+    solver_data_pressure_block.print(pcout);
+
   if(preconditioner_pressure_block == SchurComplementPreconditioner::LaplaceOperator or
      preconditioner_pressure_block == SchurComplementPreconditioner::CahouetChabard or
      preconditioner_pressure_block == SchurComplementPreconditioner::PressureConvectionDiffusion)

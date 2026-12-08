@@ -1,0 +1,51 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "3",
+        "RefineSpaceMax": "3"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "EquationType": "Stokes",
+        "FormulationViscousTerm": "DivergenceFormulation",
+        "ViscosityProfile": "MultiSinker",
+        "ViscosityMin": "1.0",
+        "ViscosityContrast": "1.0e2",
+        "ViscosityTransitionWidth": "0.02",
+        "ForcingType": "Buoyancy",
+        "ElementType": "Hypercube",
+        "MeshType": "Cartesian",
+        "UseDivergencePenalty": "false",
+        "UseContinuityPenalty": "false",
+        "GradDivCoefficient": "0.0",
+        "GradDivFormulation": "AugmentationExactPreconditioner",
+        "GradDivWeighting": "Viscosity",
+        "LinearSolverAbsoluteTolerance": "1.0e-14",
+        "LinearSolverRelativeTolerance": "1.0e-10",
+        "LinearSolverMaxIterations": "300",
+        "PreconditionerPressureBlock": "BFBT",
+        "MultigridTypeVelocityBlock": "pMG",
+        "MultigridCoarseSolverVelocityBlock": "Direct",
+        "MultigridCoarseDirectSolverVelocityBlock": "PETScMUMPS",
+        "SmootherVelocityBlock": "Chebyshev",
+        "SmootherPreconditionerVelocityBlock": "PointJacobi",
+        "SmootherIterations": "5",
+        "SmootherRelaxationFactor": "1.0",
+        "IterativeSolveOfVelocityBlock": "false",
+        "PrintSolutionNorms": "true"
+    },
+    "Output": {
+        "OutputDirectory": "results/",
+        "OutputName": "multi_sinker",
+        "WriteOutput": "false"
+    }
+}

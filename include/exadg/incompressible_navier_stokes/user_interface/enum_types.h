@@ -537,6 +537,7 @@ enum class MomentumPreconditioner
  *    with convective term treated explicitly
  *  - PressureConvectionDiffusion for steady/unsteady Navier-Stokes problems with convective term
  *    treated implicitly
+ *  - BFBT: weighted BFBT (Rudi et al. 2017) for strongly varying viscosities
  */
 enum class SchurComplementPreconditioner
 {
@@ -544,7 +545,8 @@ enum class SchurComplementPreconditioner
   InverseMassMatrix,
   LaplaceOperator,
   CahouetChabard,
-  PressureConvectionDiffusion
+  PressureConvectionDiffusion,
+  BFBT
 };
 
 } // namespace IncNS

@@ -21,6 +21,7 @@
 
 #include <deal.II/numerics/vector_tools_mean_value.h>
 
+#include <exadg/incompressible_navier_stokes/preconditioners/bfbt_preconditioner.h>
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_momentum.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_coupled.h>
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
@@ -1015,6 +1016,34 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
     // initialize tmp vector
     this->initialize_vector_pressure(tmp_scp_pressure);
   }
+  else if(type == SchurComplementPreconditioner::BFBT)
+  {
+    AssertThrow(not this->param.ale_formulation,
+                dealii::ExcMessage("BFBT is not implemented for moving meshes."));
+
+    if constexpr(std::is_same_v<Number, double>)
+    {
+      BFBTPreconditionerData<dim> data;
+      data.divergence_data      = this->divergence_operator.get_operator_data();
+      data.operator_is_singular = this->is_pressure_level_undefined();
+      data.solver_data          = this->param.solver_data_pressure_block;
+
+      auto bfbt = std::make_shared<BFBTPreconditioner<dim, Number>>();
+      bfbt->initialize(this->get_matrix_free(),
+                       *this->get_mapping(),
+                       this->get_constraint_u(),
+                       data,
+                       this->momentum_operator,
+                       this->divergence_operator,
+                       this->gradient_operator,
+                       this->get_velocity_dirichlet_normal_dofs());
+      bfbt_preconditioner_schur_complement = bfbt;
+    }
+    else
+    {
+      AssertThrow(false, dealii::ExcMessage("BFBT is implemented for double only."));
+    }
+  }
   else
   {
     AssertThrow(type == SchurComplementPreconditioner::None, dealii::ExcNotImplemented());
@@ -1315,6 +1344,10 @@ OperatorCoupled<dim, Number>::update_block_preconditioner()
     time_upd_vel_mg += timer.wall_time();
     timer.restart();
   }
+
+  // C = diag(A) changes with the momentum operator
+  if(bfbt_preconditioner_schur_complement)
+    bfbt_preconditioner_schur_complement->update();
 
   // Update pressure block preconditioner if mesh is moving or a variable coefficient is present
   if(this->param.ale_formulation or
@@ -1622,6 +1655,11 @@ OperatorCoupled<dim, Number>::apply_preconditioner_pressure_block(VectorType &  
                              (this->param.viscosity + this->param.grad_div_coefficient);
       dst *= scale;
     }
+  }
+  else if(type == SchurComplementPreconditioner::BFBT)
+  {
+    // -S^{-1} = (B C^{-1} B^T)^{-1} (B C^{-1} A C^{-1} B^T) (B C^{-1} B^T)^{-1}
+    bfbt_preconditioner_schur_complement->vmult(dst, src);
   }
   else if(type == SchurComplementPreconditioner::LaplaceOperator)
   {

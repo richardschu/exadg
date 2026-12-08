@@ -518,6 +518,7 @@ private:
   // preconditioner pressure/Schur-complement block
   std::shared_ptr<PreconditionerBase<Number>> multigrid_preconditioner_schur_complement;
   std::shared_ptr<PreconditionerBase<Number>> inverse_mass_preconditioner_schur_complement;
+  std::shared_ptr<PreconditionerBase<Number>> bfbt_preconditioner_schur_complement;
 
   // constant-coefficient inverse pressure mass matrix for the grad-div part of
   // the Schur complement approximation if the viscosity is variable
