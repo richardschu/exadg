@@ -326,7 +326,10 @@ enum class TypePenaltyParameter
  * (GradDivKernel) and the divergence operator B:
  *
  * - Penalty: gamma G in the operator, the residual and the velocity
- *   preconditioner. This changes the discrete solution.
+ *   preconditioner. This changes the discrete solution, except for HDIV
+ *   velocities with divergence-free data (div u_h = 0 pointwise). With
+ *   GradDivWeighting::Viscosity (HDIV only), G = (nu div u, div v), the
+ *   augmented Lagrangian term with weight M_p M_p(nu)^{-1} M_p.
  * - Augmentation: exact augmented Lagrangian term gamma B^T M_p^{-1} B in the
  *   operator and the residual, no grad-div term in the velocity
  *   preconditioner. The discrete solution is that of gamma = 0.
