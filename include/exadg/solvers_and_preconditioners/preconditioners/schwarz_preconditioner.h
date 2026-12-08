@@ -54,6 +54,7 @@ namespace ExaDG
  * W = diag(1 / sqrt(m_i)) with the number m_i of patches containing degree of
  * freedom i (symmetric weighting). For discontinuous elements, m_i is the
  * number of patches containing a cell, see Schwarz::PatchLayout::n_copies.
+ * For H(div) conforming elements, W = (max_i m_i)^{-1/2} I.
  *
  * VertexPatchCombination::Multiplicative starts from x = 0 and computes
  *
@@ -335,7 +336,7 @@ private:
 
   /*
    * W = diag(1 / sqrt(m_i)) with the number m_i of patches containing degree
-   * of freedom i.
+   * of freedom i, and W = (max_i m_i)^{-1/2} I for H(div) conforming elements.
    */
   void
   setup_weights()
@@ -355,10 +356,20 @@ private:
         multiplicity.local_element(i) += 1.0;
     multiplicity.compress(dealii::VectorOperation::add);
 
+    // H(div) elements: a constant weight keeps the correction a sum of patch
+    // corrections, so that divergence-free patch corrections give a
+    // divergence-free correction, which grad-div robustness requires.
+    bool const constant_weight = underlying_operator.get_matrix_free()
+                                   .get_dof_handler(underlying_operator.get_dof_index())
+                                   .get_fe()
+                                   .conforming_space == dealii::FiniteElementData<dim>::Hdiv;
+    Number const m_max = constant_weight ? multiplicity.linfty_norm() : Number(0.0);
+
     for(unsigned int i = 0; i < weights.locally_owned_size(); ++i)
     {
-      Number const m           = multiplicity.local_element(i);
-      weights.local_element(i) = (m > 0.0) ? Number(1.0 / std::sqrt(m)) : Number(0.0);
+      Number const m = multiplicity.local_element(i);
+      weights.local_element(i) =
+        (m > 0.0) ? Number(1.0 / std::sqrt(constant_weight ? m_max : m)) : Number(0.0);
     }
   }
 

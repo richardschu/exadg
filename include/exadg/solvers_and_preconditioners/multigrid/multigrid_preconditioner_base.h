@@ -292,6 +292,11 @@ protected:
   // constraints, see do_initialize_dof_handler_and_constraints().
   std::set<dealii::types::boundary_id> dirichlet_normal_bc;
 
+  // H(div) conforming elements (FE_RaviartThomasNodal, FE_SimplexBDM) on all
+  // levels. The degrees of freedom on Dirichlet boundaries, which describe the
+  // normal component, are constrained to zero.
+  bool is_hdiv = false;
+
   std::shared_ptr<MultigridMappings<dim, Number>> multigrid_mappings;
 
   dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>>              dof_handlers;

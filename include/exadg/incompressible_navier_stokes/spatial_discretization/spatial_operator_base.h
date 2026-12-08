@@ -487,6 +487,12 @@ public:
   void
   copy_velocity_dirichlet_normal_values(VectorType & dst, VectorType const & src) const;
 
+  /*
+   * Sets the normal velocity DoFs on Dirichlet boundaries to zero.
+   */
+  void
+  zero_velocity_dirichlet_normal_values(VectorType & velocity) const;
+
 protected:
   /*
    * Projection step.

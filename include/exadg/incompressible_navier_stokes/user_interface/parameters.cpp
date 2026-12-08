@@ -465,9 +465,6 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
     AssertThrow(temporal_discretization == TemporalDiscretization::BDFCoupledSolution,
                 dealii::ExcMessage("The grad-div term is only implemented for the coupled "
                                    "solver (TemporalDiscretization::BDFCoupledSolution)."));
-    AssertThrow(spatial_discretization == SpatialDiscretization::L2,
-                dealii::ExcMessage("The grad-div term is only implemented for "
-                                   "SpatialDiscretization::L2."));
     AssertThrow(grad_div_penalty_factor > 0.0,
                 dealii::ExcMessage("The grad-div penalty factor must be positive."));
     AssertThrow(not(grad_div_formulation != GradDivFormulation::Penalty and ale_formulation),
@@ -554,9 +551,10 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                                      "coupled solution scheme does not make sense."));
 
       AssertThrow(preconditioner_velocity_block == MomentumPreconditioner::None or
-                    preconditioner_velocity_block == MomentumPreconditioner::PointJacobi,
-                  dealii::ExcMessage("Use either PointJacobi or None as preconditioner for the "
-                                     "momentum block in the case of HDIV - Raviart-Thomas."));
+                    preconditioner_velocity_block == MomentumPreconditioner::PointJacobi or
+                    preconditioner_velocity_block == MomentumPreconditioner::Multigrid,
+                  dealii::ExcMessage("Use None, PointJacobi, or Multigrid as preconditioner "
+                                     "for the momentum block in the case of HDIV."));
     }
   }
 

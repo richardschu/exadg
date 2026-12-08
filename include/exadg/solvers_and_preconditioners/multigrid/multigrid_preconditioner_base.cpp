@@ -74,6 +74,11 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize(
 
   bool const is_dg = (fe.dofs_per_vertex == 0);
 
+  is_hdiv = (fe.conforming_space == dealii::FiniteElementData<dim>::Hdiv);
+  AssertThrow(not(is_hdiv) or not(data.involves_c_transfer()),
+              dealii::ExcMessage("Multigrid with c-transfer is not available for H(div) "
+                                 "conforming elements."));
+
   this->initialize_levels(fe.degree, is_dg);
 
   this->initialize_mapping();
@@ -413,6 +418,13 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::
     grid->triangulation->all_reference_cells_are_hyper_cube() and
     not(grid->triangulation->has_hanging_nodes());
 
+  AssertThrow(not(is_hdiv) or not(data.involves_h_transfer()) or
+                grid->triangulation->n_global_levels() == 1 or
+                grid->coarse_triangulations.size() > 0,
+              dealii::ExcMessage("Multigrid with h-transfer for H(div) conforming elements "
+                                 "requires Grid::coarse_triangulations, see "
+                                 "GridData::create_coarse_triangulations."));
+
   if(not(data.involves_h_transfer()) or grid->coarse_triangulations.size() > 0 or
      not(is_hypercube_mesh_without_hanging_nodes))
   {
@@ -420,8 +432,13 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::
     for_all_levels([&](unsigned int const l) {
       auto const & level = level_info[l];
 
-      std::shared_ptr<dealii::FiniteElement<dim>> fe = create_finite_element<dim>(
-        get_element_type(*grid->triangulation), level.is_dg(), n_components, level.degree());
+      std::shared_ptr<dealii::FiniteElement<dim>> fe =
+        is_hdiv ?
+          create_finite_element_hdiv<dim>(get_element_type(*grid->triangulation), level.degree()) :
+          create_finite_element<dim>(get_element_type(*grid->triangulation),
+                                     level.is_dg(),
+                                     n_components,
+                                     level.degree());
 
       std::shared_ptr<dealii::Triangulation<dim> const> triangulation;
       if(level.h_level() == level_info.back().h_level()) // fine-level triangulation
@@ -633,7 +650,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::fill_level_constraint
 {
   auto const & level = level_info[l];
 
-  if(level.is_dg())
+  if(level.is_dg() and not(is_hdiv))
   {
     affine_constraints.close();
     return;
@@ -688,16 +705,37 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::fill_level_constraint
 
   auto const & mapping_dummy = dealii::get_default_linear_mapping<dim>(*grid->triangulation);
 
-  for(auto & it : dirichlet_bc)
+  if(is_hdiv)
   {
-    dealii::ComponentMask mask = dealii::ComponentMask();
+    // All DoFs on a boundary face describe the normal component. Ghost cells
+    // are included since face integrals read their DoFs.
+    std::vector<dealii::types::global_dof_index> face_dof_indices(
+      dof_handler.get_fe().n_dofs_per_face());
+    for(auto const & cell : dof_handler.active_cell_iterators())
+      if(not(cell->is_artificial()) and cell->at_boundary())
+        for(unsigned int const face : cell->face_indices())
+          if(cell->face(face)->at_boundary() and
+             dirichlet_bc.count(cell->face(face)->boundary_id()))
+          {
+            cell->face(face)->get_dof_indices(face_dof_indices);
+            for(auto const dof : face_dof_indices)
+              if(not affine_constraints.is_constrained(dof))
+                affine_constraints.add_line(dof);
+          }
+  }
+  else
+  {
+    for(auto & it : dirichlet_bc)
+    {
+      dealii::ComponentMask mask = dealii::ComponentMask();
 
-    auto it_mask = dirichlet_bc_component_mask.find(it.first);
-    if(it_mask != dirichlet_bc_component_mask.end())
-      mask = it_mask->second;
+      auto it_mask = dirichlet_bc_component_mask.find(it.first);
+      if(it_mask != dirichlet_bc_component_mask.end())
+        mask = it_mask->second;
 
-    dealii::VectorTools::interpolate_boundary_values(
-      mapping_dummy, dof_handler, it.first, zero_function, affine_constraints, mask);
+      dealii::VectorTools::interpolate_boundary_values(
+        mapping_dummy, dof_handler, it.first, zero_function, affine_constraints, mask);
+    }
   }
 
   // Zero normal component after the Dirichlet constraints, which deal.II

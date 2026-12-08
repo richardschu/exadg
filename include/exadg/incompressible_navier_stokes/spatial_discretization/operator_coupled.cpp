@@ -822,6 +822,15 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_momentum()
     dirichlet_boundary_conditions.insert(pair(iter, new dealii::Functions::ZeroFunction<dim>(dim)));
   }
 
+  // HDIV: the normal component is zero on symmetry boundaries, which the
+  // multigrid levels treat like Dirichlet boundaries.
+  if(this->param.spatial_discretization == SpatialDiscretization::HDIV)
+  {
+    for(auto const & iter : this->boundary_descriptor->velocity->symmetry_bc)
+      dirichlet_boundary_conditions.insert(
+        std::make_pair(iter.first, std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim)));
+  }
+
   typedef std::map<dealii::types::boundary_id, dealii::ComponentMask> Map_DBC_ComponentMask;
   Map_DBC_ComponentMask                                               dirichlet_bc_component_mask;
 
@@ -1761,6 +1770,9 @@ OperatorCoupled<dim, Number>::add_grad_div_augmentation(VectorType &       dst,
   // homogeneous part of the gradient operator is B^T.
   inverse_mass_augmentation.apply(augmentation_pressure_2, continuity_row);
   this->gradient_operator.apply(augmentation_velocity, augmentation_pressure_2);
+  // HDIV: keep the identity rows of the normal velocity DoFs on Dirichlet
+  // boundaries
+  this->zero_velocity_dirichlet_normal_values(augmentation_velocity);
   double const gamma_eff = (this->param.grad_div_weighting == GradDivWeighting::Viscosity and
                             not this->param.viscosity_is_variable()) ?
                              this->param.grad_div_coefficient * this->param.viscosity :

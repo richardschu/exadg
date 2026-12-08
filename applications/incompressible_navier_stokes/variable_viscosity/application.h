@@ -489,6 +489,9 @@ public:
       prm.add_parameter("ElementType",
                         element_type,
                         "Element type of the grid (Hypercube or Simplex).");
+      prm.add_parameter("SpatialDiscretization",
+                        spatial_discretization,
+                        "Velocity space: L2 (DG) or HDIV (Raviart-Thomas or BDM).");
       prm.add_parameter("SimplexSubdivisions",
                         simplex_subdivisions,
                         "Base cube subdivisions per axis for ElementType = Simplex.");
@@ -650,7 +653,8 @@ private:
     this->param.quad_rule_linearization         = QuadratureRuleLinearization::Standard;
 
     // SPATIAL DISCRETIZATION
-    this->param.grid.element_type = element_type;
+    this->param.grid.element_type      = element_type;
+    this->param.spatial_discretization = spatial_discretization;
     if(element_type == ElementType::Simplex)
     {
       this->param.grid.triangulation_type           = TriangulationType::FullyDistributed;
@@ -666,7 +670,8 @@ private:
     else
     {
       this->param.grid.triangulation_type = TriangulationType::Distributed;
-      if(grad_div_formulation == GradDivFormulation::AugmentationExactPreconditioner and
+      if((grad_div_formulation == GradDivFormulation::AugmentationExactPreconditioner or
+          spatial_discretization == SpatialDiscretization::HDIV) and
          (multigrid_type_velocity_block == MultigridType::phMG or
           multigrid_type_velocity_block == MultigridType::hMG))
         this->param.grid.create_coarse_triangulations = true;
@@ -1060,6 +1065,8 @@ private:
   unsigned int    simplex_subdivisions = 2;
   VarViscMeshType mesh_type            = VarViscMeshType::Curved;
   double          mesh_deformation     = 0.05;
+
+  SpatialDiscretization spatial_discretization = SpatialDiscretization::L2;
 
   bool use_divergence_penalty                   = false;
   bool use_continuity_penalty                   = false;

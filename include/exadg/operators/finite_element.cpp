@@ -22,6 +22,8 @@
 // deal.II
 #include <deal.II/fe/fe_dgq.h>
 #include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_raviart_thomas.h>
+#include <deal.II/fe/fe_simplex_bdm.h>
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_system.h>
 
@@ -74,6 +76,30 @@ create_finite_element(ElementType const & element_type,
     {
       AssertThrow(false, ExcNotImplemented());
     }
+  }
+
+  return fe;
+}
+
+template<int dim>
+std::shared_ptr<dealii::FiniteElement<dim>>
+create_finite_element_hdiv(ElementType const & element_type, unsigned int const degree)
+{
+  std::shared_ptr<dealii::FiniteElement<dim>> fe;
+
+  if(element_type == ElementType::Hypercube)
+  {
+    // The constructor of FE_RaviartThomasNodal takes the degree in tangential
+    // direction as an argument.
+    fe = std::make_shared<dealii::FE_RaviartThomasNodal<dim>>(degree - 1);
+  }
+  else if(element_type == ElementType::Simplex)
+  {
+    fe = std::make_shared<dealii::FE_SimplexBDM<dim>>(degree);
+  }
+  else
+  {
+    AssertThrow(false, ExcNotImplemented());
   }
 
   return fe;
@@ -185,5 +211,11 @@ create_finite_element<3>(ElementType const & element_type,
                          bool const          is_dg,
                          unsigned int const  n_components,
                          unsigned int const  degree);
+
+template std::shared_ptr<dealii::FiniteElement<2>>
+create_finite_element_hdiv<2>(ElementType const & element_type, unsigned int const degree);
+
+template std::shared_ptr<dealii::FiniteElement<3>>
+create_finite_element_hdiv<3>(ElementType const & element_type, unsigned int const degree);
 
 } // namespace ExaDG

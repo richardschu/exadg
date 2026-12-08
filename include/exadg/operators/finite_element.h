@@ -46,6 +46,16 @@ create_finite_element(ElementType const & element_type,
                       unsigned int const  n_components,
                       unsigned int const  degree);
 
+/**
+ * Creates and returns a shared pointer to an H(div) conforming
+ * dealii::FiniteElement<dim> with normal component of polynomial degree
+ * degree: FE_RaviartThomasNodal(degree - 1) on hypercubes and
+ * FE_SimplexBDM(degree) on simplices.
+ */
+template<int dim>
+std::shared_ptr<dealii::FiniteElement<dim>>
+create_finite_element_hdiv(ElementType const & element_type, unsigned int const degree);
+
 unsigned int
 get_dofs_per_element_simplex_scalar(unsigned int const n_points_1d, unsigned int const dim);
 

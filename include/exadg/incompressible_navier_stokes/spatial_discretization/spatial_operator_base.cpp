@@ -134,9 +134,31 @@ SpatialOperatorBase<dim, Number>::initialize_dof_handler_and_constraints()
     // first component in the dof_handler.
     if(not(boundary_descriptor->velocity->symmetry_bc.empty()))
     {
-      for(auto bc : boundary_descriptor->velocity->symmetry_bc)
-        dealii::VectorTools::project_boundary_values_div_conforming(
-          dof_handler_u, 0, *(bc.second), bc.first, constraint_u, *get_mapping());
+      if(param.grid.element_type == ElementType::Hypercube)
+      {
+        for(auto bc : boundary_descriptor->velocity->symmetry_bc)
+          dealii::VectorTools::project_boundary_values_div_conforming(
+            dof_handler_u, 0, *(bc.second), bc.first, constraint_u, *get_mapping());
+      }
+      else
+      {
+        // All DoFs on a boundary face describe the normal component, which is
+        // set to zero. Ghost cells are included since face integrals read
+        // their DoFs.
+        std::vector<dealii::types::global_dof_index> face_dof_indices(
+          dof_handler_u.get_fe().n_dofs_per_face());
+        for(auto const & cell : dof_handler_u.active_cell_iterators())
+          if(not(cell->is_artificial()) and cell->at_boundary())
+            for(unsigned int const face : cell->face_indices())
+              if(cell->face(face)->at_boundary() and
+                 boundary_descriptor->velocity->symmetry_bc.count(cell->face(face)->boundary_id()))
+              {
+                cell->face(face)->get_dof_indices(face_dof_indices);
+                for(auto const dof : face_dof_indices)
+                  if(not constraint_u.is_constrained(dof))
+                    constraint_u.add_line(dof);
+              }
+      }
     }
 
     // Dirichlet boundaries
@@ -1538,16 +1560,7 @@ SpatialOperatorBase<dim, Number>::setup_fe_u(SpatialDiscretization const spatial
   }
   else if(spatial_discretization == SpatialDiscretization::HDIV)
   {
-    AssertThrow(
-      element_type == ElementType::Hypercube,
-      dealii::ExcMessage(
-        "SpatialDiscretization::HDIV is currently only implemented for hypercube elements. "
-        "You might want to change the element type of the grid, or the function space, "
-        "or implement HDIV for element types other than hypercube."));
-
-    // The constructor of FE_RaviartThomas takes the degree in tangential direction as an
-    // argument.
-    fe = std::make_shared<dealii::FE_RaviartThomasNodal<dim>>(degree - 1);
+    fe = create_finite_element_hdiv<dim>(element_type, degree);
   }
   else
   {
@@ -2460,8 +2473,9 @@ SpatialOperatorBase<dim, Number>::project_velocity_dirichlet_normal_values(doubl
   // dealii::VectorTools::project_boundary_values_div_conforming() only
   // computes the moments (g * n, phi_i * n) without inverting the face mass
   // matrix, which are not the DoF values of FE_RaviartThomasNodal.
-  dealii::FiniteElement<dim> const &       fe = dof_handler_u.get_fe();
-  dealii::QGauss<dim - 1> const            quadrature(fe.degree + 1);
+  dealii::FiniteElement<dim> const & fe = dof_handler_u.get_fe();
+  dealii::Quadrature<dim - 1> const  quadrature =
+    fe.reference_cell().face_reference_cell(0).get_gauss_type_quadrature(fe.degree + 1);
   dealii::FEFaceValues<dim>                fe_face_values(*get_mapping(),
                                            fe,
                                            quadrature,
@@ -2580,6 +2594,22 @@ SpatialOperatorBase<dim, Number>::copy_velocity_dirichlet_normal_values(
   // the DoFs of the neighboring cell.
   if(dst.has_ghost_elements())
     dst.update_ghost_values();
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::zero_velocity_dirichlet_normal_values(VectorType & velocity) const
+{
+  // The same condition on all processes, see update_ghost_values() below.
+  if(param.spatial_discretization != SpatialDiscretization::HDIV or
+     boundary_descriptor->velocity->dirichlet_bc.empty())
+    return;
+
+  for(auto const dof : dirichlet_normal_dofs_u)
+    velocity(dof) = 0.0;
+
+  if(velocity.has_ghost_elements())
+    velocity.update_ghost_values();
 }
 
 template class SpatialOperatorBase<2, float>;
