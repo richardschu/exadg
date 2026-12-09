@@ -34,6 +34,7 @@
 #include <deal.II/lac/solver_selector.h>
 
 // ExaDG
+#include <exadg/solvers_and_preconditioners/solvers/preconditioner_update_controller.h>
 #include <exadg/solvers_and_preconditioners/solvers/solver_data.h>
 #include <exadg/solvers_and_preconditioners/utilities/compute_eigenvalues.h>
 #include <exadg/utilities/timer_tree.h>
@@ -156,6 +157,7 @@ public:
       compute_performance_metrics(compute_performance_metrics_in),
       compute_eigenvalues(compute_eigenvalues_in)
   {
+    update_controller.reinit(solver_data.preconditioner_update);
   }
 
   virtual ~KrylovSolver()
@@ -167,9 +169,16 @@ public:
   {
     if(use_preconditioner)
     {
-      if(preconditioner.needs_update() or update_preconditioner)
+      PreconditionerUpdateController::Trigger const trigger = update_controller.get_trigger();
+      if(preconditioner.needs_update() or update_preconditioner or
+         trigger != PreconditionerUpdateController::Trigger::None)
       {
+        dealii::Timer timer;
         preconditioner.update();
+        // the time is reduced over the processes in the next solve
+        rebuild_time_local = timer.wall_time();
+        rebuild_trigger =
+          update_preconditioner ? PreconditionerUpdateController::Trigger::None : trigger;
       }
     }
   }
@@ -215,6 +224,88 @@ public:
       initial_guess.copy_locally_owned_data_from(dst);
     }
 
+    // Rebuild the preconditioner and solve again if a solve with a
+    // preconditioner not rebuilt directly before it does not converge within
+    // the iteration limit of the controller. The rebuilds are identical on all
+    // processes, see update_preconditioner().
+    bool const retry_after_rebuild =
+      use_preconditioner and update_controller.is_active() and rebuild_time_local < 0.0;
+    VectorType dst_initial;
+    if(retry_after_rebuild)
+    {
+      dst_initial.reinit(dst, true /* omit_zeroing_entries */);
+      dst_initial.copy_locally_owned_data_from(dst);
+      solver_control.set_max_steps(update_controller.get_iteration_limit(solver_data.max_iter));
+    }
+
+    dealii::Timer timer_solve;
+    try
+    {
+      do_solve(solver, dst, rhs);
+    }
+    catch(dealii::SolverControl::NoConvergence const &)
+    {
+      if(not retry_after_rebuild)
+        throw;
+
+      update_controller.record_stopped_solve(solver_control.last_step());
+
+      dealii::Timer timer_rebuild;
+      preconditioner.update();
+      rebuild_time_local = timer_rebuild.wall_time();
+      rebuild_trigger    = PreconditionerUpdateController::Trigger::ConvergenceFailure;
+
+      dst.copy_locally_owned_data_from(dst_initial);
+      solver_control.set_max_steps(solver_data.max_iter);
+      timer_solve.restart();
+      do_solve(solver, dst, rhs);
+    }
+    double const solve_time_local = timer_solve.wall_time();
+
+    // Estimate eigenvalues using a *second* system solve using GMRES. This approach should *only*
+    // be used to compute eigenvalues for debugging.
+    if(compute_eigenvalues == true)
+    {
+      estimate_eigenvalues_gmres(
+        underlying_operator, preconditioner, initial_guess, rhs, solver_data, true /* print */);
+    }
+
+    AssertThrow(std::isfinite(solver_control.last_value()),
+                dealii::ExcMessage("Last iteration step contained NaN or Inf values."));
+
+    if(compute_performance_metrics)
+    {
+      this->do_compute_performance_metrics(solver_control);
+    }
+
+    this->timer_tree->insert({"Solver (" + solver_name + ")"}, timer.wall_time());
+
+    if(use_preconditioner and
+       (update_controller.is_active() or solver_data.preconditioner_update.print))
+    {
+      record_for_preconditioner_update(dst, solver_control.last_step(), solve_time_local);
+    }
+
+    return solver_control.last_step();
+  }
+
+  std::shared_ptr<TimerTree>
+  get_timings() const override
+  {
+    if(use_preconditioner)
+    {
+      this->timer_tree->insert({"Solver (" + solver_name + ")"}, preconditioner.get_timings());
+    }
+
+    return this->timer_tree;
+  }
+
+private:
+  void
+  do_solve(dealii::SolverSelector<VectorType> & solver,
+           VectorType &                         dst,
+           VectorType const &                   rhs) const
+  {
     // Iterative solvers might be brittle for matching `src` and `dst` depending on the FE space
     // chosen.
     if(dealii::PointerComparison::equal(&dst, &rhs) == true)
@@ -243,43 +334,46 @@ public:
         solver.solve(underlying_operator, dst, rhs, preconditioner);
       }
     }
-
-    // Estimate eigenvalues using a *second* system solve using GMRES. This approach should *only*
-    // be used to compute eigenvalues for debugging.
-    if(compute_eigenvalues == true)
-    {
-      estimate_eigenvalues_gmres(
-        underlying_operator, preconditioner, initial_guess, rhs, solver_data, true /* print */);
-    }
-
-    AssertThrow(std::isfinite(solver_control.last_value()),
-                dealii::ExcMessage("Last iteration step contained NaN or Inf values."));
-
-    if(compute_performance_metrics)
-    {
-      this->do_compute_performance_metrics(solver_control);
-    }
-
-    this->timer_tree->insert({"Solver (" + solver_name + ")"}, timer.wall_time());
-
-    return solver_control.last_step();
   }
 
-  std::shared_ptr<TimerTree>
-  get_timings() const override
+  void
+  record_for_preconditioner_update(VectorType const & vector,
+                                   unsigned int const n_iterations,
+                                   double const       solve_time_local) const
   {
-    if(use_preconditioner)
+    MPI_Comm const comm = get_vector_mpi_communicator(vector);
+
+    // the decisions have to be identical on all processes
+    double times[2] = {rebuild_time_local, solve_time_local};
+    dealii::Utilities::MPI::max(dealii::ArrayView<double const>(times, 2),
+                                comm,
+                                dealii::ArrayView<double>(times, 2));
+
+    if(times[0] >= 0.0)
     {
-      this->timer_tree->insert({"Solver (" + solver_name + ")"}, preconditioner.get_timings());
+      if(solver_data.preconditioner_update.print and
+         dealii::Utilities::MPI::this_mpi_process(comm) == 0)
+      {
+        std::cout << "  Preconditioner rebuild " << solver_data.preconditioner_update.label << " ("
+                  << trigger_to_string(rebuild_trigger) << "): " << update_controller.get_status()
+                  << ", this rebuild " << times[0] << " s" << std::endl;
+      }
+      update_controller.record_rebuild(times[0]);
+      rebuild_time_local = -1.0;
     }
 
-    return this->timer_tree;
+    update_controller.record_solve(n_iterations, times[1]);
   }
 
-private:
   Operator const & underlying_operator;
   Preconditioner & preconditioner;
   SolverData const solver_data;
+
+  // rebuilds of the preconditioner triggered by the solves
+  mutable PreconditionerUpdateController          update_controller;
+  mutable double                                  rebuild_time_local = -1.0;
+  mutable PreconditionerUpdateController::Trigger rebuild_trigger =
+    PreconditionerUpdateController::Trigger::None;
 
   // `LinearSolver` enum converted to `std::string` identifying the linear solver type
   // `dealii::SolverSelector::solver_name`.

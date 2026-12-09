@@ -1312,7 +1312,10 @@ public:
       prm.add_parameter("PrintNewtonIterations", print_newton_iterations, "Print per-iteration Newton diagnostics.", dealii::Patterns::Bool(), false);
       prm.add_parameter("UpdatePreconditionerEveryNewtonIterations", update_prec_newton, "Update coupled preconditioner every N Newton iters (0 = disable periodic).", dealii::Patterns::Integer(0, 1000), false);
       prm.add_parameter("UpdatePreconditionerKrylovGrowthFactor", update_prec_krylov_factor, "Rebuild coupled preconditioner if Krylov iters grow by this factor (>0).", dealii::Patterns::Double(0.0, 100.0), false);
-      prm.add_parameter("UpdatePreconditionerEveryTimeSteps", update_prec_ts, "Update coupled preconditioner every N time steps.", dealii::Patterns::Integer(1, 1000), false);
+      prm.add_parameter("UpdatePreconditionerEveryTimeSteps", update_prec_ts, "Update coupled preconditioner every N time steps.", dealii::Patterns::Integer(1), false);
+      prm.add_parameter("UpdatePreconditionerIterationGrowthFactor", update_prec_iteration_growth_factor, "Rebuild the coupled, momentum, and projection preconditioners if the iterations exceed this factor times the iterations after the last rebuild (0: off).", dealii::Patterns::Double(0.0), false);
+      prm.add_parameter("UpdatePreconditionerCostFactor", update_prec_cost_factor, "Rebuild the coupled, momentum, and projection preconditioners if the accumulated time of the excess iterations exceeds this factor times the rebuild time (0: off).", dealii::Patterns::Double(0.0), false);
+      prm.add_parameter("PrintPreconditionerUpdates", print_preconditioner_updates, "Print every preconditioner rebuild and its trigger.", dealii::Patterns::Bool(), false);
       prm.add_parameter("UpdatePreconditionerProjectionEveryTimeSteps", update_prec_ts_projection, "Update the projection preconditioner every N time steps (0: as UpdatePreconditionerEveryTimeSteps).", dealii::Patterns::Integer(0, 1000), false);
       prm.add_parameter("SaveSolutionFile", save_solution_file, "Optional binary prefix to save rank-local (u,p) DoF vectors.");
       prm.add_parameter("LoadReferenceSolutionFile", load_reference_file, "Optional binary prefix to compute exact L2 field error vs reference.");
@@ -1549,6 +1552,18 @@ private:
       MultigridCoarseGridPreconditioner::AMG;
     this->param.iterative_solve_of_pressure_block = iterative_solve_of_pressure_block;
     this->param.solver_data_pressure_block = SolverData(200, 1.e-12, 1.e-6, LinearSolver::CG);
+
+    // rebuilds of the preconditioners triggered by the solves
+    PreconditionerUpdateData preconditioner_update;
+    preconditioner_update.iteration_growth_factor         = update_prec_iteration_growth_factor;
+    preconditioner_update.cost_factor                     = update_prec_cost_factor;
+    preconditioner_update.print                           = print_preconditioner_updates;
+    this->param.solver_data_coupled.preconditioner_update = preconditioner_update;
+    this->param.solver_data_coupled.preconditioner_update.label    = "coupled";
+    this->param.solver_data_momentum.preconditioner_update         = preconditioner_update;
+    this->param.solver_data_momentum.preconditioner_update.label   = "momentum";
+    this->param.solver_data_projection.preconditioner_update       = preconditioner_update;
+    this->param.solver_data_projection.preconditioner_update.label = "projection";
 
     if(temporal_discretization == TemporalDiscretization::BDFCoupledSolution)
     {
@@ -1853,11 +1868,14 @@ private:
     PreconditionerSmoother::VertexPatch;
   unsigned int      smoother_iterations_velocity_block = 2;
   VertexPatchData   patch_data;
-  bool              print_newton_iterations   = false;
-  unsigned int      update_prec_newton        = 5;
-  double            update_prec_krylov_factor = 0.0;
-  unsigned int      update_prec_ts            = 1;
-  unsigned int      update_prec_ts_projection = 0;
+  bool              print_newton_iterations             = false;
+  unsigned int      update_prec_newton                  = 5;
+  double            update_prec_krylov_factor           = 0.0;
+  unsigned int      update_prec_ts                      = 1;
+  unsigned int      update_prec_ts_projection           = 0;
+  double            update_prec_iteration_growth_factor = 0.0;
+  double            update_prec_cost_factor             = 0.0;
+  bool              print_preconditioner_updates        = false;
   std::string       save_solution_file;
   std::string       load_reference_file;
   std::string       load_frozen_state_file;

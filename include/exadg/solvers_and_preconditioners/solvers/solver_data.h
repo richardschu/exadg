@@ -24,6 +24,7 @@
 
 // C/C++
 #include <algorithm>
+#include <string>
 
 // deal.II
 #include <deal.II/base/conditional_ostream.h>
@@ -93,6 +94,39 @@ linear_solver_to_string(LinearSolver const linear_solver)
   return solver_name;
 }
 
+/*
+ * Rebuilds of the preconditioner of a Krylov solver triggered by the history
+ * of its solves, in addition to the rebuilds requested by the caller, e.g.,
+ * every N time steps. The reference of a rebuild is the first solve with a
+ * nonzero number of iterations after it, which yields the number of
+ * iterations and the time per iteration of a fresh preconditioner. If active,
+ * a solve that does not converge with a preconditioner not rebuilt directly
+ * before it is repeated once after a rebuild.
+ */
+struct PreconditionerUpdateData
+{
+  bool
+  is_active() const
+  {
+    return iteration_growth_factor > 0.0 or cost_factor > 0.0;
+  }
+
+  // Rebuild if the number of iterations of a solve exceeds this factor times
+  // the reference number of iterations, and the reference by at least two;
+  // 0 disables.
+  double iteration_growth_factor = 0.0;
+
+  // Rebuild if the time of the iterations in excess of the reference number
+  // of iterations, accumulated over the solves since the last rebuild,
+  // exceeds this factor times the time of the last rebuild; 0 disables.
+  double cost_factor = 0.0;
+
+  // print every rebuild and its trigger with this label (diagnostics, not
+  // printed by print())
+  bool        print = false;
+  std::string label;
+};
+
 struct SolverData
 {
   SolverData()
@@ -136,6 +170,9 @@ struct SolverData
   // print the residual every n iterations, 0 = never (diagnostics, not
   // printed by print())
   unsigned int print_every_n_iterations = 0;
+
+  // rebuilds of the preconditioner triggered by the solves
+  PreconditionerUpdateData preconditioner_update;
 };
 
 /*

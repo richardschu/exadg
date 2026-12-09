@@ -1,0 +1,68 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "3",
+        "DegreeMax": "3",
+        "RefineSpaceMin": "3",
+        "RefineSpaceMax": "3"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "EquationType": "Stokes",
+        "FormulationViscousTerm": "DivergenceFormulation",
+        "ViscosityProfile": "RandomSinkers",
+        "ViscosityMin": "1.0",
+        "ViscosityContrast": "1.0e4",
+        "ViscosityTransitionWidth": "0.0",
+        "ForcingType": "Buoyancy",
+        "ElementType": "Hypercube",
+        "SimplexSubdivisions": "2",
+        "MeshType": "Cartesian",
+        "MeshDeformation": "0.05",
+        "UseDivergencePenalty": "false",
+        "UseContinuityPenalty": "false",
+        "GradDivCoefficient": "1.0e2",
+        "GradDivFormulation": "Penalty",
+        "GradDivWeighting": "Viscosity",
+        "GradDivTransferCorrection": "None",
+        "GradDivTransferCorrectionIterations": "2",
+        "LinearSolverAbsoluteTolerance": "1.0e-14",
+        "LinearSolverRelativeTolerance": "1.0e-10",
+        "LinearSolverMaxIterations": "300",
+        "PreconditionerPressureBlock": "InverseMassMatrix",
+        "MultigridTypeVelocityBlock": "phMG",
+        "MultigridCoarseDegreeVelocityBlock": "2",
+        "MultigridCoarseSolverVelocityBlock": "Direct",
+        "MultigridCoarseDirectSolverVelocityBlock": "PETScMUMPS",
+        "SmootherVelocityBlock": "GMRES",
+        "SmootherPreconditionerVelocityBlock": "VertexPatch",
+        "SmootherIterations": "2",
+        "SmootherRelaxationFactor": "1.0",
+        "VertexPatchCombination": "Multiplicative",
+        "PatchSolver": "Woodbury",
+        "PatchLUPrecision": "Float",
+        "PatchPrintTimings": "false",
+        "PatchWoodburyInnerIterations": "0",
+        "SpatialDiscretization": "HDIV",
+        "NumberOfSinkers": "8",
+        "PrintSolutionNorms": "true",
+        "SinkerVelocity": "1.0",
+        "EndTime": "0.03",
+        "TimeStepSize": "0.005",
+        "UpdatePreconditionerEveryTimeSteps": "1000",
+        "UpdatePreconditionerIterationGrowthFactor": "1.1",
+        "UpdatePreconditionerCostFactor": "0.0"
+    },
+    "Output": {
+        "OutputDirectory": "results/",
+        "OutputName": "moving_random_sinkers_hdiv_growth_trigger",
+        "WriteOutput": "false"
+    }
+}

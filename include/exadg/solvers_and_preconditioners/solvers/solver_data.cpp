@@ -45,6 +45,14 @@ SolverData::print(dealii::ConditionalOStream const & pcout) const
   {
     print_parameter(pcout, "Maximum size of Krylov space", max_krylov_size);
   }
+
+  if(preconditioner_update.is_active())
+  {
+    print_parameter(pcout,
+                    "Preconditioner rebuild iteration growth factor",
+                    preconditioner_update.iteration_growth_factor);
+    print_parameter(pcout, "Preconditioner rebuild cost factor", preconditioner_update.cost_factor);
+  }
 }
 
 } // namespace ExaDG

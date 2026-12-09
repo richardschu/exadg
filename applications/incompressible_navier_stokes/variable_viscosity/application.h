@@ -150,11 +150,14 @@ get_sinker_spheres(ViscosityProfile const profile, bool const fitted_grid)
  * Indicator 1 - chi(x) of the multi-sinker benchmark of Rudi, Stadler,
  * Ghattas (SIAM J. Sci. Comput. 39, 2017), chi = prod_i (1 - exp(-delta
  * max(0, |x - c_i| - omega / 2)^2)), with delta = 200, omega = 0.1, and
- * n_sinkers centers drawn with a fixed seed.
+ * n_sinkers centers drawn with a fixed seed. The centers are moved downward
+ * by @p shift, periodically in [0, 1).
  */
 template<int dim>
 inline double
-evaluate_random_sinkers_indicator(dealii::Point<dim> const & p, unsigned int const n_sinkers)
+evaluate_random_sinkers_indicator(dealii::Point<dim> const & p,
+                                  unsigned int const         n_sinkers,
+                                  double const               shift = 0.0)
 {
   std::mt19937                           generator(1);
   std::uniform_real_distribution<double> distribution(0.0, 1.0);
@@ -166,6 +169,8 @@ evaluate_random_sinkers_indicator(dealii::Point<dim> const & p, unsigned int con
     dealii::Point<dim> c;
     for(unsigned int d = 0; d < dim; ++d)
       c[d] = distribution(generator);
+    c[dim - 1] -= shift;
+    c[dim - 1] -= std::floor(c[dim - 1]);
     double const dist = std::max(0.0, p.distance(c) - 0.5 * omega);
     chi *= 1.0 - std::exp(-delta * dist * dist);
   }
@@ -178,10 +183,11 @@ evaluate_viscosity_indicator(dealii::Point<dim> const & p,
                              ViscosityProfile const     profile,
                              double const               transition_width,
                              bool const                 fitted_grid = false,
-                             unsigned int const         n_sinkers   = 0)
+                             unsigned int const         n_sinkers   = 0,
+                             double const               shift       = 0.0)
 {
   if(profile == ViscosityProfile::RandomSinkers)
-    return evaluate_random_sinkers_indicator(p, n_sinkers);
+    return evaluate_random_sinkers_indicator(p, n_sinkers, shift);
 
   auto step_fn = [&](double const signed_dist) -> double {
     if(transition_width > 0.0)
@@ -236,23 +242,25 @@ public:
                               double const           viscosity_min_in,
                               double const           viscosity_contrast_in,
                               double const           transition_width_in,
-                              bool const             fitted_grid_in = false,
-                              unsigned int const     n_sinkers_in   = 0)
+                              bool const             fitted_grid_in     = false,
+                              unsigned int const     n_sinkers_in       = 0,
+                              double const           sinker_velocity_in = 0.0)
     : dealii::Function<dim>(1, 0.0),
       profile(profile_in),
       viscosity_min(viscosity_min_in),
       viscosity_contrast(viscosity_contrast_in),
       transition_width(transition_width_in),
       fitted_grid(fitted_grid_in),
-      n_sinkers(n_sinkers_in)
+      n_sinkers(n_sinkers_in),
+      sinker_velocity(sinker_velocity_in)
   {
   }
 
   double
   value(dealii::Point<dim> const & p, unsigned int const /*component*/ = 0) const final
   {
-    double const chi =
-      evaluate_viscosity_indicator(p, profile, transition_width, fitted_grid, n_sinkers);
+    double const chi = evaluate_viscosity_indicator(
+      p, profile, transition_width, fitted_grid, n_sinkers, sinker_velocity * this->get_time());
     // linear blending as in Rudi et al. (2017)
     if(profile == ViscosityProfile::RandomSinkers)
       return viscosity_min * (1.0 + (viscosity_contrast - 1.0) * chi);
@@ -269,6 +277,7 @@ private:
   double const           transition_width;
   bool const             fitted_grid;
   unsigned int const     n_sinkers;
+  double const           sinker_velocity;
 };
 
 template<int dim>
@@ -277,13 +286,15 @@ class BuoyancyBodyForce : public dealii::Function<dim>
 public:
   BuoyancyBodyForce(ViscosityProfile const profile_in,
                     double const           transition_width_in,
-                    bool const             fitted_grid_in = false,
-                    unsigned int const     n_sinkers_in   = 0)
+                    bool const             fitted_grid_in     = false,
+                    unsigned int const     n_sinkers_in       = 0,
+                    double const           sinker_velocity_in = 0.0)
     : dealii::Function<dim>(dim, 0.0),
       profile(profile_in),
       transition_width(transition_width_in),
       fitted_grid(fitted_grid_in),
-      n_sinkers(n_sinkers_in)
+      n_sinkers(n_sinkers_in),
+      sinker_velocity(sinker_velocity_in)
   {
   }
 
@@ -297,7 +308,8 @@ public:
        profile == ViscosityProfile::RandomSinkers)
     {
       // Dense high-viscosity sinkers pull downward under gravity.
-      return -evaluate_viscosity_indicator(p, profile, transition_width, fitted_grid, n_sinkers);
+      return -evaluate_viscosity_indicator(
+        p, profile, transition_width, fitted_grid, n_sinkers, sinker_velocity * this->get_time());
     }
     else
     {
@@ -314,6 +326,7 @@ private:
   double const           transition_width;
   bool const             fitted_grid;
   unsigned int const     n_sinkers;
+  double const           sinker_velocity;
 };
 
 template<int dim>
@@ -354,13 +367,15 @@ public:
                        unsigned int const                           num_visc_updates_in,
                        std::shared_ptr<FieldFunctions<dim>> const & field_functions_in,
                        double const                                 viscosity_min_in,
-                       double const                                 viscosity_contrast_in)
+                       double const                                 viscosity_contrast_in,
+                       double const                                 time_step_size_in = 0.0)
     : Base(postprocessor_data, mpi_comm_in),
       print_norms(print_norms_in),
       num_visc_updates(num_visc_updates_in),
       field_functions(field_functions_in),
       viscosity_min(viscosity_min_in),
       viscosity_contrast(viscosity_contrast_in),
+      time_step_size(time_step_size_in),
       pcout(std::cout, dealii::Utilities::MPI::this_mpi_process(mpi_comm_in) == 0)
   {
   }
@@ -379,6 +394,13 @@ public:
                     types::time_step const time_step_number = numbers::steady_timestep) override
   {
     Base::do_postprocessing(velocity, pressure, time, time_step_number);
+
+    // moving sinkers: the viscosity is evaluated at the time of the next time
+    // step before its solve
+    if(time_step_size > 0.0 and field_functions != nullptr and
+       field_functions->viscosity != nullptr)
+      field_functions->viscosity->set_time(time + time_step_size);
+
     if(op_ptr == nullptr)
       return;
 
@@ -490,6 +512,7 @@ private:
   std::shared_ptr<FieldFunctions<dim>> field_functions;
   double const                         viscosity_min;
   double const                         viscosity_contrast;
+  double const                         time_step_size;
   dealii::ConditionalOStream           pcout;
   Operator const *                     op_ptr = nullptr;
 };
@@ -666,6 +689,29 @@ public:
       prm.add_parameter("PatchPrintTimings",
                         patch_data.print_timings,
                         "Print Woodbury/Schwarz timing breakdown.");
+      prm.add_parameter("SinkerVelocity",
+                        sinker_velocity,
+                        "Downward velocity of the random sinkers; > 0: unsteady Stokes problem.",
+                        dealii::Patterns::Double(0.0));
+      prm.add_parameter("EndTime", end_time, "End time (SinkerVelocity > 0).");
+      prm.add_parameter("TimeStepSize", time_step_size, "Time step size (SinkerVelocity > 0).");
+      prm.add_parameter("UpdatePreconditionerEveryTimeSteps",
+                        update_prec_ts,
+                        "Update the coupled preconditioner every N time steps.",
+                        dealii::Patterns::Integer(1, 100000));
+      prm.add_parameter("UpdatePreconditionerIterationGrowthFactor",
+                        update_prec_iteration_growth_factor,
+                        "Rebuild the coupled preconditioner if the iterations exceed this factor "
+                        "times the iterations after the last rebuild (0: off).",
+                        dealii::Patterns::Double(0.0));
+      prm.add_parameter("UpdatePreconditionerCostFactor",
+                        update_prec_cost_factor,
+                        "Rebuild the coupled preconditioner if the accumulated time of the "
+                        "excess iterations exceeds this factor times the rebuild time (0: off).",
+                        dealii::Patterns::Double(0.0));
+      prm.add_parameter("PrintPreconditionerUpdates",
+                        print_preconditioner_updates,
+                        "Print every preconditioner rebuild and its trigger.");
       prm.add_parameter("PrintSolutionNorms",
                         print_solution_norms,
                         "Print L2 velocity/pressure/divergence norms.");
@@ -678,26 +724,32 @@ private:
   set_parameters() final
   {
     // MATHEMATICAL MODEL
-    this->param.problem_type                = ProblemType::Steady;
-    this->param.equation_type               = equation_type;
-    this->param.formulation_viscous_term    = formulation_viscous_term;
+    this->param.problem_type             = unsteady() ? ProblemType::Unsteady : ProblemType::Steady;
+    this->param.equation_type            = equation_type;
+    this->param.formulation_viscous_term = formulation_viscous_term;
     this->param.formulation_convective_term = FormulationConvectiveTerm::DivergenceFormulation;
     this->param.right_hand_side             = (forcing_type == ForcingType::Buoyancy);
 
     // PHYSICAL QUANTITIES
     this->param.start_time           = 0.0;
-    this->param.end_time             = 1.0;
+    this->param.end_time             = unsteady() ? end_time : 1.0;
     this->param.viscosity            = viscosity_min;
     this->param.prescribed_viscosity = true;
 
-    // STEADY COUPLED DISCRETIZATION
-    this->param.solver_type                     = SolverType::Steady;
-    this->param.temporal_discretization         = TemporalDiscretization::BDFCoupledSolution;
+    // COUPLED DISCRETIZATION, steady or BDF2 for moving sinkers
+    this->param.solver_type             = unsteady() ? SolverType::Unsteady : SolverType::Steady;
+    this->param.temporal_discretization = TemporalDiscretization::BDFCoupledSolution;
     this->param.treatment_of_convective_term    = TreatmentOfConvectiveTerm::Implicit;
     this->param.treatment_of_variable_viscosity = TreatmentOfVariableViscosity::Explicit;
     this->param.calculation_of_time_step_size   = TimeStepCalculation::UserSpecified;
-    this->param.time_step_size                  = 1.0;
-    this->param.quad_rule_linearization         = QuadratureRuleLinearization::Standard;
+    this->param.time_step_size                  = unsteady() ? time_step_size : 1.0;
+    if(unsteady())
+    {
+      this->param.order_time_integrator                = 2;
+      this->param.start_with_low_order                 = true;
+      this->param.solver_info_data.interval_time_steps = 1;
+    }
+    this->param.quad_rule_linearization = QuadratureRuleLinearization::Standard;
 
     // SPATIAL DISCRETIZATION
     this->param.grid.element_type      = element_type;
@@ -756,8 +808,15 @@ private:
                                                  LinearSolver::FGMRES,
                                                  std::min(linear_solver_max_iter, 1000u));
 
+    this->param.solver_data_coupled.preconditioner_update.iteration_growth_factor =
+      update_prec_iteration_growth_factor;
+    this->param.solver_data_coupled.preconditioner_update.cost_factor = update_prec_cost_factor;
+    this->param.solver_data_coupled.preconditioner_update.print = print_preconditioner_updates;
+    this->param.solver_data_coupled.preconditioner_update.label = "coupled";
+
     this->param.preconditioner_coupled        = PreconditionerCoupled::BlockTriangular;
     this->param.update_preconditioner_coupled = true;
+    this->param.update_preconditioner_coupled_every_time_steps = update_prec_ts;
 
     // velocity block preconditioner
     this->param.preconditioner_velocity_block = MomentumPreconditioner::Multigrid;
@@ -1053,7 +1112,8 @@ private:
                                            viscosity_contrast,
                                            viscosity_transition_width,
                                            fitted_grid,
-                                           n_random_sinkers));
+                                           n_random_sinkers,
+                                           sinker_velocity));
     this->field_functions->material_viscosities.clear();
     if(fitted_grid and viscosity_transition_width == 0.0)
     {
@@ -1062,8 +1122,12 @@ private:
     }
 
     if(forcing_type == ForcingType::Buoyancy)
-      this->field_functions->right_hand_side.reset(new BuoyancyBodyForce<dim>(
-        viscosity_profile, viscosity_transition_width, fitted_grid, n_random_sinkers));
+      this->field_functions->right_hand_side.reset(
+        new BuoyancyBodyForce<dim>(viscosity_profile,
+                                   viscosity_transition_width,
+                                   fitted_grid,
+                                   n_random_sinkers,
+                                   sinker_velocity));
     else
       this->field_functions->right_hand_side.reset(new dealii::Functions::ZeroFunction<dim>(dim));
   }
@@ -1095,7 +1159,8 @@ private:
                                                    num_visc_updates,
                                                    this->field_functions,
                                                    viscosity_min,
-                                                   viscosity_contrast));
+                                                   viscosity_contrast,
+                                                   unsteady() ? time_step_size : 0.0));
 
     return pp;
   }
@@ -1156,6 +1221,21 @@ private:
   VertexPatchData patch_data;
   bool            print_solution_norms = false;
   unsigned int    num_visc_updates     = 0;
+
+  // moving sinkers: unsteady Stokes problem
+  bool
+  unsteady() const
+  {
+    return sinker_velocity > 0.0;
+  }
+
+  double       sinker_velocity                     = 0.0;
+  double       end_time                            = 0.1;
+  double       time_step_size                      = 0.005;
+  unsigned int update_prec_ts                      = 1;
+  double       update_prec_iteration_growth_factor = 0.0;
+  double       update_prec_cost_factor             = 0.0;
+  bool         print_preconditioner_updates        = false;
 };
 
 } // namespace IncNS
