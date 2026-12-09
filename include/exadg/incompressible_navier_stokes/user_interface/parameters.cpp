@@ -243,6 +243,9 @@ Parameters::Parameters()
     iterative_solve_of_pressure_block(false),
     solver_data_pressure_block(SolverData(1e4, 1.e-12, 1.e-6, LinearSolver::CG, 100))
 {
+  // a preconditioner does not need the tight tolerance of the inverse mass
+  // operator
+  inverse_mass_preconditioner.solver_data.rel_tol = 1e-6;
 }
 
 void

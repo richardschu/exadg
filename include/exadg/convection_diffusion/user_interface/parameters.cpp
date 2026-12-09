@@ -92,6 +92,9 @@ Parameters::Parameters()
     store_analytical_velocity_in_dof_vector(false),
     use_overintegration(false)
 {
+  // a preconditioner does not need the tight tolerance of the inverse mass
+  // operator
+  inverse_mass_preconditioner.solver_data.rel_tol = 1e-6;
 }
 
 void

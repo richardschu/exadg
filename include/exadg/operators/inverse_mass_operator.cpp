@@ -19,6 +19,9 @@
  *  ______________________________________________________________________
  */
 
+// C/C++
+#include <limits>
+
 // deal.II
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/mapping_fe.h>
@@ -55,6 +58,8 @@ InverseMassOperator<dim, n_components, Number>::initialize(
   quad_index  = inverse_mass_operator_data.quad_index;
 
   data = inverse_mass_operator_data.parameters;
+  data.solver_data.rel_tol =
+    std::max(data.solver_data.rel_tol, 10.0 * std::numeric_limits<Number>::epsilon());
 
   coefficient_is_variable      = inverse_mass_operator_data.coefficient_is_variable;
   consider_inverse_coefficient = inverse_mass_operator_data.consider_inverse_coefficient;
