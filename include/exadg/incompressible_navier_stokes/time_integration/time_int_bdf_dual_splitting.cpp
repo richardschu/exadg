@@ -684,17 +684,28 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
 
     pde_operator->rhs_ppe_nbc_viscous_add(rhs, vorticity_extrapolated_ppe);
 
+    VectorType viscosity_extrapolated_ppe;
+    if(this->param.viscosity_is_variable() or this->param.pressure_dirichlet_bc_with_viscous_stress)
+    {
+      pde_operator->initialize_vector_velocity_scalar(viscosity_extrapolated_ppe);
+      pde_operator->access_viscosity(viscosity_extrapolated_ppe);
+    }
+
     // Add variable viscosity terms
     if(this->param.viscosity_is_variable())
     {
-      VectorType viscosity_extrapolated_ppe;
-      pde_operator->initialize_vector_velocity_scalar(viscosity_extrapolated_ppe);
-      pde_operator->access_viscosity(viscosity_extrapolated_ppe);
-
       pde_operator->rhs_ppe_variable_viscosity_add(rhs,
                                                    velocity_extrapolated_ppe,
                                                    vorticity_extrapolated_ppe,
                                                    viscosity_extrapolated_ppe);
+    }
+
+    // II.6. normal viscous stress as part of the pressure Dirichlet data
+    if(this->param.pressure_dirichlet_bc_with_viscous_stress)
+    {
+      pde_operator->rhs_ppe_laplace_add_viscous_stress(rhs,
+                                                       velocity_extrapolated_ppe,
+                                                       viscosity_extrapolated_ppe);
     }
 
     // Note: the divergence of the convective and body force terms and the

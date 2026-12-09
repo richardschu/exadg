@@ -589,6 +589,15 @@ TimeIntBDFConsistentSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
   // IV.3. pressure Dirichlet boundary conditions
   pde_operator->do_rhs_ppe_laplace_add(rhs, this->get_next_time());
 
+  // IV.4. normal viscous stress as part of the pressure Dirichlet data
+  if(this->param.viscous_problem() and this->param.pressure_dirichlet_bc_with_viscous_stress)
+  {
+    VectorType viscosity;
+    pde_operator->initialize_vector_velocity_scalar(viscosity);
+    pde_operator->access_viscosity(viscosity);
+    pde_operator->rhs_ppe_laplace_add_viscous_stress(rhs, velocity_extra, viscosity);
+  }
+
 
   // special case: pressure level is undefined
   // Set mean value of rhs to zero in order to obtain a consistent linear system of equations.

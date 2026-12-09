@@ -1,0 +1,256 @@
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up incompressible Navier-Stokes solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Equation type:                             NavierStokes
+  Formulation of viscous term:               DivergenceFormulation
+  Formulation of convective term:            ConvectiveFormulation
+  Outflow BC for convective term:            true
+  Right-hand side:                           false
+  Boussinesq term:                           false
+  Boussinesq - dynamic part only:            false
+  Use ALE formulation:                       false
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  5.0000e-02
+  Viscosity:                                 1.0000e-01
+  Density:                                   1.0000e+00
+
+Temporal discretization:
+  Temporal discretization method:            BDFDualSplitting
+  Calculation of time step size:             UserSpecified
+  Adaptive time stepping:                    false
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Order of time integration scheme:          2
+  Start with low order method:               true
+  Treatment of convective term:              LinearlyImplicit
+  Treatment of nonlinear viscosity:          Explicit
+  Solver information:
+  Interval physical time:                    1.7977e+308
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       1
+  Restarted simulation:                      false
+  Restart:
+  Write restart:                             false
+
+Spatial discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Simplex
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              0
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Mapping degree coarse grids:               2
+  FE space:                                  L2
+  Polynomial degree velocity:                2
+  Polynomial degree pressure:                MixedOrder
+  Convective term - Upwind factor:           1.0000e+00
+  Convective term - Type of Dirichlet BC's:  Mirror
+  Viscous term - IP formulation:             SIPG
+  Viscous term - IP factor:                  1.0000e+00
+  Penalty term formulation viscous term:     Symmetrized
+  Grad(p) - integration by parts:            true
+  Grad(p) - formulation:                     Weak
+  Grad(p) - use boundary data:               true
+  Div(u) . integration by parts:             true
+  Div(u) - formulation:                      Weak
+  Div(u) - use boundary data:                true
+  Adjust pressure level (if undefined):      ApplyZeroMeanValue
+  Use divergence penalty term:               true
+  Penalty factor divergence:                 1.0000e+00
+  Use continuity penalty term:               true
+  Apply penalty terms in postprocessing step:true
+  Use boundary data:                         true
+  Penalty factor continuity:                 1.0000e+00
+  Continuity penalty term components:        Normal
+  Type of penalty parameter:                 ConvectiveTerm
+  Include penalty terms in velocity preconditioner:true
+
+Turbulence:
+  Use turbulence model:                      false
+
+Rheology:
+  Use generalized Newtonian model:           true
+  Generalized Newtonian model:               GeneralizedCarreauYasuda
+  viscosity margin:                          9.9990e+02
+  parameter kappa:                           1.0000e+00
+  parameter lambda:                          1.0000e+01
+  parameter a:                               2.0000e+00
+  parameter n:                               3.0000e-01
+
+Numerical parameters:
+  Block Jacobi matrix-free:                  false
+  Use cell-based face loops:                 false
+  Quadrature rule linearization:             Standard
+
+High-order dual splitting scheme:
+  Order of extrapolation pressure NBC:       1
+  Formulation convective term in BC:         ConvectiveFormulation
+
+  Pressure Poisson equation (PPE):
+  interior penalty factor:                   1.0000e+00
+  Solver:                                    CG
+  Maximum number of iterations:              300
+  Absolute solver tolerance:                 1.0000e-11
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Initial guess type:                        Extrapolation
+  Preconditioner:                            Multigrid
+  Update preconditioner pressure step:       false
+  Multigrid type:                            cphMG
+  p-sequence:                                DecreaseByOne
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        CG
+  Coarse grid preconditioner:                AMG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+      AMG type:                              ML
+      Smoother sweeps:                       1
+      Number of cycles:                      1
+      Smoother type:                         ILU
+  Pressure Dirichlet BC with viscous stress: true
+
+  Projection step:
+  Solver:                                    CG
+  Maximum number of iterations:              300
+  Absolute solver tolerance:                 1.0000e-11
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Preconditioner projection step:            InverseMassMatrix
+  Update preconditioner projection step:     false
+
+  Momentum step:
+  Linear solver:
+  Solver:                                    FGMRES
+  Maximum number of iterations:              300
+  Absolute solver tolerance:                 1.0000e-11
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              100
+  Initial guess type:                        Extrapolation
+  Preconditioner:                            Multigrid
+  Update of preconditioner:                  true
+  Update every time steps:                   5
+  Multigrid operator type:                   ReactionDiffusion
+  Multigrid type:                            cphMG
+  p-sequence:                                DecreaseByOne
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        GMRES
+  Coarse grid preconditioner:                AMG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+      AMG type:                              ML
+      Smoother sweeps:                       1
+      Number of cycles:                      1
+      Smoother type:                         ILU
+
+Generating grid for 3-dimensional problem:
+
+  Max. number of refinements:                0
+  Number of cells:                           120
+
+Construct incompressible Navier-Stokes operator ...
+Velocity:
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   30
+  number of dofs (total):                    3600
+Pressure:
+  degree of 1D polynomials:                  1
+  number of dofs per cell:                   4
+  number of dofs (total):                    480
+Velocity and pressure:
+  number of dofs per cell:                   34
+  number of dofs (total):                    4080
+
+... done!
+
+Setup incompressible Navier-Stokes operator ...
+
+... done!
+
+Setup Multistep time integrator ...
+
+User specified time step size:
+
+  time step size:                            1.0000e-02
+
+... done!
+
+Starting time loop ...
+
+________________________________________________________________________________
+
+ Time step number = 1       t = 0.00000e+00, dt = 1.00000e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Time step number = 2       t = 1.00000e-02, dt = 1.00000e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Time step number = 3       t = 2.00000e-02, dt = 1.00000e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Time step number = 4       t = 3.00000e-02, dt = 1.00000e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Time step number = 5       t = 4.00000e-02, dt = 1.00000e-02
+________________________________________________________________________________
+
+Polymer contraction diagnostics (t = 5.000000e-02):
+  Flow rate inlet  (Q_in):      -7.775639e-01
+  Flow rate outlet (Q_out):     2.045117e-02
+  Relative mass error:          9.736984e-01
+  Mean inlet pressure (dp):     4.689341e+03
+  Velocity ||u||_L2:            4.009000e-01
+  Broken ||div u||_L2:          2.961875e-01
+  Discrete ||B u - b||_2:       5.351041e-02
+  Max shear rate (gdot_max):    2.248677e+00
+  Realized viscosity min:       1.131596e+02
+  Realized viscosity max:       9.253070e+02
+  Realized viscosity contrast:  8.177011e+00

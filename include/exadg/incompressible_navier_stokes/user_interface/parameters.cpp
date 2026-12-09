@@ -142,8 +142,8 @@ Parameters::Parameters()
     grad_div_transfer_correction_iterations(2),
 
     // VARIABLE VISCOSITY MODELS
-    prescribed_viscosity(false),
     treatment_of_variable_viscosity(TreatmentOfVariableViscosity::Undefined),
+    prescribed_viscosity(false),
 
     // NUMERICAL PARAMETERS
     implement_block_diagonal_preconditioner_matrix_free(false),
@@ -164,6 +164,7 @@ Parameters::Parameters()
     multigrid_data_pressure_poisson(MultigridData()),
     update_preconditioner_pressure_poisson(false),
     update_preconditioner_pressure_poisson_every_time_steps(1),
+    pressure_dirichlet_bc_with_viscous_stress(false),
 
     // projection step
     solver_data_projection(SolverData(1000, 1.e-12, 1.e-6, LinearSolver::CG, 100)),
@@ -1307,6 +1308,11 @@ Parameters::print_parameters_pressure_poisson(dealii::ConditionalOStream const &
   {
     multigrid_data_pressure_poisson.print(pcout);
   }
+
+  if(pressure_dirichlet_bc_with_viscous_stress)
+    print_parameter(pcout,
+                    "Pressure Dirichlet BC with viscous stress",
+                    pressure_dirichlet_bc_with_viscous_stress);
 }
 
 void

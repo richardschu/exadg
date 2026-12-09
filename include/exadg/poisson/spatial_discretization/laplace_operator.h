@@ -23,6 +23,9 @@
 #define EXADG_POISSON_SPATIAL_DISCRETIZATION_LAPLACE_OPERATOR_H_
 
 // ExaDG
+// C/C++
+#include <functional>
+
 #include <exadg/grid/grid_data.h>
 #include <exadg/operators/interior_penalty_parameter.h>
 #include <exadg/operators/operator_base.h>
@@ -67,11 +70,12 @@ public:
     data = data_in;
 
     dealii::FiniteElement<dim> const & fe = matrix_free.get_dof_handler(dof_index).get_fe();
-    degree         = fe.degree;
-    penalty_factor = IP::get_penalty_factor<dim, Number>(
-      degree,
-      fe.reference_cell().is_simplex() ? ElementType::Simplex : ElementType::Hypercube,
-      data.IP_factor);
+    degree                                = fe.degree;
+    penalty_factor =
+      IP::get_penalty_factor<dim, Number>(degree,
+                                          fe.reference_cell().is_simplex() ? ElementType::Simplex :
+                                                                             ElementType::Hypercube,
+                                          data.IP_factor);
 
     calculate_penalty_parameter(matrix_free, dof_index);
   }
@@ -130,8 +134,8 @@ public:
   }
 
   void
-  reinit_face(IntegratorFace &   integrator_m,
-              IntegratorFace &   integrator_p,
+  reinit_face(IntegratorFace & integrator_m,
+              IntegratorFace & integrator_p,
               unsigned int const /*dof_index*/) const
   {
     tau = std::max(integrator_m.read_cell_data(array_penalty_parameter),
@@ -266,6 +270,21 @@ public:
   void
   rhs_add_dirichlet_bc_from_dof_vector(VectorType & dst, VectorType const & src) const;
 
+  // Function filling the Dirichlet boundary values at the quadrature points of
+  // a boundary face, given the face index.
+  typedef std::function<
+    void(unsigned int const,
+         dealii::AlignedVector<dealii::Tensor<rank, dim, dealii::VectorizedArray<Number>>> &)>
+    FaceValuesFunction;
+
+  // only relevant for discontinuous Galerkin discretization (DG):
+  // This function evaluates the inhomogeneous boundary face integrals in DG for
+  // Dirichlet boundary values given at the quadrature points of the boundary
+  // faces. The values are only used on Dirichlet boundaries.
+  void
+  rhs_add_dirichlet_bc_from_face_values(VectorType &               dst,
+                                        FaceValuesFunction const & face_values) const;
+
 private:
   void
   reinit_face_derived(IntegratorFace &   integrator_m,
@@ -319,12 +338,14 @@ private:
     VectorType const &                      src,
     Range const &                           range) const;
 
-  // only relevant for discontinuous Galerkin discretization (DG)
+  // only relevant for discontinuous Galerkin discretization (DG): inhomogeneous
+  // boundary integral with the Dirichlet values given at the quadrature points
+  // of the face
   void
-  do_boundary_integral_dirichlet_bc_from_dof_vector(
-    IntegratorFace &                   integrator_m,
-    OperatorType const &               operator_type,
-    dealii::types::boundary_id const & boundary_id) const;
+  do_boundary_integral_dirichlet_bc_from_values(
+    IntegratorFace &                     integrator_m,
+    dealii::types::boundary_id const &   boundary_id,
+    dealii::AlignedVector<value> const & boundary_values) const;
 
   // continuous FE: calculates Neumann boundary integral
   void

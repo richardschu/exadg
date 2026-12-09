@@ -595,6 +595,14 @@ public:
   // This variable is only used if update of preconditioner is true.
   unsigned int update_preconditioner_pressure_poisson_every_time_steps;
 
+  // Dual splitting and consistent splitting: add the normal viscous stress
+  // n . (2 nu eps(u)) n (divergence formulation) or nu n . grad(u) n (Laplace
+  // formulation) of the extrapolated velocity to the pressure Dirichlet data of
+  // the pressure Poisson equation. With a traction boundary condition split
+  // into velocity Neumann data h_u and pressure Dirichlet data g_p, the exact
+  // pressure on this boundary is g_p plus the normal viscous stress, not g_p.
+  bool pressure_dirichlet_bc_with_viscous_stress;
+
   // PROJECTION STEP
 
   // description: see enum declaration

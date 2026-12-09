@@ -101,6 +101,7 @@ protected:
 
   typedef typename Base::scalar scalar;
   typedef typename Base::vector vector;
+  typedef typename Base::tensor tensor;
 
   typedef typename Base::Range Range;
 
@@ -147,6 +148,20 @@ public:
    */
   void
   do_rhs_ppe_laplace_add(VectorType & dst, double const & time) const;
+
+  /*
+   * Pressure Poisson equation: This function adds the inhomogeneous parts of
+   * the boundary face integrals of the negative Laplace operator for the normal
+   * viscous stress n . (2 nu eps(u)) n (divergence formulation) or
+   * nu n . grad(u) n (Laplace formulation) as additional Dirichlet data on
+   * pressure Dirichlet boundaries, see
+   * Parameters::pressure_dirichlet_bc_with_viscous_stress. The viscosity is
+   * given in the velocity scalar field.
+   */
+  void
+  rhs_ppe_laplace_add_viscous_stress(VectorType &       dst,
+                                     VectorType const & velocity,
+                                     VectorType const & viscosity) const;
 
   /*
    * This function solves the pressure Poisson equation and returns the number of iterations.

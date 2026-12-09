@@ -91,6 +91,44 @@ LaplaceOperator<dim, Number, n_components>::rhs_add_dirichlet_bc_from_dof_vector
 
 template<int dim, typename Number, int n_components>
 void
+LaplaceOperator<dim, Number, n_components>::rhs_add_dirichlet_bc_from_face_values(
+  VectorType &               dst,
+  FaceValuesFunction const & face_values) const
+{
+  AssertThrow(this->is_dg, dealii::ExcMessage("This function is only implemented for DG."));
+
+  VectorType tmp;
+  tmp.reinit(dst, false /* init with 0 */);
+
+  IntegratorFace integrator_m =
+    IntegratorFace(*this->matrix_free, true, operator_data.dof_index, operator_data.quad_index);
+
+  dealii::AlignedVector<value> boundary_values;
+
+  // the boundary face integrals only write to locally owned cells
+  unsigned int const begin = this->matrix_free->n_inner_face_batches();
+  unsigned int const end   = begin + this->matrix_free->n_boundary_face_batches();
+  for(unsigned int face = begin; face < end; ++face)
+  {
+    this->reinit_boundary_face(integrator_m, face);
+
+    boundary_values.resize(integrator_m.n_q_points);
+    face_values(face, boundary_values);
+
+    do_boundary_integral_dirichlet_bc_from_values(integrator_m,
+                                                  this->matrix_free->get_boundary_id(face),
+                                                  boundary_values);
+
+    integrator_m.integrate_scatter(this->integrator_flags.face_integrate, tmp);
+  }
+
+  // multiply by -1.0 since the boundary face integrals have to be shifted to
+  // the right-hand side
+  dst.add(-1.0, tmp);
+}
+
+template<int dim, typename Number, int n_components>
+void
 LaplaceOperator<dim, Number, n_components>::reinit_face_derived(IntegratorFace &   integrator_m,
                                                                 IntegratorFace &   integrator_p,
                                                                 unsigned int const face) const
@@ -316,9 +354,14 @@ LaplaceOperator<dim, Number, n_components>::
     // because the boundary condition comes from the vector src
     integrator_m.gather_evaluate(src, this->integrator_flags.face_evaluate);
 
-    do_boundary_integral_dirichlet_bc_from_dof_vector(integrator_m,
-                                                      OperatorType::inhomogeneous,
-                                                      matrix_free.get_boundary_id(face));
+    // the desired boundary value g is obtained as integrator_m.get_value(q)
+    dealii::AlignedVector<value> boundary_values(integrator_m.n_q_points);
+    for(unsigned int q = 0; q < integrator_m.n_q_points; ++q)
+      boundary_values[q] = integrator_m.get_value(q);
+
+    do_boundary_integral_dirichlet_bc_from_values(integrator_m,
+                                                  matrix_free.get_boundary_id(face),
+                                                  boundary_values);
 
     integrator_m.integrate_scatter(this->integrator_flags.face_integrate, dst);
   }
@@ -326,11 +369,13 @@ LaplaceOperator<dim, Number, n_components>::
 
 template<int dim, typename Number, int n_components>
 void
-LaplaceOperator<dim, Number, n_components>::do_boundary_integral_dirichlet_bc_from_dof_vector(
-  IntegratorFace &                   integrator_m,
-  OperatorType const &               operator_type,
-  dealii::types::boundary_id const & boundary_id) const
+LaplaceOperator<dim, Number, n_components>::do_boundary_integral_dirichlet_bc_from_values(
+  IntegratorFace &                     integrator_m,
+  dealii::types::boundary_id const &   boundary_id,
+  dealii::AlignedVector<value> const & boundary_values) const
 {
+  OperatorType const operator_type = OperatorType::inhomogeneous;
+
   BoundaryType boundary_type = operator_data.bc->get_boundary_type(boundary_id);
 
   for(unsigned int q = 0; q < integrator_m.n_q_points; ++q)
@@ -339,16 +384,11 @@ LaplaceOperator<dim, Number, n_components>::do_boundary_integral_dirichlet_bc_fr
       calculate_interior_value<dim, Number, n_components, rank>(q, integrator_m, operator_type);
 
     // deviating from the standard boundary_face_loop_inhom_operator() function,
-    // because the boundary condition comes from the vector src
-    Assert(operator_type == OperatorType::inhomogeneous,
-           dealii::ExcMessage(
-             "This function is only implemented for OperatorType::inhomogeneous."));
-
+    // because the boundary condition is given at the quadrature points
     value value_p = value();
     if(boundary_type == BoundaryType::Dirichlet)
     {
-      // The desired boundary value g is obtained as integrator_m.get_value(q).
-      value_p = 2.0 * integrator_m.get_value(q);
+      value_p = 2.0 * boundary_values[q];
     }
     else if(boundary_type == BoundaryType::Neumann)
     {

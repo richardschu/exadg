@@ -1272,6 +1272,7 @@ public:
       prm.add_parameter("ContinuityPenaltyFactor", conti_penalty_factor, "DG continuity penalty factor.", dealii::Patterns::Double(0.0, 1e6), false);
       prm.add_parameter("PreconditionerProjection", preconditioner_projection, "Preconditioner for splitting penalty/projection step.");
       prm.add_parameter("RotationalFormulation", rotational_formulation, "Rotational pressure-correction form.", dealii::Patterns::Bool(), false);
+      prm.add_parameter("PressureDirichletBCWithViscousStress", pressure_dirichlet_bc_with_viscous_stress, "DS/CS: normal viscous stress in the pressure Dirichlet data.", dealii::Patterns::Bool(), false);
       prm.add_parameter("OrderPressureExtrapolation", order_pressure_extrapolation, "Pressure extrapolation order in pressure-correction (0, 1, or 2).", dealii::Patterns::Integer(0, 2), false);
       prm.add_parameter("MaxIterLinear", max_iter_linear, "Max linear solver iterations.", dealii::Patterns::Integer(1, 10000), false);
       prm.add_parameter("MaxIterNewton", max_iter_newton, "Max Newton iterations.", dealii::Patterns::Integer(0, 500), false);
@@ -1366,7 +1367,9 @@ private:
     this->param.time_step_size                       = time_step_size;
     this->param.solver_info_data.interval_time_steps = 1;
     this->param.rotational_formulation               = rotational_formulation;
-    this->param.order_pressure_extrapolation         = order_pressure_extrapolation;
+    this->param.pressure_dirichlet_bc_with_viscous_stress =
+      pressure_dirichlet_bc_with_viscous_stress;
+    this->param.order_pressure_extrapolation = order_pressure_extrapolation;
 
     // SPATIAL DISCRETIZATION
     this->param.grid.element_type                 = ElementType::Simplex;
@@ -1775,7 +1778,8 @@ private:
   double                   conti_penalty_factor      = 1.0;
   PreconditionerProjection preconditioner_projection = PreconditionerProjection::InverseMassMatrix;
   bool                     rotational_formulation    = true;
-  unsigned int             order_pressure_extrapolation = 2;
+  bool                     pressure_dirichlet_bc_with_viscous_stress = false;
+  unsigned int             order_pressure_extrapolation              = 2;
 
   double             grad_div_coefficient = 10.0;
   GradDivFormulation grad_div_formulation = GradDivFormulation::AugmentationExactPreconditioner;

@@ -419,6 +419,67 @@ OperatorProjectionMethods<dim, Number>::do_rhs_ppe_laplace_add(VectorType &   ds
 }
 
 template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::rhs_ppe_laplace_add_viscous_stress(
+  VectorType &       dst,
+  VectorType const & velocity,
+  VectorType const & viscosity) const
+{
+  // the values are needed at the quadrature points of the pressure Laplace
+  // operator
+  unsigned int const quad_index = this->get_quad_index_pressure();
+
+  FaceIntegratorU integrator_velocity(this->get_matrix_free(),
+                                      true,
+                                      this->get_dof_index_velocity(),
+                                      quad_index);
+  FaceIntegratorP integrator_viscosity(this->get_matrix_free(),
+                                       true,
+                                       this->get_dof_index_velocity_scalar(),
+                                       quad_index);
+
+  bool const divergence_formulation =
+    this->param.formulation_viscous_term == FormulationViscousTerm::DivergenceFormulation;
+
+  // the shared DoFs of H(div) elements need ghost values
+  bool const velocity_has_ghosts = velocity.has_ghost_elements();
+  if(not velocity_has_ghosts)
+    velocity.update_ghost_values();
+
+  auto const face_values = [&](unsigned int const                                      face,
+                               dealii::AlignedVector<dealii::Tensor<0, dim, scalar>> & values) {
+    BoundaryTypeP const boundary_type = this->boundary_descriptor->pressure->get_boundary_type(
+      this->get_matrix_free().get_boundary_id(face));
+
+    if(boundary_type != BoundaryTypeP::Dirichlet)
+      return;
+
+    integrator_velocity.reinit(face);
+    integrator_velocity.gather_evaluate(velocity, dealii::EvaluationFlags::gradients);
+
+    integrator_viscosity.reinit(face);
+    integrator_viscosity.gather_evaluate(viscosity, dealii::EvaluationFlags::values);
+
+    for(unsigned int q = 0; q < integrator_velocity.n_q_points; ++q)
+    {
+      tensor const grad_u = integrator_velocity.get_gradient(q);
+      vector const normal = integrator_velocity.normal_vector(q);
+
+      vector const grad_u_normal = divergence_formulation ?
+                                     vector((grad_u + transpose(grad_u)) * normal) :
+                                     vector(grad_u * normal);
+
+      values[q] = integrator_viscosity.get_value(q) * (normal * grad_u_normal);
+    }
+  };
+
+  this->laplace_operator.rhs_add_dirichlet_bc_from_face_values(dst, face_values);
+
+  if(not velocity_has_ghosts)
+    velocity.zero_out_ghost_values();
+}
+
+template<int dim, typename Number>
 unsigned int
 OperatorProjectionMethods<dim, Number>::do_solve_pressure(VectorType &       dst,
                                                           VectorType const & src,
