@@ -140,8 +140,8 @@ Solve steady state problem:
 
 Solution diagnostics:
   Velocity ||u||_L2:      4.73403096e-04
-  Pressure ||p||_L2:      1.20537355e-01
-  Broken ||div u||_L2:    6.96704077e-16
-  Discrete ||B u - b||_2: 9.95309857e-18
-Vertex patch solver (2208 dofs): 284 applications
-Vertex patch solver (6336 dofs): 284 applications
+  Pressure ||p||_L2:      1.20537356e-01
+  Broken ||div u||_L2:    7.55036341e-16
+  Discrete ||B u - b||_2: 1.85901723e-17
+Vertex patch solver (2208 dofs): 272 applications
+Vertex patch solver (6336 dofs): 272 applications

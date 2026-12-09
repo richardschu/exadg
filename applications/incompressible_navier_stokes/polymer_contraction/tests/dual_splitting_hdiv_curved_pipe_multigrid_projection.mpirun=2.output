@@ -231,17 +231,17 @@ ________________________________________________________________________________
 
 Polymer contraction diagnostics (t = 1.500000e-02):
   Flow rate inlet  (Q_in):      -9.928578e-02
-  Flow rate outlet (Q_out):     1.199495e-01
-  Relative mass error:          2.081237e-01
+  Flow rate outlet (Q_out):     1.199496e-01
+  Relative mass error:          2.081242e-01
   Mean inlet pressure (dp):     8.536362e+01
   Velocity ||u||_L2:            2.438603e-01
-  Broken ||div u||_L2:          4.015554e-01
-  Discrete ||B u - b||_2:       2.473842e-02
-  Max shear rate (gdot_max):    2.078351e+00
+  Broken ||div u||_L2:          4.015552e-01
+  Discrete ||B u - b||_2:       2.473843e-02
+  Max shear rate (gdot_max):    2.078352e+00
   Realized viscosity min:       2.000000e-03
   Realized viscosity max:       2.000000e-03
   Realized viscosity contrast:  1.000000e+00
-Additive Schwarz preconditioner (2316 dofs): 240 applications
-Additive Schwarz preconditioner (2316 dofs): 433 applications
-Vertex patch solver (2316 dofs): 32 applications
-Additive Schwarz preconditioner (2316 dofs): 385 applications
+Additive Schwarz preconditioner (2316 dofs): 220 applications
+Additive Schwarz preconditioner (2316 dofs): 414 applications
+Vertex patch solver (2316 dofs): 28 applications
+Additive Schwarz preconditioner (2316 dofs): 382 applications
