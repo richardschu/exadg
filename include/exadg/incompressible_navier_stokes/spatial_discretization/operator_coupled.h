@@ -510,6 +510,7 @@ private:
 
   // preconditioner velocity/momentum block
   std::shared_ptr<PreconditionerBase<Number>> preconditioner_momentum;
+  std::shared_ptr<PreconditionerBase<Number>> preconditioner_momentum_rows;
 
   VelocityBlockOperatorCoupled<dim, Number> velocity_block_operator;
 

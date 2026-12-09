@@ -1,0 +1,59 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "3",
+        "RefineSpaceMax": "3"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "EquationType": "Stokes",
+        "FormulationViscousTerm": "DivergenceFormulation",
+        "ViscosityProfile": "RandomSinkers",
+        "ViscosityMin": "1.0",
+        "ViscosityContrast": "1.0e4",
+        "ViscosityTransitionWidth": "0.0",
+        "ForcingType": "Buoyancy",
+        "ElementType": "Hypercube",
+        "SimplexSubdivisions": "2",
+        "MeshType": "Cartesian",
+        "MeshDeformation": "0.05",
+        "UseDivergencePenalty": "false",
+        "UseContinuityPenalty": "false",
+        "GradDivCoefficient": "1.0e2",
+        "GradDivFormulation": "Penalty",
+        "GradDivWeighting": "Viscosity",
+        "GradDivTransferCorrection": "None",
+        "GradDivTransferCorrectionIterations": "2",
+        "LinearSolverAbsoluteTolerance": "1.0e-14",
+        "LinearSolverRelativeTolerance": "1.0e-10",
+        "LinearSolverMaxIterations": "300",
+        "PreconditionerPressureBlock": "InverseMassMatrix",
+        "MultigridTypeVelocityBlock": "pMG",
+        "MultigridCoarseSolverVelocityBlock": "Direct",
+        "MultigridCoarseDirectSolverVelocityBlock": "PETScMUMPS",
+        "SmootherVelocityBlock": "GMRES",
+        "SmootherPreconditionerVelocityBlock": "VertexPatch",
+        "SmootherIterations": "2",
+        "SmootherRelaxationFactor": "1.0",
+        "VertexPatchCombination": "SymmetricMultiplicative",
+        "PatchSolver": "Direct",
+        "PatchWoodburyInnerIterations": "0",
+        "SpatialDiscretization": "HDIV",
+        "NumberOfSinkers": "8",
+        "PrintSolutionNorms": "true"
+    },
+    "Output": {
+        "OutputDirectory": "results/",
+        "OutputName": "random_sinkers_hdiv_mult",
+        "WriteOutput": "false"
+    }
+}

@@ -144,5 +144,5 @@ Solution diagnostics:
   Pressure ||p||_L2:      1.20537356e-01
   Broken ||div u||_L2:    7.54627614e-16
   Discrete ||B u - b||_2: 2.00887382e-17
-Vertex patch solver (2208 dofs): 96 applications
-Vertex patch solver (6336 dofs): 96 applications
+Vertex patch solver (2208 dofs): 84 applications
+Vertex patch solver (6336 dofs): 84 applications

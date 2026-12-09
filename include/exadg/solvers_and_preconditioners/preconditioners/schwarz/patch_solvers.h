@@ -122,23 +122,79 @@ public:
   {
     dealii::DoFHandler<dim> const & dof_handler =
       layout.get_matrix_free().get_dof_handler(layout.get_dof_index());
+    auto const & fe = dof_handler.get_fe();
+    auto const & constraints =
+      layout.get_matrix_free().get_affine_constraints(layout.get_dof_index());
+
+    // For H(div)-conforming vertex patches, functions in the patch subspace
+    // have compact support in the patch star, so normal DoFs on exterior faces
+    // of the star (visited by only one cell of the patch) and strongly
+    // constrained boundary normal DoFs vanish.
+    bool const is_hdiv_vertex_patch = (layout.type == PatchType::Vertex) and
+                                      (fe.conforming_space == dealii::FiniteElementData<dim>::Hdiv);
 
     std::vector<std::vector<PatchCell>> const patch_cells = layout.compute_patch_cells();
 
     global_indices.resize(patch_cells.size());
     std::vector<dealii::types::global_dof_index> cell_dof_indices;
+    std::vector<dealii::types::global_dof_index> face_dof_indices(
+      is_hdiv_vertex_patch ? fe.n_dofs_per_face() : 0);
+    std::map<dealii::types::global_dof_index, unsigned int> interior_face_dof_count;
     for(unsigned int p = 0; p < patch_cells.size(); ++p)
     {
       std::vector<dealii::types::global_dof_index> & indices = global_indices[p];
       indices.clear();
+      interior_face_dof_count.clear();
       for(PatchCell const & cell : patch_cells[p])
       {
         get_dof_indices(
           dof_handler, layout.on_level, cell.tria_level, cell.tria_index, cell_dof_indices);
         indices.insert(indices.end(), cell_dof_indices.begin(), cell_dof_indices.end());
+
+        if(is_hdiv_vertex_patch)
+        {
+          if(layout.on_level)
+          {
+            typename dealii::DoFHandler<dim>::level_cell_iterator cell_it(
+              &dof_handler.get_triangulation(), cell.tria_level, cell.tria_index, &dof_handler);
+            for(unsigned int const f : cell_it->face_indices())
+              if(not cell_it->at_boundary(f) or cell_it->has_periodic_neighbor(f))
+              {
+                cell_it->face(f)->get_mg_dof_indices(layout.level, face_dof_indices);
+                for(auto const d : face_dof_indices)
+                  ++interior_face_dof_count[d];
+              }
+          }
+          else
+          {
+            typename dealii::DoFHandler<dim>::cell_iterator cell_it(
+              &dof_handler.get_triangulation(), cell.tria_level, cell.tria_index, &dof_handler);
+            for(unsigned int const f : cell_it->face_indices())
+              if(not cell_it->at_boundary(f) or cell_it->has_periodic_neighbor(f))
+              {
+                cell_it->face(f)->get_dof_indices(face_dof_indices);
+                for(auto const d : face_dof_indices)
+                  ++interior_face_dof_count[d];
+              }
+          }
+        }
       }
       std::sort(indices.begin(), indices.end());
       indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+
+      if(is_hdiv_vertex_patch)
+      {
+        indices.erase(std::remove_if(indices.begin(),
+                                     indices.end(),
+                                     [&](dealii::types::global_dof_index const d) {
+                                       if(constraints.is_constrained(d))
+                                         return true;
+                                       auto const it = interior_face_dof_count.find(d);
+                                       return (it != interior_face_dof_count.end() and
+                                               it->second < 2);
+                                     }),
+                      indices.end());
+      }
     }
 
     dealii::IndexSet const & locally_owned_dofs =
@@ -217,7 +273,10 @@ public:
     for(unsigned int p = 0; p < full_matrices.size(); ++p)
     {
       patch_matrices[p].reinit(full_matrices[p].m());
+      if(full_matrices[p].m() == 0)
+        continue;
       patch_matrices[p] = full_matrices[p];
+      full_matrices[p].reinit(0, 0);
       patch_matrices[p].compute_lu_factorization();
     }
     time_patch_factorization += timer.wall_time();
@@ -284,6 +343,8 @@ private:
         continue;
 
       std::vector<unsigned int> const & indices = patch_dofs.local_indices[p];
+      if(indices.empty())
+        continue;
 
       local_vector.reinit(indices.size());
       for(unsigned int i = 0; i < indices.size(); ++i)

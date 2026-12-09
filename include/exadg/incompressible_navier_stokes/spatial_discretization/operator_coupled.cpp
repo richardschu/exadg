@@ -360,9 +360,6 @@ OperatorCoupled<dim, Number>::apply_linearized_problem(BlockVectorType &       d
   this->gradient_operator.apply(temp_vector, src.block(1));
   dst.block(0).add(scaling_factor_continuity, temp_vector);
 
-  // HDIV: identity rows for the normal velocity DoFs on Dirichlet boundaries
-  this->copy_velocity_dirichlet_normal_values(dst.block(0), src.block(0));
-
   // (2,1) block of saddle point matrix
   // divergence operator: dst = pressure, src = velocity
   this->divergence_operator.apply(dst.block(1), src.block(0));
@@ -373,6 +370,9 @@ OperatorCoupled<dim, Number>::apply_linearized_problem(BlockVectorType &       d
 
   if(this->param.grad_div_augmentation())
     add_grad_div_augmentation(dst.block(0), dst.block(1));
+
+  // HDIV: identity rows for the normal velocity DoFs on Dirichlet boundaries
+  this->copy_velocity_dirichlet_normal_values(dst.block(0), src.block(0));
 
   if(print_coupled_timings)
   {
@@ -401,6 +401,8 @@ OperatorCoupled<dim, Number>::apply_velocity_block(VectorType & dst, VectorType 
     augmentation_pressure *= -scaling_factor_continuity;
     add_grad_div_augmentation(dst, augmentation_pressure);
   }
+
+  this->copy_velocity_dirichlet_normal_values(dst, src);
 }
 
 template<int dim, typename Number>
@@ -918,8 +920,16 @@ OperatorCoupled<dim, Number>::setup_iterative_solver_momentum()
       SolverType;
 
   // initialize solver
+  PreconditionerBase<Number> * prec_ptr = preconditioner_momentum.get();
+  if(this->has_velocity_dirichlet_normal_rows())
+  {
+    preconditioner_momentum_rows = std::make_shared<PreconditionerWithIdentityRows<Number>>(
+      *preconditioner_momentum, this->get_velocity_dirichlet_normal_dofs());
+    prec_ptr = preconditioner_momentum_rows.get();
+  }
+
   solver_velocity_block = std::make_shared<SolverType>(velocity_block_operator,
-                                                       *preconditioner_momentum,
+                                                       *prec_ptr,
                                                        this->param.solver_data_velocity_block,
                                                        use_preconditioner,
                                                        compute_performance_metrics,
@@ -1469,6 +1479,7 @@ OperatorCoupled<dim, Number>::apply_block_preconditioner(BlockVectorType &      
 
     // Apply gradient operator and add to dst vector.
     this->gradient_operator.apply(vec_tmp_velocity, dst.block(1));
+    this->zero_velocity_dirichlet_normal_values(vec_tmp_velocity);
     dst.block(0).add(this->scaling_factor_continuity, vec_tmp_velocity);
     dst.block(1) *= -1.0;
 
@@ -1542,6 +1553,7 @@ OperatorCoupled<dim, Number>::apply_block_preconditioner(BlockVectorType &      
 
     // scaling factor continuity
     vec_tmp_velocity *= this->scaling_factor_continuity;
+    this->zero_velocity_dirichlet_normal_values(vec_tmp_velocity);
 
     // vec_tmp_velocity_2 = A^{-1} * vec_tmp_velocity
     apply_preconditioner_velocity_block(vec_tmp_velocity_2, vec_tmp_velocity);
@@ -1612,6 +1624,7 @@ OperatorCoupled<dim, Number>::apply_preconditioner_velocity_block(VectorType &  
 
       // iteratively solve momentum equation up to given tolerance
       dst = 0.0;
+      this->copy_velocity_dirichlet_normal_values(dst, src);
       // Note that the preconditioner is not updated here since it has
       // already been updated in the function update_block_preconditioner().
       unsigned int const iterations = solver_velocity_block->solve(dst, src);
