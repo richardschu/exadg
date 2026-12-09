@@ -1313,6 +1313,7 @@ public:
       prm.add_parameter("UpdatePreconditionerEveryNewtonIterations", update_prec_newton, "Update coupled preconditioner every N Newton iters (0 = disable periodic).", dealii::Patterns::Integer(0, 1000), false);
       prm.add_parameter("UpdatePreconditionerKrylovGrowthFactor", update_prec_krylov_factor, "Rebuild coupled preconditioner if Krylov iters grow by this factor (>0).", dealii::Patterns::Double(0.0, 100.0), false);
       prm.add_parameter("UpdatePreconditionerEveryTimeSteps", update_prec_ts, "Update coupled preconditioner every N time steps.", dealii::Patterns::Integer(1, 1000), false);
+      prm.add_parameter("UpdatePreconditionerProjectionEveryTimeSteps", update_prec_ts_projection, "Update the projection preconditioner every N time steps (0: as UpdatePreconditionerEveryTimeSteps).", dealii::Patterns::Integer(0, 1000), false);
       prm.add_parameter("SaveSolutionFile", save_solution_file, "Optional binary prefix to save rank-local (u,p) DoF vectors.");
       prm.add_parameter("LoadReferenceSolutionFile", load_reference_file, "Optional binary prefix to compute exact L2 field error vs reference.");
       prm.add_parameter("LoadFrozenStateFile", load_frozen_state_file, "Optional binary prefix to solve one frozen Newton linearization.");
@@ -1469,7 +1470,8 @@ private:
       (preconditioner_projection == PreconditionerProjection::Multigrid or
        preconditioner_projection == PreconditionerProjection::PointJacobi or
        preconditioner_projection == PreconditionerProjection::BlockJacobi);
-    this->param.update_preconditioner_projection_every_time_steps = update_prec_ts;
+    this->param.update_preconditioner_projection_every_time_steps =
+      update_prec_ts_projection > 0 ? update_prec_ts_projection : update_prec_ts;
 
     this->param.newton_solver_data_momentum =
       Newton::SolverData(max_iter_newton, abs_tol_newton, rel_tol_newton);
@@ -1855,6 +1857,7 @@ private:
   unsigned int      update_prec_newton        = 5;
   double            update_prec_krylov_factor = 0.0;
   unsigned int      update_prec_ts            = 1;
+  unsigned int      update_prec_ts_projection = 0;
   std::string       save_solution_file;
   std::string       load_reference_file;
   std::string       load_frozen_state_file;
