@@ -93,7 +93,7 @@ Linear solver:
   Solver:                                    FGMRES
   Maximum number of iterations:              10000
   Absolute solver tolerance:                 1.0000e-12
-  Relative solver tolerance:                 1.0000e-03
+  Relative solver tolerance:                 1.0000e-08
   Relative tolerance reference:              InitialResidual
   Maximum size of Krylov space:              1000
   Initial guess type:                        Extrapolation
@@ -153,8 +153,8 @@ Calculate error for pressure for initial data:
 Solve steady state problem:
 
 Calculate error for velocity for solution data:
-  Relative error (L2-norm): 2.80138e-03
+  Relative error (L2-norm): 2.82353e-03
 
 Calculate error for pressure for solution data:
-  Relative error (L2-norm): 5.22225e-02
-Vertex patch solver (512 dofs): 20 applications, average of color steps 1.30000e+01
+  Relative error (L2-norm): 2.66603e-02
+Vertex patch solver (512 dofs): 60 applications, average of color steps 1.30000e+01

@@ -1,0 +1,119 @@
+#!/bin/bash
+#########################################################################
+#
+#                 #######               ######  #######
+#                 ##                    ##   ## ##
+#                 #####   ##  ## #####  ##   ## ## ####
+#                 ##       ####  ## ##  ##   ## ##   ##
+#                 ####### ##  ## ###### ######  #######
+#
+#  ExaDG - High-Order Discontinuous Galerkin for the Exa-Scale
+#
+#  Copyright (C) 2026 by the ExaDG authors
+#
+#  This program is free software: you can redistribute it and/or modify
+#  it under the terms of the GNU General Public License as published by
+#  the Free Software Foundation, either version 3 of the License, or
+#  (at your option) any later version.
+#
+#  This program is distributed in the hope that it will be useful,
+#  but WITHOUT ANY WARRANTY; without even the implied warranty of
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#  GNU General Public License for more details.
+#
+#  You should have received a copy of the GNU General Public License
+#  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+#########################################################################
+
+# numdiff for the tests. Some numbers in the output of the tests depend on
+# round-off, e.g., the iteration counts of inner solvers, and hence on the
+# compiler, the build type, and the machine. The file
+# numdiff_tolerance_rules next to this script lists these numbers by the text
+# around them, with a relative and an absolute tolerance. Before calling
+# numdiff, such a number of the output is replaced by the corresponding number
+# of the comparison file if
+#   |number - number_comparison| <= max(relative * |number_comparison|,
+#                                       absolute).
+# All other numbers are compared by numdiff with the given options.
+
+NUMDIFF="@EXADG_NUMDIFF_EXECUTABLE@"
+RULES="@CMAKE_SOURCE_DIR@/cmake/scripts/numdiff_tolerance_rules"
+
+if [ $# -ge 2 ] && [ -f "${RULES}" ]; then
+  comparison_file="${@: -2:1}"
+  output_file="${@: -1}"
+  modified_output_file="${output_file}.tolerance_rules"
+
+  awk -v rules="${RULES}" -v comparison_file="${comparison_file}" '
+    function absolute_value(x) { return x < 0 ? -x : x }
+
+    # find the number of rule r in line s: sets number_start and number_length
+    function find_number(s, r,    i, rest) {
+      if (prefix[r] != "") {
+        i = index(s, prefix[r])
+        if (i == 0)
+          return 0
+        rest = substr(s, i + length(prefix[r]))
+        if (!match(rest, /^[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?/))
+          return 0
+        number_start = i + length(prefix[r])
+      } else {
+        i = index(s, suffix[r])
+        if (i == 0)
+          return 0
+        rest = substr(s, 1, i - 1)
+        if (!match(rest, /[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?$/))
+          return 0
+        number_start = RSTART
+      }
+      number_length = RLENGTH
+      rest = substr(s, number_start + number_length, length(suffix[r]))
+      return rest == suffix[r]
+    }
+
+    BEGIN {
+      n_rules = 0
+      while ((getline line < rules) > 0) {
+        if (line ~ /^[ \t]*(#|$)/)
+          continue
+        split(line, fields, " ")
+        pattern = line
+        sub(/^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]+/, "", pattern)
+        sub(/[ \t]+$/, "", pattern)
+        i = index(pattern, "<number>")
+        if (i == 0)
+          continue
+        relative[n_rules] = fields[1] + 0
+        absolute[n_rules] = fields[2] + 0
+        prefix[n_rules] = substr(pattern, 1, i - 1)
+        suffix[n_rules] = substr(pattern, i + length("<number>"))
+        ++n_rules
+      }
+    }
+
+    {
+      line = $0
+      if ((getline comparison_line < comparison_file) > 0)
+        for (r = 0; r < n_rules; ++r) {
+          if (!find_number(comparison_line, r))
+            continue
+          comparison_number = \
+            substr(comparison_line, number_start, number_length)
+          if (!find_number(line, r))
+            continue
+          number = substr(line, number_start, number_length)
+          tolerance = relative[r] * absolute_value(comparison_number + 0)
+          if (tolerance < absolute[r])
+            tolerance = absolute[r]
+          if (absolute_value(number - comparison_number) <= tolerance)
+            line = substr(line, 1, number_start - 1) comparison_number \
+                   substr(line, number_start + number_length)
+        }
+      print line
+    }' "${output_file}" > "${modified_output_file}" &&
+    exec "${NUMDIFF}" "${@:1:$#-2}" "${comparison_file}" \
+      "${modified_output_file}"
+fi
+
+exec "${NUMDIFF}" "$@"

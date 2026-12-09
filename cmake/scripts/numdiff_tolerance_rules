@@ -1,0 +1,8 @@
+# Tolerances for numbers in the output of the tests that depend on round-off,
+# see numdiff_with_tolerance_rules.sh.in. Each line holds a relative tolerance,
+# an absolute tolerance, and the text around the number, where <number> stands
+# for the number. Only the first occurrence in a line is considered.
+
+# vertex patch solvers: statistics of the inner patch iterations
+0.1   2   average of max patch iterations <number>
+0.02  2   <number> applications

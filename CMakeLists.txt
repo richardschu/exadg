@@ -398,6 +398,25 @@ IF(${EXADG_WITH_PRECOMPILED_HEADERS})
   SET_TARGET_PROPERTIES(exadg PROPERTIES DEFINE_SYMBOL "")
 ENDIF()
 
+# The tests compare their output with numdiff, see
+# cmake/scripts/numdiff_with_tolerance_rules.sh.in for the tolerances of
+# numbers that depend on round-off.
+IF(${PICKUP_TESTS})
+  FIND_PROGRAM(EXADG_NUMDIFF_EXECUTABLE NAMES numdiff
+    HINTS ${NUMDIFF_DIR} $ENV{NUMDIFF_DIR} PATH_SUFFIXES bin)
+  MARK_AS_ADVANCED(EXADG_NUMDIFF_EXECUTABLE)
+  IF(EXADG_NUMDIFF_EXECUTABLE)
+    CONFIGURE_FILE(${CMAKE_SOURCE_DIR}/cmake/scripts/numdiff_with_tolerance_rules.sh.in
+      ${CMAKE_BINARY_DIR}/CMakeFiles/numdiff_with_tolerance_rules.sh @ONLY)
+    FILE(COPY ${CMAKE_BINARY_DIR}/CMakeFiles/numdiff_with_tolerance_rules.sh
+      DESTINATION ${CMAKE_BINARY_DIR}
+      FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE
+      WORLD_READ WORLD_EXECUTE)
+    SET(NUMDIFF_EXECUTABLE ${CMAKE_BINARY_DIR}/numdiff_with_tolerance_rules.sh
+      CACHE FILEPATH "numdiff with tolerance rules" FORCE)
+  ENDIF()
+ENDIF()
+
 ENABLE_TESTING()
 
 ADD_SUBDIRECTORY(applications)

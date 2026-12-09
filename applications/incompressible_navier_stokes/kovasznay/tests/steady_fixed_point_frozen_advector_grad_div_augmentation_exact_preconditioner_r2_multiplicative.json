@@ -22,6 +22,7 @@
         "Viscosity": "1.0e-3",
         "PenaltyTermsInVelocityPreconditioner": "true",
         "GradDivCoefficient": "10.0",
+        "LinearSolverRelativeTolerance": "1.0e-8",
         "PreconditionerPressureBlock": "InverseMassMatrix",
         "GradDivFormulation": "AugmentationExactPreconditioner",
         "MultigridTypeVelocityBlock": "pMG",
