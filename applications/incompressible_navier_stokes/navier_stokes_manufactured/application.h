@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/grid/mesh_movement_functions.h>
 #include <exadg/grid/periodic_box.h>
+#include <exadg/matrix_free/integrators.h>
 
 namespace ExaDG
 {
@@ -313,6 +314,106 @@ private:
 };
 
 template<int dim, typename Number>
+class PostProcessorManufactured : public PostProcessor<dim, Number>
+{
+public:
+  typedef PostProcessor<dim, Number> Base;
+  typedef typename Base::VectorType  VectorType;
+  typedef typename Base::Operator    Operator;
+
+  PostProcessorManufactured(PostProcessorData<dim> const & pp_data,
+                            MPI_Comm const &               comm,
+                            bool const                     calculate_mass,
+                            double const                   t_end)
+    : Base(pp_data, comm),
+      calculate_mass_conservation(calculate_mass),
+      end_time(t_end),
+      pcout(std::cout, dealii::Utilities::MPI::this_mpi_process(comm) == 0)
+  {
+  }
+
+  void
+  setup(Operator const & pde_operator, bool const restarted_simulation) override
+  {
+    Base::setup(pde_operator, restarted_simulation);
+    op_ptr = &pde_operator;
+  }
+
+  void
+  do_postprocessing(VectorType const &     velocity,
+                    VectorType const &     pressure,
+                    double const           time             = 0.0,
+                    types::time_step const time_step_number = numbers::steady_timestep) override
+  {
+    Base::do_postprocessing(velocity, pressure, time, time_step_number);
+
+    if(not calculate_mass_conservation or op_ptr == nullptr or
+       std::abs(time - end_time) > 1.e-12 * std::max(1.0, std::abs(end_time)))
+      return;
+
+    auto const &       mf       = op_ptr->get_matrix_free();
+    unsigned int const dof_idx  = op_ptr->get_dof_index_velocity();
+    unsigned int const quad_idx = op_ptr->get_quad_index_velocity_standard();
+
+    VectorType u_gh;
+    mf.initialize_dof_vector(u_gh, dof_idx);
+    u_gh.copy_locally_owned_data_from(velocity);
+    u_gh.update_ghost_values();
+
+    CellIntegrator<dim, dim, Number> cell_eval(mf, dof_idx, quad_idx);
+    double                           div_sq = 0.0;
+    for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
+    {
+      cell_eval.reinit(cell);
+      cell_eval.read_dof_values(u_gh);
+      cell_eval.evaluate(dealii::EvaluationFlags::gradients);
+      auto acc = dealii::make_vectorized_array<Number>(0.0);
+      for(unsigned int q = 0; q < cell_eval.n_q_points; ++q)
+      {
+        auto const d = cell_eval.get_divergence(q);
+        acc += cell_eval.JxW(q) * d * d;
+      }
+      for(unsigned int v = 0; v < mf.n_active_entries_per_cell_batch(cell); ++v)
+        div_sq += static_cast<double>(acc[v]);
+    }
+
+    FaceIntegrator<dim, dim, Number> face_m(mf, true, dof_idx, quad_idx);
+    FaceIntegrator<dim, dim, Number> face_p(mf, false, dof_idx, quad_idx);
+    double                           jump_sq = 0.0;
+    for(unsigned int face = 0; face < mf.n_inner_face_batches(); ++face)
+    {
+      face_m.reinit(face);
+      face_p.reinit(face);
+      face_m.read_dof_values(u_gh);
+      face_p.read_dof_values(u_gh);
+      face_m.evaluate(dealii::EvaluationFlags::values);
+      face_p.evaluate(dealii::EvaluationFlags::values);
+      auto acc = dealii::make_vectorized_array<Number>(0.0);
+      for(unsigned int q = 0; q < face_m.n_q_points; ++q)
+      {
+        auto const jn = (face_m.get_value(q) - face_p.get_value(q)) * face_m.normal_vector(q);
+        acc += face_m.JxW(q) * jn * jn;
+      }
+      for(unsigned int v = 0; v < mf.n_active_entries_per_face_batch(face); ++v)
+        jump_sq += static_cast<double>(acc[v]);
+    }
+
+    double const div_l2  = std::sqrt(dealii::Utilities::MPI::sum(div_sq, this->mpi_comm));
+    double const jump_l2 = std::sqrt(dealii::Utilities::MPI::sum(jump_sq, this->mpi_comm));
+
+    pcout << "  Broken ||div u||_L2:    " << std::scientific << std::setprecision(8) << div_l2
+          << std::endl
+          << "  Interior ||[[u.n]]||_L2: " << jump_l2 << std::endl;
+  }
+
+private:
+  bool const                 calculate_mass_conservation;
+  double const               end_time;
+  dealii::ConditionalOStream pcout;
+  Operator const *           op_ptr = nullptr;
+};
+
+template<int dim, typename Number>
 class Application : public ApplicationBase<dim, Number>
 {
 public:
@@ -349,6 +450,9 @@ public:
       prm.add_parameter("TreatmentOfConvectiveTerm",           treatment_of_convective_term,                      "Treatment of the convective term.");
       prm.add_parameter("TreatmentOfVariableViscosity",        treatment_of_variable_viscosity,                   "Treatment of the variable viscosity.");
       prm.add_parameter("ApplyLerayProjection",                apply_leray_projection,                            "Consistent splitting: apply the Leray projection.", dealii::Patterns::Bool());
+      prm.add_parameter("RotationalFormulation",               rotational_formulation,                            "Pressure-correction: use rotational formulation.",  dealii::Patterns::Bool());
+      prm.add_parameter("UseDivergencePenaltyHDIV",            use_divergence_penalty_hdiv,                       "HDIV splitting: enable divergence penalty step.",   dealii::Patterns::Bool());
+      prm.add_parameter("CalculateMassConservation",           calculate_mass_conservation,                       "Print final broken divergence and normal-jump L2 norms.", dealii::Patterns::Bool());
       prm.add_parameter("GeneralizedNewtonianViscosityMargin", generalized_newtonian_model_data.viscosity_margin, "Generalized Newtonian models: viscosity margin.", dealii::Patterns::Double());
       prm.add_parameter("GeneralizedNewtonianKappa",           generalized_newtonian_model_data.kappa,            "Generalized Newtonian models: kappa.",            dealii::Patterns::Double());
       prm.add_parameter("GeneralizedNewtonianLambda",          generalized_newtonian_model_data.lambda,           "Generalized Newtonian models: lambda.",           dealii::Patterns::Double());
@@ -441,8 +545,11 @@ private:
       this->param.adjust_pressure_level = AdjustPressureLevel::ApplyAnalyticalMeanValue;
 
     // div-div and continuity penalty terms
-    this->param.use_divergence_penalty                     = spatial_discretization == SpatialDiscretization::L2;
-    this->param.use_continuity_penalty                     = spatial_discretization == SpatialDiscretization::L2;
+    this->param.use_divergence_penalty =
+      (spatial_discretization == SpatialDiscretization::L2) or
+      (use_divergence_penalty_hdiv and
+       temporal_discretization != TemporalDiscretization::BDFCoupledSolution);
+    this->param.use_continuity_penalty               = spatial_discretization == SpatialDiscretization::L2;
     this->param.continuity_penalty_use_boundary_data       = true;
     this->param.apply_penalty_terms_in_postprocessing_step = true;
 
@@ -500,8 +607,10 @@ private:
     this->param.solver_data_pressure_poisson    = SolverData(1000, 1.e-12, 1.e-8, LinearSolver::CG);
 
     // projection step
-    this->param.solver_data_projection    = SolverData(1000, 1.e-12, 1.e-8, LinearSolver::CG);
-    this->param.preconditioner_projection = PreconditionerProjection::InverseMassMatrix;
+    this->param.solver_data_projection = SolverData(1000, 1.e-12, 1.e-8, LinearSolver::CG);
+    this->param.preconditioner_projection =
+      use_divergence_penalty_hdiv ? PreconditionerProjection::PointJacobi :
+                                    PreconditionerProjection::InverseMassMatrix;
     this->param.update_preconditioner_projection = true;
 
     // HIGH-ORDER DUAL SPLITTING SCHEME
@@ -533,7 +642,7 @@ private:
 
     // formulation
     this->param.order_pressure_extrapolation = this->param.order_time_integrator - 1;
-    this->param.rotational_formulation       = true;
+    this->param.rotational_formulation       = rotational_formulation;
 
     // momentum step
     if(this->param.temporal_discretization == TemporalDiscretization::BDFPressureCorrection)
@@ -838,7 +947,8 @@ private:
     pp_data.error_data_p.directory                 = this->output_parameters.directory;
 
     std::shared_ptr<PostProcessorBase<dim, Number>> pp;
-    pp.reset(new PostProcessor<dim, Number>(pp_data, this->mpi_comm));
+    pp.reset(new PostProcessorManufactured<dim, Number>(
+      pp_data, this->mpi_comm, calculate_mass_conservation, end_time));
 
     return pp;
   }
@@ -847,7 +957,10 @@ private:
   bool write_restart = false;
   bool move_grid     = false;
 
-  bool apply_leray_projection = true;
+  bool apply_leray_projection      = true;
+  bool rotational_formulation      = true;
+  bool use_divergence_penalty_hdiv = false;
+  bool calculate_mass_conservation = false;
 
   TriangulationType     triangulation_type     = TriangulationType::Distributed;
   SpatialDiscretization spatial_discretization = SpatialDiscretization::L2;

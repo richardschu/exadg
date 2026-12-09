@@ -399,9 +399,14 @@ OperatorProjectionMethods<dim, Number>::rhs_add_convective_term(
   VectorType const & transport_velocity,
   double const       time) const
 {
+  transport_velocity.update_ghost_values();
   this->convective_operator.set_velocity_ptr(transport_velocity);
   this->convective_operator.set_time(time);
   this->convective_operator.rhs_add(dst);
+
+  // Boundary values of the transport velocity in the momentum operator depend
+  // on the time, see ConvectiveKernelData.
+  this->momentum_operator.set_time(time);
 }
 
 template<int dim, typename Number>
@@ -469,6 +474,7 @@ OperatorProjectionMethods<dim, Number>::solve_linear_momentum_equation(
   if(this->param.convective_problem() and
      this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::LinearlyImplicit)
   {
+    transport_velocity.update_ghost_values();
     this->momentum_operator.set_solution_linearization(transport_velocity);
   }
 
@@ -498,6 +504,7 @@ OperatorProjectionMethods<dim, Number>::apply_linear_momentum_operator(
   if(this->param.convective_problem() and
      this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::LinearlyImplicit)
   {
+    transport_velocity.update_ghost_values();
     this->momentum_operator.set_solution_linearization(transport_velocity);
   }
 
@@ -601,7 +608,9 @@ OperatorProjectionMethods<dim, Number>::evaluate_linearized_residual(
     }
     else if(this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::LinearlyImplicit)
     {
+      transport_velocity.update_ghost_values();
       this->convective_operator.set_velocity_ptr(transport_velocity);
+      this->convective_operator.set_time(time);
       this->convective_operator.apply_add(dst, src);
       // rhs_add() adds the inhomogeneous boundary terms with a negative sign
       // (right-hand side), the residual needs them with a positive sign

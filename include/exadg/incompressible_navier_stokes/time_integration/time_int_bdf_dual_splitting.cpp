@@ -1134,6 +1134,10 @@ TimeIntBDFDualSplitting<dim, Number>::residual_rhs_viscous(
       rhs.add(this->extra.get_beta(i), this->vec_convective_term[i]);
     }
   }
+
+  // HDIV: values of the normal velocity on Dirichlet boundaries, see
+  // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
+  pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
 }
 
 template<int dim, typename Number>
