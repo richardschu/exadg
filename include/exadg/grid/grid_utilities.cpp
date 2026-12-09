@@ -97,8 +97,11 @@ transform_periodic_face_pairs_to_dof_cell_iterator(
     dealii::GridTools::PeriodicFacePair<typename dealii::DoFHandler<dim>::cell_iterator>
       face_pair_dof_hander;
 
-    face_pair_dof_hander.cell[0] = it.cell[0]->as_dof_handler_iterator(dof_handler);
-    face_pair_dof_hander.cell[1] = it.cell[1]->as_dof_handler_iterator(dof_handler);
+    // the cells of the face pairs may be refined (coarse-grid face pairs),
+    // so we create level iterators instead of active ones
+    for(unsigned int i = 0; i < 2; ++i)
+      face_pair_dof_hander.cell[i] = typename dealii::DoFHandler<dim>::cell_iterator(
+        &it.cell[i]->get_triangulation(), it.cell[i]->level(), it.cell[i]->index(), &dof_handler);
 
     face_pair_dof_hander.face_idx[0] = it.face_idx[0];
     face_pair_dof_hander.face_idx[1] = it.face_idx[1];

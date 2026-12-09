@@ -79,26 +79,22 @@ MultigridPreconditionerProjection<dim, Number>::update()
 
   VectorType const & velocity = pde_operator->get_velocity();
 
-  // convert Number --> MultigridNumber, e.g., double --> float, but only if necessary
-  VectorTypeMG         velocity_multigrid_type_copy;
-  VectorTypeMG const * velocity_multigrid_type_ptr;
-  if(std::is_same<MultigridNumber, Number>::value)
-  {
-    velocity_multigrid_type_ptr = reinterpret_cast<VectorTypeMG const *>(&velocity);
-  }
-  else
-  {
-    velocity_multigrid_type_copy = velocity;
-    velocity_multigrid_type_ptr  = &velocity_multigrid_type_copy;
-  }
-
-  // update operator on fine level
-  this->get_operator(this->get_number_of_levels() - 1)
-    ->update(*velocity_multigrid_type_ptr, time_step_size);
+  // convert Number --> MultigridNumber, e.g., double --> float, in the parallel
+  // layout of the finest multigrid level, whose ghost set may differ from the
+  // one of velocity
+  unsigned int const finest_level = this->get_number_of_levels() - 1;
 
   // we store only two vectors since the velocity is no longer needed after having updated the
   // operators
-  VectorTypeMG velocity_fine_level = *velocity_multigrid_type_ptr;
+  VectorTypeMG velocity_fine_level;
+  this->get_operator(finest_level)->initialize_dof_vector(velocity_fine_level);
+  AssertDimension(velocity_fine_level.locally_owned_size(), velocity.locally_owned_size());
+  for(unsigned int i = 0; i < velocity_fine_level.locally_owned_size(); ++i)
+    velocity_fine_level.local_element(i) = static_cast<MultigridNumber>(velocity.local_element(i));
+
+  // update operator on fine level
+  this->get_operator(finest_level)->update(velocity_fine_level, time_step_size);
+
   VectorTypeMG velocity_coarse_level;
 
   this->transfer_from_fine_to_coarse_levels(

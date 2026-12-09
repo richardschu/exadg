@@ -88,6 +88,12 @@ DivergenceOperator<dim, Number>::rhs_bc_from_dof_vector(VectorType &       dst,
 {
   velocity_bc = &velocity;
 
+  // the loop does not exchange the ghost values of velocity_bc, which the
+  // boundary faces read for elements with DoFs shared between cells (H(div))
+  bool const velocity_has_ghosts = velocity.has_ghost_elements();
+  if(not velocity_has_ghosts)
+    velocity.update_ghost_values();
+
   dst = 0;
 
   VectorType tmp;
@@ -104,6 +110,9 @@ DivergenceOperator<dim, Number>::rhs_bc_from_dof_vector(VectorType &       dst,
 
   // multiply by -1.0 since the boundary face integrals have to be shifted to the right-hand side
   dst.add(-1.0, tmp);
+
+  if(not velocity_has_ghosts)
+    velocity.zero_out_ghost_values();
 
   velocity_bc = nullptr;
 }
