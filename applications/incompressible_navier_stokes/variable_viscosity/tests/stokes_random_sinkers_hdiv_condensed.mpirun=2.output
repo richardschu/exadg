@@ -1,0 +1,153 @@
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up incompressible Navier-Stokes solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Steady
+  Equation type:                             Stokes
+  Formulation of viscous term:               DivergenceFormulation
+  Right-hand side:                           true
+  Boussinesq term:                           false
+  Boussinesq - dynamic part only:            false
+  Use ALE formulation:                       false
+
+Physical quantities:
+  Viscosity:                                 1.0000e+00
+  Density:                                   1.0000e+00
+
+Spatial discretization:
+  Triangulation type:                        Distributed
+  Element type:                              Hypercube
+  Number of global refinements:              3
+  Create coarse triangulations:              true
+  Mapping degree:                            3
+  Mapping degree coarse grids:               3
+  FE space:                                  HDIV
+  Polynomial degree velocity (normal):       3
+  Polynomial degree velocity (tangential):   2
+  Polynomial degree pressure:                MixedOrder
+  Viscous term - IP formulation:             SIPG
+  Viscous term - IP factor:                  1.0000e+00
+  Penalty term formulation viscous term:     Symmetrized
+  Grad(p) - integration by parts:            true
+  Grad(p) - formulation:                     Weak
+  Grad(p) - use boundary data:               true
+  Div(u) . integration by parts:             true
+  Div(u) - formulation:                      Weak
+  Div(u) - use boundary data:                true
+  Adjust pressure level (if undefined):      ApplyZeroMeanValue
+  Use divergence penalty term:               false
+  Use continuity penalty term:               false
+  Grad-div coefficient:                      1.0000e+02
+  Grad-div penalty factor:                   1.0000e+00
+  Grad-div formulation:                      Penalty
+  Grad-div weighting:                        Viscosity
+
+Turbulence:
+  Use turbulence model:                      false
+
+Rheology:
+  Use generalized Newtonian model:           false
+
+Numerical parameters:
+  Block Jacobi matrix-free:                  false
+  Use cell-based face loops:                 false
+  Quadrature rule linearization:             Standard
+
+Coupled Navier-Stokes solver:
+  Use scaling of continuity equation:        false
+
+Linear solver:
+  Solver:                                    FGMRES
+  Maximum number of iterations:              300
+  Absolute solver tolerance:                 1.0000e-14
+  Relative solver tolerance:                 1.0000e-10
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              300
+  Initial guess type:                        Extrapolation
+  Preconditioner:                            BlockTriangular
+  Update preconditioner:                     true
+  Update every time steps:                   1
+
+  Velocity/momentum block:
+  Preconditioner:                            Multigrid
+  Multigrid operator type:                   ReactionDiffusion
+  Multigrid type:                            phMG
+  p-sequence:                                Bisect
+  Coarse degree:                             2
+  Min degree matrix-free:                    1
+  Smoother:                                  GMRES
+  Preconditioner smoother:                   VertexPatch
+  Iterations smoother:                       2
+  Vertex patch combination:                  Multiplicative
+  Vertex patch ordering:                     Hash
+  Vertex patch solver:                       Woodbury
+  Vertex patch Woodbury inner iterations:    0
+  Coarse grid solver:                        Direct
+  Coarse grid direct solver:                 PETScMUMPS
+  Exact inversion of velocity block:         false
+
+  Pressure/Schur-complement block:
+  Preconditioner:                            InverseMassMatrix
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                3
+  Number of cells:                           64
+
+Construct incompressible Navier-Stokes operator ...
+Velocity:
+  degree of 1D polynomials (normal):         3
+  degree of 1D polynomials (tangential):     2
+  number of dofs per cell:                   24
+  number of dofs (total):                    1200
+Pressure:
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   9
+  number of dofs (total):                    576
+Velocity and pressure:
+  number of dofs per cell:                   33
+  number of dofs (total):                    1776
+
+... done!
+
+Setup incompressible Navier-Stokes operator ...
+
+... done!
+
+Solution diagnostics:
+  Velocity ||u||_L2:      0.00000000e+00
+  Pressure ||p||_L2:      0.00000000e+00
+  Broken ||div u||_L2:    0.00000000e+00
+  Discrete ||B u - b||_2: 0.00000000e+00
+
+Solve steady state problem:
+
+Solution diagnostics:
+  Velocity ||u||_L2:      3.30822468e-06
+  Pressure ||p||_L2:      8.64867624e-02
+  Broken ||div u||_L2:    1.01239506e-14
+  Discrete ||B u - b||_2: 6.11702137e-16
+Vertex patch solver (40 dofs): 84 applications, average of color steps 7.00000000e+00
+Vertex patch solver (144 dofs): 84 applications, average of color steps 9.00000000e+00
+Vertex patch solver (544 dofs): 84 applications, average of color steps 1.10000000e+01
+Vertex patch solver (1200 dofs): 84 applications, average of color steps 1.10000000e+01

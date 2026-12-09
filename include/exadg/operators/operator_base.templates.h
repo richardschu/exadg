@@ -24,6 +24,8 @@
 
 // deal.II
 #include <deal.II/dofs/dof_tools.h>
+#include <deal.II/fe/fe_poly_tensor.h>
+#include <deal.II/fe/fe_tools.h>
 #include <deal.II/lac/sparse_matrix_tools.h>
 #include <deal.II/lac/sparsity_tools.h>
 #include <deal.II/matrix_free/tools.h>
@@ -2151,6 +2153,510 @@ OperatorBase<dim, Number, n_components>::internal_compute_patch_matrices(
                                                                     dsp,
                                                                     patch_dof_indices,
                                                                     patch_matrices);
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::compute_hdiv_condensed_data(
+  Schwarz::HDivCondensedOperatorData<dim> & out) const
+{
+  using CellBinId = typename dealii::CellId::binary_type;
+
+  dealii::DoFHandler<dim> const & dof_handler =
+    this->matrix_free->get_dof_handler(this->data.dof_index);
+  auto const &   fe       = dof_handler.get_fe();
+  auto const &   tria     = dof_handler.get_triangulation();
+  MPI_Comm const mpi_comm = dof_handler.get_mpi_communicator();
+
+  unsigned int const n_batches       = this->matrix_free->n_cell_batches();
+  unsigned int const n_cells         = n_batches * vectorization_length;
+  unsigned int const n_dofs          = fe.n_dofs_per_cell();
+  unsigned int const n_dofs_per_face = fe.n_dofs_per_face();
+  unsigned int const n_F             = fe.reference_cell().n_faces() * n_dofs_per_face;
+  AssertThrow(n_F <= n_dofs, dealii::ExcInternalError());
+  unsigned int const n_I = n_dofs - n_F;
+
+  auto const & shape_info =
+    this->matrix_free->get_shape_info(this->data.dof_index, this->data.quad_index);
+  std::vector<unsigned int> const & lex = shape_info.lexicographic_numbering;
+  AssertDimension(lex.size(), n_dofs);
+
+  bool dof_signs_needed = false;
+  for(unsigned int base = 0; base < fe.n_base_elements(); ++base)
+    if(dynamic_cast<dealii::FE_PolyTensor<dim> const *>(&fe.base_element(base)) != nullptr)
+      dof_signs_needed = true;
+
+  std::vector<bool>                       owned_active(n_cells, false);
+  std::vector<CellBinId>                  owned_bin_ids(n_cells);
+  std::map<CellBinId, unsigned int>       owned_bin_to_slot;
+  std::vector<std::vector<double>>        owned_signs(n_cells);
+  std::vector<dealii::FullMatrix<double>> M_1side(n_cells);
+  std::vector<dealii::FullMatrix<double>> owned_W(n_cells);
+  std::vector<dealii::FullMatrix<double>> owned_V(n_cells);
+
+  // 1) Volume integrals on locally owned cells, face-orientation signs on
+  //    owned cells (avoiding FEValues sign queries on simplex ghost cells),
+  //    and volume-harmonic interior bubble extensions W_c and V_c.
+  {
+    std::vector<dealii::FullMatrix<double>> raw_vol(n_cells);
+    for(unsigned int batch = 0; batch < n_batches; ++batch)
+    {
+      unsigned int const n_filled = this->matrix_free->n_active_entries_per_cell_batch(batch);
+      for(unsigned int v = 0; v < n_filled; ++v)
+      {
+        unsigned int const c = batch * vectorization_length + v;
+        auto const cell_it   = this->matrix_free->get_cell_iterator(batch, v, this->data.dof_index);
+        owned_active[c]      = true;
+        owned_bin_ids[c]     = cell_it->id().template to_binary<dim>();
+        if(this->n_mpi_processes > 1)
+          owned_bin_to_slot[owned_bin_ids[c]] = c;
+        if(dof_signs_needed)
+        {
+          dealii::FETools::get_dof_sign_changes(
+            fe, typename dealii::Triangulation<dim>::cell_iterator(cell_it), owned_signs[c]);
+        }
+        else
+        {
+          owned_signs[c].assign(n_dofs, 1.0);
+        }
+        raw_vol[c].reinit(n_dofs, n_dofs);
+      }
+    }
+
+    IntegratorCell integrator(*this->matrix_free, this->data.dof_index, this->data.quad_index);
+    for(unsigned int batch = 0; batch < n_batches; ++batch)
+    {
+      unsigned int const n_filled = this->matrix_free->n_active_entries_per_cell_batch(batch);
+      this->reinit_cell(integrator, batch);
+
+      for(unsigned int j = 0; j < n_dofs; ++j)
+      {
+        this->create_standard_basis(j, integrator);
+        integrator.evaluate(this->integrator_flags.cell_evaluate);
+        this->do_cell_integral(integrator);
+        integrator.integrate(this->integrator_flags.cell_integrate);
+
+        for(unsigned int v = 0; v < n_filled; ++v)
+        {
+          unsigned int const c = batch * vectorization_length + v;
+          for(unsigned int i = 0; i < n_dofs; ++i)
+            raw_vol[c](i, j) += static_cast<double>(integrator.begin_dof_values()[i][v]);
+        }
+      }
+    }
+
+    dealii::FullMatrix<double>       M_vol_II(n_I, n_I);
+    Schwarz::CondensedFlatLU<double> lu_vol, lu_vol_T;
+    std::vector<double>              col_buf(n_I);
+
+    for(unsigned int c = 0; c < n_cells; ++c)
+    {
+      if(not owned_active[c])
+        continue;
+
+      auto const & signs = owned_signs[c];
+      auto &       M_c   = M_1side[c];
+      M_c.reinit(n_dofs, n_dofs);
+      for(unsigned int i = 0; i < n_dofs; ++i)
+      {
+        unsigned int const fi = lex[i];
+        double const       si = signs[fi];
+        for(unsigned int j = 0; j < n_dofs; ++j)
+        {
+          unsigned int const fj = lex[j];
+          M_c(fi, fj)           = si * signs[fj] * raw_vol[c](i, j);
+        }
+      }
+      raw_vol[c].reinit(0, 0);
+
+      owned_W[c].reinit(n_I, n_F);
+      owned_V[c].reinit(n_I, n_F);
+      if(n_I > 0)
+      {
+        for(unsigned int i = 0; i < n_I; ++i)
+          for(unsigned int j = 0; j < n_I; ++j)
+            M_vol_II(i, j) = M_c(n_F + i, n_F + j);
+
+        lu_vol.factor(M_vol_II, false);
+        lu_vol_T.factor(M_vol_II, true);
+
+        for(unsigned int b = 0; b < n_F; ++b)
+        {
+          for(unsigned int i = 0; i < n_I; ++i)
+            col_buf[i] = M_c(n_F + i, b);
+          lu_vol.solve(col_buf.data());
+          for(unsigned int i = 0; i < n_I; ++i)
+            owned_W[c](i, b) = col_buf[i];
+
+          for(unsigned int i = 0; i < n_I; ++i)
+            col_buf[i] = M_c(b, n_F + i);
+          lu_vol_T.solve(col_buf.data());
+          for(unsigned int i = 0; i < n_I; ++i)
+            owned_V[c](i, b) = col_buf[i];
+        }
+      }
+    }
+  }
+
+  // Exchange owned signs and volume-harmonic extensions W_c, V_c for ghost
+  // exterior cells of MatrixFree inner face batches.
+  std::map<unsigned int, CellBinId>                  ghost_bin_ids;
+  std::map<unsigned int, unsigned int>               ghost_owners;
+  std::map<unsigned int, std::vector<double>>        ghost_signs;
+  std::map<unsigned int, dealii::FullMatrix<double>> ghost_W;
+  std::map<unsigned int, dealii::FullMatrix<double>> ghost_V;
+  std::map<unsigned int, dealii::FullMatrix<double>> ghost_M_1side;
+
+  if(this->n_mpi_processes > 1 and this->evaluate_face_integrals() and this->is_dg)
+  {
+    unsigned int const n_inner = this->matrix_free->n_inner_face_batches();
+    std::map<unsigned int, std::vector<CellBinId>>    req_ids;
+    std::map<unsigned int, std::vector<unsigned int>> req_slots;
+
+    for(unsigned int face = 0; face < n_inner; ++face)
+    {
+      unsigned int const n_filled  = this->matrix_free->n_active_entries_per_face_batch(face);
+      auto const &       face_info = this->matrix_free->get_face_info(face);
+      for(unsigned int v = 0; v < n_filled; ++v)
+      {
+        unsigned int const c_p = face_info.cells_exterior[v];
+        if(c_p >= n_cells and ghost_bin_ids.find(c_p) == ghost_bin_ids.end())
+        {
+          auto const         it_p = this->matrix_free->get_cell_iterator(c_p / vectorization_length,
+                                                                 c_p % vectorization_length,
+                                                                 this->data.dof_index);
+          unsigned int const owner =
+            this->is_mg ? it_p->level_subdomain_id() : it_p->subdomain_id();
+          CellBinId const bin_p = it_p->id().template to_binary<dim>();
+          ghost_bin_ids[c_p]    = bin_p;
+          ghost_owners[c_p]     = owner;
+          req_ids[owner].push_back(bin_p);
+          req_slots[owner].push_back(c_p);
+        }
+      }
+    }
+
+    auto const         recv_reqs = dealii::Utilities::MPI::some_to_some(mpi_comm, req_ids);
+    unsigned int const stride    = n_dofs + 2 * n_I * n_F;
+    std::map<unsigned int, std::vector<double>> reply_buf;
+    for(auto const & [dest_rank, ids] : recv_reqs)
+    {
+      auto & buf = reply_buf[dest_rank];
+      buf.resize(ids.size() * stride);
+      for(unsigned int k = 0; k < ids.size(); ++k)
+      {
+        unsigned int const slot   = owned_bin_to_slot.at(ids[k]);
+        double *           cursor = buf.data() + k * stride;
+        for(unsigned int i = 0; i < n_dofs; ++i)
+          cursor[i] = owned_signs[slot][i];
+        cursor += n_dofs;
+        for(unsigned int i = 0; i < n_I; ++i)
+          for(unsigned int b = 0; b < n_F; ++b)
+            cursor[i * n_F + b] = owned_W[slot](i, b);
+        cursor += n_I * n_F;
+        for(unsigned int i = 0; i < n_I; ++i)
+          for(unsigned int b = 0; b < n_F; ++b)
+            cursor[i * n_F + b] = owned_V[slot](i, b);
+      }
+    }
+
+    auto const recv_replies = dealii::Utilities::MPI::some_to_some(mpi_comm, reply_buf);
+    for(auto const & [src_rank, buf] : recv_replies)
+    {
+      auto const & slots = req_slots.at(src_rank);
+      AssertDimension(buf.size(), slots.size() * stride);
+      for(unsigned int k = 0; k < slots.size(); ++k)
+      {
+        unsigned int const c_p    = slots[k];
+        double const *     cursor = buf.data() + k * stride;
+        ghost_signs[c_p].assign(cursor, cursor + n_dofs);
+        cursor += n_dofs;
+        auto & gW = ghost_W[c_p];
+        gW.reinit(n_I, n_F);
+        for(unsigned int i = 0; i < n_I; ++i)
+          for(unsigned int b = 0; b < n_F; ++b)
+            gW(i, b) = cursor[i * n_F + b];
+        cursor += n_I * n_F;
+        auto & gV = ghost_V[c_p];
+        gV.reinit(n_I, n_F);
+        for(unsigned int i = 0; i < n_I; ++i)
+          for(unsigned int b = 0; b < n_F; ++b)
+            gV(i, b) = cursor[i * n_F + b];
+      }
+    }
+  }
+
+  auto get_bin_id = [&](unsigned int const c) -> CellBinId const & {
+    return (c < n_cells) ? owned_bin_ids[c] : ghost_bin_ids.at(c);
+  };
+  auto get_signs = [&](unsigned int const c) -> std::vector<double> const & {
+    return (c < n_cells) ? owned_signs[c] : ghost_signs.at(c);
+  };
+  auto get_W = [&](unsigned int const c) -> dealii::FullMatrix<double> const & {
+    return (c < n_cells) ? owned_W[c] : ghost_W.at(c);
+  };
+  auto get_V = [&](unsigned int const c) -> dealii::FullMatrix<double> const & {
+    return (c < n_cells) ? owned_V[c] : ghost_V.at(c);
+  };
+  auto get_M_1side = [&](unsigned int const c) -> dealii::FullMatrix<double> & {
+    if(c < n_cells)
+      return M_1side[c];
+    auto & m = ghost_M_1side[c];
+    if(m.m() == 0)
+      m.reinit(n_dofs, n_dofs);
+    return m;
+  };
+
+  dealii::FullMatrix<double> temp_B_E(n_dofs, n_F);
+  auto compress_skeleton_block = [&](dealii::FullMatrix<double> const & V_left,
+                                     dealii::FullMatrix<double> const & B,
+                                     dealii::FullMatrix<double> const & W_right,
+                                     dealii::FullMatrix<double> &       S_out) {
+    S_out.reinit(n_F, n_F);
+    if(n_I == 0)
+    {
+      for(unsigned int a = 0; a < n_F; ++a)
+        for(unsigned int b = 0; b < n_F; ++b)
+          S_out(a, b) = B(a, b);
+      return;
+    }
+
+    for(unsigned int r = 0; r < n_dofs; ++r)
+      for(unsigned int b = 0; b < n_F; ++b)
+      {
+        double sum = B(r, b);
+        for(unsigned int j = 0; j < n_I; ++j)
+          sum -= B(r, n_F + j) * W_right(j, b);
+        temp_B_E(r, b) = sum;
+      }
+
+    for(unsigned int a = 0; a < n_F; ++a)
+      for(unsigned int b = 0; b < n_F; ++b)
+      {
+        double sum = temp_B_E(a, b);
+        for(unsigned int i = 0; i < n_I; ++i)
+          sum -= V_left(i, a) * temp_B_E(n_F + i, b);
+        S_out(a, b) = sum;
+      }
+  };
+
+  // 2) Interior and homogeneous boundary face integrals, compressing the four
+  //    two-sided SIPG face blocks onto the harmonic face-skeleton space.
+  out.face_blocks.clear();
+  if(this->evaluate_face_integrals())
+  {
+    unsigned int const n_inner    = this->matrix_free->n_inner_face_batches();
+    unsigned int const n_boundary = this->matrix_free->n_boundary_face_batches();
+
+    IntegratorFace integrator_m(*this->matrix_free,
+                                true,
+                                this->data.dof_index,
+                                this->data.quad_index);
+    IntegratorFace integrator_p(*this->matrix_free,
+                                false,
+                                this->data.dof_index,
+                                this->data.quad_index);
+
+    if(this->is_dg)
+    {
+      out.face_blocks.reserve(n_inner * vectorization_length);
+      std::array<dealii::FullMatrix<double>, vectorization_length> B_mm;
+      std::array<dealii::FullMatrix<double>, vectorization_length> B_pm;
+      std::array<dealii::FullMatrix<double>, vectorization_length> B_mp;
+      std::array<dealii::FullMatrix<double>, vectorization_length> B_pp;
+
+      for(unsigned int face = 0; face < n_inner; ++face)
+      {
+        unsigned int const n_filled  = this->matrix_free->n_active_entries_per_face_batch(face);
+        auto const &       face_info = this->matrix_free->get_face_info(face);
+
+        for(unsigned int v = 0; v < n_filled; ++v)
+        {
+          B_mm[v].reinit(n_dofs, n_dofs);
+          B_pm[v].reinit(n_dofs, n_dofs);
+          B_mp[v].reinit(n_dofs, n_dofs);
+          B_pp[v].reinit(n_dofs, n_dofs);
+        }
+
+        this->reinit_face(integrator_m, integrator_p, face);
+
+        for(unsigned int j = 0; j < n_dofs; ++j)
+        {
+          unsigned int const fj = lex[j];
+          this->create_standard_basis(j, integrator_m, integrator_p);
+          integrator_m.evaluate(this->integrator_flags.face_evaluate);
+          integrator_p.evaluate(this->integrator_flags.face_evaluate);
+          this->do_face_integral(integrator_m, integrator_p);
+          integrator_m.integrate(this->integrator_flags.face_integrate);
+          integrator_p.integrate(this->integrator_flags.face_integrate);
+
+          for(unsigned int v = 0; v < n_filled; ++v)
+          {
+            unsigned int const c_m     = face_info.cells_interior[v];
+            unsigned int const c_p     = face_info.cells_exterior[v];
+            auto const &       signs_m = get_signs(c_m);
+            auto const &       signs_p = get_signs(c_p);
+            double const       sj_m    = signs_m[fj];
+            for(unsigned int i = 0; i < n_dofs; ++i)
+            {
+              unsigned int const fi = lex[i];
+              B_mm[v](fi, fj) +=
+                signs_m[fi] * sj_m * static_cast<double>(integrator_m.begin_dof_values()[i][v]);
+              B_pm[v](fi, fj) +=
+                signs_p[fi] * sj_m * static_cast<double>(integrator_p.begin_dof_values()[i][v]);
+            }
+          }
+        }
+
+        for(unsigned int j = 0; j < n_dofs; ++j)
+        {
+          unsigned int const fj = lex[j];
+          this->create_standard_basis(j, integrator_p, integrator_m);
+          integrator_m.evaluate(this->integrator_flags.face_evaluate);
+          integrator_p.evaluate(this->integrator_flags.face_evaluate);
+          this->do_face_integral(integrator_m, integrator_p);
+          integrator_m.integrate(this->integrator_flags.face_integrate);
+          integrator_p.integrate(this->integrator_flags.face_integrate);
+
+          for(unsigned int v = 0; v < n_filled; ++v)
+          {
+            unsigned int const c_m     = face_info.cells_interior[v];
+            unsigned int const c_p     = face_info.cells_exterior[v];
+            auto const &       signs_m = get_signs(c_m);
+            auto const &       signs_p = get_signs(c_p);
+            double const       sj_p    = signs_p[fj];
+            for(unsigned int i = 0; i < n_dofs; ++i)
+            {
+              unsigned int const fi = lex[i];
+              B_pp[v](fi, fj) +=
+                signs_p[fi] * sj_p * static_cast<double>(integrator_p.begin_dof_values()[i][v]);
+              B_mp[v](fi, fj) +=
+                signs_m[fi] * sj_p * static_cast<double>(integrator_m.begin_dof_values()[i][v]);
+            }
+          }
+        }
+
+        for(unsigned int v = 0; v < n_filled; ++v)
+        {
+          unsigned int const c_m = face_info.cells_interior[v];
+          unsigned int const c_p = face_info.cells_exterior[v];
+          get_M_1side(c_m).add(1.0, B_mm[v]);
+          get_M_1side(c_p).add(1.0, B_pp[v]);
+
+          dealii::FullMatrix<double> S_mp, S_pm;
+          compress_skeleton_block(get_V(c_m), B_mp[v], get_W(c_p), S_mp);
+          compress_skeleton_block(get_V(c_p), B_pm[v], get_W(c_m), S_pm);
+
+          CellBinId const & bin_m = get_bin_id(c_m);
+          CellBinId const & bin_p = get_bin_id(c_p);
+          typename Schwarz::HDivCondensedOperatorData<dim>::InteriorFaceBlock fb;
+          if(bin_m < bin_p)
+          {
+            fb.cell_lo = bin_m;
+            fb.cell_hi = bin_p;
+            fb.S_lo_hi = std::move(S_mp);
+            fb.S_hi_lo = std::move(S_pm);
+          }
+          else
+          {
+            fb.cell_lo = bin_p;
+            fb.cell_hi = bin_m;
+            fb.S_lo_hi = std::move(S_pm);
+            fb.S_hi_lo = std::move(S_mp);
+          }
+          out.face_blocks.push_back(std::move(fb));
+        }
+      }
+    }
+
+    for(unsigned int face = n_inner; face < n_inner + n_boundary; ++face)
+    {
+      unsigned int const n_filled  = this->matrix_free->n_active_entries_per_face_batch(face);
+      auto const &       face_info = this->matrix_free->get_face_info(face);
+      auto const         bid       = this->matrix_free->get_boundary_id(face);
+
+      this->reinit_boundary_face(integrator_m, face);
+
+      for(unsigned int j = 0; j < n_dofs; ++j)
+      {
+        unsigned int const fj = lex[j];
+        this->create_standard_basis(j, integrator_m);
+        integrator_m.evaluate(this->integrator_flags.face_evaluate);
+        if(this->is_dg)
+          this->do_boundary_integral(integrator_m, OperatorType::homogeneous, bid);
+        else
+          this->do_boundary_integral_continuous(integrator_m, OperatorType::homogeneous, face, bid);
+        integrator_m.integrate(this->integrator_flags.face_integrate);
+
+        for(unsigned int v = 0; v < n_filled; ++v)
+        {
+          unsigned int const c_m = face_info.cells_interior[v];
+          if(c_m < n_cells)
+          {
+            auto const & signs_m = owned_signs[c_m];
+            double const sj_m    = signs_m[fj];
+            for(unsigned int i = 0; i < n_dofs; ++i)
+            {
+              unsigned int const fi = lex[i];
+              M_1side[c_m](fi, fj) +=
+                signs_m[fi] * sj_m * static_cast<double>(integrator_m.begin_dof_values()[i][v]);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 3) Return exterior rank-boundary face diagonal contributions to their
+  //    owning ranks and finalize compressed skeleton and bubble blocks.
+  if(this->n_mpi_processes > 1)
+  {
+    using GhostPacket = std::pair<CellBinId, std::vector<double>>;
+    std::map<unsigned int, std::vector<GhostPacket>> send_packets;
+    for(auto & [c_ghost, gmat] : ghost_M_1side)
+    {
+      std::vector<double> flat(n_dofs * n_dofs);
+      for(unsigned int fi = 0; fi < n_dofs; ++fi)
+        for(unsigned int fj = 0; fj < n_dofs; ++fj)
+          flat[fi * n_dofs + fj] = gmat(fi, fj);
+      gmat.reinit(0, 0);
+      send_packets[ghost_owners.at(c_ghost)].emplace_back(ghost_bin_ids.at(c_ghost),
+                                                          std::move(flat));
+    }
+
+    auto const recv_packets = dealii::Utilities::MPI::some_to_some(mpi_comm, send_packets);
+    for(auto const & [src_rank, packets] : recv_packets)
+    {
+      (void)src_rank;
+      for(auto const & [bin_id, flat] : packets)
+      {
+        (void)tria;
+        unsigned int const slot = owned_bin_to_slot.at(bin_id);
+        auto &             dst  = M_1side[slot];
+        for(unsigned int fi = 0; fi < n_dofs; ++fi)
+          for(unsigned int fj = 0; fj < n_dofs; ++fj)
+            dst(fi, fj) += flat[fi * n_dofs + fj];
+      }
+    }
+  }
+
+  out.cell_S_diag.assign(n_cells, dealii::FullMatrix<double>());
+  out.cell_M_II.assign(n_cells, dealii::FullMatrix<double>());
+  for(unsigned int c = 0; c < n_cells; ++c)
+  {
+    if(not owned_active[c])
+      continue;
+
+    out.cell_M_II[c].reinit(n_I, n_I);
+    for(unsigned int i = 0; i < n_I; ++i)
+      for(unsigned int j = 0; j < n_I; ++j)
+        out.cell_M_II[c](i, j) = M_1side[c](n_F + i, n_F + j);
+
+    compress_skeleton_block(owned_V[c], M_1side[c], owned_W[c], out.cell_S_diag[c]);
+    M_1side[c].reinit(0, 0);
+  }
+  out.cell_W = std::move(owned_W);
+  out.cell_V = std::move(owned_V);
 }
 
 template<int dim, typename Number, int n_components>

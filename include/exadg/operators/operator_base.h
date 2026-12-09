@@ -59,6 +59,12 @@
 
 namespace ExaDG
 {
+namespace Schwarz
+{
+template<int dim>
+struct HDivCondensedOperatorData;
+}
+
 struct OperatorBaseData
 {
   OperatorBaseData()
@@ -504,6 +510,13 @@ public:
                 dealii::ExcMessage(
                   "update_woodbury_patch_data() is not implemented for this operator."));
   }
+
+  /*
+   * Matrix-free assembly of volume-harmonic face-skeleton blocks and interior
+   * cell-bubble blocks for PatchSolverHDivCondensed.
+   */
+  virtual void
+  compute_hdiv_condensed_data(Schwarz::HDivCondensedOperatorData<dim> & data) const;
 
   /*
    * Quadratic forms v^T A_K v of the local operators (DG only), computed

@@ -204,6 +204,12 @@ public:
   }
 
   void
+  compute_hdiv_condensed_data(Schwarz::HDivCondensedOperatorData<dim> & data) const final
+  {
+    pde_operator->compute_hdiv_condensed_data(data);
+  }
+
+  void
   compute_cell_quadratic_forms(unsigned int const               cell,
                                std::vector<LocalVector> const & vectors,
                                LocalVector &                    forms) const final

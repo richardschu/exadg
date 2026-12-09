@@ -41,6 +41,7 @@
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_hdiv_condensed.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_multigrid.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_smoother.h>

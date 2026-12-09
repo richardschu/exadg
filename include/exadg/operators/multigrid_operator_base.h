@@ -37,6 +37,12 @@
 
 namespace ExaDG
 {
+namespace Schwarz
+{
+template<int dim>
+struct HDivCondensedOperatorData;
+}
+
 template<int dim, typename Number>
 class MultigridOperatorBase : public dealii::EnableObserverPointer
 {
@@ -136,6 +142,9 @@ public:
   virtual void
   update_woodbury_patch_data(Schwarz::WoodburyPatchSystem<dim> & system,
                              bool const                          need_off_diagonal_faces) const = 0;
+
+  virtual void
+  compute_hdiv_condensed_data(Schwarz::HDivCondensedOperatorData<dim> & data) const = 0;
 
   virtual void
   compute_cell_quadratic_forms(unsigned int const               cell,

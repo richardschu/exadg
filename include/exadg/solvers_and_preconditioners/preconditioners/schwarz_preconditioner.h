@@ -37,6 +37,7 @@
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_coloring.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_hdiv_condensed.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_solvers.h>
 
@@ -150,8 +151,28 @@ public:
     }
     else if(woodbury)
     {
-      patch_solver =
-        std::make_unique<Schwarz::PatchSolverWoodbury<Operator>>(underlying_operator, layout, data);
+      auto const & fe = underlying_operator.get_matrix_free()
+                          .get_dof_handler(underlying_operator.get_dof_index())
+                          .get_fe();
+      if(fe.conforming_space == dealii::FiniteElementData<dim>::Hdiv)
+      {
+        if(data.lu_precision == VertexPatchLUPrecision::Float)
+        {
+          patch_solver = std::make_unique<Schwarz::PatchSolverHDivCondensed<Operator, float>>(
+            underlying_operator, layout, data);
+        }
+        else
+        {
+          patch_solver = std::make_unique<Schwarz::PatchSolverHDivCondensed<Operator, double>>(
+            underlying_operator, layout, data);
+        }
+      }
+      else
+      {
+        patch_solver = std::make_unique<Schwarz::PatchSolverWoodbury<Operator>>(underlying_operator,
+                                                                                layout,
+                                                                                data);
+      }
     }
     else if(data.solver == VertexPatchSolver::Multigrid)
     {
@@ -348,6 +369,9 @@ private:
       weights = Number(1.0 / std::sqrt(double(layout.n_copies)));
       return;
     }
+
+    if(patch_dofs.partitioner == nullptr)
+      patch_dofs.reinit(layout);
 
     // continuous elements: count the patches of each degree of freedom
     VectorType multiplicity(patch_dofs.partitioner);
