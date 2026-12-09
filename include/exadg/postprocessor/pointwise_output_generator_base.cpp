@@ -145,6 +145,7 @@ PointwiseOutputGeneratorBase<dim, Number>::setup_base(
 #else
     (void)triangulation_in;
     (void)mapping_in;
+    (void)restarted_simulation;
     AssertThrow(false, dealii::ExcMessage("deal.II is not compiled with HDF5!"));
 #endif
   }
