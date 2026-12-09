@@ -684,19 +684,21 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
 
     pde_operator->rhs_ppe_nbc_viscous_add(rhs, vorticity_extrapolated_ppe);
 
-    // Add viscosity gradient term
+    // Add variable viscosity terms
     if(this->param.viscosity_is_variable())
     {
       VectorType viscosity_extrapolated_ppe;
       pde_operator->initialize_vector_velocity_scalar(viscosity_extrapolated_ppe);
       pde_operator->access_viscosity(viscosity_extrapolated_ppe);
 
-      pde_operator->rhs_ppe_nbc_variable_viscosity_add(rhs,
-                                                       velocity_extrapolated_ppe,
-                                                       viscosity_extrapolated_ppe);
+      pde_operator->rhs_ppe_variable_viscosity_add(rhs,
+                                                   velocity_extrapolated_ppe,
+                                                   vorticity_extrapolated_ppe,
+                                                   viscosity_extrapolated_ppe);
     }
 
-    // Note: the divergence of the convective, viscous and body force terms are neglected.
+    // Note: the divergence of the convective and body force terms and the
+    // divergence of the viscous term for constant viscosity are neglected.
   }
 
   // special case: pressure level is undefined

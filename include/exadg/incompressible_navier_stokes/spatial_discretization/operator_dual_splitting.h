@@ -99,11 +99,22 @@ public:
   void
   rhs_ppe_nbc_viscous_add(VectorType & dst, VectorType const & src) const;
 
-  // rhs pressure Poisson equation: Neumann BC variable viscosity term
+  // rhs pressure Poisson equation: variable viscosity terms. The viscous step
+  // follows the projection, so the divergence of the viscous term enters the
+  // final velocity unless the pressure accounts for it. With the viscous term
+  // in rotational form, W = - nu curl(omega) + G, where G = 2 eps(u) grad(nu)
+  // (divergence formulation) or G = grad(u) grad(nu) (Laplace formulation),
+  // this function adds - (q, div(W)) in the form
+  //   (q, grad(nu) . curl(omega)) + (grad(q), G) - <[q], {G} . n>
+  // with the boundary integral - <q, G . n> on pressure Dirichlet boundaries
+  // only: on pressure Neumann boundaries, it cancels with the Neumann data
+  // n . G, which is therefore omitted. The term - nu curl(omega) of the Neumann
+  // data is added by rhs_ppe_nbc_viscous_add().
   void
-  rhs_ppe_nbc_variable_viscosity_add(VectorType &       rhs_ppe,
-                                     VectorType const & velocity,
-                                     VectorType const & viscosity);
+  rhs_ppe_variable_viscosity_add(VectorType &       rhs_ppe,
+                                 VectorType const & velocity,
+                                 VectorType const & vorticity,
+                                 VectorType const & viscosity);
 
   void
   rhs_ppe_laplace_add(VectorType & dst, double const & time) const;
@@ -182,16 +193,35 @@ private:
                                               VectorType const &                      src,
                                               Range const & face_range) const;
 
-  // viscous term from variable viscosity
+  // variable viscosity terms
   void
-  local_rhs_ppe_nbc_variable_viscosity_add_boundary_face(
+  local_rhs_ppe_variable_viscosity_add_cell(dealii::MatrixFree<dim, Number> const & matrix_free,
+                                            VectorType &                            dst,
+                                            VectorType const &                      src,
+                                            Range const & cell_range) const;
+
+  void
+  local_rhs_ppe_variable_viscosity_add_face(dealii::MatrixFree<dim, Number> const & matrix_free,
+                                            VectorType &                            dst,
+                                            VectorType const &                      src,
+                                            Range const & face_range) const;
+
+  void
+  local_rhs_ppe_variable_viscosity_add_boundary_face(
     dealii::MatrixFree<dim, Number> const & matrix_free,
     VectorType &                            dst,
     VectorType const &                      src,
     Range const &                           face_range) const;
 
-  // Pointer to vector holding the viscosity in the velocity scalar field.
+  // G = 2 eps(u) grad(nu) or G = grad(u) grad(nu), see
+  // rhs_ppe_variable_viscosity_add()
+  vector
+  variable_viscosity_flux(tensor const & grad_u, vector const & grad_nu) const;
+
+  // Pointers to vectors holding the viscosity in the velocity scalar field and
+  // the vorticity in the velocity field.
   VectorType const * viscosity = nullptr;
+  VectorType const * vorticity = nullptr;
 };
 
 } // namespace IncNS

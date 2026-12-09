@@ -482,25 +482,153 @@ OperatorDualSplitting<dim, Number>::local_rhs_ppe_nbc_viscous_add_boundary_face(
 
 template<int dim, typename Number>
 void
-OperatorDualSplitting<dim, Number>::rhs_ppe_nbc_variable_viscosity_add(VectorType &       rhs_ppe,
-                                                                       VectorType const & velocity,
-                                                                       VectorType const & viscosity)
+OperatorDualSplitting<dim, Number>::rhs_ppe_variable_viscosity_add(VectorType &       rhs_ppe,
+                                                                   VectorType const & velocity,
+                                                                   VectorType const & vorticity,
+                                                                   VectorType const & viscosity)
 {
   this->viscosity = &viscosity;
+  this->vorticity = &vorticity;
 
-  this->get_matrix_free().loop(&This::cell_loop_empty,
-                               &This::face_loop_empty,
-                               &This::local_rhs_ppe_nbc_variable_viscosity_add_boundary_face,
+  // the face integrals and the shared DoFs of H(div) elements need ghost values
+  viscosity.update_ghost_values();
+  vorticity.update_ghost_values();
+
+  this->get_matrix_free().loop(&This::local_rhs_ppe_variable_viscosity_add_cell,
+                               &This::local_rhs_ppe_variable_viscosity_add_face,
+                               &This::local_rhs_ppe_variable_viscosity_add_boundary_face,
                                this,
                                rhs_ppe,
                                velocity);
 
+  viscosity.zero_out_ghost_values();
+  vorticity.zero_out_ghost_values();
+
   this->viscosity = nullptr;
+  this->vorticity = nullptr;
+}
+
+template<int dim, typename Number>
+typename OperatorDualSplitting<dim, Number>::vector
+OperatorDualSplitting<dim, Number>::variable_viscosity_flux(tensor const & grad_u,
+                                                            vector const & grad_nu) const
+{
+  if(this->param.formulation_viscous_term == FormulationViscousTerm::DivergenceFormulation)
+    return (grad_u + transpose(grad_u)) * grad_nu;
+  else
+    return grad_u * grad_nu;
 }
 
 template<int dim, typename Number>
 void
-OperatorDualSplitting<dim, Number>::local_rhs_ppe_nbc_variable_viscosity_add_boundary_face(
+OperatorDualSplitting<dim, Number>::local_rhs_ppe_variable_viscosity_add_cell(
+  dealii::MatrixFree<dim, Number> const & matrix_free,
+  VectorType &                            rhs_ppe,
+  VectorType const &                      velocity,
+  Range const &                           cell_range) const
+{
+  unsigned int const dof_index_velocity        = this->get_dof_index_velocity();
+  unsigned int const dof_index_velocity_scalar = this->get_dof_index_velocity_scalar();
+  unsigned int const dof_index_pressure        = this->get_dof_index_pressure();
+  unsigned int const quad_index                = this->get_quad_index_velocity_standard();
+
+  CellIntegrator<dim, dim, Number> integrator_velocity(matrix_free, dof_index_velocity, quad_index);
+  CellIntegrator<dim, dim, Number> integrator_vorticity(matrix_free,
+                                                        dof_index_velocity,
+                                                        quad_index);
+  CellIntegrator<dim, 1, Number>   integrator_viscosity(matrix_free,
+                                                      dof_index_velocity_scalar,
+                                                      quad_index);
+  CellIntegrator<dim, 1, Number>   integrator_pressure(matrix_free, dof_index_pressure, quad_index);
+
+  for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
+  {
+    integrator_velocity.reinit(cell);
+    integrator_velocity.gather_evaluate(velocity, dealii::EvaluationFlags::gradients);
+
+    integrator_vorticity.reinit(cell);
+    integrator_vorticity.gather_evaluate(*this->vorticity, dealii::EvaluationFlags::gradients);
+
+    integrator_viscosity.reinit(cell);
+    integrator_viscosity.gather_evaluate(*this->viscosity, dealii::EvaluationFlags::gradients);
+
+    integrator_pressure.reinit(cell);
+
+    for(unsigned int q = 0; q < integrator_pressure.n_q_points; ++q)
+    {
+      vector const grad_nu = integrator_viscosity.get_gradient(q);
+
+      vector const curl_omega =
+        CurlCompute<dim, CellIntegrator<dim, dim, Number>>::compute(integrator_vorticity, q);
+
+      integrator_pressure.submit_value(grad_nu * curl_omega, q);
+      integrator_pressure.submit_gradient(
+        variable_viscosity_flux(integrator_velocity.get_gradient(q), grad_nu), q);
+    }
+
+    integrator_pressure.integrate_scatter(dealii::EvaluationFlags::values |
+                                            dealii::EvaluationFlags::gradients,
+                                          rhs_ppe);
+  }
+}
+
+template<int dim, typename Number>
+void
+OperatorDualSplitting<dim, Number>::local_rhs_ppe_variable_viscosity_add_face(
+  dealii::MatrixFree<dim, Number> const & matrix_free,
+  VectorType &                            rhs_ppe,
+  VectorType const &                      velocity,
+  Range const &                           face_range) const
+{
+  unsigned int const dof_index_velocity        = this->get_dof_index_velocity();
+  unsigned int const dof_index_velocity_scalar = this->get_dof_index_velocity_scalar();
+  unsigned int const dof_index_pressure        = this->get_dof_index_pressure();
+  unsigned int const quad_index                = this->get_quad_index_velocity_standard();
+
+  FaceIntegratorU velocity_m(matrix_free, true, dof_index_velocity, quad_index);
+  FaceIntegratorU velocity_p(matrix_free, false, dof_index_velocity, quad_index);
+  FaceIntegratorP viscosity_m(matrix_free, true, dof_index_velocity_scalar, quad_index);
+  FaceIntegratorP viscosity_p(matrix_free, false, dof_index_velocity_scalar, quad_index);
+  FaceIntegratorP pressure_m(matrix_free, true, dof_index_pressure, quad_index);
+  FaceIntegratorP pressure_p(matrix_free, false, dof_index_pressure, quad_index);
+
+  for(unsigned int face = face_range.first; face < face_range.second; ++face)
+  {
+    velocity_m.reinit(face);
+    velocity_m.gather_evaluate(velocity, dealii::EvaluationFlags::gradients);
+    velocity_p.reinit(face);
+    velocity_p.gather_evaluate(velocity, dealii::EvaluationFlags::gradients);
+
+    viscosity_m.reinit(face);
+    viscosity_m.gather_evaluate(*this->viscosity, dealii::EvaluationFlags::gradients);
+    viscosity_p.reinit(face);
+    viscosity_p.gather_evaluate(*this->viscosity, dealii::EvaluationFlags::gradients);
+
+    pressure_m.reinit(face);
+    pressure_p.reinit(face);
+
+    for(unsigned int q = 0; q < pressure_m.n_q_points; ++q)
+    {
+      vector const G_m =
+        variable_viscosity_flux(velocity_m.get_gradient(q), viscosity_m.get_gradient(q));
+      vector const G_p =
+        variable_viscosity_flux(velocity_p.get_gradient(q), viscosity_p.get_gradient(q));
+
+      scalar const flux =
+        dealii::make_vectorized_array<Number>(0.5) * ((G_m + G_p) * pressure_m.normal_vector(q));
+
+      pressure_m.submit_value(-flux, q);
+      pressure_p.submit_value(flux, q);
+    }
+
+    pressure_m.integrate_scatter(dealii::EvaluationFlags::values, rhs_ppe);
+    pressure_p.integrate_scatter(dealii::EvaluationFlags::values, rhs_ppe);
+  }
+}
+
+template<int dim, typename Number>
+void
+OperatorDualSplitting<dim, Number>::local_rhs_ppe_variable_viscosity_add_boundary_face(
   dealii::MatrixFree<dim, Number> const & matrix_free,
   VectorType &                            rhs_ppe,
   VectorType const &                      velocity,
@@ -520,7 +648,7 @@ OperatorDualSplitting<dim, Number>::local_rhs_ppe_nbc_variable_viscosity_add_bou
     BoundaryTypeP boundary_type =
       this->boundary_descriptor->pressure->get_boundary_type(matrix_free.get_boundary_id(face));
 
-    if(boundary_type == BoundaryTypeP::Neumann)
+    if(boundary_type == BoundaryTypeP::Dirichlet)
     {
       integrator_pressure.reinit(face);
 
@@ -532,21 +660,15 @@ OperatorDualSplitting<dim, Number>::local_rhs_ppe_nbc_variable_viscosity_add_bou
 
       for(unsigned int q = 0; q < integrator_pressure.n_q_points; ++q)
       {
-        vector normal = integrator_pressure.normal_vector(q);
+        vector const G = variable_viscosity_flux(integrator_velocity.get_gradient(q),
+                                                 integrator_viscosity.get_gradient(q));
 
-        dealii::SymmetricTensor<2, dim, dealii::VectorizedArray<Number>> sym_grad_u =
-          integrator_velocity.get_symmetric_gradient(q);
-
-        vector grad_nu = integrator_viscosity.get_gradient(q);
-
-        scalar h = dealii::make_vectorized_array<Number>(2.0) * (normal * (sym_grad_u * grad_nu));
-
-        integrator_pressure.submit_value(h, q);
+        integrator_pressure.submit_value(-(G * integrator_pressure.normal_vector(q)), q);
       }
 
       integrator_pressure.integrate_scatter(dealii::EvaluationFlags::values, rhs_ppe);
     }
-    else if(boundary_type == BoundaryTypeP::Dirichlet)
+    else if(boundary_type == BoundaryTypeP::Neumann)
     {
       // Nothing to do.
     }
