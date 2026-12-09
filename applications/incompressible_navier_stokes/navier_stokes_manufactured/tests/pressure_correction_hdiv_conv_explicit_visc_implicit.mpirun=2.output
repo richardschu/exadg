@@ -259,7 +259,7 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 1.0000e-01:
-  Relative error (L2-norm): 4.93184e-05
+  Relative error (L2-norm): 4.94344e-05
 
 Calculate error for pressure at time t = 1.0000e-01:
-  Relative error (L2-norm): 1.80526e-04
+  Relative error (L2-norm): 1.77438e-04

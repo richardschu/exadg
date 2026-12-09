@@ -607,6 +607,10 @@ private:
     this->param.solver_data_pressure_poisson    = SolverData(1000, 1.e-12, 1.e-8, LinearSolver::CG);
 
     // projection step
+    // inversion of the mass operator for HDIV: the splitting schemes apply it
+    // in every time step, so its tolerance bounds the error per time step
+    this->param.inverse_mass_operator.solver_data =
+      SolverData(1000, 1.e-14, 1.e-12, LinearSolver::CG);
     this->param.solver_data_projection = SolverData(1000, 1.e-12, 1.e-8, LinearSolver::CG);
     this->param.preconditioner_projection =
       use_divergence_penalty_hdiv ? PreconditionerProjection::PointJacobi :
