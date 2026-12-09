@@ -29,6 +29,7 @@
 #include <exadg/operators/grid_related_time_step_restrictions.h>
 #include <exadg/operators/quadrature.h>
 #include <exadg/operators/solution_projection_between_triangulations.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/additive_schwarz_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/inverse_mass_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
@@ -2156,8 +2157,13 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
     mass_operator_rows =
       std::make_shared<OperatorWithIdentityRows<MassOperator<dim, dim, Number>, VectorType>>(
         mass_operator, dirichlet_normal_dofs_u);
-    preconditioner_mass =
-      std::make_shared<JacobiPreconditioner<MassOperator<dim, dim, Number>>>(mass_operator, true);
+    if(param.inverse_mass_operator.preconditioner == PreconditionerMass::AdditiveSchwarz)
+      preconditioner_mass =
+        std::make_shared<AdditiveSchwarzPreconditioner<MassOperator<dim, dim, Number>>>(
+          mass_operator, true);
+    else
+      preconditioner_mass =
+        std::make_shared<JacobiPreconditioner<MassOperator<dim, dim, Number>>>(mass_operator, true);
     preconditioner_mass_rows =
       std::make_shared<PreconditionerWithIdentityRows<Number>>(*preconditioner_mass,
                                                                dirichlet_normal_dofs_u);
@@ -2310,6 +2316,15 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
       for(auto iter : this->projection_operator->get_data().bc->dirichlet_cached_bc)
         dirichlet_boundary_conditions.insert(
           pair(iter, new dealii::Functions::ZeroFunction<dim>(dim)));
+
+      // HDIV: the normal component is zero on symmetry boundaries, which the
+      // multigrid levels treat like Dirichlet boundaries.
+      if(param.spatial_discretization == SpatialDiscretization::HDIV)
+      {
+        for(auto const & iter : boundary_descriptor->velocity->symmetry_bc)
+          dirichlet_boundary_conditions.insert(
+            pair(iter.first, std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim)));
+      }
 
       typedef std::map<dealii::types::boundary_id, dealii::ComponentMask> Map_DBC_ComponentMask;
       Map_DBC_ComponentMask dirichlet_bc_component_mask;

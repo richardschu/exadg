@@ -30,6 +30,7 @@
 #include <deal.II/matrix_free/operators.h>
 
 #include <exadg/operators/inverse_mass_operator.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/additive_schwarz_preconditioner.h>
 
 namespace ExaDG
 {
@@ -223,6 +224,12 @@ InverseMassOperator<dim, n_components, Number>::initialize(
         global_preconditioner =
           std::make_shared<PreconditionerAMG<MassOperator<dim, n_components, Number>, Number>>(
             mass_operator, true /* initialize_preconditioner */, data.amg_data);
+      }
+      else if(data.preconditioner == PreconditionerMass::AdditiveSchwarz)
+      {
+        global_preconditioner =
+          std::make_shared<AdditiveSchwarzPreconditioner<MassOperator<dim, n_components, Number>>>(
+            mass_operator, true /* initialize_preconditioner */);
       }
       else
       {

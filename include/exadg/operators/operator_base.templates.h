@@ -2443,6 +2443,7 @@ OperatorBase<dim, Number, n_components>::compute_hdiv_condensed_data(
   // 2) Interior and homogeneous boundary face integrals, compressing the four
   //    two-sided SIPG face blocks onto the harmonic face-skeleton space.
   out.face_blocks.clear();
+  out.has_face_integrals = this->evaluate_face_integrals();
   if(this->evaluate_face_integrals())
   {
     unsigned int const n_inner    = this->matrix_free->n_inner_face_batches();

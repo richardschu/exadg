@@ -1216,6 +1216,7 @@ public:
   Application(std::string input_file, MPI_Comm const & comm)
     : ApplicationBase<dim, Number>(input_file, comm)
   {
+    patch_data_projection.solver = VertexPatchSolver::Woodbury;
   }
 
   void
@@ -1271,6 +1272,15 @@ public:
       prm.add_parameter("UseContinuityPenalty", use_conti_penalty, "Enable DG normal-continuity penalty.", dealii::Patterns::Bool(), false);
       prm.add_parameter("ContinuityPenaltyFactor", conti_penalty_factor, "DG continuity penalty factor.", dealii::Patterns::Double(0.0, 1e6), false);
       prm.add_parameter("PreconditionerProjection", preconditioner_projection, "Preconditioner for splitting penalty/projection step.");
+      prm.add_parameter("SpatialDiscretization", spatial_discretization, "Velocity space: L2 (DG) or HDIV (BDM), HDIV without continuity penalty.");
+      prm.add_parameter("PatchSolverProjection", patch_data_projection.solver, "Vertex patch solver of the HDIV projection multigrid.");
+      prm.add_parameter("PatchCombinationProjection", patch_data_projection.combination, "Vertex patch combination of the HDIV projection multigrid.");
+      prm.add_parameter("SmootherProjection", smoother_projection, "Smoother of the HDIV projection multigrid.");
+      prm.add_parameter("SmootherPreconditionerProjection", smoother_preconditioner_projection, "Smoother preconditioner of the HDIV projection multigrid.");
+      prm.add_parameter("SmootherIterationsProjection", smoother_iterations_projection, "Smoother iterations of the HDIV projection multigrid.", dealii::Patterns::Integer(1, 50), false);
+      prm.add_parameter("PreconditionerMass", preconditioner_mass, "Preconditioner of the global mass solves (HDIV).");
+      prm.add_parameter("SmootherPreconditionerMomentum", smoother_preconditioner_momentum, "Preconditioner of the Chebyshev smoother of the splitting momentum multigrid.");
+      prm.add_parameter("MultigridTypeProjection", multigrid_type_projection, "Multigrid type of the HDIV projection multigrid (pMG, phMG).");
       prm.add_parameter("RotationalFormulation", rotational_formulation, "Rotational pressure-correction form.", dealii::Patterns::Bool(), false);
       prm.add_parameter("PressureDirichletBCWithViscousStress", pressure_dirichlet_bc_with_viscous_stress, "DS/CS: normal viscous stress in the pressure Dirichlet data.", dealii::Patterns::Bool(), false);
       prm.add_parameter("OrderPressureExtrapolation", order_pressure_extrapolation, "Pressure extrapolation order in pressure-correction (0, 1, or 2).", dealii::Patterns::Integer(0, 2), false);
@@ -1378,11 +1388,18 @@ private:
     this->param.mapping_degree                    = mapping_degree;
     this->param.mapping_degree_coarse_grids       = mapping_degree_coarse_grids;
     this->param.degree_p                          = DegreePressure::MixedOrder;
+    this->param.spatial_discretization            = spatial_discretization;
+    bool const hdiv = (spatial_discretization == SpatialDiscretization::HDIV);
+    // HDIV: the point-Jacobi preconditioned mass solve on the curved
+    // tetrahedra needs about 1200 iterations for the default tolerance
+    if(hdiv)
+      this->param.inverse_mass_operator.solver_data.max_iter = 5000;
+    this->param.inverse_mass_operator.preconditioner = preconditioner_mass;
 
     // Penalty terms
     this->param.use_divergence_penalty               = use_div_penalty;
     this->param.divergence_penalty_factor            = div_penalty_factor;
-    this->param.use_continuity_penalty               = use_conti_penalty;
+    this->param.use_continuity_penalty               = use_conti_penalty and not(hdiv);
     this->param.continuity_penalty_factor            = conti_penalty_factor;
     this->param.continuity_penalty_components        = ContinuityPenaltyComponents::Normal;
     this->param.continuity_penalty_use_boundary_data = true;
@@ -1434,6 +1451,20 @@ private:
     this->param.multigrid_data_projection.coarse_problem.solver = MultigridCoarseGridSolver::CG;
     this->param.multigrid_data_projection.coarse_problem.preconditioner =
       MultigridCoarseGridPreconditioner::AMG;
+    if(hdiv)
+    {
+      // vertex patches contain the discrete divergence-free functions, which
+      // the penalty term does not damp, see Arnold, Falk, Winther (2000)
+      MultigridData & mg_data                 = this->param.multigrid_data_projection;
+      mg_data.type                            = multigrid_type_projection;
+      mg_data.smoother_data.smoother          = smoother_projection;
+      mg_data.smoother_data.preconditioner    = smoother_preconditioner_projection;
+      mg_data.smoother_data.iterations        = smoother_iterations_projection;
+      mg_data.smoother_data.relaxation_factor = 1.0;
+      mg_data.smoother_data.vertex_patch      = patch_data_projection;
+      mg_data.coarse_problem.solver           = MultigridCoarseGridSolver::Direct;
+      mg_data.coarse_problem.direct_solver    = multigrid_coarse_direct_solver_velocity_block;
+    }
     this->param.update_preconditioner_projection =
       (preconditioner_projection == PreconditionerProjection::Multigrid or
        preconditioner_projection == PreconditionerProjection::PointJacobi or
@@ -1459,12 +1490,19 @@ private:
     this->param.multigrid_data_momentum.smoother_data.iterations = 5;
     this->param.multigrid_data_momentum.smoother_data.smoother   = MultigridSmoother::Chebyshev;
     this->param.multigrid_data_momentum.smoother_data.preconditioner =
-      PreconditionerSmoother::PointJacobi;
+      smoother_preconditioner_momentum;
     this->param.multigrid_data_momentum.coarse_problem.solver =
       this->param.non_explicit_convective_problem() ? MultigridCoarseGridSolver::GMRES :
                                                       MultigridCoarseGridSolver::CG;
     this->param.multigrid_data_momentum.coarse_problem.preconditioner =
       MultigridCoarseGridPreconditioner::AMG;
+    if(hdiv)
+    {
+      this->param.multigrid_data_momentum.type                  = MultigridType::phMG;
+      this->param.multigrid_data_momentum.coarse_problem.solver = MultigridCoarseGridSolver::Direct;
+      this->param.multigrid_data_momentum.coarse_problem.direct_solver =
+        multigrid_coarse_direct_solver_velocity_block;
+    }
 
     // COUPLED SOLVER SETTINGS
     this->param.newton_solver_data_coupled =
@@ -1777,7 +1815,15 @@ private:
   bool                     use_conti_penalty         = true;
   double                   conti_penalty_factor      = 1.0;
   PreconditionerProjection preconditioner_projection = PreconditionerProjection::InverseMassMatrix;
-  bool                     rotational_formulation    = true;
+  SpatialDiscretization    spatial_discretization    = SpatialDiscretization::L2;
+  VertexPatchData          patch_data_projection;
+  MultigridSmoother        smoother_projection                = MultigridSmoother::Jacobi;
+  PreconditionerSmoother   smoother_preconditioner_projection = PreconditionerSmoother::VertexPatch;
+  unsigned int             smoother_iterations_projection     = 1;
+  MultigridType            multigrid_type_projection          = MultigridType::phMG;
+  PreconditionerMass       preconditioner_mass                = PreconditionerMass::PointJacobi;
+  PreconditionerSmoother   smoother_preconditioner_momentum   = PreconditionerSmoother::PointJacobi;
+  bool                     rotational_formulation             = true;
   bool                     pressure_dirichlet_bc_with_viscous_stress = false;
   unsigned int             order_pressure_extrapolation              = 2;
 

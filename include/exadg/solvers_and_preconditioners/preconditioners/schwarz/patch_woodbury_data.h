@@ -349,6 +349,9 @@ struct HDivCondensedOperatorData
   std::vector<dealii::FullMatrix<double>> cell_W;
   std::vector<dealii::FullMatrix<double>> cell_V;
   std::vector<InteriorFaceBlock>          face_blocks;
+
+  // false for operators without face integrals, which have no face blocks
+  bool has_face_integrals = true;
 };
 
 } // namespace Schwarz

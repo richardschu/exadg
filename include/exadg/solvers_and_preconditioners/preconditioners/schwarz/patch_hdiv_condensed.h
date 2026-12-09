@@ -383,7 +383,8 @@ public:
       }
     }
 
-    op_data = HDivCondensedOperatorData<dim>();
+    bool const has_face_integrals = op_data.has_face_integrals;
+    op_data                       = HDivCondensedOperatorData<dim>();
 
     patch_S_lu.resize(patches.size());
     dealii::FullMatrix<double> S_P;
@@ -414,6 +415,8 @@ public:
 
       for(auto const & pif : patches[p].interior_faces)
       {
+        if(not(has_face_integrals))
+          break;
         Assert(face_ready[pif.face_index],
                dealii::ExcMessage("Missing interior face block in PatchSolverHDivCondensed."));
         auto const & S_lo_hi = sys_face_S[pif.face_index].first;
@@ -696,6 +699,15 @@ private:
       return false;
     };
 
+    // The degrees of freedom on boundary faces at the patch vertex, e.g., on
+    // Neumann boundaries, belong to the patch unless they are constrained.
+    auto const face_contains_vertex = [](auto const & face, unsigned int const vertex) {
+      for(unsigned int const v : face->vertex_indices())
+        if(face->vertex_index(v) == vertex)
+          return true;
+      return false;
+    };
+
     for(unsigned int p = 0; p < n_owned_patches; ++p)
     {
       interior_face_dof_count.clear();
@@ -723,6 +735,12 @@ private:
                 for(auto const d : face_dof_indices)
                   ++interior_face_dof_count[d];
               }
+              else if(face_contains_vertex(cell_it->face(f), cell_it->vertex_index(pc.copy)))
+              {
+                cell_it->face(f)->get_mg_dof_indices(layout.level, face_dof_indices);
+                for(auto const d : face_dof_indices)
+                  interior_face_dof_count[d] += 2;
+              }
           }
           else
           {
@@ -736,6 +754,12 @@ private:
                 cell_it->face(f)->get_dof_indices(face_dof_indices);
                 for(auto const d : face_dof_indices)
                   ++interior_face_dof_count[d];
+              }
+              else if(face_contains_vertex(cell_it->face(f), cell_it->vertex_index(pc.copy)))
+              {
+                cell_it->face(f)->get_dof_indices(face_dof_indices);
+                for(auto const d : face_dof_indices)
+                  interior_face_dof_count[d] += 2;
               }
           }
         }

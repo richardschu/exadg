@@ -37,12 +37,15 @@ enum class InverseMassType
   GlobalKrylovSolver
 };
 
+// AdditiveSchwarz: additive Schwarz method with one patch per cell, e.g., for
+// H(div)-conforming elements whose degrees of freedom couple the cells
 enum class PreconditionerMass
 {
   None,
   PointJacobi,
   BlockJacobi,
-  AMG
+  AMG,
+  AdditiveSchwarz
 };
 
 /**

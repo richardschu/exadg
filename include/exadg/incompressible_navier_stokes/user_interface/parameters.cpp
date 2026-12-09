@@ -545,7 +545,8 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
     if(use_divergence_penalty)
     {
       AssertThrow(preconditioner_projection == PreconditionerProjection::InverseMassMatrix or
-                    preconditioner_projection == PreconditionerProjection::PointJacobi,
+                    preconditioner_projection == PreconditionerProjection::PointJacobi or
+                    preconditioner_projection == PreconditionerProjection::Multigrid,
                   dealii::ExcMessage("Using HDIV and divergence penalty, "
                                      "preconditioner options are limited."));
     }
@@ -1322,7 +1323,8 @@ Parameters::print_parameters_projection_step(dealii::ConditionalOStream const & 
   {
     solver_data_projection.print(pcout);
 
-    if(use_divergence_penalty == true and use_continuity_penalty == true)
+    // a globally coupled problem
+    if(use_continuity_penalty == true or spatial_discretization == SpatialDiscretization::HDIV)
     {
       print_parameter(pcout, "Preconditioner projection step", preconditioner_projection);
 

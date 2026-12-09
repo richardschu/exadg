@@ -420,6 +420,7 @@ public:
   Application(std::string input_file, MPI_Comm const & comm)
     : ApplicationBase<dim, Number>(input_file, comm)
   {
+    patch_data_projection.solver = VertexPatchSolver::Woodbury;
   }
 
   void
@@ -452,6 +453,10 @@ public:
       prm.add_parameter("ApplyLerayProjection",                apply_leray_projection,                            "Consistent splitting: apply the Leray projection.", dealii::Patterns::Bool());
       prm.add_parameter("RotationalFormulation",               rotational_formulation,                            "Pressure-correction: use rotational formulation.",  dealii::Patterns::Bool());
       prm.add_parameter("UseDivergencePenaltyHDIV",            use_divergence_penalty_hdiv,                       "HDIV splitting: enable divergence penalty step.",   dealii::Patterns::Bool());
+      prm.add_parameter("DivergencePenaltyFactor",             divergence_penalty_factor,                         "Factor of the divergence penalty parameter.",      dealii::Patterns::Double(0.0));
+      prm.add_parameter("MultigridProjection",                 multigrid_projection,                              "Multigrid preconditioner for the projection step.", dealii::Patterns::Bool());
+      prm.add_parameter("UpdatePreconditionerProjectionEveryTimeSteps", update_preconditioner_projection_every_time_steps, "Update the projection preconditioner every N time steps.", dealii::Patterns::Integer(1));
+      prm.add_parameter("PatchSolverProjection",               patch_data_projection.solver,                      "Vertex patch solver of the projection multigrid.");
       prm.add_parameter("CalculateMassConservation",           calculate_mass_conservation,                       "Print final broken divergence and normal-jump L2 norms.", dealii::Patterns::Bool());
       prm.add_parameter("GeneralizedNewtonianViscosityMargin", generalized_newtonian_model_data.viscosity_margin, "Generalized Newtonian models: viscosity margin.", dealii::Patterns::Double());
       prm.add_parameter("GeneralizedNewtonianKappa",           generalized_newtonian_model_data.kappa,            "Generalized Newtonian models: kappa.",            dealii::Patterns::Double());
@@ -549,6 +554,7 @@ private:
       (spatial_discretization == SpatialDiscretization::L2) or
       (use_divergence_penalty_hdiv and
        temporal_discretization != TemporalDiscretization::BDFCoupledSolution);
+    this->param.divergence_penalty_factor = divergence_penalty_factor;
     this->param.use_continuity_penalty               = spatial_discretization == SpatialDiscretization::L2;
     this->param.continuity_penalty_use_boundary_data       = true;
     this->param.apply_penalty_terms_in_postprocessing_step = true;
@@ -613,9 +619,39 @@ private:
       SolverData(1000, 1.e-14, 1.e-12, LinearSolver::CG);
     this->param.solver_data_projection = SolverData(1000, 1.e-12, 1.e-8, LinearSolver::CG);
     this->param.preconditioner_projection =
+      multigrid_projection        ? PreconditionerProjection::Multigrid :
       use_divergence_penalty_hdiv ? PreconditionerProjection::PointJacobi :
                                     PreconditionerProjection::InverseMassMatrix;
     this->param.update_preconditioner_projection = true;
+    this->param.update_preconditioner_projection_every_time_steps =
+      update_preconditioner_projection_every_time_steps;
+    if(multigrid_projection)
+    {
+      // vertex patches contain the discrete divergence-free functions, which
+      // the penalty term does not damp, see Arnold, Falk, Winther (2000)
+      MultigridData & mg_data = this->param.multigrid_data_projection;
+      mg_data.type            = MultigridType::phMG;
+      mg_data.p_sequence      = PSequenceType::DecreaseByOne;
+      mg_data.smoother_data.smoother          = MultigridSmoother::Jacobi;
+      mg_data.smoother_data.preconditioner    = PreconditionerSmoother::VertexPatch;
+      mg_data.smoother_data.iterations        = 1;
+      mg_data.smoother_data.relaxation_factor = 1.0;
+      mg_data.smoother_data.vertex_patch      = patch_data_projection;
+      if(spatial_discretization == SpatialDiscretization::L2)
+      {
+        mg_data.type                         = MultigridType::cphMG;
+        mg_data.smoother_data.smoother       = MultigridSmoother::Chebyshev;
+        mg_data.smoother_data.preconditioner = PreconditionerSmoother::PointJacobi;
+        mg_data.smoother_data.iterations     = 5;
+      }
+      mg_data.coarse_problem.solver         = MultigridCoarseGridSolver::CG;
+      mg_data.coarse_problem.preconditioner = MultigridCoarseGridPreconditioner::PointJacobi;
+      mg_data.coarse_problem.solver_data    = SolverData(1000, 1e-12, 1e-6);
+
+      // h-transfer for HDIV needs the coarse triangulations
+      if(spatial_discretization == SpatialDiscretization::HDIV)
+        this->param.grid.create_coarse_triangulations = true;
+    }
 
     // HIGH-ORDER DUAL SPLITTING SCHEME
 
@@ -961,10 +997,14 @@ private:
   bool write_restart = false;
   bool move_grid     = false;
 
-  bool apply_leray_projection      = true;
-  bool rotational_formulation      = true;
-  bool use_divergence_penalty_hdiv = false;
-  bool calculate_mass_conservation = false;
+  bool            apply_leray_projection                            = true;
+  bool            rotational_formulation                            = true;
+  bool            use_divergence_penalty_hdiv                       = false;
+  double          divergence_penalty_factor                         = 1.0;
+  bool            multigrid_projection                              = false;
+  unsigned int    update_preconditioner_projection_every_time_steps = 1;
+  VertexPatchData patch_data_projection;
+  bool            calculate_mass_conservation = false;
 
   TriangulationType     triangulation_type     = TriangulationType::Distributed;
   SpatialDiscretization spatial_discretization = SpatialDiscretization::L2;
