@@ -129,6 +129,9 @@ public:
   VectorType const &
   get_velocity() const;
 
+  VectorType const &
+  get_grid_velocity() const;
+
   /*
    * Interface required by Newton solver.
    */
@@ -146,6 +149,9 @@ public:
 
   void
   set_velocity_ptr(VectorType const & velocity) const;
+
+  void
+  set_grid_velocity_copy(VectorType const & grid_velocity) const;
 
   Number
   get_scaling_factor_mass_operator() const;

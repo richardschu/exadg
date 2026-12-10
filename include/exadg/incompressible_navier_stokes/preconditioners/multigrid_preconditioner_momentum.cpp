@@ -322,6 +322,39 @@ MultigridPreconditioner<dim, Number>::update()
       });
   }
 
+  // ALE: the convective term depends on the grid velocity, which the operators
+  // on the multigrid levels need as well
+  if(update_convective_data and data.convective_kernel_data.ale)
+  {
+    VectorType const & grid_velocity = pde_operator->get_grid_velocity();
+    unsigned int const finest_level  = this->get_number_of_levels() - 1;
+
+    VectorTypeMG grid_velocity_fine_level;
+    this->get_operator(finest_level)->initialize_dof_vector(grid_velocity_fine_level);
+    AssertDimension(grid_velocity_fine_level.locally_owned_size(),
+                    grid_velocity.locally_owned_size());
+    for(unsigned int i = 0; i < grid_velocity_fine_level.locally_owned_size(); ++i)
+      grid_velocity_fine_level.local_element(i) =
+        static_cast<MultigridNumber>(grid_velocity.local_element(i));
+
+    this->get_operator(finest_level)->set_grid_velocity_copy(grid_velocity_fine_level);
+
+    this->transfer_from_fine_to_coarse_levels(
+      [&](unsigned int const fine_level, unsigned int const coarse_level) {
+        VectorTypeMG vector_coarse_transfer;
+        this->get_operator(coarse_level)->initialize_dof_vector(vector_coarse_transfer);
+        this->transfers->interpolate(fine_level,
+                                     vector_coarse_transfer,
+                                     this->get_operator(fine_level)->get_grid_velocity());
+
+        VectorTypeMG vector_coarse_level;
+        this->get_operator(coarse_level)->initialize_dof_vector(vector_coarse_level);
+        vector_coarse_level.copy_locally_owned_data_from(vector_coarse_transfer);
+
+        this->get_operator(coarse_level)->set_grid_velocity_copy(vector_coarse_level);
+      });
+  }
+
   bool const update_penalty_data =
     data.divergence_penalty_problem or data.continuity_penalty_problem;
   if(update_penalty_data)

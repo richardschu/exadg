@@ -262,6 +262,16 @@ MomentumOperator<dim, Number>::get_velocity() const
 }
 
 template<int dim, typename Number>
+typename MomentumOperator<dim, Number>::VectorType const &
+MomentumOperator<dim, Number>::get_grid_velocity() const
+{
+  AssertThrow(operator_data.convective_problem and operator_data.convective_kernel_data.ale,
+              dealii::ExcMessage("No grid velocity stored in `convective_kernel`."));
+
+  return convective_kernel->get_grid_velocity();
+}
+
+template<int dim, typename Number>
 void
 MomentumOperator<dim, Number>::set_solution_linearization(VectorType const & velocity)
 {
@@ -304,6 +314,14 @@ MomentumOperator<dim, Number>::set_velocity_ptr(VectorType const & velocity) con
 {
   if(operator_data.convective_problem)
     convective_kernel->set_velocity_ptr(velocity);
+}
+
+template<int dim, typename Number>
+void
+MomentumOperator<dim, Number>::set_grid_velocity_copy(VectorType const & grid_velocity) const
+{
+  if(operator_data.convective_problem and operator_data.convective_kernel_data.ale)
+    convective_kernel->set_grid_velocity_copy(grid_velocity);
 }
 
 template<int dim, typename Number>

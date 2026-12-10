@@ -214,6 +214,13 @@ public:
     grid_velocity.reset(src);
   }
 
+  void
+  set_grid_velocity_copy(VectorType const & src)
+  {
+    grid_velocity.own() = src;
+    grid_velocity->update_ghost_values();
+  }
+
   VectorType const &
   get_grid_velocity() const
   {
