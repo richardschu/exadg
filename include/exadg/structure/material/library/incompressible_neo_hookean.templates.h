@@ -45,20 +45,26 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   : dof_index(dof_index),
     quad_index(quad_index),
     data(data),
-    bulk_modulus(static_cast<Number>(data.bulk_modulus)),
-    shear_modulus_is_variable(data.shear_modulus_function != nullptr),
+    parameters_are_variable(data.shear_modulus_function != nullptr or
+                            data.bulk_modulus_function != nullptr),
     spatial_integration(spatial_integration),
     force_material_residual(force_material_residual)
 {
-  // initialize (potentially variable) shear modulus
+  // initialize (potentially variable) shear and bulk moduli
   Number const shear_modulus = data.shear_modulus;
   shear_modulus_stored       = dealii::make_vectorized_array<Number>(shear_modulus);
 
-  if(shear_modulus_is_variable)
+  Number const bulk_modulus = data.bulk_modulus;
+  bulk_modulus_stored       = dealii::make_vectorized_array<Number>(bulk_modulus);
+
+  if(parameters_are_variable)
   {
     // allocate vectors for variable coefficients and initialize with constant values
     shear_modulus_coefficients.initialize(matrix_free, quad_index, false, false);
     shear_modulus_coefficients.set_coefficients(shear_modulus);
+
+    bulk_modulus_coefficients.initialize(matrix_free, quad_index, false, false);
+    bulk_modulus_coefficients.set_coefficients(bulk_modulus);
 
     VectorType dummy;
     matrix_free.cell_loop(&IncompressibleNeoHookean<dim,
@@ -86,6 +92,24 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     c2_coefficients.initialize(matrix_free, quad_index, false, false);
     c2_coefficients.set_coefficients(shear_modulus * TWO_NINTHS * static_cast<Number>(dim) +
                                      bulk_modulus);
+
+    if(parameters_are_variable)
+    {
+      unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
+      for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+      {
+        for(unsigned int q = 0; q < n_q_points; ++q)
+        {
+          scalar const mu    = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+          scalar const kappa = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
+          c1_coefficients.set_coefficient_cell(cell,
+                                               q,
+                                               -mu * (ONE_THIRD * static_cast<Number>(dim)));
+          c2_coefficients.set_coefficient_cell(
+            cell, q, mu * (TWO_NINTHS * static_cast<Number>(dim)) + kappa);
+        }
+      }
+    }
 
     if(spatial_integration)
     {
@@ -160,13 +184,23 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     // loop over all quadrature points
     for(unsigned int q = 0; q < integrator.n_q_points; ++q)
     {
-      dealii::VectorizedArray<Number> shear_modulus_vec =
-        FunctionEvaluator<0, dim, Number>::value(*(data.shear_modulus_function),
-                                                 integrator.quadrature_point(q),
-                                                 0.0 /*time*/);
+      if(data.shear_modulus_function != nullptr)
+      {
+        dealii::VectorizedArray<Number> const shear_modulus_vec =
+          FunctionEvaluator<0, dim, Number>::value(*(data.shear_modulus_function),
+                                                   integrator.quadrature_point(q),
+                                                   0.0 /*time*/);
+        shear_modulus_coefficients.set_coefficient_cell(cell, q, shear_modulus_vec);
+      }
 
-      // set the coefficients
-      shear_modulus_coefficients.set_coefficient_cell(cell, q, shear_modulus_vec);
+      if(data.bulk_modulus_function != nullptr)
+      {
+        dealii::VectorizedArray<Number> const bulk_modulus_vec =
+          FunctionEvaluator<0, dim, Number>::value(*(data.bulk_modulus_function),
+                                                   integrator.quadrature_point(q),
+                                                   0.0 /*time*/);
+        bulk_modulus_coefficients.set_coefficient_cell(cell, q, bulk_modulus_vec);
+      }
     }
   }
 }
@@ -187,9 +221,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
 
   for(unsigned int q = 0; q < integrator_lin->n_q_points; ++q)
   {
-    if(shear_modulus_is_variable)
+    if(parameters_are_variable)
     {
       shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+      bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
     }
 
     tensor Grad_d_lin = integrator_lin->get_gradient(q);
@@ -243,10 +278,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
 
     symmetric_tensor const E =
       compute_E_scaled<dim, Number, Number, stable_formulation>(Grad_d_lin, 1.0);
-    scalar const c1 =
-      get_c1<true /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
-    scalar const c2 =
-      get_c2<true /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+    scalar const c1 = get_c1<true /* force_evaluation */>(
+      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
+    scalar const c2 = get_c2<true /* force_evaluation */>(
+      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
 
     c1_coefficients.set_coefficient_cell(cell, q, c1);
     c2_coefficients.set_coefficient_cell(cell, q, c2);
@@ -279,7 +314,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
         if constexpr(stable_formulation)
         {
           symmetric_tensor const tau =
-            compute_tau_stable(Grad_d_lin, Jm1, J_pow, shear_modulus_stored);
+            compute_tau_stable(Grad_d_lin, Jm1, J_pow, shear_modulus_stored, bulk_modulus_stored);
           kirchhoff_stress_coefficients.set_coefficient_cell(cell, q, tau);
         }
         else
@@ -293,8 +328,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
       {
         if constexpr(stable_formulation)
         {
-          symmetric_tensor const S =
-            compute_S_stable(Grad_d_lin, C_inv, J_pow, Jm1, shear_modulus_stored);
+          symmetric_tensor const S = compute_S_stable(
+            Grad_d_lin, C_inv, J_pow, Jm1, shear_modulus_stored, bulk_modulus_stored);
           second_piola_kirchhoff_stress_coefficients.set_coefficient_cell(cell, q, S);
         }
         else
@@ -319,6 +354,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
          scalar const &           J_pow,
          symmetric_tensor const & E,
          scalar const &           shear_modulus,
+         scalar const &           bulk_modulus,
          unsigned int const       cell,
          unsigned int const       q) const
 {
@@ -345,6 +381,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
          scalar const &           J_pow,
          symmetric_tensor const & E,
          scalar const &           shear_modulus,
+         scalar const &           bulk_modulus,
          unsigned int const       cell,
          unsigned int const       q) const
 {
@@ -437,9 +474,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   }
   else if constexpr(cache_level == CacheLevel::Scalars)
   {
-    if(shear_modulus_is_variable)
+    if(parameters_are_variable)
     {
       shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+      bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
     }
 
     tensor const F =
@@ -451,7 +489,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     if constexpr(stable_formulation)
     {
       scalar const Jm1 = Jm1_coefficients.get_coefficient_cell(cell, q);
-      return compute_S_stable(gradient_displacement, C_inv, J_pow, Jm1, shear_modulus_stored);
+      return compute_S_stable(
+        gradient_displacement, C_inv, J_pow, Jm1, shear_modulus_stored, bulk_modulus_stored);
     }
     else
     {
@@ -481,9 +520,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
                                      unsigned int const cell,
                                      unsigned int const q) const
 {
-  if(shear_modulus_is_variable)
+  if(parameters_are_variable)
   {
     shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+    bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
   }
 
   auto const [F, Jm1] =
@@ -494,14 +534,15 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   scalar const           J_pow = get_J_pow<true /* force_evaluation */>(Jm1, cell, q);
   if constexpr(stable_formulation)
   {
-    return compute_S_stable(gradient_displacement, C_inv, J_pow, Jm1, shear_modulus_stored);
+    return compute_S_stable(
+      gradient_displacement, C_inv, J_pow, Jm1, shear_modulus_stored, bulk_modulus_stored);
   }
   else
   {
     symmetric_tensor const E =
       compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
-    scalar const c1 =
-      get_c1<true /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+    scalar const c1 = get_c1<true /* force_evaluation */>(
+      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
 
     return compute_S_unstable(C_inv, J_pow, c1, shear_modulus_stored);
   }
@@ -542,7 +583,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
                    symmetric_tensor const & C_inv,
                    scalar const &           J_pow,
                    scalar const &           Jm1,
-                   scalar const &           shear_modulus) const
+                   scalar const &           shear_modulus,
+                   scalar const &           bulk_modulus) const
 {
   symmetric_tensor S =
     compute_E_scaled<dim, Number, scalar, stable_formulation>(gradient_displacement,
@@ -585,9 +627,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
                                                         unsigned int const cell,
                                                         unsigned int const q) const
 {
-  if(shear_modulus_is_variable)
+  if(parameters_are_variable)
   {
     shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+    bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
   }
 
   if constexpr(cache_level == CacheLevel::None)
@@ -598,10 +641,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     symmetric_tensor const E =
       compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
     scalar const J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
-    scalar const c1 =
-      get_c1<false /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
-    scalar const c2 =
-      get_c2<false /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+    scalar const c1    = get_c1<false /* force_evaluation */>(
+      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
+    scalar const c2 = get_c2<false /* force_evaluation */>(
+      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
     tensor const           F_inv                          = invert(F);
     symmetric_tensor const C_inv                          = compute_C_inv(F_inv);
     tensor const           F_inv_times_gradient_increment = F_inv * gradient_increment;
@@ -681,9 +724,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   }
   else if constexpr(cache_level == CacheLevel::Scalars)
   {
-    if(shear_modulus_is_variable)
+    if(parameters_are_variable)
     {
       shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+      bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
     }
 
     if constexpr(stable_formulation)
@@ -691,7 +735,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
       scalar const Jm1   = Jm1_coefficients.get_coefficient_cell(cell, q);
       scalar const J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
 
-      return compute_tau_stable(gradient_displacement, Jm1, J_pow, shear_modulus_stored);
+      return compute_tau_stable(
+        gradient_displacement, Jm1, J_pow, shear_modulus_stored, bulk_modulus_stored);
     }
     else
     {
@@ -725,9 +770,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
                         unsigned int const cell,
                         unsigned int const q) const
 {
-  if(shear_modulus_is_variable)
+  if(parameters_are_variable)
   {
     shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+    bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
   }
 
   if constexpr(stable_formulation)
@@ -737,7 +783,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
         gradient_displacement);
     scalar const J_pow = get_J_pow<true /* force_evaluation */>(Jm1, cell, q);
 
-    return compute_tau_stable(gradient_displacement, Jm1, J_pow, shear_modulus_stored);
+    return compute_tau_stable(
+      gradient_displacement, Jm1, J_pow, shear_modulus_stored, bulk_modulus_stored);
   }
   else
   {
@@ -747,8 +794,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     scalar const           J_pow = get_J_pow<true /* force_evaluation */>(Jm1, cell, q);
     symmetric_tensor const E =
       compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
-    scalar const c1 =
-      get_c1<true /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+    scalar const c1 = get_c1<true /* force_evaluation */>(
+      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
 
     return compute_tau_unstable(F, J_pow, c1, shear_modulus_stored);
   }
@@ -788,7 +835,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   compute_tau_stable(tensor const & gradient_displacement,
                      scalar const & Jm1,
                      scalar const & J_pow,
-                     scalar const & shear_modulus) const
+                     scalar const & shear_modulus,
+                     scalar const & bulk_modulus) const
 {
   symmetric_tensor tau =
     compute_e_scaled<dim, Number, scalar, stable_formulation>(gradient_displacement,
@@ -832,9 +880,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
                           unsigned int const       cell,
                           unsigned int const       q) const
 {
-  if(shear_modulus_is_variable)
+  if(parameters_are_variable)
   {
     shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+    bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
   }
 
   if constexpr(cache_level == CacheLevel::None)
@@ -845,10 +894,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     symmetric_tensor const E =
       compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
     scalar const J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
-    scalar const c1 =
-      get_c1<false /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
-    scalar const c2 =
-      get_c2<false /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+    scalar const c1    = get_c1<false /* force_evaluation */>(
+      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
+    scalar const c2 = get_c2<false /* force_evaluation */>(
+      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
 
     symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
     result +=
@@ -896,9 +945,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
                           unsigned int const       cell,
                           unsigned int const       q) const
 {
-  if(shear_modulus_is_variable)
+  if(parameters_are_variable)
   {
     shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+    bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
   }
 
   if constexpr(not store_tensors(cache_level))

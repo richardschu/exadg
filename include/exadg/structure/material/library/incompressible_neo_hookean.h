@@ -44,11 +44,13 @@ struct IncompressibleNeoHookeanData : public MaterialData
     double const &                               shear_modulus,
     double const &                               bulk_modulus,
     Type2D const &                               type_two_dim,
-    std::shared_ptr<dealii::Function<dim>> const shear_modulus_function = nullptr)
+    std::shared_ptr<dealii::Function<dim>> const shear_modulus_function = nullptr,
+    std::shared_ptr<dealii::Function<dim>> const bulk_modulus_function  = nullptr)
     : MaterialData(type),
       shear_modulus(shear_modulus),
       shear_modulus_function(shear_modulus_function),
       bulk_modulus(bulk_modulus),
+      bulk_modulus_function(bulk_modulus_function),
       type_two_dim(type_two_dim)
   {
   }
@@ -56,8 +58,9 @@ struct IncompressibleNeoHookeanData : public MaterialData
   double                                 shear_modulus;
   std::shared_ptr<dealii::Function<dim>> shear_modulus_function;
 
-  double bulk_modulus;
-  Type2D type_two_dim;
+  double                                 bulk_modulus;
+  std::shared_ptr<dealii::Function<dim>> bulk_modulus_function;
+  Type2D                                 type_two_dim;
 };
 
 template<int dim,
@@ -87,7 +90,7 @@ public:
    * The second Piola-Kirchhoff stress is defined as S = S_vol + S_iso (Flory split),
    * where we have strain energy density functions Psi_vol and Psi_iso defined as
    *
-   * Psi_vol = bulk_modulus / 4 * ( J^2 - 1 - ln(J) )
+   * Psi_vol = bulk_modulus / 4 * ( J^2 - 1 - 2 * ln(J) )
    *
    * and
    *
@@ -109,7 +112,7 @@ public:
    *
    * S_vol = bulk_modulus / 2 * (J^2 - 1) C^(-1)
    *
-   * S_iso = J^(-2/3) * ( I - 1/3 * I_1 * C^(-1) )
+   * S_iso = shear_modulus * J^(-2/3) * ( I - 1/3 * I_1 * C^(-1) )
    *
    */
   symmetric_tensor
@@ -188,6 +191,7 @@ private:
          scalar const &           J_pow,
          symmetric_tensor const & E,
          scalar const &           shear_modulus_stored,
+         scalar const &           bulk_modulus_stored,
          unsigned int const       cell,
          unsigned int const       q) const;
 
@@ -197,6 +201,7 @@ private:
          scalar const &           J_pow,
          symmetric_tensor const & E,
          scalar const &           shear_modulus_stored,
+         scalar const &           bulk_modulus_stored,
          unsigned int const       cell,
          unsigned int const       q) const;
 
@@ -209,7 +214,8 @@ private:
                    symmetric_tensor const & C_inv,
                    scalar const &           J_pow,
                    scalar const &           Jm1,
-                   scalar const &           shear_modulus) const;
+                   scalar const &           shear_modulus,
+                   scalar const &           bulk_modulus) const;
 
   DEAL_II_ALWAYS_INLINE symmetric_tensor
   compute_S_unstable(symmetric_tensor const & C_inv,
@@ -221,7 +227,8 @@ private:
   compute_tau_stable(tensor const & gradient_displacement,
                      scalar const & Jm1,
                      scalar const & J_pow,
-                     scalar const & shear_modulus) const;
+                     scalar const & shear_modulus,
+                     scalar const & bulk_modulus) const;
 
   DEAL_II_ALWAYS_INLINE symmetric_tensor
   compute_tau_unstable(tensor const & F,
@@ -233,13 +240,14 @@ private:
   unsigned int quad_index;
 
   IncompressibleNeoHookeanData<dim> const & data;
-  Number const                              bulk_modulus;
 
   mutable scalar shear_modulus_stored;
+  mutable scalar bulk_modulus_stored;
 
   // cache coefficients for spatially varying material parameters
-  bool                                 shear_modulus_is_variable;
+  bool                                 parameters_are_variable;
   mutable VariableCoefficients<scalar> shear_modulus_coefficients;
+  mutable VariableCoefficients<scalar> bulk_modulus_coefficients;
 
   // cache linearization data depending on cache_level and spatial_integration
   bool spatial_integration;

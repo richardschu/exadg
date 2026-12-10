@@ -154,20 +154,23 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
     // loop over all quadrature points
     for(unsigned int q = 0; q < integrator.n_q_points; ++q)
     {
-      dealii::VectorizedArray<Number> shear_modulus_vec =
-        FunctionEvaluator<0, dim, Number>::value(*(data.shear_modulus_function),
-                                                 integrator.quadrature_point(q),
-                                                 0.0 /*time*/);
+      if(data.shear_modulus_function != nullptr)
+      {
+        dealii::VectorizedArray<Number> const shear_modulus_vec =
+          FunctionEvaluator<0, dim, Number>::value(*(data.shear_modulus_function),
+                                                   integrator.quadrature_point(q),
+                                                   0.0 /*time*/);
+        shear_modulus_coefficients.set_coefficient_cell(cell, q, shear_modulus_vec);
+      }
 
-      dealii::VectorizedArray<Number> lambda_vec =
-        FunctionEvaluator<0, dim, Number>::value(*(data.lambda_function),
-                                                 integrator.quadrature_point(q),
-                                                 0.0 /*time*/);
-
-      // set the coefficients
-      shear_modulus_coefficients.set_coefficient_cell(cell, q, shear_modulus_vec);
-
-      lambda_coefficients.set_coefficient_cell(cell, q, lambda_vec);
+      if(data.lambda_function != nullptr)
+      {
+        dealii::VectorizedArray<Number> const lambda_vec =
+          FunctionEvaluator<0, dim, Number>::value(*(data.lambda_function),
+                                                   integrator.quadrature_point(q),
+                                                   0.0 /*time*/);
+        lambda_coefficients.set_coefficient_cell(cell, q, lambda_vec);
+      }
     }
   }
 }
@@ -185,6 +188,12 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
 {
   for(unsigned int q = 0; q < integrator_lin->n_q_points; ++q)
   {
+    if(parameters_are_variable)
+    {
+      shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+      lambda_stored        = lambda_coefficients.get_coefficient_cell(cell, q);
+    }
+
     tensor Grad_d_lin = integrator_lin->get_gradient(q);
     auto [F, Jm1] =
       compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
