@@ -78,6 +78,14 @@ public:
   evaluate_nonlinear(VectorType & dst, VectorType const & src) const;
 
   /**
+   * Evaluates the internal volume stress residual (Grad(v_h), P_h)_Omega
+   * without zeroing Dirichlet / DirichletCached boundary DoFs (using
+   * dof_index_inhomogeneous).
+   */
+  void
+  evaluate_unconstrained_internal_residual(VectorType & dst, VectorType const & src) const;
+
+  /**
    * Returns true if deformation state is valid.
    */
   bool
@@ -230,6 +238,12 @@ private:
                       VectorType &                            dst,
                       VectorType const &                      src,
                       Range const &                           range) const;
+
+  void
+  cell_loop_nonlinear_unconstrained(dealii::MatrixFree<dim, Number> const & matrix_free,
+                                    VectorType &                            dst,
+                                    VectorType const &                      src,
+                                    Range const &                           range) const;
 
   /*
    * Redefined member functions of OperatorBase for MatrixFree interface.

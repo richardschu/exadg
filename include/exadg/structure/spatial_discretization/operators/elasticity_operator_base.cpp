@@ -20,6 +20,7 @@
  */
 
 // deal.II
+#include <deal.II/matrix_free/tools.h>
 #include <deal.II/numerics/vector_tools.h>
 
 // ExaDG
@@ -115,6 +116,58 @@ ElasticityOperatorBase<dim, Number>::update_material_stiffness_scaling(
   VectorType const * const displacement) const
 {
   material_handler.update_stiffness_scaling(*this->matrix_free, displacement);
+}
+
+template<int dim, typename Number>
+void
+ElasticityOperatorBase<dim, Number>::cell_loop_linear_unconstrained(
+  dealii::MatrixFree<dim, Number> const &       mf,
+  VectorType &                                  dst_vec,
+  VectorType const &                            src_vec,
+  std::pair<unsigned int, unsigned int> const & range) const
+{
+  IntegratorCell integrator(mf,
+                            this->operator_data.dof_index_inhomogeneous,
+                            this->operator_data.quad_index);
+  for(unsigned int cell = range.first; cell < range.second; ++cell)
+  {
+    this->reinit_cell_derived(integrator, cell);
+    integrator.gather_evaluate(src_vec, this->integrator_flags.cell_evaluate);
+    this->do_cell_integral(integrator);
+    integrator.integrate_scatter(this->integrator_flags.cell_integrate, dst_vec);
+  }
+}
+
+template<int dim, typename Number>
+void
+ElasticityOperatorBase<dim, Number>::evaluate_unconstrained_linear_residual(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  AssertThrow(not this->is_dg,
+              dealii::ExcMessage("evaluate_unconstrained_linear_residual supports CG only."));
+
+  using This = ElasticityOperatorBase<dim, Number>;
+  this->matrix_free->cell_loop(
+    &This::cell_loop_linear_unconstrained, this, dst, src, true /* zero_dst_vector */);
+}
+
+template<int dim, typename Number>
+void
+ElasticityOperatorBase<dim, Number>::compute_unconstrained_tangent_diagonal(
+  VectorType & diagonal) const
+{
+  AssertThrow(not this->is_dg,
+              dealii::ExcMessage("compute_unconstrained_tangent_diagonal supports CG only."));
+
+  using This = ElasticityOperatorBase<dim, Number>;
+  Base const * const operator_base = this;
+  dealii::MatrixFreeTools::compute_diagonal(*this->matrix_free,
+                                            diagonal,
+                                            &This::cell_compute_matrix,
+                                            operator_base,
+                                            this->operator_data.dof_index_inhomogeneous,
+                                            this->operator_data.quad_index);
 }
 
 template<int dim, typename Number>

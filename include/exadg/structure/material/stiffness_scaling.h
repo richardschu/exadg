@@ -55,14 +55,16 @@ namespace Structure
 /**
  * Deformation-Jacobian stiffening factor c_J(J), see Schussnig (2022), Sec. 7.5,
  * Eqn. (7.82), normalized such that c_J(1) = 1:
- * - None:         c_J(J) = 1
- * - InversePower: c_J(J) = max(J, J_min)^(-exponent_jacobian)
- * - Symmetric:    c_J(J) = (0.5 * (J_clamped + 1 / J_clamped))^exponent_jacobian
+ * - None:            c_J(J) = 1
+ * - InversePower:    c_J(J) = max(J, J_min)^(-exponent_jacobian)
+ * - CompressionOnly: c_J(J) = min(max(J, J_min), 1)^(-exponent_jacobian)
+ * - Symmetric:       c_J(J) = (0.5 * (J_clamped + 1 / J_clamped))^exponent_jacobian
  */
 enum class JacobianStiffeningType
 {
   None,
   InversePower,
+  CompressionOnly,
   Symmetric
 };
 
@@ -97,17 +99,25 @@ struct MeshStiffeningData
   // whenever the displacement field is updated, in addition to multiplying by c_J(J).
   bool update_metric_with_deformation = false;
 
+  // Optional relative shear-distortion stiffening factor
+  //   c_kappa = max(1, kappa_F(F * A_0) / kappa_F(A_0))^exponent_distortion_change,
+  // stiffening cells whose isometric shape distortion degrades under deformation
+  // even when c_h has saturated at c_max (0 disables).
+  double exponent_distortion_change = 0.0;
+
   bool
   is_active() const
   {
-    return (c_max > c_min) or (jacobian_stiffening != JacobianStiffeningType::None);
+    return (c_max > c_min) or (jacobian_stiffening != JacobianStiffeningType::None) or
+           (exponent_distortion_change > 0.0);
   }
 
   bool
   depends_on_deformation() const
   {
     return (jacobian_stiffening != JacobianStiffeningType::None) or
-           (update_metric_with_deformation and c_max > c_min);
+           (update_metric_with_deformation and c_max > c_min) or
+           (exponent_distortion_change > 0.0);
   }
 };
 
@@ -339,6 +349,8 @@ evaluate_jacobian_stiffening(double const J_raw, MeshStiffeningData const & data
   double const J = std::max(J_raw, data.jacobian_min);
   if(data.jacobian_stiffening == JacobianStiffeningType::InversePower)
     return std::pow(J, -data.exponent_jacobian);
+  else if(data.jacobian_stiffening == JacobianStiffeningType::CompressionOnly)
+    return std::pow(std::min(J, 1.0), -data.exponent_jacobian);
   else if(data.jacobian_stiffening == JacobianStiffeningType::Symmetric)
     return std::pow(0.5 * (J + 1.0 / J), data.exponent_jacobian);
 
@@ -468,6 +480,7 @@ fill_mesh_stiffness_coefficients(
   bool const eval_c_J =
     has_disp and (data.jacobian_stiffening != JacobianStiffeningType::None) and
     (data.exponent_jacobian != 0.0);
+  bool const eval_c_kappa = has_disp and (data.exponent_distortion_change > 0.0);
 
   // On higher-order or non-simplex elements, grad(d) varies across each cell and
   // attains its minimum Jacobian at corners/edges before interior Gauss points.
@@ -521,7 +534,7 @@ fill_mesh_stiffness_coefficients(
     std::array<double, n_lanes_max> nodal_min_J;
     nodal_min_J.fill(std::numeric_limits<double>::max());
 
-    if(eval_c_J)
+    if(eval_c_J or eval_c_kappa)
     {
       integrator.reinit(cell);
       integrator.read_dof_values_plain(*displacement);
@@ -586,7 +599,7 @@ fill_mesh_stiffness_coefficients(
     for(unsigned int q = 0; q < n_q_points_all; ++q)
     {
       dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> grad_d;
-      if(eval_c_J)
+      if(eval_c_J or eval_c_kappa)
         grad_d = integrator.get_gradient(q);
 
       dealii::VectorizedArray<Number> c_m_vec =
@@ -608,6 +621,31 @@ fill_mesh_stiffness_coefficients(
           double const J_q   = dealii::determinant(Internal::deformation_gradient(grad_d, v));
           double const J_eff = check_nodal_jacobians ? std::min(J_q, nodal_min_J[v]) : J_q;
           c_m *= evaluate_jacobian_stiffening(J_eff, data);
+        }
+
+        if(eval_c_kappa)
+        {
+          dealii::Tensor<2, dim, double> const A0_inv =
+            Internal::reference_metric_inverse<dim>(integrator, q, v, is_simplex, W);
+          double const det_A0_inv = dealii::determinant(A0_inv);
+          if(std::abs(det_A0_inv) > 1.0e-300)
+          {
+            dealii::Tensor<2, dim, double> const A0 = dealii::invert(A0_inv);
+            double const kappa_ref = Internal::frobenius_distortion(A0, A0_inv);
+            dealii::Tensor<2, dim, double> const F_v   = Internal::deformation_gradient(grad_d, v);
+            double const                         det_F = dealii::determinant(F_v);
+            if(det_F > data.jacobian_min)
+            {
+              double const kappa_def =
+                Internal::frobenius_distortion(F_v * A0, A0_inv * dealii::invert(F_v));
+              c_m *= std::pow(std::max(1.0, kappa_def / kappa_ref),
+                              data.exponent_distortion_change);
+            }
+            else
+            {
+              c_m *= std::pow(1.0 / data.jacobian_min, data.exponent_distortion_change);
+            }
+          }
         }
 
         c_m        = std::min(c_m, max_safe_stiffness);

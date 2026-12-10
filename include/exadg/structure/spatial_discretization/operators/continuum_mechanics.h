@@ -1135,10 +1135,12 @@ inline DEAL_II_ALWAYS_INLINE //
     Number const Qcubed = Q * Q * Q;
     Number const a4     = Qcubed - R * R;
 
-    if(a4 > 0)
+    if(a4 > 0.0 and Q > 0.0)
     {
       // Three real roots, return smallest positive one.
-      Number const theta = std::acos(R / std::sqrt(Qcubed));
+      Number const cos_arg =
+        std::clamp(R / std::sqrt(Qcubed), static_cast<Number>(-1.0), static_cast<Number>(1.0));
+      Number const theta = std::acos(cos_arg);
       Number const sqrtQ = std::sqrt(Q);
 
       std::array<Number, 3> tmp;
@@ -1160,10 +1162,14 @@ inline DEAL_II_ALWAYS_INLINE //
     }
     else
     {
-      // Single real root.
-      Number e = std::exp(ONE_THIRD * std::log(std::sqrt(-a4) + std::abs(R)));
+      // Single real root (including triple root Q = R = 0).
+      Number const arg = std::sqrt(std::max(static_cast<Number>(0.0), -a4)) + std::abs(R);
+      if(arg <= 0.0)
+        return -r * ONE_THIRD;
+
+      Number e = std::cbrt(arg);
       e        = R > 0 ? -e : e;
-      return (e + Q / e) - r * ONE_THIRD;
+      return (e + (std::abs(e) > 0.0 ? Q / e : static_cast<Number>(0.0))) - r * ONE_THIRD;
     }
   }
 }

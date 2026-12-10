@@ -308,6 +308,19 @@ public:
   set_solution_linearization(VectorType const & vector) const;
 
   /*
+   * Evaluate the internal volume stress residual and tangent diagonal without
+   * zeroing Dirichlet / DirichletCached boundary DoFs (retaining periodicity,
+   * hanging-node, and DirichletNormal constraints).
+   */
+  void
+  evaluate_unconstrained_internal_residual(VectorType &       dst,
+                                           VectorType const & displacement) const;
+
+  void
+  compute_unconstrained_tangent_diagonal(VectorType &       diagonal,
+                                         VectorType const & displacement) const;
+
+  /*
    * Set the current reference configuration to be the initial reference configuration shifted by
    * the vector in the argument.
    */
@@ -323,6 +336,9 @@ public:
 
   void
   set_newton_solver_data(Newton::SolverData const & solver_data) const;
+
+  void
+  set_linear_solver_relative_tolerance(double const rel_tol) const;
 
   bool
   valid_deformation(VectorType const & displacement) const;

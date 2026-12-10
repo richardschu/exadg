@@ -102,6 +102,11 @@ public:
   virtual void
   update_preconditioner(bool const update_preconditioner) const = 0;
 
+  virtual void
+  set_relative_tolerance(double const /*rel_tol_in*/) const
+  {
+  }
+
   template<typename Control>
   void
   do_compute_performance_metrics(Control const & solver_control) const
@@ -181,6 +186,12 @@ public:
           update_preconditioner ? PreconditionerUpdateController::Trigger::None : trigger;
       }
     }
+  }
+
+  void
+  set_relative_tolerance(double const rel_tol_in) const override
+  {
+    solver_data.rel_tol = rel_tol_in;
   }
 
   unsigned int
@@ -365,9 +376,9 @@ private:
     update_controller.record_solve(n_iterations, times[1]);
   }
 
-  Operator const & underlying_operator;
-  Preconditioner & preconditioner;
-  SolverData const solver_data;
+  Operator const &   underlying_operator;
+  Preconditioner &   preconditioner;
+  mutable SolverData solver_data;
 
   // rebuilds of the preconditioner triggered by the solves
   mutable PreconditionerUpdateController          update_controller;

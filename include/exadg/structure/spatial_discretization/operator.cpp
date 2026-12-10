@@ -1575,6 +1575,15 @@ Operator<dim, Number>::set_newton_solver_data(Newton::SolverData const & solver_
 }
 
 template<int dim, typename Number>
+void
+Operator<dim, Number>::set_linear_solver_relative_tolerance(double const rel_tol) const
+{
+  AssertThrow(linear_solver.get() != nullptr,
+              dealii::ExcMessage("Linear solver has not been initialized."));
+  linear_solver->set_relative_tolerance(rel_tol);
+}
+
+template<int dim, typename Number>
 bool
 Operator<dim, Number>::valid_deformation(VectorType const & displacement) const
 {
@@ -1640,6 +1649,61 @@ Operator<dim, Number>::evaluate_elasticity_operator(VectorType &       dst,
   else
   {
     elasticity_operator_linear.evaluate(dst, src);
+  }
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::evaluate_unconstrained_internal_residual(
+  VectorType &       dst,
+  VectorType const & displacement) const
+{
+  if(dst.size() == 0)
+    initialize_dof_vector(dst);
+  dst = 0.0;
+
+  VectorType disp_full;
+  initialize_dof_vector(disp_full);
+  disp_full.copy_locally_owned_data_from(displacement);
+
+  if(param.large_deformation)
+  {
+    elasticity_operator_nonlinear.set_inhomogeneous_constrained_values(disp_full);
+    elasticity_operator_nonlinear.evaluate_unconstrained_internal_residual(dst, disp_full);
+  }
+  else
+  {
+    elasticity_operator_linear.set_inhomogeneous_constrained_values(disp_full);
+    elasticity_operator_linear.evaluate_unconstrained_linear_residual(dst, disp_full);
+  }
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::compute_unconstrained_tangent_diagonal(
+  VectorType &       diagonal,
+  VectorType const & displacement) const
+{
+  if(diagonal.size() == 0)
+    initialize_dof_vector(diagonal);
+  diagonal = 0.0;
+
+  if(param.large_deformation)
+  {
+    VectorType disp_full;
+    initialize_dof_vector(disp_full);
+    disp_full.copy_locally_owned_data_from(displacement);
+    elasticity_operator_nonlinear.set_inhomogeneous_constrained_values(disp_full);
+    elasticity_operator_nonlinear.set_solution_linearization(
+      disp_full,
+      true /* update_cell_data */,
+      false /* update_mapping */,
+      false /* update_matrix_if_necessary */);
+    elasticity_operator_nonlinear.compute_unconstrained_tangent_diagonal(diagonal);
+  }
+  else
+  {
+    elasticity_operator_linear.compute_unconstrained_tangent_diagonal(diagonal);
   }
 }
 

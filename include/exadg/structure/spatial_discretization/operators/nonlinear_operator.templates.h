@@ -134,6 +134,22 @@ NonLinearOperator<dim, Number>::evaluate_nonlinear(VectorType & dst, VectorType 
 }
 
 template<int dim, typename Number>
+void
+NonLinearOperator<dim, Number>::evaluate_unconstrained_internal_residual(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  AssertThrow(not this->is_dg,
+              dealii::ExcMessage("evaluate_unconstrained_internal_residual supports CG only."));
+
+  this->matrix_free->cell_loop(&This::cell_loop_nonlinear_unconstrained,
+                               this,
+                               dst,
+                               src,
+                               true /* zero_dst_vector */);
+}
+
+template<int dim, typename Number>
 bool
 NonLinearOperator<dim, Number>::valid_deformation(VectorType const & displacement) const
 {
@@ -726,6 +742,30 @@ NonLinearOperator<dim, Number>::cell_loop_nonlinear(
     integrator_inhom.integrate(unsteady_flag | dealii::EvaluationFlags::gradients,
                                integrator.begin_dof_values());
     integrator.distribute_local_to_global(dst);
+  }
+}
+
+template<int dim, typename Number>
+void
+NonLinearOperator<dim, Number>::cell_loop_nonlinear_unconstrained(
+  dealii::MatrixFree<dim, Number> const & matrix_free,
+  VectorType &                            dst,
+  VectorType const &                      src,
+  Range const &                           range) const
+{
+  IntegratorCell integrator_inhom(matrix_free,
+                                  this->operator_data.dof_index_inhomogeneous,
+                                  this->operator_data.quad_index);
+
+  auto const unsteady_flag = this->operator_data.unsteady ? dealii::EvaluationFlags::values :
+                                                            dealii::EvaluationFlags::nothing;
+
+  for(auto cell = range.first; cell < range.second; ++cell)
+  {
+    reinit_cell_nonlinear(integrator_inhom, cell);
+    integrator_inhom.gather_evaluate(src, unsteady_flag | dealii::EvaluationFlags::gradients);
+    do_cell_integral_nonlinear(integrator_inhom);
+    integrator_inhom.integrate_scatter(unsteady_flag | dealii::EvaluationFlags::gradients, dst);
   }
 }
 

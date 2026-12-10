@@ -169,7 +169,24 @@ public:
   void
   update_material_stiffness_scaling(VectorType const * const displacement = nullptr) const;
 
+  /*
+   * Evaluate the internal volume stress residual and tangent diagonal without
+   * zeroing Dirichlet / DirichletCached boundary DoFs (retaining periodicity,
+   * hanging-node, and DirichletNormal constraints via dof_index_inhomogeneous).
+   */
+  void
+  evaluate_unconstrained_linear_residual(VectorType & dst, VectorType const & src) const;
+
+  void
+  compute_unconstrained_tangent_diagonal(VectorType & diagonal) const;
+
 protected:
+  void
+  cell_loop_linear_unconstrained(dealii::MatrixFree<dim, Number> const &       matrix_free,
+                                 VectorType &                                  dst,
+                                 VectorType const &                            src,
+                                 std::pair<unsigned int, unsigned int> const & range) const;
+
   void
   reinit_cell_derived(IntegratorCell & integrator, unsigned int const cell) const override;
 
