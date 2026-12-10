@@ -84,6 +84,13 @@ public:
   valid_deformation(VectorType const & displacement) const;
 
   /**
+   * Returns the global minimum deformation Jacobian det(I + Grad(d)) across all
+   * active quadrature points.
+   */
+  Number
+  min_deformation_jacobian(VectorType const & displacement) const;
+
+  /**
    * Linearized operator: Sets the linearization vector.
    */
   void
@@ -255,6 +262,12 @@ private:
                               Number &                                dst,
                               VectorType const &                      src,
                               Range const &                           range) const;
+
+  void
+  cell_loop_min_deformation_jacobian(dealii::MatrixFree<dim, Number> const & matrix_free,
+                                     Number &                                dst,
+                                     VectorType const &                      src,
+                                     Range const &                           range) const;
 
   /*
    * Calculates the integral

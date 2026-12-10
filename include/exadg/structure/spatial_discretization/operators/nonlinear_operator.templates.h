@@ -151,6 +151,21 @@ NonLinearOperator<dim, Number>::valid_deformation(VectorType const & displacemen
 }
 
 template<int dim, typename Number>
+Number
+NonLinearOperator<dim, Number>::min_deformation_jacobian(VectorType const & displacement) const
+{
+  Number local_min = std::numeric_limits<Number>::max();
+
+  this->matrix_free->cell_loop(&This::cell_loop_min_deformation_jacobian,
+                               this,
+                               local_min,
+                               displacement,
+                               false /* zero_dst_vector */);
+
+  return dealii::Utilities::MPI::min(local_min, displacement.get_mpi_communicator());
+}
+
+template<int dim, typename Number>
 void
 NonLinearOperator<dim, Number>::set_mapping_undeformed(
   std::shared_ptr<dealii::Mapping<dim> const> mapping) const
@@ -778,9 +793,10 @@ NonLinearOperator<dim, Number>::cell_loop_valid_deformation(
       tensor const Grad_d = integrator.get_gradient(q);
 
       // material deformation gradient
-      tensor const F = compute_F(Grad_d);
-      scalar const J = determinant(F);
-      for(unsigned int v = 0; v < J.size(); ++v)
+      tensor const       F       = compute_F(Grad_d);
+      scalar const       J       = determinant(F);
+      unsigned int const n_lanes = matrix_free.n_active_entries_per_cell_batch(cell);
+      for(unsigned int v = 0; v < n_lanes; ++v)
       {
         // if deformation is invalid, add a positive value to dst
         if(J[v] <= 0.0)
@@ -788,6 +804,33 @@ NonLinearOperator<dim, Number>::cell_loop_valid_deformation(
           dst += 1.0;
         }
       }
+    }
+  }
+}
+
+template<int dim, typename Number>
+void
+NonLinearOperator<dim, Number>::cell_loop_min_deformation_jacobian(
+  dealii::MatrixFree<dim, Number> const & matrix_free,
+  Number &                                dst,
+  VectorType const &                      src,
+  Range const &                           range) const
+{
+  IntegratorCell integrator(matrix_free,
+                            this->operator_data.dof_index_inhomogeneous,
+                            this->operator_data.quad_index);
+
+  for(auto cell = range.first; cell < range.second; ++cell)
+  {
+    reinit_cell_nonlinear(integrator, cell);
+    integrator.gather_evaluate(src, dealii::EvaluationFlags::gradients);
+
+    unsigned int const n_lanes = matrix_free.n_active_entries_per_cell_batch(cell);
+    for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+    {
+      scalar const J = determinant(compute_F(integrator.get_gradient(q)));
+      for(unsigned int v = 0; v < n_lanes; ++v)
+        dst = std::min(dst, J[v]);
     }
   }
 }

@@ -149,13 +149,38 @@ MultigridPreconditioner<dim, Number>::update()
         auto vector_coarse_level =
           this->get_operator_nonlinear(coarse_level)->get_solution_linearization();
         this->transfers->interpolate(fine_level, vector_coarse_level, vector_fine_level);
+
+        // Nodal restriction of a valid curved high-order deformation to a
+        // lower-order coarse level (e.g., p = 2, 3 -> p = 1 on thin curved
+        // boundary layers) drops curved edge/face nodes and can artificially
+        // invert coarse chords, making the coarse preconditioner matrix
+        // strongly indefinite. Scale back the coarse linearization vector when
+        // artificial coarse compression occurs while the fine level is valid.
+        MultigridNumber constexpr min_safe_coarse_J = static_cast<MultigridNumber>(0.85);
+        auto const coarse_op                        = this->get_operator_nonlinear(coarse_level);
+        if(this->get_operator_nonlinear(fine_level)->min_deformation_jacobian(vector_fine_level) >
+           static_cast<MultigridNumber>(0.0))
+        {
+          MultigridNumber min_J_coarse = coarse_op->min_deformation_jacobian(vector_coarse_level);
+          for(unsigned int damp = 0; min_J_coarse < min_safe_coarse_J and damp < 5; ++damp)
+          {
+            vector_coarse_level.zero_out_ghost_values();
+            vector_coarse_level *= static_cast<MultigridNumber>(0.5);
+            min_J_coarse = coarse_op->min_deformation_jacobian(vector_coarse_level);
+          }
+          if(min_J_coarse < min_safe_coarse_J)
+          {
+            vector_coarse_level.zero_out_ghost_values();
+            vector_coarse_level = static_cast<MultigridNumber>(0.0);
+          }
+        }
+
         // The mappings on the coarse levels are not updated to save costs.
         bool constexpr update_coarse_level_mapping = false;
-        this->get_operator_nonlinear(coarse_level)
-          ->set_solution_linearization(vector_coarse_level,
-                                       true /* update_cell_data */,
-                                       update_coarse_level_mapping,
-                                       true /* update_matrix_if_necessary */);
+        coarse_op->set_solution_linearization(vector_coarse_level,
+                                              true /* update_cell_data */,
+                                              update_coarse_level_mapping,
+                                              true /* update_matrix_if_necessary */);
       });
   }
   else // linear problems
