@@ -153,24 +153,13 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
   }
 
   if(data.stiffness_scaling_hook != nullptr)
-  {
-    VariableCoefficients<scalar> factors;
-    factors.initialize(matrix_free, quad_index, false, false);
-    data.stiffness_scaling_hook->evaluate(factors, matrix_free, dof_index, quad_index, displacement);
-
-    unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
-    for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
-    {
-      for(unsigned int q = 0; q < n_q_points; ++q)
-      {
-        scalar const s = factors.get_coefficient_cell(cell, q);
-        shear_modulus_coefficients.set_coefficient_cell(
-          cell, q, s * shear_modulus_coefficients.get_coefficient_cell(cell, q));
-        lambda_coefficients.set_coefficient_cell(
-          cell, q, s * lambda_coefficients.get_coefficient_cell(cell, q));
-      }
-    }
-  }
+    apply_stiffness_scaling_hook(*data.stiffness_scaling_hook,
+                                 matrix_free,
+                                 dof_index,
+                                 quad_index,
+                                 displacement,
+                                 shear_modulus_coefficients,
+                                 lambda_coefficients);
 }
 
 template<int dim,

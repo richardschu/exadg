@@ -226,6 +226,77 @@ equilateral_simplex_jacobian()
   return W;
 }
 
+namespace Internal
+{
+/**
+ * Lane `v` of a vectorized rank-2 tensor, in double precision.
+ */
+template<int dim, typename Number>
+inline dealii::Tensor<2, dim, double>
+get_lane(dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> const & tensor,
+         unsigned int const                                              v)
+{
+  dealii::Tensor<2, dim, double> result;
+  for(unsigned int i = 0; i < dim; ++i)
+    for(unsigned int j = 0; j < dim; ++j)
+      result[i][j] = static_cast<double>(tensor[i][j][v]);
+  return result;
+}
+
+/**
+ * F = I + Grad(d).
+ */
+template<int dim>
+inline dealii::Tensor<2, dim, double>
+add_identity(dealii::Tensor<2, dim, double> grad_d)
+{
+  for(unsigned int d = 0; d < dim; ++d)
+    grad_d[d][d] += 1.0;
+  return grad_d;
+}
+
+/**
+ * Deformation gradient F = I + Grad(d) of lane `v`, in double precision.
+ */
+template<int dim, typename Number>
+inline dealii::Tensor<2, dim, double>
+deformation_gradient(dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> const & grad_d,
+                     unsigned int const                                              v)
+{
+  return add_identity(get_lane(grad_d, v));
+}
+
+/**
+ * Inverse A_0^(-1) = W * J_map^(-1) of the element Jacobian relative to the
+ * equilateral reference simplex (W = I on hypercubes), from the inverse
+ * Jacobian J_map^(-1) of the mapping in lane `v` of quadrature point `q`.
+ * Note that FEEvaluation::inverse_jacobian(q) returns J_map^(-T).
+ */
+template<int dim, typename Integrator>
+inline dealii::Tensor<2, dim, double>
+reference_metric_inverse(Integrator const &                     integrator,
+                         unsigned int const                     q,
+                         unsigned int const                     v,
+                         bool const                             is_simplex,
+                         dealii::Tensor<2, dim, double> const & W)
+{
+  dealii::Tensor<2, dim, double> const inverse_jacobian =
+    get_lane(dealii::transpose(integrator.inverse_jacobian(q)), v);
+  return is_simplex ? (W * inverse_jacobian) : inverse_jacobian;
+}
+
+/**
+ * Normalized Frobenius condition number kappa_F = ||A||_F ||A^(-1)||_F / dim >= 1.
+ */
+template<int dim>
+inline double
+frobenius_distortion(dealii::Tensor<2, dim, double> const & A,
+                     dealii::Tensor<2, dim, double> const & A_inverse)
+{
+  return std::max(1.0, (A.norm() * A_inverse.norm()) / static_cast<double>(dim));
+}
+} // namespace Internal
+
 /**
  * Bounded smooth element stiffness scaling c_h(h_tilde) in [c_min, c_max]
  * from Schussnig (2022), Sec. 7.5, Eqns. (7.80)-(7.81):
@@ -338,21 +409,15 @@ fill_mesh_stiffness_coefficients(
       unsigned int const n_lanes = matrix_free.n_active_entries_per_cell_batch(cell);
       for(unsigned int q = 0; q < integrator.n_q_points; ++q)
       {
-        // FEEvaluation::inverse_jacobian(q) stores J_map^(-T), so its transpose is J_map^(-1).
-        auto const invJ_T = dealii::transpose(integrator.inverse_jacobian(q));
         dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> grad_d;
         if(has_disp and data.update_metric_with_deformation)
           grad_d = integrator.get_gradient(q);
 
         for(unsigned int v = 0; v < n_lanes; ++v)
         {
-          dealii::Tensor<2, dim, double> invJ_v;
-          for(unsigned int i = 0; i < dim; ++i)
-            for(unsigned int j = 0; j < dim; ++j)
-              invJ_v[i][j] = static_cast<double>(invJ_T[i][j][v]);
-
-          dealii::Tensor<2, dim, double> const A0_inv  = is_simplex ? (W * invJ_v) : invJ_v;
-          double const                         det_inv = dealii::determinant(A0_inv);
+          dealii::Tensor<2, dim, double> const A0_inv =
+            Internal::reference_metric_inverse<dim>(integrator, q, v, is_simplex, W);
+          double const det_inv = dealii::determinant(A0_inv);
 
           dealii::Tensor<2, dim, double> A_metric;
           dealii::Tensor<2, dim, double> A_metric_inv = A0_inv;
@@ -368,14 +433,8 @@ fill_mesh_stiffness_coefficients(
 
           if(has_disp and data.update_metric_with_deformation)
           {
-            dealii::Tensor<2, dim, double> F_v;
-            for(unsigned int i = 0; i < dim; ++i)
-            {
-              for(unsigned int j = 0; j < dim; ++j)
-                F_v[i][j] = static_cast<double>(grad_d[i][j][v]);
-              F_v[i][i] += 1.0;
-            }
-            double const det_F = dealii::determinant(F_v);
+            dealii::Tensor<2, dim, double> const F_v = Internal::deformation_gradient(grad_d, v);
+            double const                         det_F = dealii::determinant(F_v);
             if(det_F > data.jacobian_min)
             {
               A_metric     = F_v * A_metric;
@@ -390,9 +449,8 @@ fill_mesh_stiffness_coefficients(
             }
           }
 
-          double const V_q = std::max(std::abs(dealii::determinant(A_metric)), 1.0e-300);
-          double const kappa_F =
-            std::max(1.0, (A_metric.norm() * A_metric_inv.norm()) / static_cast<double>(dim));
+          double const V_q     = std::max(std::abs(dealii::determinant(A_metric)), 1.0e-300);
+          double const kappa_F = Internal::frobenius_distortion(A_metric, A_metric_inv);
           double const h_tilde = std::pow(V_q, data.exponent_volume) /
                                  std::pow(kappa_F, data.exponent_aspect_ratio);
 
@@ -473,7 +531,8 @@ fill_mesh_stiffness_coefficients(
         bool const is_affine_cell =
           (matrix_free.get_mapping_info().cell_type[cell] <=
            dealii::internal::MatrixFreeFunctions::affine);
-        auto const invJ_affine_T =
+        // J_map^(-1), constant on affine cells (inverse_jacobian() returns J_map^(-T))
+        auto const inverse_jacobian_affine =
           is_affine_cell ? dealii::transpose(integrator.inverse_jacobian(0)) :
                            dealii::Tensor<2, dim, dealii::VectorizedArray<Number>>();
 
@@ -505,32 +564,18 @@ fill_mesh_stiffness_coefficients(
 
           if(is_affine_cell)
           {
-            auto const grad_d_phys = grad_d_ref * invJ_affine_T;
+            auto const grad_d_phys = grad_d_ref * inverse_jacobian_affine;
             for(unsigned int v = 0; v < n_lanes; ++v)
-            {
-              dealii::Tensor<2, dim, double> F_v;
-              for(unsigned int i = 0; i < dim; ++i)
-              {
-                for(unsigned int j = 0; j < dim; ++j)
-                  F_v[i][j] = static_cast<double>(grad_d_phys[i][j][v]);
-                F_v[i][i] += 1.0;
-              }
-              nodal_min_J[v] = std::min(nodal_min_J[v], dealii::determinant(F_v));
-            }
+              nodal_min_J[v] =
+                std::min(nodal_min_J[v],
+                         dealii::determinant(Internal::deformation_gradient(grad_d_phys, v)));
           }
           else
           {
             for(unsigned int v = 0; v < n_lanes; ++v)
-            {
-              dealii::Tensor<2, dim, double> grad_ref_v;
-              for(unsigned int i = 0; i < dim; ++i)
-                for(unsigned int k = 0; k < dim; ++k)
-                  grad_ref_v[i][k] = static_cast<double>(grad_d_ref[i][k][v]);
-              dealii::Tensor<2, dim, double> F_v = grad_ref_v * curved_invJ[v][p];
-              for(unsigned int i = 0; i < dim; ++i)
-                F_v[i][i] += 1.0;
-              nodal_min_J[v] = std::min(nodal_min_J[v], dealii::determinant(F_v));
-            }
+              nodal_min_J[v] = std::min(nodal_min_J[v],
+                                        dealii::determinant(Internal::add_identity(
+                                          Internal::get_lane(grad_d_ref, v) * curved_invJ[v][p])));
           }
         }
       }
@@ -560,14 +605,7 @@ fill_mesh_stiffness_coefficients(
 
         if(eval_c_J)
         {
-          dealii::Tensor<2, dim, double> F_v;
-          for(unsigned int i = 0; i < dim; ++i)
-          {
-            for(unsigned int j = 0; j < dim; ++j)
-              F_v[i][j] = static_cast<double>(grad_d[i][j][v]);
-            F_v[i][i] += 1.0;
-          }
-          double const J_q   = dealii::determinant(F_v);
+          double const J_q   = dealii::determinant(Internal::deformation_gradient(grad_d, v));
           double const J_eff = check_nodal_jacobians ? std::min(J_q, nodal_min_J[v]) : J_q;
           c_m *= evaluate_jacobian_stiffening(J_eff, data);
         }
@@ -582,6 +620,36 @@ fill_mesh_stiffness_coefficients(
 
   if(update_ghosts)
     displacement->zero_out_ghost_values();
+}
+
+/**
+ * Multiply the quadrature-point `coefficients` (e.g., the moduli of a material)
+ * by the stiffness scaling factors `hook` computes for `displacement`.
+ */
+template<int dim, typename Number, typename... Coefficients>
+void
+apply_stiffness_scaling_hook(
+  StiffnessScalingHook<dim> const &                                hook,
+  dealii::MatrixFree<dim, Number> const &                          matrix_free,
+  unsigned int const                                               dof_index,
+  unsigned int const                                               quad_index,
+  dealii::LinearAlgebra::distributed::Vector<Number> const * const displacement,
+  Coefficients &... coefficients)
+{
+  VariableCoefficients<dealii::VectorizedArray<Number>> factors;
+  factors.initialize(matrix_free, quad_index, false, false);
+  hook.evaluate(factors, matrix_free, dof_index, quad_index, displacement);
+
+  unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
+  for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+  {
+    for(unsigned int q = 0; q < n_q_points; ++q)
+    {
+      dealii::VectorizedArray<Number> const factor = factors.get_coefficient_cell(cell, q);
+      (coefficients.set_coefficient_cell(cell, q, factor * coefficients.get_coefficient_cell(cell, q)),
+       ...);
+    }
+  }
 }
 
 /**
@@ -649,19 +717,11 @@ compute_mesh_stiffening_diagnostics(
       double max_stiff = 0.0;
       for(unsigned int q = 0; q < integrator.n_q_points; ++q)
       {
-        auto const                     invJ_T = dealii::transpose(integrator.inverse_jacobian(q));
-        dealii::Tensor<2, dim, double> invJ_v;
-        for(unsigned int i = 0; i < dim; ++i)
-          for(unsigned int j = 0; j < dim; ++j)
-            invJ_v[i][j] = static_cast<double>(invJ_T[i][j][v]);
-
-        dealii::Tensor<2, dim, double> const A0_inv = is_simplex ? (W * invJ_v) : invJ_v;
+        dealii::Tensor<2, dim, double> const A0_inv =
+          Internal::reference_metric_inverse<dim>(integrator, q, v, is_simplex, W);
         if(std::abs(dealii::determinant(A0_inv)) > 1.0e-300)
-        {
-          dealii::Tensor<2, dim, double> const A0 = dealii::invert(A0_inv);
           max_kappa =
-            std::max(max_kappa, (A0.norm() * A0_inv.norm()) / static_cast<double>(dim));
-        }
+            std::max(max_kappa, Internal::frobenius_distortion(dealii::invert(A0_inv), A0_inv));
         max_stiff = std::max(max_stiff, static_cast<double>(factors.get_coefficient_cell(cell, q)[v]));
       }
 

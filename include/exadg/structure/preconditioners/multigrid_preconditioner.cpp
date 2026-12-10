@@ -141,46 +141,60 @@ MultigridPreconditioner<dim, Number>::update()
                                    update_mapping,
                                    true /* update_matrix_if_necessary */);
 
+    // Nodal restriction of a valid curved high-order deformation to a
+    // lower-order coarse level (e.g., p = 2, 3 -> p = 1 on thin curved
+    // boundary layers) drops curved edge/face nodes and can artificially
+    // invert coarse chords, making the coarse preconditioner matrix strongly
+    // indefinite. If the fine level is valid (min J > 0), scale back the
+    // coarse linearization vector until min J_coarse >= min_safe_coarse_J, or
+    // set it to zero. Note that the threshold is absolute, i.e., also physical
+    // compression below min_safe_coarse_J is damped on the coarse levels.
+    // The min J of a fine level is the (damped) coarse value of the previous
+    // level pair, so it is computed once per level.
+    MultigridNumber constexpr min_safe_coarse_J = 0.85;
+    unsigned int constexpr    max_damping_steps = 5;
+    MultigridNumber constexpr damping_factor    = 0.5;
+
+    auto const finest_operator = this->get_operator_nonlinear(this->get_number_of_levels() - 1);
+    MultigridNumber min_J_fine =
+      (this->get_number_of_levels() > 1) ?
+        finest_operator->min_deformation_jacobian(finest_operator->get_solution_linearization()) :
+        1.0;
+
     // interpolate displacement vector from fine to coarse level
     this->transfer_from_fine_to_coarse_levels(
       [&](unsigned int const fine_level, unsigned int const coarse_level) {
         auto const & vector_fine_level =
           this->get_operator_nonlinear(fine_level)->get_solution_linearization();
-        auto vector_coarse_level =
-          this->get_operator_nonlinear(coarse_level)->get_solution_linearization();
+        auto const coarse_operator     = this->get_operator_nonlinear(coarse_level);
+        auto       vector_coarse_level = coarse_operator->get_solution_linearization();
         this->transfers->interpolate(fine_level, vector_coarse_level, vector_fine_level);
 
-        // Nodal restriction of a valid curved high-order deformation to a
-        // lower-order coarse level (e.g., p = 2, 3 -> p = 1 on thin curved
-        // boundary layers) drops curved edge/face nodes and can artificially
-        // invert coarse chords, making the coarse preconditioner matrix
-        // strongly indefinite. Scale back the coarse linearization vector when
-        // artificial coarse compression occurs while the fine level is valid.
-        MultigridNumber constexpr min_safe_coarse_J = static_cast<MultigridNumber>(0.85);
-        auto const coarse_op                        = this->get_operator_nonlinear(coarse_level);
-        if(this->get_operator_nonlinear(fine_level)->min_deformation_jacobian(vector_fine_level) >
-           static_cast<MultigridNumber>(0.0))
+        MultigridNumber min_J_coarse = coarse_operator->min_deformation_jacobian(vector_coarse_level);
+        if(min_J_fine > 0.0)
         {
-          MultigridNumber min_J_coarse = coarse_op->min_deformation_jacobian(vector_coarse_level);
-          for(unsigned int damp = 0; min_J_coarse < min_safe_coarse_J and damp < 5; ++damp)
+          for(unsigned int step = 0; min_J_coarse < min_safe_coarse_J and step < max_damping_steps;
+              ++step)
           {
             vector_coarse_level.zero_out_ghost_values();
-            vector_coarse_level *= static_cast<MultigridNumber>(0.5);
-            min_J_coarse = coarse_op->min_deformation_jacobian(vector_coarse_level);
+            vector_coarse_level *= damping_factor;
+            min_J_coarse = coarse_operator->min_deformation_jacobian(vector_coarse_level);
           }
           if(min_J_coarse < min_safe_coarse_J)
           {
             vector_coarse_level.zero_out_ghost_values();
-            vector_coarse_level = static_cast<MultigridNumber>(0.0);
+            vector_coarse_level = 0.0;
+            min_J_coarse        = 1.0;
           }
         }
+        min_J_fine = min_J_coarse;
 
         // The mappings on the coarse levels are not updated to save costs.
         bool constexpr update_coarse_level_mapping = false;
-        coarse_op->set_solution_linearization(vector_coarse_level,
-                                              true /* update_cell_data */,
-                                              update_coarse_level_mapping,
-                                              true /* update_matrix_if_necessary */);
+        coarse_operator->set_solution_linearization(vector_coarse_level,
+                                                    true /* update_cell_data */,
+                                                    update_coarse_level_mapping,
+                                                    true /* update_matrix_if_necessary */);
       });
   }
   else // linear problems

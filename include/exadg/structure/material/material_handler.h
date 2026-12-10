@@ -23,7 +23,9 @@
 #define EXADG_STRUCTURE_MATERIAL_MATERIAL_HANDLER_H_
 
 // C/C++
+#include <map>
 #include <memory>
+#include <set>
 #include <type_traits>
 
 // deal.II

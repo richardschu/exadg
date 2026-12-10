@@ -81,23 +81,14 @@ StVenantKirchhoff<dim, Number>::update_stiffness_scaling(
   }
 
   if(data.stiffness_scaling_hook != nullptr)
-  {
-    VariableCoefficients<dealii::VectorizedArray<Number>> factors;
-    factors.initialize(matrix_free, quad_index, false, false);
-    data.stiffness_scaling_hook->evaluate(factors, matrix_free, dof_index, quad_index, displacement);
-
-    unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
-    for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
-    {
-      for(unsigned int q = 0; q < n_q_points; ++q)
-      {
-        auto const s = factors.get_coefficient_cell(cell, q);
-        f0_coefficients.set_coefficient_cell(cell, q, s * f0_coefficients.get_coefficient_cell(cell, q));
-        f1_coefficients.set_coefficient_cell(cell, q, s * f1_coefficients.get_coefficient_cell(cell, q));
-        f2_coefficients.set_coefficient_cell(cell, q, s * f2_coefficients.get_coefficient_cell(cell, q));
-      }
-    }
-  }
+    apply_stiffness_scaling_hook(*data.stiffness_scaling_hook,
+                                 matrix_free,
+                                 dof_index,
+                                 quad_index,
+                                 displacement,
+                                 f0_coefficients,
+                                 f1_coefficients,
+                                 f2_coefficients);
 }
 
 template<int dim, typename Number>

@@ -223,17 +223,21 @@ ElasticityOperatorBase<dim, Number>::set_inhomogeneous_constrained_values(Vector
   // scratch buffers followed by an additive MPI compression so that (i) cells
   // with multiple DirichletCached faces do not zero out previously processed
   // faces, and (ii) boundary edge/vertex DoFs owned by a rank without a local
-  // boundary face still receive the exact inhomogeneous boundary value.
+  // boundary face still receive the exact inhomogeneous boundary value. Each
+  // rank writes the boundary value g and the weight 1 at most once per DoF, so
+  // after the compression bc_val / bc_mask = g on every boundary DoF.
   if(not(operator_data.bc->dirichlet_cached_bc.empty()))
   {
     unsigned int const dof_index  = operator_data.dof_index;
     unsigned int const quad_index = operator_data.quad_index_support_points;
 
+    // The ghost entries of the zero-initialized scratch vectors are zero already:
+    // only mark them as ghosted (no communication) to allow plain reads and writes.
     VectorType bc_val, bc_mask;
     this->matrix_free->initialize_dof_vector(bc_val, dof_index);
     this->matrix_free->initialize_dof_vector(bc_mask, dof_index);
-    bc_val.update_ghost_values();
-    bc_mask.update_ghost_values();
+    bc_val.set_ghost_state(true);
+    bc_mask.set_ghost_state(true);
 
     IntegratorFace integrator_val(*this->matrix_free, true, dof_index, quad_index);
     IntegratorFace integrator_mask(*this->matrix_free, true, dof_index, quad_index);
@@ -290,29 +294,14 @@ ElasticityOperatorBase<dim, Number>::set_inhomogeneous_constrained_values(Vector
       }
     }
 
-    unsigned int const owned_size = bc_val.locally_owned_size();
-    unsigned int const ghost_size = bc_val.get_partitioner()->n_ghost_indices();
-
-    std::vector<Number> ghost_val(ghost_size), ghost_mask(ghost_size);
-    for(unsigned int g = 0; g < ghost_size; ++g)
-    {
-      ghost_val[g]  = bc_val.local_element(owned_size + g);
-      ghost_mask[g] = bc_mask.local_element(owned_size + g);
-    }
-
-    bc_val.zero_out_ghost_values();
-    bc_mask.zero_out_ghost_values();
-
-    for(unsigned int g = 0; g < ghost_size; ++g)
-    {
-      bc_val.local_element(owned_size + g)  = ghost_val[g];
-      bc_mask.local_element(owned_size + g) = ghost_mask[g];
-    }
-
+    // Add the values written into ghost entries to their owners; leave the
+    // ghost state without zeroing the written ghost entries.
+    bc_val.set_ghost_state(false);
+    bc_mask.set_ghost_state(false);
     bc_val.compress(dealii::VectorOperation::add);
     bc_mask.compress(dealii::VectorOperation::add);
 
-    for(unsigned int i = 0; i < owned_size; ++i)
+    for(unsigned int i = 0; i < bc_val.locally_owned_size(); ++i)
     {
       if(bc_mask.local_element(i) > static_cast<Number>(0.5))
         dst.local_element(i) = bc_val.local_element(i) / bc_mask.local_element(i);
