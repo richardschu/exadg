@@ -25,6 +25,8 @@
 // deal.II
 #include <deal.II/base/tensor.h>
 #include <deal.II/base/vectorization.h>
+#include <deal.II/lac/la_parallel_vector.h>
+#include <deal.II/matrix_free/matrix_free.h>
 
 // ExaDG
 #include <exadg/matrix_free/integrators.h>
@@ -310,6 +312,19 @@ public:
     (void)q;
 
     return dealii::make_vectorized_array<Number>(1.0);
+  }
+
+  /*
+   * Re-evaluate optional quadrature-point stiffness scaling hook (e.g.,
+   * combined element-metric and deformation-Jacobian mesh stiffening).
+   */
+  virtual void
+  update_stiffness_scaling(
+    dealii::MatrixFree<dim, Number> const &                          matrix_free,
+    dealii::LinearAlgebra::distributed::Vector<Number> const * const displacement = nullptr) const
+  {
+    (void)matrix_free;
+    (void)displacement;
   }
 };
 

@@ -46,7 +46,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     quad_index(quad_index),
     data(data),
     parameters_are_variable(data.shear_modulus_function != nullptr or
-                            data.bulk_modulus_function != nullptr),
+                            data.bulk_modulus_function != nullptr or
+                            data.stiffness_scaling_hook != nullptr),
     spatial_integration(spatial_integration),
     force_material_residual(force_material_residual)
 {
@@ -59,22 +60,9 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
 
   if(parameters_are_variable)
   {
-    // allocate vectors for variable coefficients and initialize with constant values
+    // allocate vectors for variable coefficients
     shear_modulus_coefficients.initialize(matrix_free, quad_index, false, false);
-    shear_modulus_coefficients.set_coefficients(shear_modulus);
-
     bulk_modulus_coefficients.initialize(matrix_free, quad_index, false, false);
-    bulk_modulus_coefficients.set_coefficients(bulk_modulus);
-
-    VectorType dummy;
-    matrix_free.cell_loop(&IncompressibleNeoHookean<dim,
-                                                    Number,
-                                                    invalid_jacobian_treatment,
-                                                    stable_formulation,
-                                                    cache_level>::cell_loop_set_coefficients,
-                          this,
-                          dummy,
-                          dummy);
   }
 
   // Initialize linearization cache and fill with values corresponding to
@@ -92,24 +80,14 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     c2_coefficients.initialize(matrix_free, quad_index, false, false);
     c2_coefficients.set_coefficients(shear_modulus * TWO_NINTHS * static_cast<Number>(dim) +
                                      bulk_modulus);
+  }
 
-    if(parameters_are_variable)
-    {
-      unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
-      for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
-      {
-        for(unsigned int q = 0; q < n_q_points; ++q)
-        {
-          scalar const mu    = shear_modulus_coefficients.get_coefficient_cell(cell, q);
-          scalar const kappa = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
-          c1_coefficients.set_coefficient_cell(cell,
-                                               q,
-                                               -mu * (ONE_THIRD * static_cast<Number>(dim)));
-          c2_coefficients.set_coefficient_cell(
-            cell, q, mu * (TWO_NINTHS * static_cast<Number>(dim)) + kappa);
-        }
-      }
-    }
+  if(parameters_are_variable)
+  {
+    update_stiffness_scaling(matrix_free, nullptr);
+  }
+  if constexpr(store_scalars(cache_level))
+  {
 
     if(spatial_integration)
     {
@@ -157,6 +135,78 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
                                                               false);
         second_piola_kirchhoff_stress_coefficients.set_coefficients(
           get_zero_symmetric_tensor<dim, Number>());
+      }
+    }
+  }
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+void
+IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulation, cache_level>::
+  update_stiffness_scaling(
+    dealii::MatrixFree<dim, Number> const &                          matrix_free,
+    dealii::LinearAlgebra::distributed::Vector<Number> const * const displacement) const
+{
+  if(not parameters_are_variable)
+    return;
+
+  shear_modulus_coefficients.set_coefficients(static_cast<Number>(data.shear_modulus));
+  bulk_modulus_coefficients.set_coefficients(static_cast<Number>(data.bulk_modulus));
+
+  if(data.shear_modulus_function != nullptr or data.bulk_modulus_function != nullptr)
+  {
+    VectorType dummy;
+    matrix_free.cell_loop(&IncompressibleNeoHookean<dim,
+                                                    Number,
+                                                    invalid_jacobian_treatment,
+                                                    stable_formulation,
+                                                    cache_level>::cell_loop_set_coefficients,
+                          this,
+                          dummy,
+                          dummy);
+  }
+
+  if(data.stiffness_scaling_hook != nullptr)
+  {
+    VariableCoefficients<scalar> factors;
+    factors.initialize(matrix_free, quad_index, false, false);
+    data.stiffness_scaling_hook->evaluate(factors, matrix_free, dof_index, quad_index, displacement);
+
+    unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
+    for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+    {
+      for(unsigned int q = 0; q < n_q_points; ++q)
+      {
+        scalar const s = factors.get_coefficient_cell(cell, q);
+        shear_modulus_coefficients.set_coefficient_cell(
+          cell, q, s * shear_modulus_coefficients.get_coefficient_cell(cell, q));
+        bulk_modulus_coefficients.set_coefficient_cell(
+          cell, q, s * bulk_modulus_coefficients.get_coefficient_cell(cell, q));
+      }
+    }
+  }
+
+  if constexpr(store_scalars(cache_level))
+  {
+    if(displacement == nullptr)
+    {
+      unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
+      for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+      {
+        for(unsigned int q = 0; q < n_q_points; ++q)
+        {
+          scalar const mu    = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+          scalar const kappa = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
+          c1_coefficients.set_coefficient_cell(cell,
+                                               q,
+                                               -mu * (ONE_THIRD * static_cast<Number>(dim)));
+          c2_coefficients.set_coefficient_cell(
+            cell, q, mu * (TWO_NINTHS * static_cast<Number>(dim)) + kappa);
+        }
       }
     }
   }

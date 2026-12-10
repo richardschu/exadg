@@ -89,6 +89,39 @@ public:
     return pde_operator;
   }
 
+  std::shared_ptr<Operator<dim, Number>>
+  get_pde_operator()
+  {
+    return pde_operator;
+  }
+
+  VectorType const &
+  get_displacement() const
+  {
+    return displacement;
+  }
+
+  VectorType &
+  get_displacement()
+  {
+    return displacement;
+  }
+
+  void
+  set_displacement(VectorType const & displacement_in)
+  {
+    displacement = displacement_in;
+    this->initialize_mapping_from_dof_vector(this->mapping_undeformed.get(),
+                                             displacement,
+                                             pde_operator->get_dof_handler());
+  }
+
+  void
+  update_material_stiffness_scaling(VectorType const & displacement_in) const
+  {
+    pde_operator->update_material_stiffness_scaling(displacement_in);
+  }
+
   dealii::MatrixFree<dim, Number> const &
   get_matrix_free() const
   {
@@ -133,6 +166,10 @@ public:
     }
     else // linear problem
     {
+      bool const update_preconditioner =
+        this->param.update_preconditioner &&
+        time_step_number % this->param.update_preconditioner_every_time_steps == 0;
+
       // calculate right-hand side vector
       VectorType rhs;
       pde_operator->initialize_dof_vector(rhs);
@@ -143,7 +180,7 @@ public:
                                                    0.0 /* no acceleration term */,
                                                    0.0 /* no damping term */,
                                                    time,
-                                                   false /* do not update preconditioner */);
+                                                   update_preconditioner);
 
       iterations.first += 1;
       std::get<1>(iterations.second) += iter;

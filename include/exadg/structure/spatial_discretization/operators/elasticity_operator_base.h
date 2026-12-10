@@ -166,6 +166,9 @@ public:
   void
   get_reference_coordinates(VectorType & grid_coordinates) const;
 
+  void
+  update_material_stiffness_scaling(VectorType const * const displacement = nullptr) const;
+
 protected:
   void
   reinit_cell_derived(IntegratorCell & integrator, unsigned int const cell) const override;

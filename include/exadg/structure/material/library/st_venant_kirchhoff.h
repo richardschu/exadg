@@ -31,6 +31,7 @@
 #include <exadg/matrix_free/integrators.h>
 #include <exadg/operators/variable_coefficients.h>
 #include <exadg/structure/material/material.h>
+#include <exadg/structure/material/stiffness_scaling.h>
 
 namespace ExaDG
 {
@@ -39,12 +40,19 @@ namespace Structure
 template<int dim>
 struct StVenantKirchhoffData : public MaterialData
 {
-  StVenantKirchhoffData(MaterialType const &                         type,
-                        double const &                               E,
-                        double const &                               nu,
-                        Type2D const &                               type_two_dim,
-                        std::shared_ptr<dealii::Function<dim>> const E_function = nullptr)
-    : MaterialData(type), E(E), E_function(E_function), nu(nu), type_two_dim(type_two_dim)
+  StVenantKirchhoffData(
+    MaterialType const &                             type,
+    double const &                                   E,
+    double const &                                   nu,
+    Type2D const &                                   type_two_dim,
+    std::shared_ptr<dealii::Function<dim>> const     E_function             = nullptr,
+    std::shared_ptr<StiffnessScalingHook<dim> const> stiffness_scaling_hook = nullptr)
+    : MaterialData(type),
+      E(E),
+      E_function(E_function),
+      nu(nu),
+      type_two_dim(type_two_dim),
+      stiffness_scaling_hook(stiffness_scaling_hook)
   {
   }
 
@@ -53,6 +61,8 @@ struct StVenantKirchhoffData : public MaterialData
 
   double nu;
   Type2D type_two_dim;
+
+  std::shared_ptr<StiffnessScalingHook<dim> const> stiffness_scaling_hook;
 };
 
 template<int dim, typename Number>
@@ -91,6 +101,12 @@ public:
                                                         tensor const &     gradient_displacement,
                                                         unsigned int const cell,
                                                         unsigned int const q) const final;
+
+  void
+  update_stiffness_scaling(
+    dealii::MatrixFree<dim, Number> const &                          matrix_free,
+    dealii::LinearAlgebra::distributed::Vector<Number> const * const displacement =
+      nullptr) const final;
 
 private:
   /*

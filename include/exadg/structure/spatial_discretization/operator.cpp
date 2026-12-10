@@ -1536,6 +1536,54 @@ Operator<dim, Number>::shift_reference_configuration(VectorType const & vector)
 
 template<int dim, typename Number>
 void
+Operator<dim, Number>::update_material_stiffness_scaling(VectorType const & displacement) const
+{
+  VectorType displacement_resolved(displacement);
+  if(param.large_deformation)
+  {
+    elasticity_operator_nonlinear.set_inhomogeneous_constrained_values(displacement_resolved);
+    elasticity_operator_nonlinear.update_material_stiffness_scaling(&displacement_resolved);
+  }
+  else
+  {
+    elasticity_operator_linear.set_inhomogeneous_constrained_values(displacement_resolved);
+    elasticity_operator_linear.update_material_stiffness_scaling(&displacement_resolved);
+  }
+
+  assemble_matrix_if_matrix_based();
+
+  if(param.preconditioner == Preconditioner::Multigrid)
+  {
+    std::shared_ptr<MultigridPreconditioner<dim, Number>> mg_preconditioner =
+      std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner);
+    AssertThrow(mg_preconditioner.get() != nullptr,
+                dealii::ExcMessage("MultigridPreconditioner pointer is null."));
+    mg_preconditioner->update_material_stiffness_scaling(displacement_resolved);
+  }
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::set_newton_solver_data(Newton::SolverData const & solver_data) const
+{
+  AssertThrow(newton_solver.get() != nullptr,
+              dealii::ExcMessage("Newton solver is only initialized for nonlinear problems."));
+  newton_solver->set_solver_data(solver_data);
+}
+
+template<int dim, typename Number>
+bool
+Operator<dim, Number>::valid_deformation(VectorType const & displacement) const
+{
+  AssertThrow(param.large_deformation,
+              dealii::ExcMessage("valid_deformation() requires large_deformation == true."));
+  VectorType displacement_resolved(displacement);
+  elasticity_operator_nonlinear.set_inhomogeneous_constrained_values(displacement_resolved);
+  return elasticity_operator_nonlinear.valid_deformation(displacement_resolved);
+}
+
+template<int dim, typename Number>
+void
 Operator<dim, Number>::get_reference_coordinates(VectorType & grid_coordinates) const
 {
   if(param.large_deformation)

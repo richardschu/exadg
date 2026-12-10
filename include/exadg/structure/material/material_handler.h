@@ -194,6 +194,18 @@ public:
     return material;
   }
 
+  void
+  update_stiffness_scaling(
+    dealii::MatrixFree<dim, Number> const &                          matrix_free,
+    dealii::LinearAlgebra::distributed::Vector<Number> const * const displacement = nullptr) const
+  {
+    for(auto const & [id, mat] : material_map)
+    {
+      (void)id;
+      mat->update_stiffness_scaling(matrix_free, displacement);
+    }
+  }
+
 private:
   /*
    * Creates the nonlinear material model `MaterialModel`, converting the

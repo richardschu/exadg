@@ -38,7 +38,7 @@ StVenantKirchhoff<dim, Number>::StVenantKirchhoff(
     quad_index(quad_index),
     data(data),
     large_deformation(large_deformation),
-    E_is_variable(data.E_function != nullptr)
+    E_is_variable(data.E_function != nullptr or data.stiffness_scaling_hook != nullptr)
 {
   // initialize (potentially variable) factors
   Number const E = data.E;
@@ -48,21 +48,55 @@ StVenantKirchhoff<dim, Number>::StVenantKirchhoff(
 
   if(E_is_variable)
   {
-    // allocate vectors for variable coefficients and initialize with constant values
+    // allocate vectors for variable coefficients and initialize
     f0_coefficients.initialize(matrix_free, quad_index, false, false);
-    f0_coefficients.set_coefficients(get_f0_factor() * E);
-
     f1_coefficients.initialize(matrix_free, quad_index, false, false);
-    f1_coefficients.set_coefficients(get_f1_factor() * E);
-
     f2_coefficients.initialize(matrix_free, quad_index, false, false);
-    f2_coefficients.set_coefficients(get_f2_factor() * E);
 
+    update_stiffness_scaling(matrix_free, nullptr);
+  }
+}
+
+template<int dim, typename Number>
+void
+StVenantKirchhoff<dim, Number>::update_stiffness_scaling(
+  dealii::MatrixFree<dim, Number> const &                          matrix_free,
+  dealii::LinearAlgebra::distributed::Vector<Number> const * const displacement) const
+{
+  if(not E_is_variable)
+    return;
+
+  Number const E = data.E;
+  f0_coefficients.set_coefficients(get_f0_factor() * E);
+  f1_coefficients.set_coefficients(get_f1_factor() * E);
+  f2_coefficients.set_coefficients(get_f2_factor() * E);
+
+  if(data.E_function != nullptr)
+  {
     VectorType dummy;
     matrix_free.cell_loop(&StVenantKirchhoff<dim, Number>::cell_loop_set_coefficients,
                           this,
                           dummy,
                           dummy);
+  }
+
+  if(data.stiffness_scaling_hook != nullptr)
+  {
+    VariableCoefficients<dealii::VectorizedArray<Number>> factors;
+    factors.initialize(matrix_free, quad_index, false, false);
+    data.stiffness_scaling_hook->evaluate(factors, matrix_free, dof_index, quad_index, displacement);
+
+    unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
+    for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+    {
+      for(unsigned int q = 0; q < n_q_points; ++q)
+      {
+        auto const s = factors.get_coefficient_cell(cell, q);
+        f0_coefficients.set_coefficient_cell(cell, q, s * f0_coefficients.get_coefficient_cell(cell, q));
+        f1_coefficients.set_coefficient_cell(cell, q, s * f1_coefficients.get_coefficient_cell(cell, q));
+        f2_coefficients.set_coefficient_cell(cell, q, s * f2_coefficients.get_coefficient_cell(cell, q));
+      }
+    }
   }
 }
 

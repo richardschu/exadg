@@ -110,6 +110,14 @@ ElasticityOperatorBase<dim, Number>::get_data() const
 }
 
 template<int dim, typename Number>
+void
+ElasticityOperatorBase<dim, Number>::update_material_stiffness_scaling(
+  VectorType const * const displacement) const
+{
+  material_handler.update_stiffness_scaling(*this->matrix_free, displacement);
+}
+
+template<int dim, typename Number>
 Material<dim, Number> const &
 ElasticityOperatorBase<dim, Number>::get_material_in_cell(
   dealii::MatrixFree<dim, Number> const & matrix_free_in,

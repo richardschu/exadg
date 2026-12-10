@@ -336,6 +336,56 @@ MultigridPreconditioner<dim, Number>::shift_reference_configuration(VectorType c
 
 template<int dim, typename Number>
 void
+MultigridPreconditioner<dim, Number>::update_material_stiffness_scaling(
+  VectorType const & displacement)
+{
+  unsigned int const finest_level = this->get_number_of_levels() - 1;
+
+  dealii::MGLevelObject<VectorTypeMG> level_vectors(0, finest_level);
+  for(unsigned int level = 0; level <= finest_level; ++level)
+  {
+    this->matrix_free_objects[level]->initialize_dof_vector(level_vectors[level],
+                                                            0 /* dof_index */);
+  }
+
+  if(this->dof_renumbering.empty())
+  {
+    level_vectors[finest_level] = displacement;
+  }
+  else
+  {
+    for(unsigned int i = 0; i < displacement.locally_owned_size(); ++i)
+    {
+      level_vectors[finest_level].local_element(i) =
+        displacement.local_element(this->dof_renumbering[i]);
+    }
+  }
+
+  if(nonlinear)
+    this->get_operator_nonlinear(finest_level)
+      ->update_material_stiffness_scaling(&level_vectors[finest_level]);
+  else
+    this->get_operator_linear(finest_level)
+      ->update_material_stiffness_scaling(&level_vectors[finest_level]);
+
+  this->transfer_from_fine_to_coarse_levels(
+    [&](unsigned int const fine_level, unsigned int const coarse_level) {
+      this->transfers->interpolate(fine_level,
+                                   level_vectors[coarse_level],
+                                   level_vectors[fine_level]);
+      if(nonlinear)
+        this->get_operator_nonlinear(coarse_level)
+          ->update_material_stiffness_scaling(&level_vectors[coarse_level]);
+      else
+        this->get_operator_linear(coarse_level)
+          ->update_material_stiffness_scaling(&level_vectors[coarse_level]);
+    });
+
+  this->update_needed = true;
+}
+
+template<int dim, typename Number>
+void
 MultigridPreconditioner<dim, Number>::initialize_dof_handler_and_constraints(
   bool const                    operator_is_singular,
   unsigned int const            n_components,

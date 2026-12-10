@@ -78,6 +78,18 @@ public:
   {
   }
 
+  void
+  set_solver_data(SolverData const & solver_data_in)
+  {
+    solver_data = solver_data_in;
+  }
+
+  SolverData const &
+  get_solver_data() const
+  {
+    return solver_data;
+  }
+
   std::tuple<unsigned int /* Newton iter */, unsigned int /* accumulated linear iter */>
   solve(VectorType & solution, UpdateData const & update)
   {

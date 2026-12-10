@@ -315,6 +315,22 @@ public:
   shift_reference_configuration(VectorType const & vector) final;
 
   /*
+   * Update optional quadrature-point material stiffness scaling on the fine
+   * operator and all multigrid levels using `displacement`.
+   */
+  void
+  update_material_stiffness_scaling(VectorType const & displacement) const;
+
+  void
+  set_newton_solver_data(Newton::SolverData const & solver_data) const;
+
+  bool
+  valid_deformation(VectorType const & displacement) const;
+
+  unsigned int
+  get_quad_index() const;
+
+  /*
    * Export the configuration the operator is evaluated in. For the spatial integration approach,
    * this is the spatial configuration, and for the inverse analysis it is the current (iteratively
    * updated) reference configuration. For the standard Lagrangian approach, this duplicates
@@ -513,9 +529,6 @@ private:
 
   unsigned int
   get_dof_index_vector_postprocessing() const;
-
-  unsigned int
-  get_quad_index() const;
 
   unsigned int
   get_quad_index_support_points() const;

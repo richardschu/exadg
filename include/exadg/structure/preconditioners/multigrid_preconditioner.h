@@ -85,6 +85,13 @@ public:
   void
   shift_reference_configuration(VectorType const & vector);
 
+  /*
+   * Interpolate `displacement` to all multigrid levels and update the
+   * quadrature-point material stiffness scaling on every level.
+   */
+  void
+  update_material_stiffness_scaling(VectorType const & displacement);
+
 private:
   void
   initialize_dof_handler_and_constraints(
