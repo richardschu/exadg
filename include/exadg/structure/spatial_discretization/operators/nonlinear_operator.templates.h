@@ -740,12 +740,11 @@ NonLinearOperator<dim, Number>::cell_loop_set_linearization_data(
   (void)matrix_free;
   (void)dst;
 
-  std::shared_ptr<Material<dim, Number>> material = this->material_handler.get_material();
-
   for(auto cell = range.first; cell < range.second; ++cell)
   {
     integrator_lin->reinit(cell);
     this->material_handler.reinit(*this->matrix_free, cell);
+    std::shared_ptr<Material<dim, Number>> const material = this->material_handler.get_material();
 
     integrator_lin->read_dof_values(src);
     integrator_lin->evaluate(dealii::EvaluationFlags::gradients);

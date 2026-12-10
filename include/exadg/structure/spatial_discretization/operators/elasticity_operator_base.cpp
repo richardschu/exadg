@@ -219,15 +219,31 @@ ElasticityOperatorBase<dim, Number>::set_inhomogeneous_constrained_values(Vector
     if(dst.get_partitioner()->in_local_range(m.first))
       dst[m.first] = m.second;
 
-  dst.update_ghost_values();
-
-  // DirichletCached boundary conditions
+  // DirichletCached boundary conditions: use plain DoF reads/writes into
+  // scratch buffers followed by an additive MPI compression so that (i) cells
+  // with multiple DirichletCached faces do not zero out previously processed
+  // faces, and (ii) boundary edge/vertex DoFs owned by a rank without a local
+  // boundary face still receive the exact inhomogeneous boundary value.
   if(not(operator_data.bc->dirichlet_cached_bc.empty()))
   {
     unsigned int const dof_index  = operator_data.dof_index;
     unsigned int const quad_index = operator_data.quad_index_support_points;
 
-    IntegratorFace integrator(*this->matrix_free, true, dof_index, quad_index);
+    VectorType bc_val, bc_mask;
+    this->matrix_free->initialize_dof_vector(bc_val, dof_index);
+    this->matrix_free->initialize_dof_vector(bc_mask, dof_index);
+    bc_val.update_ghost_values();
+    bc_mask.update_ghost_values();
+
+    IntegratorFace integrator_val(*this->matrix_free, true, dof_index, quad_index);
+    IntegratorFace integrator_mask(*this->matrix_free, true, dof_index, quad_index);
+
+    dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> one;
+    for(unsigned int d = 0; d < dim; ++d)
+      one[d] = dealii::make_vectorized_array<Number>(1.0);
+
+    auto const & shape_info = this->matrix_free->get_shape_info(dof_index, quad_index);
+    auto const   bc         = operator_data.bc->get_dirichlet_cached_data();
 
     for(unsigned int face = this->matrix_free->n_inner_face_batches();
         face <
@@ -240,34 +256,28 @@ ElasticityOperatorBase<dim, Number>::set_inhomogeneous_constrained_values(Vector
 
       if(boundary_type == BoundaryType::DirichletCached)
       {
-        integrator.reinit(face);
-        integrator.read_dof_values(dst);
+        integrator_val.reinit(face);
+        integrator_val.read_dof_values_plain(bc_val);
 
-        for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+        integrator_mask.reinit(face);
+        integrator_mask.read_dof_values_plain(bc_mask);
+
+        unsigned int const local_face_number =
+          this->matrix_free->get_face_info(face).interior_face_no;
+
+        for(unsigned int q = 0; q < integrator_val.n_q_points; ++q)
         {
-          unsigned int const local_face_number =
-            this->matrix_free->get_face_info(face).interior_face_no;
+          unsigned int const index = shape_info.face_to_cell_index_nodal[local_face_number][q];
 
-          unsigned int const index = this->matrix_free->get_shape_info(dof_index, quad_index)
-                                       .face_to_cell_index_nodal[local_face_number][q];
+          dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> const g =
+            FunctionEvaluator<1, dim, Number>::value(*bc, face, q, quad_index);
 
-          dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> g;
-
-          if(boundary_type == BoundaryType::DirichletCached)
-          {
-            auto bc = operator_data.bc->get_dirichlet_cached_data();
-
-            g = FunctionEvaluator<1, dim, Number>::value(*bc, face, q, quad_index);
-          }
-          else
-          {
-            AssertThrow(false, dealii::ExcMessage("Not implemented."));
-          }
-
-          integrator.submit_dof_value(g, index);
+          integrator_val.submit_dof_value(g, index);
+          integrator_mask.submit_dof_value(one, index);
         }
 
-        integrator.set_dof_values_plain(dst);
+        integrator_val.set_dof_values_plain(bc_val);
+        integrator_mask.set_dof_values_plain(bc_mask);
       }
       else
       {
@@ -278,6 +288,34 @@ ElasticityOperatorBase<dim, Number>::set_inhomogeneous_constrained_values(Vector
                       boundary_type == BoundaryType::RobinSpringDashpotPressure,
                     dealii::ExcMessage("BoundaryType not implemented."));
       }
+    }
+
+    unsigned int const owned_size = bc_val.locally_owned_size();
+    unsigned int const ghost_size = bc_val.get_partitioner()->n_ghost_indices();
+
+    std::vector<Number> ghost_val(ghost_size), ghost_mask(ghost_size);
+    for(unsigned int g = 0; g < ghost_size; ++g)
+    {
+      ghost_val[g]  = bc_val.local_element(owned_size + g);
+      ghost_mask[g] = bc_mask.local_element(owned_size + g);
+    }
+
+    bc_val.zero_out_ghost_values();
+    bc_mask.zero_out_ghost_values();
+
+    for(unsigned int g = 0; g < ghost_size; ++g)
+    {
+      bc_val.local_element(owned_size + g)  = ghost_val[g];
+      bc_mask.local_element(owned_size + g) = ghost_mask[g];
+    }
+
+    bc_val.compress(dealii::VectorOperation::add);
+    bc_mask.compress(dealii::VectorOperation::add);
+
+    for(unsigned int i = 0; i < owned_size; ++i)
+    {
+      if(bc_mask.local_element(i) > static_cast<Number>(0.5))
+        dst.local_element(i) = bc_val.local_element(i) / bc_mask.local_element(i);
     }
   }
 

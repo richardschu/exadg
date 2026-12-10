@@ -67,11 +67,22 @@ public:
     this->dof_index           = dof_index;
     this->material_descriptor = material_descriptor;
 
+    std::map<MaterialData const *, std::shared_ptr<Material<dim, Number>>> shared_materials;
+
     for(auto iter = material_descriptor->begin(); iter != material_descriptor->end(); ++iter)
     {
       dealii::types::material_id    id   = iter->first;
       std::shared_ptr<MaterialData> data = iter->second;
-      MaterialType                  type = data->type;
+
+      auto const existing = shared_materials.find(data.get());
+      if(existing != shared_materials.end())
+      {
+        material_map.insert(Pair(id, existing->second));
+        continue;
+      }
+
+      MaterialType                           type = data->type;
+      std::shared_ptr<Material<dim, Number>> created;
 
       switch(type)
       {
@@ -84,12 +95,11 @@ public:
         {
           std::shared_ptr<StVenantKirchhoffData<dim>> data_StVenantKirchhoff =
             std::static_pointer_cast<StVenantKirchhoffData<dim>>(data);
-          material_map.insert(Pair(id,
-                                   new StVenantKirchhoff<dim, Number>(matrix_free,
-                                                                      dof_index,
-                                                                      quad_index,
-                                                                      *data_StVenantKirchhoff,
-                                                                      large_deformation)));
+          created = std::make_shared<StVenantKirchhoff<dim, Number>>(matrix_free,
+                                                                     dof_index,
+                                                                     quad_index,
+                                                                     *data_StVenantKirchhoff,
+                                                                     large_deformation);
           break;
         }
         case MaterialType::IncompressibleNeoHookean:
@@ -102,17 +112,15 @@ public:
           std::shared_ptr<IncompressibleNeoHookeanData<dim>> data_IncompressibleNeoHookean =
             std::static_pointer_cast<IncompressibleNeoHookeanData<dim>>(data);
 
-          material_map.insert(
-            Pair(id,
-                 create_nonlinear_material<IncompressibleNeoHookean>(matrix_free,
-                                                                     dof_index,
-                                                                     quad_index,
-                                                                     *data_IncompressibleNeoHookean,
-                                                                     spatial_integration,
-                                                                     force_material_residual,
-                                                                     invalid_jacobian_treatment,
-                                                                     stable_formulation,
-                                                                     cache_level)));
+          created = create_nonlinear_material<IncompressibleNeoHookean>(matrix_free,
+                                                                        dof_index,
+                                                                        quad_index,
+                                                                        *data_IncompressibleNeoHookean,
+                                                                        spatial_integration,
+                                                                        force_material_residual,
+                                                                        invalid_jacobian_treatment,
+                                                                        stable_formulation,
+                                                                        cache_level);
           break;
         }
         case MaterialType::IncompressibleFibrousTissue:
@@ -124,18 +132,16 @@ public:
           std::shared_ptr<IncompressibleFibrousTissueData<dim>> data_IncompressibleFibrousTissue =
             std::static_pointer_cast<IncompressibleFibrousTissueData<dim>>(data);
 
-          material_map.insert(Pair(id,
-                                   create_nonlinear_material<IncompressibleFibrousTissue>(
-                                     matrix_free,
-                                     dof_index,
-                                     quad_index,
-                                     *data_IncompressibleFibrousTissue,
-                                     spatial_integration,
-                                     force_material_residual,
-                                     invalid_jacobian_treatment,
-                                     stable_formulation,
-                                     cache_level)));
-
+          created =
+            create_nonlinear_material<IncompressibleFibrousTissue>(matrix_free,
+                                                                   dof_index,
+                                                                   quad_index,
+                                                                   *data_IncompressibleFibrousTissue,
+                                                                   spatial_integration,
+                                                                   force_material_residual,
+                                                                   invalid_jacobian_treatment,
+                                                                   stable_formulation,
+                                                                   cache_level);
           break;
         }
         case MaterialType::CompressibleNeoHookean:
@@ -148,17 +154,15 @@ public:
           std::shared_ptr<CompressibleNeoHookeanData<dim>> data_CompressibleNeoHookean =
             std::static_pointer_cast<CompressibleNeoHookeanData<dim>>(data);
 
-          material_map.insert(
-            Pair(id,
-                 create_nonlinear_material<CompressibleNeoHookean>(matrix_free,
-                                                                   dof_index,
-                                                                   quad_index,
-                                                                   *data_CompressibleNeoHookean,
-                                                                   spatial_integration,
-                                                                   force_material_residual,
-                                                                   invalid_jacobian_treatment,
-                                                                   stable_formulation,
-                                                                   cache_level)));
+          created = create_nonlinear_material<CompressibleNeoHookean>(matrix_free,
+                                                                      dof_index,
+                                                                      quad_index,
+                                                                      *data_CompressibleNeoHookean,
+                                                                      spatial_integration,
+                                                                      force_material_residual,
+                                                                      invalid_jacobian_treatment,
+                                                                      stable_formulation,
+                                                                      cache_level);
           break;
         }
         default:
@@ -167,24 +171,31 @@ public:
           break;
         }
       }
+
+      shared_materials.emplace(data.get(), created);
+      material_map.insert(Pair(id, created));
     }
   }
 
   void
   reinit(dealii::MatrixFree<dim, Number> const & matrix_free, unsigned int const cell)
   {
-    auto mid = matrix_free.get_cell_iterator(cell, 0, dof_index)->material_id();
-
-#ifdef DEBUG
-    for(unsigned int v = 1; v < matrix_free.n_active_entries_per_cell_batch(cell); ++v)
-      AssertThrow(mid == matrix_free.get_cell_iterator(cell, v)->material_id(),
-                  dealii::ExcMessage("You have to categorize cells according to their materials!"));
-#endif
-
-    auto const it = material_map.find(mid);
+    auto const mid = matrix_free.get_cell_iterator(cell, 0, dof_index)->material_id();
+    auto const it  = material_map.find(mid);
     AssertThrow(it != material_map.end(),
                 dealii::ExcMessage("No material is defined for material_id " + std::to_string(mid) +
                                    "."));
+
+#ifdef DEBUG
+    for(unsigned int v = 1; v < matrix_free.n_active_entries_per_cell_batch(cell); ++v)
+    {
+      auto const mid_v = matrix_free.get_cell_iterator(cell, v, dof_index)->material_id();
+      auto const it_v  = material_map.find(mid_v);
+      AssertThrow(it_v != material_map.end() and it_v->second == it->second,
+                  dealii::ExcMessage("You have to categorize cells according to their materials!"));
+    }
+#endif
+
     material = it->second;
   }
 
@@ -199,10 +210,12 @@ public:
     dealii::MatrixFree<dim, Number> const &                          matrix_free,
     dealii::LinearAlgebra::distributed::Vector<Number> const * const displacement = nullptr) const
   {
+    std::set<Material<dim, Number> *> updated;
     for(auto const & [id, mat] : material_map)
     {
       (void)id;
-      mat->update_stiffness_scaling(matrix_free, displacement);
+      if(updated.insert(mat.get()).second)
+        mat->update_stiffness_scaling(matrix_free, displacement);
     }
   }
 

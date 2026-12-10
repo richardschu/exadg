@@ -1538,7 +1538,9 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::update_material_stiffness_scaling(VectorType const & displacement) const
 {
-  VectorType displacement_resolved(displacement);
+  VectorType displacement_resolved;
+  initialize_dof_vector(displacement_resolved);
+  displacement_resolved.copy_locally_owned_data_from(displacement);
   if(param.large_deformation)
   {
     elasticity_operator_nonlinear.set_inhomogeneous_constrained_values(displacement_resolved);
@@ -1577,7 +1579,9 @@ Operator<dim, Number>::valid_deformation(VectorType const & displacement) const
 {
   AssertThrow(param.large_deformation,
               dealii::ExcMessage("valid_deformation() requires large_deformation == true."));
-  VectorType displacement_resolved(displacement);
+  VectorType displacement_resolved;
+  initialize_dof_vector(displacement_resolved);
+  displacement_resolved.copy_locally_owned_data_from(displacement);
   elasticity_operator_nonlinear.set_inhomogeneous_constrained_values(displacement_resolved);
   return elasticity_operator_nonlinear.valid_deformation(displacement_resolved);
 }

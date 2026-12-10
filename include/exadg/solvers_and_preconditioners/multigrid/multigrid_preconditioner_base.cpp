@@ -425,8 +425,8 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::
                                  "requires Grid::coarse_triangulations, see "
                                  "GridData::create_coarse_triangulations."));
 
-  if(not(data.involves_h_transfer()) or grid->coarse_triangulations.size() > 0 or
-     not(is_hypercube_mesh_without_hanging_nodes))
+  if(not(data.involves_h_transfer()) or (grid->triangulation->n_global_levels() == 1) or
+     grid->coarse_triangulations.size() > 0 or not(is_hypercube_mesh_without_hanging_nodes))
   {
     // setup dof-handler and constrained dofs for all multigrid levels
     for_all_levels([&](unsigned int const l) {

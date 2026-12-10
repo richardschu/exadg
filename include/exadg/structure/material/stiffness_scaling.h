@@ -303,11 +303,24 @@ fill_mesh_stiffness_coefficients(
   double local_h_min = std::numeric_limits<double>::max();
   double local_h_max = 0.0;
 
+  unsigned int const       n_cell_batches = matrix_free.n_cell_batches();
+  unsigned int const       n_q_points_all = matrix_free.get_n_q_points(quad_index);
+  constexpr unsigned int   n_lanes_max    = dealii::VectorizedArray<Number>::size();
+  std::vector<double>      h_tilde_storage;
+  auto const               flat_idx = [=](unsigned int const c,
+                            unsigned int const q,
+                            unsigned int const v) -> std::size_t {
+    return (static_cast<std::size_t>(c) * n_q_points_all + q) * n_lanes_max + v;
+  };
+
   // Pass 1: evaluate combined volume / aspect-ratio / angle-distortion parameter h_tilde
-  // at every active quadrature point and store temporarily in `factors`.
+  // at every active quadrature point in double precision (avoiding float underflow on SI meshes).
   if(data.c_max > data.c_min)
   {
-    for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+    h_tilde_storage.assign(
+      static_cast<std::size_t>(n_cell_batches) * n_q_points_all * n_lanes_max, 1.0);
+
+    for(unsigned int cell = 0; cell < n_cell_batches; ++cell)
     {
       integrator.reinit(cell);
       if(has_disp and data.update_metric_with_deformation)
@@ -325,9 +338,6 @@ fill_mesh_stiffness_coefficients(
         if(has_disp and data.update_metric_with_deformation)
           grad_d = integrator.get_gradient(q);
 
-        dealii::VectorizedArray<Number> h_tilde_vec =
-          dealii::make_vectorized_array<Number>(1.0);
-
         for(unsigned int v = 0; v < n_lanes; ++v)
         {
           dealii::Tensor<2, dim, double> invJ_v;
@@ -335,7 +345,7 @@ fill_mesh_stiffness_coefficients(
             for(unsigned int j = 0; j < dim; ++j)
               invJ_v[i][j] = static_cast<double>(invJ_T[i][j][v]);
 
-          dealii::Tensor<2, dim, double> const A0_inv = is_simplex ? (W * invJ_v) : invJ_v;
+          dealii::Tensor<2, dim, double> const A0_inv  = is_simplex ? (W * invJ_v) : invJ_v;
           double const                         det_inv = dealii::determinant(A0_inv);
 
           dealii::Tensor<2, dim, double> A_metric;
@@ -380,12 +390,10 @@ fill_mesh_stiffness_coefficients(
           double const h_tilde = std::pow(V_q, data.exponent_volume) /
                                  std::pow(kappa_F, data.exponent_aspect_ratio);
 
-          local_h_min    = std::min(local_h_min, h_tilde);
-          local_h_max    = std::max(local_h_max, h_tilde);
-          h_tilde_vec[v] = static_cast<Number>(h_tilde);
+          local_h_min                          = std::min(local_h_min, h_tilde);
+          local_h_max                          = std::max(local_h_max, h_tilde);
+          h_tilde_storage[flat_idx(cell, q, v)] = h_tilde;
         }
-
-        factors.set_coefficient_cell(cell, q, h_tilde_vec);
       }
     }
   }
@@ -398,7 +406,7 @@ fill_mesh_stiffness_coefficients(
     (data.exponent_jacobian != 0.0);
 
   // Pass 2: convert h_tilde to bounded c_h in [c_min, c_max] and multiply by c_J(J).
-  for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+  for(unsigned int cell = 0; cell < n_cell_batches; ++cell)
   {
     if(eval_c_J)
     {
@@ -407,12 +415,10 @@ fill_mesh_stiffness_coefficients(
       integrator.evaluate(dealii::EvaluationFlags::gradients);
     }
 
-    unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
-    unsigned int const n_lanes    = matrix_free.n_active_entries_per_cell_batch(cell);
+    unsigned int const n_lanes = matrix_free.n_active_entries_per_cell_batch(cell);
 
-    for(unsigned int q = 0; q < n_q_points; ++q)
+    for(unsigned int q = 0; q < n_q_points_all; ++q)
     {
-      dealii::VectorizedArray<Number> const h_tilde_vec = factors.get_coefficient_cell(cell, q);
       dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> grad_d;
       if(eval_c_J)
         grad_d = integrator.get_gradient(q);
@@ -423,7 +429,7 @@ fill_mesh_stiffness_coefficients(
       for(unsigned int v = 0; v < n_lanes; ++v)
       {
         double c_m = (data.c_max > data.c_min) ?
-                       evaluate_bounded_stiffness_scaling(static_cast<double>(h_tilde_vec[v]),
+                       evaluate_bounded_stiffness_scaling(h_tilde_storage[flat_idx(cell, q, v)],
                                                           global_h_min,
                                                           global_h_max,
                                                           data.c_min,
