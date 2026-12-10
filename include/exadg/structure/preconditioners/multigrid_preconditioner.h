@@ -69,7 +69,8 @@ public:
              ElasticityOperatorBase<dim, Number> const &           pde_operator,
              bool const                                            nonlinear_operator,
              Map_DBC const &                                       dirichlet_bc,
-             Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask);
+             Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask,
+             double const coarse_level_min_jacobian = 0.0);
 
   /*
    * This function updates the multigrid preconditioner.
@@ -132,6 +133,9 @@ private:
     constraints_inhomogeneous;
 
   bool nonlinear;
+
+  // see Parameters::multigrid_coarse_level_min_jacobian
+  double coarse_level_min_jacobian;
 
   // Dirichlet boundary conditions to rebuild the constraints in
   // shift_reference_configuration().

@@ -44,9 +44,12 @@ MultigridPreconditioner<dim, Number>::initialize(
   ElasticityOperatorBase<dim, Number> const &           pde_operator_in,
   bool const                                            nonlinear_in,
   Map_DBC const &                                       dirichlet_bc,
-  Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask)
+  Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask,
+  double const                                          coarse_level_min_jacobian_in)
 {
   pde_operator = &pde_operator_in;
+
+  coarse_level_min_jacobian = coarse_level_min_jacobian_in;
 
   data = this->pde_operator->get_data();
 
@@ -147,17 +150,17 @@ MultigridPreconditioner<dim, Number>::update()
     // invert coarse chords, making the coarse preconditioner matrix strongly
     // indefinite. If the fine level is valid (min J > 0), scale back the
     // coarse linearization vector until min J_coarse >= min_safe_coarse_J, or
-    // set it to zero. Note that the threshold is absolute, i.e., also physical
-    // compression below min_safe_coarse_J is damped on the coarse levels.
+    // set it to zero, see Parameters::multigrid_coarse_level_min_jacobian.
     // The min J of a fine level is the (damped) coarse value of the previous
     // level pair, so it is computed once per level.
-    MultigridNumber constexpr min_safe_coarse_J = 0.85;
-    unsigned int constexpr    max_damping_steps = 5;
-    MultigridNumber constexpr damping_factor    = 0.5;
+    bool const                safeguard_coarse_J = coarse_level_min_jacobian > 0.0;
+    MultigridNumber const     min_safe_coarse_J  = coarse_level_min_jacobian;
+    unsigned int constexpr    max_damping_steps  = 5;
+    MultigridNumber constexpr damping_factor     = 0.5;
 
     auto const finest_operator = this->get_operator_nonlinear(this->get_number_of_levels() - 1);
     MultigridNumber min_J_fine =
-      (this->get_number_of_levels() > 1) ?
+      (safeguard_coarse_J and this->get_number_of_levels() > 1) ?
         finest_operator->min_deformation_jacobian(finest_operator->get_solution_linearization()) :
         1.0;
 
@@ -170,24 +173,29 @@ MultigridPreconditioner<dim, Number>::update()
         auto       vector_coarse_level = coarse_operator->get_solution_linearization();
         this->transfers->interpolate(fine_level, vector_coarse_level, vector_fine_level);
 
-        MultigridNumber min_J_coarse = coarse_operator->min_deformation_jacobian(vector_coarse_level);
-        if(min_J_fine > 0.0)
+        if(safeguard_coarse_J)
         {
-          for(unsigned int step = 0; min_J_coarse < min_safe_coarse_J and step < max_damping_steps;
-              ++step)
+          MultigridNumber min_J_coarse =
+            coarse_operator->min_deformation_jacobian(vector_coarse_level);
+          if(min_J_fine > 0.0)
           {
-            vector_coarse_level.zero_out_ghost_values();
-            vector_coarse_level *= damping_factor;
-            min_J_coarse = coarse_operator->min_deformation_jacobian(vector_coarse_level);
+            for(unsigned int step = 0;
+                min_J_coarse < min_safe_coarse_J and step < max_damping_steps;
+                ++step)
+            {
+              vector_coarse_level.zero_out_ghost_values();
+              vector_coarse_level *= damping_factor;
+              min_J_coarse = coarse_operator->min_deformation_jacobian(vector_coarse_level);
+            }
+            if(min_J_coarse < min_safe_coarse_J)
+            {
+              vector_coarse_level.zero_out_ghost_values();
+              vector_coarse_level = 0.0;
+              min_J_coarse        = 1.0;
+            }
           }
-          if(min_J_coarse < min_safe_coarse_J)
-          {
-            vector_coarse_level.zero_out_ghost_values();
-            vector_coarse_level = 0.0;
-            min_J_coarse        = 1.0;
-          }
+          min_J_fine = min_J_coarse;
         }
-        min_J_fine = min_J_coarse;
 
         // The mappings on the coarse levels are not updated to save costs.
         bool constexpr update_coarse_level_mapping = false;

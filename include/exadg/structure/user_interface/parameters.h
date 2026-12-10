@@ -267,6 +267,18 @@ public:
 
   // description: see declaration of MultigridData
   MultigridData multigrid_data;
+
+  // Nonlinear problems with multigrid preconditioner: lower bound of the
+  // deformation Jacobian J = det(I + Grad(d)) of the linearization vector
+  // interpolated to the coarse multigrid levels. If the fine level is valid
+  // (min J > 0) and a coarse level falls below this bound, its linearization
+  // vector is halved (at most 5 times) or set to zero. This avoids strongly
+  // indefinite coarse-level matrices if restricting a curved high-order
+  // deformation to a lower degree (e.g., p = 2 -> 1 in thin boundary layers)
+  // artificially inverts coarse cells. The bound is absolute, i.e., physical
+  // compression below it is damped on the coarse levels as well. Setting it to
+  // 0 disables this safeguard.
+  double multigrid_coarse_level_min_jacobian;
 };
 
 } // namespace Structure

@@ -730,7 +730,8 @@ Operator<dim, Number>::setup_preconditioner()
                                     elasticity_operator_nonlinear,
                                     param.large_deformation,
                                     dirichlet_boundary_conditions,
-                                    dirichlet_bc_component_mask);
+                                    dirichlet_bc_component_mask,
+                                    param.multigrid_coarse_level_min_jacobian);
     }
     else
     {

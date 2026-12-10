@@ -93,7 +93,8 @@ Parameters::Parameters()
     update_preconditioner_every_time_steps(1),
     update_preconditioner_every_newton_iterations(10),
     update_preconditioner_once_newton_converged(false),
-    multigrid_data(MultigridData())
+    multigrid_data(MultigridData()),
+    multigrid_coarse_level_min_jacobian(0.0)
 {
   // Reset the acceleration method since `DriverInverseAnalysis` fills the data
   // structure.
@@ -188,6 +189,10 @@ Parameters::check() const
   // SOLVER
   AssertThrow(solver_data.linear_solver != LinearSolver::Undefined,
               dealii::ExcMessage("Parameter must be defined."));
+
+  AssertThrow(multigrid_coarse_level_min_jacobian >= 0.0 and
+                multigrid_coarse_level_min_jacobian < 1.0,
+              dealii::ExcMessage("multigrid_coarse_level_min_jacobian must lie in [0, 1)."));
 }
 
 bool
@@ -340,6 +345,9 @@ Parameters::print_parameters_solver(dealii::ConditionalOStream const & pcout) co
   if(preconditioner == Preconditioner::Multigrid)
   {
     multigrid_data.print(pcout);
+
+    if(large_deformation and multigrid_coarse_level_min_jacobian > 0.0)
+      print_parameter(pcout, "Min. Jacobian on coarse levels", multigrid_coarse_level_min_jacobian);
   }
 }
 
