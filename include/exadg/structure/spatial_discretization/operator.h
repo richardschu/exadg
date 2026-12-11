@@ -316,6 +316,12 @@ public:
   evaluate_unconstrained_internal_residual(VectorType &       dst,
                                            VectorType const & displacement) const;
 
+  /*
+   * For large deformations, linearizes the elasticity operator at
+   * `displacement` (see set_solution_linearization()), i.e., the linearization
+   * point of a subsequent Newton solve or matrix-free tangent evaluation has to
+   * be set again.
+   */
   void
   compute_unconstrained_tangent_diagonal(VectorType &       diagonal,
                                          VectorType const & displacement) const;
