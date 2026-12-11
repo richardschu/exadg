@@ -81,6 +81,11 @@ struct IncompressibleFibrousTissueData : public MaterialData
   {
   }
 
+  // Reference shear modulus mu. A spatially varying stiffness is given either
+  // by `shear_modulus_function` mu(x) or by the field `stiffness_scaling` c(x)
+  // (not both) and scales all stiffness parameters, i.e., the shear modulus,
+  // `bulk_modulus`, and `fiber_k_1`, by the same factor c(x) = mu(x) / mu,
+  // like the StiffnessScalingHook of the other material models.
   double                                 shear_modulus;
   std::shared_ptr<dealii::Function<dim>> shear_modulus_function;
 

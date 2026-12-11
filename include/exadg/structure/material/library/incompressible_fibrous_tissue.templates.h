@@ -80,6 +80,10 @@ IncompressibleFibrousTissue<
     spatial_integration(spatial_integration),
     force_material_residual(force_material_residual)
 {
+  AssertThrow(data.shear_modulus_function == nullptr or data.stiffness_scaling == nullptr,
+              dealii::ExcMessage("Provide either a shear modulus function or a stiffness "
+                                 "scaling field, not both."));
+
   if(robin_k_scaling_is_variable)
   {
     robin_k_scaling_coefficients.initialize(matrix_free,
@@ -565,7 +569,10 @@ IncompressibleFibrousTissue<
     // loop over all quadrature points
     for(unsigned int q = 0; q < integrator.n_q_points; ++q)
     {
-      // set stiffness scaling coefficients.
+      // Set the stiffness scaling coefficients c(x), which scale the shear
+      // modulus, the bulk modulus, and fiber_k_1 alike. Relative to the
+      // constant reference `shear_modulus`, since `material_parameters_stored`
+      // is overwritten in each evaluation.
       if(material_parameters_are_variable)
       {
         scalar stiffness_scaling;
@@ -576,7 +583,7 @@ IncompressibleFibrousTissue<
             FunctionEvaluator<0, dim, Number>::value(*(data.shear_modulus_function),
                                                      integrator.quadrature_point(q),
                                                      0.0 /*time*/) /
-            material_parameters_stored;
+            shear_modulus;
         }
         else if(data.stiffness_scaling != nullptr)
         {
@@ -820,7 +827,7 @@ IncompressibleFibrousTissue<dim,
 {
   if constexpr(cache_level == CacheLevel::None or force_evaluation)
   {
-    if(data.stiffness_scaling == nullptr)
+    if(not material_parameters_are_variable)
     {
       return ((0.5 * bulk_modulus) * compute_JJm1<Number, stable_formulation>(Jm1) -
               shear_modulus * ONE_THIRD * J_pow * compute_I_1<dim, Number, stable_formulation>(E));
@@ -858,7 +865,7 @@ IncompressibleFibrousTissue<dim,
 {
   if constexpr(cache_level == CacheLevel::None or force_evaluation)
   {
-    if(data.stiffness_scaling == nullptr)
+    if(not material_parameters_are_variable)
     {
       return (bulk_modulus * (compute_JJm1<Number, stable_formulation>(Jm1) + 1.0) +
               TWO_NINTHS * shear_modulus * J_pow * compute_I_1<dim, Number, stable_formulation>(E));
@@ -907,7 +914,7 @@ IncompressibleFibrousTissue<dim,
 
     // Enforce an upper bound for the computed value.
     dealii::VectorizedArray<Number> const fiber_k_1_used =
-      data.stiffness_scaling == nullptr ?
+      not material_parameters_are_variable ?
         dealii::make_vectorized_array<Number>(data.fiber_k_1) :
         fiber_k_1 * stiffness_scaling_coefficients.get_coefficient_cell(cell, q);
 
@@ -1488,7 +1495,7 @@ IncompressibleFibrousTissue<
     compute_E_scaled<dim, Number, scalar, stable_formulation>(gradient_displacement,
                                                               2.0 * shear_modulus * J_pow);
 
-  if(data.stiffness_scaling == nullptr)
+  if(not material_parameters_are_variable)
   {
     add_scaled_identity(S,
                         -ONE_THIRD * trace(S) +
@@ -1865,7 +1872,7 @@ IncompressibleFibrousTissue<dim,
   // Add remaining terms.
   tau += (2.0 * shear_modulus * J_pow) * e;
 
-  if(data.stiffness_scaling == nullptr)
+  if(not material_parameters_are_variable)
   {
     add_scaled_identity(tau,
                         -TWO_THIRDS * shear_modulus * J_pow * trace(e) +
