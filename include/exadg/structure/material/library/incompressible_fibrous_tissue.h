@@ -384,12 +384,17 @@ private:
   Number const                                 fiber_H_33;
   Number const                                 fiber_switch_limit;
 
-  mutable scalar shear_modulus_stored;
+  // Shear modulus at the current quadrature point, i.e., `shear_modulus` times
+  // `stiffness_scaling_coefficients` if `material_parameters_are_variable`.
+  // Overwritten in each evaluation, i.e., not a constant reference value.
+  mutable scalar material_parameters_stored;
 
   bool const orientation_vectors_provided;
 
-  // cache coefficients for spatially varying material parameters and exterior support
-  bool                                 shear_modulus_is_variable;
+  // cache coefficients for spatially varying material parameters and exterior support:
+  // scaling factor of the material parameters per quadrature point, set once at
+  // setup in cell_loop_set_coefficients()
+  bool                                 material_parameters_are_variable;
   mutable VariableCoefficients<scalar> stiffness_scaling_coefficients;
 
   bool                                 robin_k_scaling_is_variable;

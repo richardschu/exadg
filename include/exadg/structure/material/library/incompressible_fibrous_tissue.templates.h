@@ -74,7 +74,7 @@ IncompressibleFibrousTissue<
     fiber_switch_limit(data.fiber_switch_limit),
     orientation_vectors_provided(data.e1_orientations != nullptr or
                                  data.e2_orientations != nullptr),
-    shear_modulus_is_variable(data.shear_modulus_function != nullptr or
+    material_parameters_are_variable(data.shear_modulus_function != nullptr or
                               data.stiffness_scaling != nullptr),
     robin_k_scaling_is_variable(data.robin_k_scaling != nullptr),
     spatial_integration(spatial_integration),
@@ -90,9 +90,9 @@ IncompressibleFibrousTissue<
   }
 
   // initialize (potentially variable) shear modulus
-  shear_modulus_stored = dealii::make_vectorized_array<Number>(shear_modulus);
+  material_parameters_stored = dealii::make_vectorized_array<Number>(shear_modulus);
 
-  if(shear_modulus_is_variable)
+  if(material_parameters_are_variable)
   {
     // Allocate vectors for variable coefficients and initialize with constant values.
     // This is an approximation only, but is overwritten in `cell_loop_set_coefficients()`.
@@ -566,7 +566,7 @@ IncompressibleFibrousTissue<
     for(unsigned int q = 0; q < integrator.n_q_points; ++q)
     {
       // set stiffness scaling coefficients.
-      if(shear_modulus_is_variable)
+      if(material_parameters_are_variable)
       {
         scalar stiffness_scaling;
 
@@ -576,7 +576,7 @@ IncompressibleFibrousTissue<
             FunctionEvaluator<0, dim, Number>::value(*(data.shear_modulus_function),
                                                      integrator.quadrature_point(q),
                                                      0.0 /*time*/) /
-            shear_modulus_stored;
+            material_parameters_stored;
         }
         else if(data.stiffness_scaling != nullptr)
         {
@@ -1124,9 +1124,9 @@ IncompressibleFibrousTissue<dim,
 
   for(unsigned int q = 0; q < integrator_lin->n_q_points; ++q)
   {
-    if(shear_modulus_is_variable)
+    if(material_parameters_are_variable)
     {
-      shear_modulus_stored =
+      material_parameters_stored =
         stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
     }
 
@@ -1182,9 +1182,9 @@ IncompressibleFibrousTissue<dim,
     symmetric_tensor const E =
       compute_E_scaled<dim, Number, Number, stable_formulation>(Grad_d_lin, 1.0);
     scalar const c1 =
-      get_c1<true /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+      get_c1<true /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
     scalar const c2 =
-      get_c2<true /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+      get_c2<true /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
 
     c1_coefficients.set_coefficient_cell(cell, q, c1);
     c2_coefficients.set_coefficient_cell(cell, q, c2);
@@ -1257,13 +1257,13 @@ IncompressibleFibrousTissue<dim,
           symmetric_tensor const e =
             compute_e_scaled<dim, Number, Number, stable_formulation>(Grad_d_lin, 1.0);
           symmetric_tensor const tau =
-            compute_tau_stable(S_fiber, F, e, Jm1, J_pow, shear_modulus_stored, cell, q);
+            compute_tau_stable(S_fiber, F, e, Jm1, J_pow, material_parameters_stored, cell, q);
           kirchhoff_stress_coefficients.set_coefficient_cell(cell, q, tau);
         }
         else
         {
           symmetric_tensor const tau =
-            compute_tau_unstable(S_fiber, F, J_pow, c1, shear_modulus_stored);
+            compute_tau_unstable(S_fiber, F, J_pow, c1, material_parameters_stored);
           kirchhoff_stress_coefficients.set_coefficient_cell(cell, q, tau);
         }
       }
@@ -1273,12 +1273,12 @@ IncompressibleFibrousTissue<dim,
         if constexpr(stable_formulation)
         {
           S_fiber += compute_S_ground_matrix_stable(
-            Grad_d_lin, C_inv, J_pow, Jm1, shear_modulus_stored, cell, q);
+            Grad_d_lin, C_inv, J_pow, Jm1, material_parameters_stored, cell, q);
           second_piola_kirchhoff_stress_coefficients.set_coefficient_cell(cell, q, S_fiber);
         }
         else
         {
-          S_fiber += compute_S_ground_matrix_unstable(C_inv, J_pow, c1, shear_modulus_stored);
+          S_fiber += compute_S_ground_matrix_unstable(C_inv, J_pow, c1, material_parameters_stored);
           second_piola_kirchhoff_stress_coefficients.set_coefficient_cell(cell, q, S_fiber);
         }
       }
@@ -1307,9 +1307,9 @@ IncompressibleFibrousTissue<dim,
   }
   else if constexpr(cache_level == CacheLevel::Scalars)
   {
-    if(shear_modulus_is_variable)
+    if(material_parameters_are_variable)
     {
-      shear_modulus_stored =
+      material_parameters_stored =
         stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
     }
 
@@ -1324,7 +1324,7 @@ IncompressibleFibrousTissue<dim,
     if constexpr(stable_formulation)
     {
       symmetric_tensor S = compute_S_ground_matrix_stable(
-        gradient_displacement, C_inv, J_pow, Jm1, shear_modulus_stored, cell, q);
+        gradient_displacement, C_inv, J_pow, Jm1, material_parameters_stored, cell, q);
 
       for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
       {
@@ -1343,7 +1343,7 @@ IncompressibleFibrousTissue<dim,
     {
       scalar const c1 = c1_coefficients.get_coefficient_cell(cell, q);
 
-      symmetric_tensor S = compute_S_ground_matrix_unstable(C_inv, J_pow, c1, shear_modulus_stored);
+      symmetric_tensor S = compute_S_ground_matrix_unstable(C_inv, J_pow, c1, material_parameters_stored);
 
       for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
       {
@@ -1384,9 +1384,9 @@ IncompressibleFibrousTissue<
                                                    unsigned int const cell,
                                                    unsigned int const q) const
 {
-  if(shear_modulus_is_variable)
+  if(material_parameters_are_variable)
   {
-    shear_modulus_stored =
+    material_parameters_stored =
       stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
   }
 
@@ -1402,7 +1402,7 @@ IncompressibleFibrousTissue<
   if constexpr(stable_formulation)
   {
     symmetric_tensor S = compute_S_ground_matrix_stable(
-      gradient_displacement, C_inv, J_pow, Jm1, shear_modulus_stored, cell, q);
+      gradient_displacement, C_inv, J_pow, Jm1, material_parameters_stored, cell, q);
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
     {
@@ -1419,9 +1419,9 @@ IncompressibleFibrousTissue<
   else
   {
     scalar const c1 =
-      get_c1<true /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+      get_c1<true /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
 
-    symmetric_tensor S = compute_S_ground_matrix_unstable(C_inv, J_pow, c1, shear_modulus_stored);
+    symmetric_tensor S = compute_S_ground_matrix_unstable(C_inv, J_pow, c1, material_parameters_stored);
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
     {
@@ -1562,9 +1562,9 @@ IncompressibleFibrousTissue<dim,
                                                         unsigned int const cell,
                                                         unsigned int const q) const
 {
-  if(shear_modulus_is_variable)
+  if(material_parameters_are_variable)
   {
-    shear_modulus_stored =
+    material_parameters_stored =
       stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
   }
 
@@ -1577,9 +1577,9 @@ IncompressibleFibrousTissue<dim,
       compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
     scalar const J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
     scalar const c1 =
-      get_c1<false /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+      get_c1<false /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
     scalar const c2 =
-      get_c2<false /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+      get_c2<false /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
     tensor const           F_inv = invert(F);
     symmetric_tensor const C_inv = compute_C_inv(F_inv);
 
@@ -1588,10 +1588,10 @@ IncompressibleFibrousTissue<dim,
     tensor const transpose_gradient_increment_times_F = transpose(gradient_increment) * F;
 
     symmetric_tensor Dd_S =
-      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * shear_modulus_stored * J_pow) *
+      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * material_parameters_stored * J_pow) *
                                               trace(transpose_gradient_increment_times_F));
     Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
-    add_scaled_identity(Dd_S, -shear_modulus_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
+    add_scaled_identity(Dd_S, -material_parameters_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
     {
@@ -1623,10 +1623,10 @@ IncompressibleFibrousTissue<dim,
     tensor const transpose_gradient_increment_times_F = transpose(gradient_increment) * F;
 
     symmetric_tensor Dd_S =
-      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * shear_modulus_stored * J_pow) *
+      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * material_parameters_stored * J_pow) *
                                               trace(transpose_gradient_increment_times_F));
     Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
-    add_scaled_identity(Dd_S, -shear_modulus_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
+    add_scaled_identity(Dd_S, -material_parameters_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
     {
@@ -1660,10 +1660,10 @@ IncompressibleFibrousTissue<dim,
     tensor const transpose_gradient_increment_times_F = transpose(gradient_increment) * F;
 
     symmetric_tensor Dd_S =
-      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * shear_modulus_stored * J_pow) *
+      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * material_parameters_stored * J_pow) *
                                               trace(transpose_gradient_increment_times_F));
     Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
-    add_scaled_identity(Dd_S, -shear_modulus_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
+    add_scaled_identity(Dd_S, -material_parameters_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
     {
@@ -1699,9 +1699,9 @@ IncompressibleFibrousTissue<dim,
   }
   else if constexpr(cache_level == CacheLevel::Scalars)
   {
-    if(shear_modulus_is_variable)
+    if(material_parameters_are_variable)
     {
-      shear_modulus_stored =
+      material_parameters_stored =
         stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
     }
 
@@ -1727,7 +1727,7 @@ IncompressibleFibrousTissue<dim,
       symmetric_tensor const e =
         compute_e_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
 
-      tau = compute_tau_stable(tau, F, e, Jm1, J_pow, shear_modulus_stored, cell, q);
+      tau = compute_tau_stable(tau, F, e, Jm1, J_pow, material_parameters_stored, cell, q);
     }
     else
     {
@@ -1737,7 +1737,7 @@ IncompressibleFibrousTissue<dim,
       scalar const J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
       scalar const c1    = c1_coefficients.get_coefficient_cell(cell, q);
 
-      tau = compute_tau_unstable(tau, F, J_pow, c1, shear_modulus_stored);
+      tau = compute_tau_unstable(tau, F, J_pow, c1, material_parameters_stored);
     }
 
     return tau;
@@ -1767,9 +1767,9 @@ IncompressibleFibrousTissue<dim,
                                                                 unsigned int const cell,
                                                                 unsigned int const q) const
 {
-  if(shear_modulus_is_variable)
+  if(material_parameters_are_variable)
   {
-    shear_modulus_stored =
+    material_parameters_stored =
       stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
   }
 
@@ -1796,13 +1796,13 @@ IncompressibleFibrousTissue<dim,
   {
     symmetric_tensor const e =
       compute_e_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
-    tau = compute_tau_stable(tau, F, e, Jm1, J_pow, shear_modulus_stored, cell, q);
+    tau = compute_tau_stable(tau, F, e, Jm1, J_pow, material_parameters_stored, cell, q);
   }
   else
   {
     scalar const c1 =
-      get_c1<true /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
-    tau = compute_tau_unstable(tau, F, J_pow, c1, shear_modulus_stored);
+      get_c1<true /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
+    tau = compute_tau_unstable(tau, F, J_pow, c1, material_parameters_stored);
   }
 
   return tau;
@@ -1934,9 +1934,9 @@ IncompressibleFibrousTissue<
                                         unsigned int const       cell,
                                         unsigned int const       q) const
 {
-  if(shear_modulus_is_variable)
+  if(material_parameters_are_variable)
   {
-    shear_modulus_stored =
+    material_parameters_stored =
       stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
   }
 
@@ -1951,13 +1951,13 @@ IncompressibleFibrousTissue<
     add_scaled_identity<dim, Number, Number>(C, 1.0);
     scalar const J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
     scalar const c1 =
-      get_c1<false /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+      get_c1<false /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
     scalar const c2 =
-      get_c2<false /* force_evaluation */>(Jm1, J_pow, E, shear_modulus_stored, cell, q);
+      get_c2<false /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
 
     symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
     result +=
-      ((-4.0 * ONE_THIRD) * shear_modulus_stored * J_pow * trace(symmetric_gradient_increment)) * C;
+      ((-4.0 * ONE_THIRD) * material_parameters_stored * J_pow * trace(symmetric_gradient_increment)) * C;
     add_scaled_identity(result, c2 * trace(symmetric_gradient_increment));
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
@@ -1991,7 +1991,7 @@ IncompressibleFibrousTissue<
 
     symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
     result +=
-      ((-4.0 * ONE_THIRD) * shear_modulus_stored * J_pow * trace(symmetric_gradient_increment)) * C;
+      ((-4.0 * ONE_THIRD) * material_parameters_stored * J_pow * trace(symmetric_gradient_increment)) * C;
     add_scaled_identity(result, c2 * trace(symmetric_gradient_increment));
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
@@ -2038,9 +2038,9 @@ IncompressibleFibrousTissue<dim,
                                                                   unsigned int const cell,
                                                                   unsigned int const q) const
 {
-  if(shear_modulus_is_variable)
+  if(material_parameters_are_variable)
   {
-    shear_modulus_stored =
+    material_parameters_stored =
       stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
   }
 
@@ -2061,7 +2061,7 @@ IncompressibleFibrousTissue<dim,
 
     symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
     result +=
-      ((-4.0 * ONE_THIRD) * shear_modulus_stored * J_pow * trace(symmetric_gradient_increment)) * C;
+      ((-4.0 * ONE_THIRD) * material_parameters_stored * J_pow * trace(symmetric_gradient_increment)) * C;
     add_scaled_identity(result, c2 * trace(symmetric_gradient_increment));
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
