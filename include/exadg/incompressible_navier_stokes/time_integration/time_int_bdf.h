@@ -107,7 +107,10 @@ public:
                                          bool const store_solution_in = true);
 
   void
-  set_jfnk_probe_mode(bool const active, double const probe_rel_tol);
+  set_jfnk_probe_mode(bool const            active,
+                      double const          probe_rel_tol,
+                      double const          probe_abs_tol     = 1.e-13,
+                      RelTolReference const probe_rel_tol_ref = RelTolReference::InitialResidual);
 
   virtual bool
   supports_monolithic_pressure_structure() const

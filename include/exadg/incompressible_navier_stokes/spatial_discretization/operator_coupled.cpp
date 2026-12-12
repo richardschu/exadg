@@ -1896,46 +1896,63 @@ OperatorCoupled<dim, Number>::apply_inverse_negative_laplace_operator(VectorType
 
 template<int dim, typename Number>
 void
-OperatorCoupled<dim, Number>::set_jfnk_probe_mode(bool const   active,
-                                                  double const probe_rel_tol) const
+OperatorCoupled<dim, Number>::set_jfnk_probe_mode(bool const            active,
+                                                  double const          probe_rel_tol,
+                                                  double const          probe_abs_tol,
+                                                  RelTolReference const probe_rel_tol_ref) const
 {
   bool const was_active = this->probe_mode_active;
+  bool const has_newton = (newton_solver.get() != nullptr);
+
+  double const effective_newton_rel_tol = this->param.nonlinear_viscous_problem() ?
+                                            std::max(probe_rel_tol, 1.e-4) :
+                                            std::max(probe_rel_tol, 1.e-8);
 
   if(linear_solver.get() != nullptr)
   {
-    if(active and not was_active)
+    if(active)
     {
-      saved_coupled_linear_solver_data = linear_solver->get_solver_data();
-      SolverData probe                 = saved_coupled_linear_solver_data;
-      probe.abs_tol                    = 1.e-30;
-      probe.rel_tol           = std::min(saved_coupled_linear_solver_data.rel_tol, probe_rel_tol);
-      probe.rel_tol_reference = RelTolReference::InitialResidual;
+      if(not was_active)
+        saved_coupled_linear_solver_data = linear_solver->get_solver_data();
+      SolverData probe = saved_coupled_linear_solver_data;
+      probe.abs_tol    = std::max(saved_coupled_linear_solver_data.abs_tol, probe_abs_tol);
+      if(has_newton)
+      {
+        probe.rel_tol = std::min(saved_coupled_linear_solver_data.rel_tol,
+                                 std::max(1.e-4, 0.1 * effective_newton_rel_tol));
+      }
+      else
+      {
+        probe.rel_tol           = std::min(saved_coupled_linear_solver_data.rel_tol, probe_rel_tol);
+        probe.rel_tol_reference = probe_rel_tol_ref;
+      }
       linear_solver->set_solver_data(probe);
     }
-    else if(not active and was_active)
+    else if(was_active)
     {
       linear_solver->set_solver_data(saved_coupled_linear_solver_data);
     }
   }
 
-  if(newton_solver.get() != nullptr)
+  if(has_newton)
   {
-    if(active and not was_active)
+    if(active)
     {
-      saved_coupled_newton_solver_data = newton_solver->get_solver_data();
-      Newton::SolverData probe         = saved_coupled_newton_solver_data;
-      probe.abs_tol                    = 1.e-30;
-      probe.rel_tol = std::min(saved_coupled_newton_solver_data.rel_tol, probe_rel_tol);
+      if(not was_active)
+        saved_coupled_newton_solver_data = newton_solver->get_solver_data();
+      Newton::SolverData probe = saved_coupled_newton_solver_data;
+      probe.abs_tol            = std::max(saved_coupled_newton_solver_data.abs_tol, probe_abs_tol);
+      probe.rel_tol = std::min(saved_coupled_newton_solver_data.rel_tol, effective_newton_rel_tol);
       newton_solver->set_solver_data(probe);
     }
-    else if(not active and was_active)
+    else if(was_active)
     {
       newton_solver->set_solver_data(saved_coupled_newton_solver_data);
     }
   }
 
   this->probe_mode_active = active;
-  Base::set_jfnk_probe_mode(active, probe_rel_tol);
+  Base::set_jfnk_probe_mode(active, probe_rel_tol, probe_abs_tol, probe_rel_tol_ref);
 }
 
 

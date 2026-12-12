@@ -108,8 +108,9 @@ Driver<dim, Number>::setup()
     }
     else
     {
-      AssertThrow(false,
-                  dealii::ExcMessage("Selected Monolithic FSI configuration is not yet set up."));
+      monolithic_schur_solver =
+        std::make_shared<MonolithicSchurSolver<dim, Number>>(parameters, mpi_comm, is_test);
+      monolithic_schur_solver->setup(fluid, structure, structure_to_fluid, fluid_to_structure);
     }
   }
 
@@ -570,12 +571,21 @@ Driver<dim, Number>::solve() const
     {
       update_robin_parameters(0.0);
 
-      AssertThrow(pressure_structure_monolithic_solver.get() != nullptr,
-                  dealii::ExcMessage("Monolithic FSI solver has not been initialized."));
-      pressure_structure_monolithic_solver->solve(
-        [this](VectorType const & d) { solve_subproblem_mesh(d); },
-        traction_fluid_n,
-        traction_fluid_np);
+      if(pressure_structure_monolithic_solver.get() != nullptr)
+      {
+        pressure_structure_monolithic_solver->solve(
+          [this](VectorType const & d) { solve_subproblem_mesh(d); },
+          traction_fluid_n,
+          traction_fluid_np);
+      }
+      else
+      {
+        AssertThrow(monolithic_schur_solver.get() != nullptr,
+                    dealii::ExcMessage("Monolithic FSI solver has not been initialized."));
+        monolithic_schur_solver->solve([this](VectorType const & d) { solve_subproblem_mesh(d); },
+                                       traction_fluid_n,
+                                       traction_fluid_np);
+      }
     }
 
     // With `UpdateMethod::ImplicitPressureStructure`, the fluid velocity is
@@ -628,6 +638,8 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
   pcout << std::endl << "FSI:" << std::endl;
   if(pressure_structure_monolithic_solver.get() != nullptr)
     pressure_structure_monolithic_solver->print_iterations(pcout);
+  else if(monolithic_schur_solver.get() != nullptr)
+    monolithic_schur_solver->print_iterations(pcout);
   else
     partitioned_solver->print_iterations(pcout);
 
@@ -650,6 +662,8 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
   timer_tree.insert({"FSI"}, structure->time_integrator->get_timings(), "Structure");
   if(pressure_structure_monolithic_solver.get() != nullptr)
     timer_tree.insert({"FSI"}, pressure_structure_monolithic_solver->get_timings());
+  else if(monolithic_schur_solver.get() != nullptr)
+    timer_tree.insert({"FSI"}, monolithic_schur_solver->get_timings());
   else
     timer_tree.insert({"FSI"}, partitioned_solver->get_timings());
 

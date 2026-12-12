@@ -347,10 +347,13 @@ TimeIntBDF<dim, Number>::advance_one_timestep_partitioned_solve(bool const first
 
 template<int dim, typename Number>
 void
-TimeIntBDF<dim, Number>::set_jfnk_probe_mode(bool const active, double const probe_rel_tol)
+TimeIntBDF<dim, Number>::set_jfnk_probe_mode(bool const            active,
+                                             double const          probe_rel_tol,
+                                             double const          probe_abs_tol,
+                                             RelTolReference const probe_rel_tol_ref)
 {
   jfnk_probe_active = active;
-  operator_base->set_jfnk_probe_mode(active, probe_rel_tol);
+  operator_base->set_jfnk_probe_mode(active, probe_rel_tol, probe_abs_tol, probe_rel_tol_ref);
 }
 
 template<int dim, typename Number>

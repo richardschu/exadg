@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/fluid_structure_interaction/acceleration_schemes/parameters.h>
 #include <exadg/fluid_structure_interaction/acceleration_schemes/partitioned_solver.h>
+#include <exadg/fluid_structure_interaction/monolithic/monolithic_schur_solver.h>
 #include <exadg/fluid_structure_interaction/monolithic/pressure_structure_monolithic_solver.h>
 #include <exadg/fluid_structure_interaction/single_field_solvers/fluid.h>
 #include <exadg/fluid_structure_interaction/single_field_solvers/structure.h>
@@ -148,6 +149,9 @@ private:
   // Monolithic pressure-structure FSI solver (Mode 1)
   std::shared_ptr<PressureStructureMonolithicSolver<dim, Number>>
     pressure_structure_monolithic_solver;
+
+  // General monolithic Schur Newton-Krylov FSI solver (Mode 2)
+  std::shared_ptr<MonolithicSchurSolver<dim, Number>> monolithic_schur_solver;
 };
 
 } // namespace FSI

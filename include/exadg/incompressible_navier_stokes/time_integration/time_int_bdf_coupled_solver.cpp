@@ -185,7 +185,7 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
     for(unsigned int i = 1; i < solution.size(); ++i)
       solution_np.add(this->extra.get_beta(i), solution[i]);
   }
-  else if(this->param.apply_penalty_terms_in_postprocessing_step == true)
+  else
   {
     solution_np = solution_last_iter;
   }
@@ -470,7 +470,7 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
   // This is necessary because otherwise the pressure solution moves away from the exact solution.
   pde_operator->adjust_pressure_level_if_undefined(solution_np.block(1), this->get_next_time());
 
-  if(this->store_solution and this->param.apply_penalty_terms_in_postprocessing_step == true)
+  if(this->store_solution)
   {
     solution_last_iter = solution_np;
   }

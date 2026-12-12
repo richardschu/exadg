@@ -190,7 +190,11 @@ public:
   apply_pressure_poisson_preconditioner(VectorType & dst, VectorType const & src) const;
 
   void
-  set_jfnk_probe_mode(bool const active, double const probe_rel_tol) const override;
+  set_jfnk_probe_mode(
+    bool const            active,
+    double const          probe_rel_tol,
+    double const          probe_abs_tol     = 1.e-13,
+    RelTolReference const probe_rel_tol_ref = RelTolReference::InitialResidual) const override;
 
   /*
    * Momentum step:

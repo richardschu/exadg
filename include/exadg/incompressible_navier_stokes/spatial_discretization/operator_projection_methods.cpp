@@ -896,52 +896,74 @@ OperatorProjectionMethods<dim, Number>::apply_pressure_poisson_preconditioner(
 
 template<int dim, typename Number>
 void
-OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(bool const   active,
-                                                            double const probe_rel_tol) const
+OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
+  bool const            active,
+  double const          probe_rel_tol,
+  double const          probe_abs_tol,
+  RelTolReference const probe_rel_tol_ref) const
 {
-  bool const was_active = this->probe_mode_active;
+  bool const was_active          = this->probe_mode_active;
+  bool const has_momentum_newton = (momentum_newton_solver.get() != nullptr);
+
+  double const effective_newton_rel_tol = this->param.nonlinear_viscous_problem() ?
+                                            std::max(probe_rel_tol, 1.e-4) :
+                                            std::max(probe_rel_tol, 1.e-8);
 
   auto const configure_probe_solver =
-    [&](std::shared_ptr<Krylov::SolverBase<VectorType>> const & solver, SolverData & saved_data) {
+    [&](std::shared_ptr<Krylov::SolverBase<VectorType>> const & solver,
+        SolverData &                                            saved_data,
+        bool const                                              is_inner_newton_linear) {
       if(solver.get() == nullptr)
         return;
 
-      if(active and not was_active)
+      if(active)
       {
-        saved_data              = solver->get_solver_data();
-        SolverData probe        = saved_data;
-        probe.abs_tol           = 1.e-30;
-        probe.rel_tol           = std::min(saved_data.rel_tol, probe_rel_tol);
-        probe.rel_tol_reference = RelTolReference::InitialResidual;
+        if(not was_active)
+          saved_data = solver->get_solver_data();
+        SolverData probe = saved_data;
+        probe.abs_tol    = std::max(saved_data.abs_tol, probe_abs_tol);
+        if(is_inner_newton_linear)
+        {
+          probe.rel_tol =
+            std::min(saved_data.rel_tol, std::max(1.e-4, 0.1 * effective_newton_rel_tol));
+        }
+        else
+        {
+          probe.rel_tol           = std::min(saved_data.rel_tol, probe_rel_tol);
+          probe.rel_tol_reference = probe_rel_tol_ref;
+        }
         solver->set_solver_data(probe);
       }
-      else if(not active and was_active)
+      else if(was_active)
       {
         solver->set_solver_data(saved_data);
       }
     };
 
-  configure_probe_solver(pressure_poisson_solver, saved_ppe_solver_data);
-  configure_probe_solver(momentum_linear_solver, saved_momentum_linear_solver_data);
+  configure_probe_solver(pressure_poisson_solver, saved_ppe_solver_data, false);
+  configure_probe_solver(momentum_linear_solver,
+                         saved_momentum_linear_solver_data,
+                         has_momentum_newton);
 
-  if(momentum_newton_solver.get() != nullptr)
+  if(has_momentum_newton)
   {
-    if(active and not was_active)
+    if(active)
     {
-      saved_momentum_newton_solver_data = momentum_newton_solver->get_solver_data();
-      Newton::SolverData probe          = saved_momentum_newton_solver_data;
-      probe.abs_tol                     = 1.e-30;
-      probe.rel_tol = std::min(saved_momentum_newton_solver_data.rel_tol, probe_rel_tol);
+      if(not was_active)
+        saved_momentum_newton_solver_data = momentum_newton_solver->get_solver_data();
+      Newton::SolverData probe = saved_momentum_newton_solver_data;
+      probe.abs_tol            = std::max(saved_momentum_newton_solver_data.abs_tol, probe_abs_tol);
+      probe.rel_tol = std::min(saved_momentum_newton_solver_data.rel_tol, effective_newton_rel_tol);
       momentum_newton_solver->set_solver_data(probe);
     }
-    else if(not active and was_active)
+    else if(was_active)
     {
       momentum_newton_solver->set_solver_data(saved_momentum_newton_solver_data);
     }
   }
 
   this->probe_mode_active = active;
-  Base::set_jfnk_probe_mode(active, probe_rel_tol);
+  Base::set_jfnk_probe_mode(active, probe_rel_tol, probe_abs_tol, probe_rel_tol_ref);
 }
 
 template class OperatorProjectionMethods<2, float>;

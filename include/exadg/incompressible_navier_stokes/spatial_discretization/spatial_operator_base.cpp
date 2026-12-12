@@ -991,24 +991,27 @@ SpatialOperatorBase<dim, Number>::get_mapping() const
 
 template<int dim, typename Number>
 void
-SpatialOperatorBase<dim, Number>::set_jfnk_probe_mode(bool const   active,
-                                                      double const probe_rel_tol) const
+SpatialOperatorBase<dim, Number>::set_jfnk_probe_mode(bool const            active,
+                                                      double const          probe_rel_tol,
+                                                      double const          probe_abs_tol,
+                                                      RelTolReference const probe_rel_tol_ref) const
 {
   auto const configure_probe_solver =
     [&](std::shared_ptr<Krylov::SolverBase<VectorType>> const & solver, SolverData & saved_data) {
       if(solver.get() == nullptr)
         return;
 
-      if(active and not jfnk_probe_mode_active)
+      if(active)
       {
-        saved_data              = solver->get_solver_data();
+        if(not jfnk_probe_mode_active)
+          saved_data = solver->get_solver_data();
         SolverData probe        = saved_data;
-        probe.abs_tol           = 1.e-30;
+        probe.abs_tol           = std::max(saved_data.abs_tol, probe_abs_tol);
         probe.rel_tol           = std::min(saved_data.rel_tol, probe_rel_tol);
-        probe.rel_tol_reference = RelTolReference::InitialResidual;
+        probe.rel_tol_reference = probe_rel_tol_ref;
         solver->set_solver_data(probe);
       }
-      else if(not active and jfnk_probe_mode_active)
+      else if(jfnk_probe_mode_active)
       {
         solver->set_solver_data(saved_data);
       }

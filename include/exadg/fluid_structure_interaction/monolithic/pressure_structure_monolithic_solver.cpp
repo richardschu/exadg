@@ -402,8 +402,7 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
     else
     {
       double const remaining_ratio = (parameters.rel_tol * norm_r_0) / std::max(norm_r, 1.e-30);
-      eff_linear_rel_tol           = std::min(eff_linear_rel_tol, 0.2 * remaining_ratio);
-      eff_linear_rel_tol           = std::max(eff_linear_rel_tol, 1.e-12);
+      eff_linear_rel_tol = std::min(0.2, std::max(eff_linear_rel_tol, 0.2 * remaining_ratio));
     }
 
     BlockVectorType neg_residual(residual);
