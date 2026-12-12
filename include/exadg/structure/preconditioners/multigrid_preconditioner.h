@@ -59,6 +59,17 @@ public:
   typedef typename Base::VectorType            VectorType;
   typedef typename Base::VectorTypeMG          VectorTypeMG;
 
+  struct LevelLinearizationReport
+  {
+    unsigned int level                   = 0;
+    unsigned int degree                  = 1;
+    double       min_J_raw               = 1.0;
+    double       min_J_after_safeguard   = 1.0;
+    unsigned int damping_steps           = 0;
+    bool         zeroed                  = false;
+    bool         retained_previous_state = false;
+  };
+
   MultigridPreconditioner(MPI_Comm const & mpi_comm);
 
   void
@@ -70,7 +81,10 @@ public:
              bool const                                            nonlinear_operator,
              Map_DBC const &                                       dirichlet_bc,
              Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask,
-             double const coarse_level_min_jacobian = 0.0);
+             double const                                          coarse_level_min_jacobian = 0.0,
+             MultigridLevelInvalidJacobianTreatment const level_invalid_jacobian_treatment =
+               MultigridLevelInvalidJacobianTreatment::SameAsFine,
+             bool const print_level_info = false);
 
   /*
    * This function updates the multigrid preconditioner.
@@ -87,13 +101,29 @@ public:
   shift_reference_configuration(VectorType const & vector);
 
   /*
-   * Interpolate `displacement` to all multigrid levels and update the
-   * quadrature-point material stiffness scaling on every level.
+   * Interpolate `displacement` to all multigrid levels via the safeguarded
+   * restriction routine and update the quadrature-point material stiffness
+   * scaling on every level.
    */
   void
   update_material_stiffness_scaling(VectorType const & displacement);
 
+  std::vector<LevelLinearizationReport> const &
+  get_last_level_reports() const;
+
 private:
+  /*
+   * Restricts `fine_vector` to all multigrid levels, applying the coarse-level
+   * integration-point Jacobian safeguard and per-level GlobalQuasiNewton state
+   * retention, and stores the resulting admissible level vectors in
+   * `level_linearization_vectors` alongside `last_level_reports`.
+   */
+  void
+  restrict_linearization_to_levels(VectorType const & fine_vector);
+
+  void
+  print_aggregated_level_report() const;
+
   void
   initialize_dof_handler_and_constraints(
     bool const                    operator_is_singular,
@@ -136,6 +166,14 @@ private:
 
   // see Parameters::multigrid_coarse_level_min_jacobian
   double coarse_level_min_jacobian;
+
+  MultigridLevelInvalidJacobianTreatment level_invalid_jacobian_treatment;
+
+  bool                       print_level_info;
+  dealii::ConditionalOStream pcout;
+
+  dealii::MGLevelObject<VectorTypeMG>   level_linearization_vectors;
+  std::vector<LevelLinearizationReport> last_level_reports;
 
   // Dirichlet boundary conditions to rebuild the constraints in
   // shift_reference_configuration().

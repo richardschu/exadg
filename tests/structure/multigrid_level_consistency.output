@@ -1,0 +1,21 @@
+F4 (valid fine Q2, chord-inverted raw Q1):
+  fine min J > 0.45:          yes
+  raw coarse min J < 0:       yes
+  c_J and tangent same state: OK
+  coarse c_J min J >= 0.85:   OK
+  coarse c_J no 1e4 spike:    OK
+F5 (inadmissible fine Q2 iterate, min J_fine < 0):
+  fine min J < 0:             yes
+  coarse safeguarded >= 0.85: OK
+F6 & WP5 (runtime jacobian_tolerance in valid_deformation):
+  default tol = 1e-3:         OK
+  custom  tol = 2e-2:         OK
+WP4 GlobalQuasiNewton level state retention:
+  retained admissible & quiet: OK
+WP4 per-level treatment variants (Newton + MG p=2->1):
+  SameAsFine         converged=yes
+  None               converged=yes
+  GlobalQuasiNewton  converged=yes
+  LocalQuasiNewton   converged=yes
+  ClampJacobian      converged=yes
+  IdentityShift      converged=yes

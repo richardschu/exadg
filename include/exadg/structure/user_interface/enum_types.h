@@ -187,6 +187,45 @@ enum class Preconditioner
   AMG
 };
 
+/*
+ *  Treatment of inadmissible deformation states on the multigrid preconditioner
+ *  levels, see InvalidJacobianTreatment. SameAsFine reproduces the fine-level
+ *  treatment `invalid_jacobian_treatment` on every level.
+ */
+enum class MultigridLevelInvalidJacobianTreatment
+{
+  SameAsFine,
+  None,
+  GlobalQuasiNewton,
+  LocalQuasiNewton,
+  ClampJacobian,
+  IdentityShift
+};
+
+constexpr InvalidJacobianTreatment
+resolve_multigrid_level_invalid_jacobian_treatment(
+  MultigridLevelInvalidJacobianTreatment const level_treatment,
+  InvalidJacobianTreatment const               fine_treatment)
+{
+  switch(level_treatment)
+  {
+    case MultigridLevelInvalidJacobianTreatment::SameAsFine:
+      return fine_treatment;
+    case MultigridLevelInvalidJacobianTreatment::None:
+      return InvalidJacobianTreatment::None;
+    case MultigridLevelInvalidJacobianTreatment::GlobalQuasiNewton:
+      return InvalidJacobianTreatment::GlobalQuasiNewton;
+    case MultigridLevelInvalidJacobianTreatment::LocalQuasiNewton:
+      return InvalidJacobianTreatment::LocalQuasiNewton;
+    case MultigridLevelInvalidJacobianTreatment::ClampJacobian:
+      return InvalidJacobianTreatment::ClampJacobian;
+    case MultigridLevelInvalidJacobianTreatment::IdentityShift:
+      return InvalidJacobianTreatment::IdentityShift;
+  }
+
+  return fine_treatment;
+}
+
 /**************************************************************************************/
 /*                                                                                    */
 /*                               OUTPUT AND POSTPROCESSING                            */

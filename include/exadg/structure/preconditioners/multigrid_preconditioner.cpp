@@ -19,6 +19,10 @@
  *  ______________________________________________________________________
  */
 
+// C/C++
+#include <iomanip>
+#include <iostream>
+
 // ExaDG
 #include <exadg/grid/grid_data.h>
 #include <exadg/operators/quadrature.h>
@@ -30,7 +34,13 @@ namespace Structure
 {
 template<int dim, typename Number>
 MultigridPreconditioner<dim, Number>::MultigridPreconditioner(MPI_Comm const & mpi_comm)
-  : Base(mpi_comm), pde_operator(nullptr), nonlinear(true)
+  : Base(mpi_comm),
+    pde_operator(nullptr),
+    nonlinear(true),
+    coarse_level_min_jacobian(0.0),
+    level_invalid_jacobian_treatment(MultigridLevelInvalidJacobianTreatment::SameAsFine),
+    print_level_info(false),
+    pcout(std::cout, dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
 {
 }
 
@@ -45,15 +55,47 @@ MultigridPreconditioner<dim, Number>::initialize(
   bool const                                            nonlinear_in,
   Map_DBC const &                                       dirichlet_bc,
   Map_DBC_ComponentMask const &                         dirichlet_bc_component_mask,
-  double const                                          coarse_level_min_jacobian_in)
+  double const                                          coarse_level_min_jacobian_in,
+  MultigridLevelInvalidJacobianTreatment const          level_invalid_jacobian_treatment_in,
+  bool const                                            print_level_info_in)
 {
   pde_operator = &pde_operator_in;
 
-  coarse_level_min_jacobian = coarse_level_min_jacobian_in;
+  coarse_level_min_jacobian        = coarse_level_min_jacobian_in;
+  level_invalid_jacobian_treatment = level_invalid_jacobian_treatment_in;
+  print_level_info                 = print_level_info_in;
 
   data = this->pde_operator->get_data();
 
   nonlinear = nonlinear_in;
+
+  if(nonlinear)
+  {
+    data.invalid_jacobian_treatment =
+      resolve_multigrid_level_invalid_jacobian_treatment(level_invalid_jacobian_treatment,
+                                                         data.invalid_jacobian_treatment);
+
+    // Aggregated level diagnostics replace noisy per-level warnings.
+    data.warn_on_invalid_jacobian = false;
+
+    if(data.invalid_jacobian_treatment == InvalidJacobianTreatment::LocalQuasiNewton)
+    {
+      for(auto it = data.material_descriptor->begin(); it != data.material_descriptor->end(); ++it)
+      {
+        AssertThrow(it->second->type != MaterialType::StVenantKirchhoff,
+                    dealii::ExcMessage("MultigridLevelInvalidJacobianTreatment::LocalQuasiNewton "
+                                       "requires a hyperelastic material model supporting "
+                                       "CacheLevel::ScalarsAndTensors."));
+      }
+
+      // Level operators are used exclusively for linearized preconditioning;
+      // configure the level cache and formulation required to store and recover
+      // the last admissible F per integration point.
+      data.stable_formulation      = false;
+      data.cache_level             = CacheLevel::ScalarsAndTensors;
+      data.force_material_residual = true;
+    }
+  }
 
   this->dirichlet_normal_bc = data.bc->dirichlet_normal_bc;
 
@@ -101,109 +143,38 @@ MultigridPreconditioner<dim, Number>::update()
   {
     PDEOperatorNonlinear const * pde_operator_nonlinear =
       dynamic_cast<PDEOperatorNonlinear const *>(pde_operator);
+    AssertThrow(pde_operator_nonlinear != nullptr,
+                dealii::ExcMessage(
+                  "Expected NonLinearOperator in nonlinear MultigridPreconditioner."));
 
-    VectorType const & vector_linearization = pde_operator_nonlinear->get_solution_linearization();
-
-    // convert Number --> MultigridNumber, e.g., double --> float, but only if necessary
-    VectorTypeMG         vector_multigrid_type_copy;
-    VectorTypeMG const * vector_multigrid_type_ptr;
-    if(std::is_same<MultigridNumber, Number>::value)
-    {
-      vector_multigrid_type_ptr = reinterpret_cast<VectorTypeMG const *>(&vector_linearization);
-    }
-    else
-    {
-      if(this->dof_renumbering.empty())
-      {
-        vector_multigrid_type_copy = vector_linearization;
-      }
-      else
-      {
-        this->get_operator_nonlinear(this->get_number_of_levels() - 1)
-          ->get_matrix_free()
-          .initialize_dof_vector(vector_multigrid_type_copy);
-        for(unsigned int i = 0; i < vector_linearization.locally_owned_size(); ++i)
-        {
-          vector_multigrid_type_copy.local_element(i) =
-            vector_linearization.local_element(this->dof_renumbering[i]);
-        }
-      }
-      vector_multigrid_type_ptr = &vector_multigrid_type_copy;
-    }
+    restrict_linearization_to_levels(pde_operator_nonlinear->get_solution_linearization());
 
     // TODO the mappings of the coarser grid levels are not updated
     // for renumbered DoFs on the MG levels.
-    bool const update_mapping = this->dof_renumbering.empty();
+    unsigned int const finest_level   = this->get_number_of_levels() - 1;
+    bool const         update_mapping = this->dof_renumbering.empty();
 
-    // Copy displacement vector to finest level
-    // Note: This function also re-assembles the sparse matrix in case a matrix-based implementation
-    // is used
-    this->get_operator_nonlinear(this->get_number_of_levels() - 1)
-      ->set_solution_linearization(*vector_multigrid_type_ptr,
-                                   true /* update_cell_data */,
-                                   update_mapping,
-                                   true /* update_matrix_if_necessary */);
+    for(unsigned int level = 0; level <= finest_level; ++level)
+    {
+      if(last_level_reports[level].retained_previous_state)
+      {
+        this->get_operator_nonlinear(level)->assemble_matrix_if_matrix_based();
+        continue;
+      }
 
-    // Nodal restriction of a valid curved high-order deformation to a
-    // lower-order coarse level (e.g., p = 2, 3 -> p = 1 on thin curved
-    // boundary layers) drops curved edge/face nodes and can artificially
-    // invert coarse chords, making the coarse preconditioner matrix strongly
-    // indefinite. If the fine level is valid (min J > 0), scale back the
-    // coarse linearization vector until min J_coarse >= min_safe_coarse_J, or
-    // set it to zero, see Parameters::multigrid_coarse_level_min_jacobian.
-    // The min J of a fine level is the (damped) coarse value of the previous
-    // level pair, so it is computed once per level.
-    bool const                safeguard_coarse_J = coarse_level_min_jacobian > 0.0;
-    MultigridNumber const     min_safe_coarse_J  = coarse_level_min_jacobian;
-    unsigned int constexpr    max_damping_steps  = 5;
-    MultigridNumber constexpr damping_factor     = 0.5;
+      // The mappings on the coarse levels are not updated to save costs.
+      bool const update_level_mapping = (level == finest_level) ? update_mapping : false;
+      this->get_operator_nonlinear(level)->set_solution_linearization(
+        level_linearization_vectors[level],
+        true /* update_cell_data */,
+        update_level_mapping,
+        true /* update_matrix_if_necessary */);
+    }
 
-    auto const finest_operator = this->get_operator_nonlinear(this->get_number_of_levels() - 1);
-    MultigridNumber min_J_fine =
-      (safeguard_coarse_J and this->get_number_of_levels() > 1) ?
-        finest_operator->min_deformation_jacobian(finest_operator->get_solution_linearization()) :
-        1.0;
-
-    // interpolate displacement vector from fine to coarse level
-    this->transfer_from_fine_to_coarse_levels(
-      [&](unsigned int const fine_level, unsigned int const coarse_level) {
-        auto const & vector_fine_level =
-          this->get_operator_nonlinear(fine_level)->get_solution_linearization();
-        auto const coarse_operator     = this->get_operator_nonlinear(coarse_level);
-        auto       vector_coarse_level = coarse_operator->get_solution_linearization();
-        this->transfers->interpolate(fine_level, vector_coarse_level, vector_fine_level);
-
-        if(safeguard_coarse_J)
-        {
-          MultigridNumber min_J_coarse =
-            coarse_operator->min_deformation_jacobian(vector_coarse_level);
-          if(min_J_fine > 0.0)
-          {
-            for(unsigned int step = 0;
-                min_J_coarse < min_safe_coarse_J and step < max_damping_steps;
-                ++step)
-            {
-              vector_coarse_level.zero_out_ghost_values();
-              vector_coarse_level *= damping_factor;
-              min_J_coarse = coarse_operator->min_deformation_jacobian(vector_coarse_level);
-            }
-            if(min_J_coarse < min_safe_coarse_J)
-            {
-              vector_coarse_level.zero_out_ghost_values();
-              vector_coarse_level = 0.0;
-              min_J_coarse        = 1.0;
-            }
-          }
-          min_J_fine = min_J_coarse;
-        }
-
-        // The mappings on the coarse levels are not updated to save costs.
-        bool constexpr update_coarse_level_mapping = false;
-        coarse_operator->set_solution_linearization(vector_coarse_level,
-                                                    true /* update_cell_data */,
-                                                    update_coarse_level_mapping,
-                                                    true /* update_matrix_if_necessary */);
-      });
+    if(print_level_info)
+    {
+      print_aggregated_level_report();
+    }
   }
   else // linear problems
   {
@@ -383,50 +354,197 @@ MultigridPreconditioner<dim, Number>::shift_reference_configuration(VectorType c
 
 template<int dim, typename Number>
 void
-MultigridPreconditioner<dim, Number>::update_material_stiffness_scaling(
-  VectorType const & displacement)
+MultigridPreconditioner<dim, Number>::restrict_linearization_to_levels(
+  VectorType const & fine_vector)
 {
-  unsigned int const finest_level = this->get_number_of_levels() - 1;
+  unsigned int const n_levels     = this->get_number_of_levels();
+  unsigned int const finest_level = n_levels - 1;
 
-  dealii::MGLevelObject<VectorTypeMG> level_vectors(0, finest_level);
-  for(unsigned int level = 0; level <= finest_level; ++level)
+  if(level_linearization_vectors.n_levels() != n_levels)
   {
-    this->matrix_free_objects[level]->initialize_dof_vector(level_vectors[level],
-                                                            0 /* dof_index */);
-  }
-
-  if(this->dof_renumbering.empty())
-  {
-    level_vectors[finest_level] = displacement;
+    level_linearization_vectors.resize(0, finest_level);
+    for(unsigned int level = 0; level <= finest_level; ++level)
+    {
+      this->matrix_free_objects[level]->initialize_dof_vector(level_linearization_vectors[level],
+                                                              0 /* dof_index */);
+    }
   }
   else
   {
-    for(unsigned int i = 0; i < displacement.locally_owned_size(); ++i)
+    for(unsigned int level = 0; level <= finest_level; ++level)
     {
-      level_vectors[finest_level].local_element(i) =
-        displacement.local_element(this->dof_renumbering[i]);
+      if(level_linearization_vectors[level].size() !=
+         this->matrix_free_objects[level]->get_dof_handler(0).n_dofs())
+      {
+        this->matrix_free_objects[level]->initialize_dof_vector(level_linearization_vectors[level],
+                                                                0 /* dof_index */);
+      }
     }
   }
 
-  if(nonlinear)
-    this->get_operator_nonlinear(finest_level)
-      ->update_material_stiffness_scaling(&level_vectors[finest_level]);
-  else
-    this->get_operator_linear(finest_level)
-      ->update_material_stiffness_scaling(&level_vectors[finest_level]);
+  last_level_reports.assign(n_levels, LevelLinearizationReport{});
 
-  this->transfer_from_fine_to_coarse_levels(
-    [&](unsigned int const fine_level, unsigned int const coarse_level) {
-      this->transfers->interpolate(fine_level,
-                                   level_vectors[coarse_level],
-                                   level_vectors[fine_level]);
-      if(nonlinear)
-        this->get_operator_nonlinear(coarse_level)
-          ->update_material_stiffness_scaling(&level_vectors[coarse_level]);
-      else
-        this->get_operator_linear(coarse_level)
-          ->update_material_stiffness_scaling(&level_vectors[coarse_level]);
-    });
+  if(this->dof_renumbering.empty())
+  {
+    level_linearization_vectors[finest_level] = fine_vector;
+  }
+  else
+  {
+    for(unsigned int i = 0; i < fine_vector.locally_owned_size(); ++i)
+    {
+      level_linearization_vectors[finest_level].local_element(i) =
+        fine_vector.local_element(this->dof_renumbering[i]);
+    }
+  }
+
+  bool const safeguard_coarse_J = nonlinear and (coarse_level_min_jacobian > 0.0);
+  bool const check_global_qn =
+    nonlinear and (data.invalid_jacobian_treatment == InvalidJacobianTreatment::GlobalQuasiNewton);
+  MultigridNumber const tol_J = static_cast<MultigridNumber>(data.jacobian_tolerance);
+
+  {
+    auto & rep = last_level_reports[finest_level];
+    rep.level  = finest_level;
+    rep.degree = this->level_info[finest_level].degree();
+
+    if(nonlinear and (safeguard_coarse_J or check_global_qn or print_level_info))
+    {
+      auto const            finest_op = this->get_operator_nonlinear(finest_level);
+      MultigridNumber const min_J =
+        finest_op->min_deformation_jacobian(level_linearization_vectors[finest_level]);
+      rep.min_J_raw             = min_J;
+      rep.min_J_after_safeguard = min_J;
+
+      if(check_global_qn and min_J <= tol_J)
+      {
+        rep.retained_previous_state               = true;
+        level_linearization_vectors[finest_level] = finest_op->get_solution_linearization();
+        rep.min_J_after_safeguard =
+          finest_op->min_deformation_jacobian(level_linearization_vectors[finest_level]);
+      }
+    }
+  }
+
+  // Nodal restriction of a curved high-order deformation to a lower-order
+  // coarse level (e.g., p = 2, 3 -> p = 1 on thin boundary layers) drops
+  // curved edge/face nodes and can artificially invert coarse chords. Apply the
+  // integration-point safeguard unconditionally on every coarse level (even
+  // when the fine level itself has min J <= 0 on a trial iterate) and share
+  // these exact level vectors between `update()` and
+  // `update_material_stiffness_scaling()`.
+  MultigridNumber const min_safe_coarse_J = static_cast<MultigridNumber>(coarse_level_min_jacobian);
+  unsigned int constexpr max_damping_steps = 5;
+  MultigridNumber constexpr damping_factor = 0.5;
+
+  this->transfer_from_fine_to_coarse_levels([&](unsigned int const fine_level,
+                                                unsigned int const coarse_level) {
+    auto & vec_coarse = level_linearization_vectors[coarse_level];
+    this->transfers->interpolate(fine_level, vec_coarse, level_linearization_vectors[fine_level]);
+
+    auto & rep = last_level_reports[coarse_level];
+    rep.level  = coarse_level;
+    rep.degree = this->level_info[coarse_level].degree();
+
+    if(nonlinear)
+    {
+      auto const      coarse_op    = this->get_operator_nonlinear(coarse_level);
+      bool const      need_min_J   = safeguard_coarse_J or check_global_qn or print_level_info;
+      MultigridNumber min_J_coarse = need_min_J ? coarse_op->min_deformation_jacobian(vec_coarse) :
+                                                  static_cast<MultigridNumber>(1.0);
+      rep.min_J_raw                = min_J_coarse;
+
+      if(safeguard_coarse_J)
+      {
+        for(unsigned int step = 0; min_J_coarse < min_safe_coarse_J and step < max_damping_steps;
+            ++step)
+        {
+          vec_coarse.zero_out_ghost_values();
+          vec_coarse *= damping_factor;
+          min_J_coarse = coarse_op->min_deformation_jacobian(vec_coarse);
+          ++rep.damping_steps;
+        }
+        if(min_J_coarse < min_safe_coarse_J)
+        {
+          vec_coarse.zero_out_ghost_values();
+          vec_coarse   = 0.0;
+          min_J_coarse = 1.0;
+          rep.zeroed   = true;
+        }
+      }
+
+      rep.min_J_after_safeguard = min_J_coarse;
+
+      if(check_global_qn and min_J_coarse <= tol_J)
+      {
+        rep.retained_previous_state = true;
+        vec_coarse                  = coarse_op->get_solution_linearization();
+        rep.min_J_after_safeguard   = coarse_op->min_deformation_jacobian(vec_coarse);
+      }
+    }
+  });
+}
+
+template<int dim, typename Number>
+void
+MultigridPreconditioner<dim, Number>::print_aggregated_level_report() const
+{
+  if(not pcout.is_active())
+    return;
+
+  bool any_action = false;
+  for(auto const & rep : last_level_reports)
+  {
+    if(rep.damping_steps > 0 or rep.zeroed or rep.retained_previous_state or
+       rep.min_J_after_safeguard <= data.jacobian_tolerance)
+    {
+      any_action = true;
+      break;
+    }
+  }
+
+  if(not any_action)
+    return;
+
+  pcout << "    [MG levels]";
+  for(auto const & rep : last_level_reports)
+  {
+    if(rep.damping_steps > 0 or rep.zeroed or rep.retained_previous_state or
+       rep.min_J_after_safeguard <= data.jacobian_tolerance)
+    {
+      pcout << " l" << rep.level << "(p=" << rep.degree << "): minJ " << std::fixed
+            << std::setprecision(3) << rep.min_J_raw << "->" << rep.min_J_after_safeguard
+            << std::defaultfloat;
+      if(rep.damping_steps > 0 or rep.zeroed)
+        pcout << "(damp=" << rep.damping_steps << ",zero=" << (rep.zeroed ? "y" : "n") << ")";
+      if(rep.retained_previous_state)
+        pcout << "(retained)";
+    }
+  }
+  pcout << "\n";
+}
+
+template<int dim, typename Number>
+std::vector<typename MultigridPreconditioner<dim, Number>::LevelLinearizationReport> const &
+MultigridPreconditioner<dim, Number>::get_last_level_reports() const
+{
+  return last_level_reports;
+}
+
+template<int dim, typename Number>
+void
+MultigridPreconditioner<dim, Number>::update_material_stiffness_scaling(
+  VectorType const & displacement)
+{
+  restrict_linearization_to_levels(displacement);
+
+  this->for_all_levels([&](unsigned int const level) {
+    if(nonlinear)
+      this->get_operator_nonlinear(level)->update_material_stiffness_scaling(
+        &level_linearization_vectors[level]);
+    else
+      this->get_operator_linear(level)->update_material_stiffness_scaling(
+        &level_linearization_vectors[level]);
+  });
 
   this->update_needed = true;
 }

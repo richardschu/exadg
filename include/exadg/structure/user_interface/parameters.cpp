@@ -95,7 +95,8 @@ Parameters::Parameters()
     update_preconditioner_every_newton_iterations(10),
     update_preconditioner_once_newton_converged(false),
     multigrid_data(MultigridData()),
-    multigrid_coarse_level_min_jacobian(0.0)
+    multigrid_coarse_level_min_jacobian(0.0),
+    multigrid_level_invalid_jacobian_treatment(MultigridLevelInvalidJacobianTreatment::SameAsFine)
 {
   // Reset the acceleration method since `DriverInverseAnalysis` fills the data
   // structure.
@@ -368,6 +369,14 @@ Parameters::print_parameters_solver(dealii::ConditionalOStream const & pcout) co
 
     if(large_deformation and multigrid_coarse_level_min_jacobian > 0.0)
       print_parameter(pcout, "Min. Jacobian on coarse levels", multigrid_coarse_level_min_jacobian);
+
+    if(large_deformation and multigrid_level_invalid_jacobian_treatment !=
+                               MultigridLevelInvalidJacobianTreatment::SameAsFine)
+    {
+      print_parameter(pcout,
+                      "Invalid Jacobian treatment on MG levels",
+                      multigrid_level_invalid_jacobian_treatment);
+    }
   }
 }
 

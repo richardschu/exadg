@@ -732,7 +732,9 @@ Operator<dim, Number>::setup_preconditioner()
                                     param.large_deformation,
                                     dirichlet_boundary_conditions,
                                     dirichlet_bc_component_mask,
-                                    param.multigrid_coarse_level_min_jacobian);
+                                    param.multigrid_coarse_level_min_jacobian,
+                                    param.multigrid_level_invalid_jacobian_treatment,
+                                    param.newton_solver_data.print_iterations);
     }
     else
     {

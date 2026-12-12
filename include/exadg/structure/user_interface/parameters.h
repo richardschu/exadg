@@ -275,16 +275,23 @@ public:
   MultigridData multigrid_data;
 
   // Nonlinear problems with multigrid preconditioner: lower bound of the
-  // deformation Jacobian J = det(I + Grad(d)) of the linearization vector
-  // interpolated to the coarse multigrid levels. If the fine level is valid
-  // (min J > 0) and a coarse level falls below this bound, its linearization
-  // vector is halved (at most 5 times) or set to zero. This avoids strongly
-  // indefinite coarse-level matrices if restricting a curved high-order
-  // deformation to a lower degree (e.g., p = 2 -> 1 in thin boundary layers)
-  // artificially inverts coarse cells. The bound is absolute, i.e., physical
-  // compression below it is damped on the coarse levels as well. Setting it to
-  // 0 disables this safeguard.
+  // deformation Jacobian J = det(I + Grad(d)) at the integration points of the
+  // linearization vector interpolated to the coarse multigrid levels. Whenever
+  // a coarse level falls below this bound (independently of the fine level's
+  // min J, which may belong to an inadmissible trial iterate), its
+  // linearization vector is halved (at most 5 times) or set to zero, and the
+  // same safeguarded level vector is used for both the coarse tangent and any
+  // deformation-dependent stiffness scaling. This avoids strongly indefinite
+  // or inconsistently stiffened coarse-level operators if restricting a curved
+  // high-order deformation to a lower degree (e.g., p = 2 -> 1 in thin boundary
+  // layers) artificially inverts coarse cells. Setting it to 0 disables this
+  // safeguard.
   double multigrid_coarse_level_min_jacobian;
+
+  // Treatment of inadmissible deformation states (J <= jacobian_tolerance at
+  // integration points) on the multigrid preconditioner levels. Defaults to
+  // MultigridLevelInvalidJacobianTreatment::SameAsFine.
+  MultigridLevelInvalidJacobianTreatment multigrid_level_invalid_jacobian_treatment;
 };
 
 } // namespace Structure
