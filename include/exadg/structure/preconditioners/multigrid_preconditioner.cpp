@@ -397,6 +397,17 @@ MultigridPreconditioner<dim, Number>::restrict_linearization_to_levels(
     }
   }
 
+  // Restrict the fine displacement down all levels prior to per-level
+  // safeguarding or GlobalQuasiNewton state retention so that damping, zeroing,
+  // or retaining an intermediate level does not artificially alter coarser
+  // levels.
+  this->transfer_from_fine_to_coarse_levels(
+    [&](unsigned int const fine_level, unsigned int const coarse_level) {
+      this->transfers->interpolate(fine_level,
+                                   level_linearization_vectors[coarse_level],
+                                   level_linearization_vectors[fine_level]);
+    });
+
   bool const safeguard_coarse_J = nonlinear and (coarse_level_min_jacobian > 0.0);
   bool const check_global_qn =
     nonlinear and (data.invalid_jacobian_treatment == InvalidJacobianTreatment::GlobalQuasiNewton);
@@ -436,10 +447,10 @@ MultigridPreconditioner<dim, Number>::restrict_linearization_to_levels(
   unsigned int constexpr max_damping_steps = 5;
   MultigridNumber constexpr damping_factor = 0.5;
 
-  this->transfer_from_fine_to_coarse_levels([&](unsigned int const fine_level,
-                                                unsigned int const coarse_level) {
+  for(unsigned int coarse_level = finest_level; coarse_level > 0;)
+  {
+    --coarse_level;
     auto & vec_coarse = level_linearization_vectors[coarse_level];
-    this->transfers->interpolate(fine_level, vec_coarse, level_linearization_vectors[fine_level]);
 
     auto & rep = last_level_reports[coarse_level];
     rep.level  = coarse_level;
@@ -481,7 +492,7 @@ MultigridPreconditioner<dim, Number>::restrict_linearization_to_levels(
         rep.min_J_after_safeguard   = coarse_op->min_deformation_jacobian(vec_coarse);
       }
     }
-  });
+  }
 }
 
 template<int dim, typename Number>
