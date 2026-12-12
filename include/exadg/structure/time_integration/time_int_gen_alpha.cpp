@@ -23,6 +23,7 @@
 #include <exadg/structure/spatial_discretization/interface.h>
 #include <exadg/structure/time_integration/time_int_gen_alpha.h>
 #include <exadg/structure/user_interface/parameters.h>
+#include <exadg/time_integration/restart.h>
 #include <exadg/utilities/print_solver_results.h>
 
 namespace ExaDG
@@ -301,6 +302,14 @@ TimeIntGenAlpha<dim, Number>::set_velocity_fsi_interface(VectorType const & velo
 
 template<int dim, typename Number>
 void
+TimeIntGenAlpha<dim, Number>::register_additional_restart_vector(VectorType * vector)
+{
+  AssertThrow(vector != nullptr, dealii::ExcMessage("Null pointer registered for restart."));
+  additional_restart_vectors.push_back(vector);
+}
+
+template<int dim, typename Number>
+void
 TimeIntGenAlpha<dim, Number>::prepare_vectors_for_next_timestep()
 {
   displacement_n.swap(displacement_np);
@@ -312,16 +321,54 @@ template<int dim, typename Number>
 void
 TimeIntGenAlpha<dim, Number>::do_write_restart(std::string const & filename) const
 {
-  (void)filename;
-  AssertThrow(false, dealii::ExcMessage("Restart has not been implemented for Structure."));
+  create_directories(this->restart_data.directory, this->mpi_comm);
+
+  if(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0)
+  {
+    std::ostringstream                           oss;
+    typename TimeIntBase::BoostOutputArchiveType oa(oss);
+
+    oa & this->time;
+    double const dt = this->get_time_step_size();
+    oa &         dt;
+    this->write_restart_header_extension(oa);
+
+    write_restart_file(oss, filename);
+  }
+
+  std::vector<VectorType const *> vectors = {&displacement_n, &velocity_n, &acceleration_n};
+  for(VectorType const * vector : additional_restart_vectors)
+    vectors.push_back(vector);
+
+  pde_operator->serialize_vectors(vectors);
 }
 
 template<int dim, typename Number>
 void
 TimeIntGenAlpha<dim, Number>::do_read_restart(std::ifstream & in)
 {
-  (void)in;
-  AssertThrow(false, dealii::ExcMessage("Restart has not been implemented for Structure."));
+  double dt = 0.0;
+  if(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0)
+  {
+    typename TimeIntBase::BoostInputArchiveType ia(in);
+
+    ia & this->time;
+    ia & dt;
+    this->read_restart_header_extension(ia);
+  }
+
+  this->time = dealii::Utilities::MPI::broadcast(mpi_comm, this->time, 0);
+  dt         = dealii::Utilities::MPI::broadcast(mpi_comm, dt, 0);
+  this->set_current_time_step_size(dt);
+  this->broadcast_restart_header_extension();
+
+  this->start_time = this->time;
+
+  std::vector<VectorType *> vectors = {&displacement_n, &velocity_n, &acceleration_n};
+  for(VectorType * vector : additional_restart_vectors)
+    vectors.push_back(vector);
+
+  pde_operator->deserialize_vectors(vectors);
 }
 
 template<int dim, typename Number>

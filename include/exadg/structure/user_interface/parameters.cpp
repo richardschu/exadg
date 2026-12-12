@@ -118,10 +118,13 @@ Parameters::check() const
                                    "implemented for nonlinear formulation."));
   }
 
-  if(problem_type == ProblemType::Unsteady)
+  if(restarted_simulation or restart_data.write_restart)
   {
-    AssertThrow(restarted_simulation == false,
-                dealii::ExcMessage("Restart has not been implemented."));
+    AssertThrow(problem_type == ProblemType::Unsteady,
+                dealii::ExcMessage("Restart is only implemented for ProblemType::Unsteady."));
+    AssertThrow(restart_data.discretization_identical,
+                dealii::ExcMessage("Restart with changing discretization is not "
+                                   "implemented for Structure."));
   }
 
   if(weak_damping_active)

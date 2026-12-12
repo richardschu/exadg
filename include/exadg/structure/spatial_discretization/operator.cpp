@@ -34,6 +34,7 @@
 #include <exadg/structure/preconditioners/multigrid_preconditioner.h>
 #include <exadg/structure/spatial_discretization/operator.h>
 #include <exadg/structure/time_integration/time_int_gen_alpha.h>
+#include <exadg/time_integration/restart.h>
 #include <exadg/utilities/exceptions.h>
 
 namespace ExaDG
@@ -1872,6 +1873,119 @@ dealii::types::global_dof_index
 Operator<dim, Number>::get_number_of_dofs() const
 {
   return dof_handler.n_dofs();
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::serialize_vectors(std::vector<VectorType const *> const & vectors) const
+{
+  DeserializationParameters deserialization_parameters;
+  deserialization_parameters.degree                 = param.degree;
+  deserialization_parameters.mapping_degree         = param.mapping_degree;
+  deserialization_parameters.consider_mapping_write = param.restart_data.consider_mapping_write;
+  deserialization_parameters.triangulation_type     = param.grid.triangulation_type;
+  deserialization_parameters.n_vectors_u            = vectors.size();
+  deserialization_parameters.n_vectors_p            = 0;
+  write_deserialization_parameters(mpi_comm, param.restart_data, deserialization_parameters);
+
+  std::vector<dealii::DoFHandler<dim> const *> dof_handlers{&dof_handler};
+  std::vector<std::vector<VectorType const *>> vectors_per_dof_handler{vectors};
+  if(param.restart_data.consider_mapping_write)
+  {
+    dealii::DoFHandler<dim>                     dof_handler_mapping(*grid->triangulation);
+    std::shared_ptr<dealii::FiniteElement<dim>> fe_mapping = create_finite_element<dim>(
+      param.grid.element_type, true /* is_dg */, dim /* n_components */, param.mapping_degree);
+    dof_handler_mapping.distribute_dofs(*fe_mapping);
+
+    store_vectors_in_triangulation_and_serialize(param.restart_data,
+                                                 dof_handlers,
+                                                 vectors_per_dof_handler,
+                                                 this->get_mapping(),
+                                                 &dof_handler_mapping,
+                                                 param.mapping_degree);
+  }
+  else
+  {
+    store_vectors_in_triangulation_and_serialize(param.restart_data,
+                                                 dof_handlers,
+                                                 vectors_per_dof_handler);
+  }
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> & vectors)
+{
+  AssertThrow(param.restart_data.discretization_identical,
+              dealii::ExcMessage("Restart with changing discretization is not "
+                                 "implemented for Structure."));
+
+  std::vector<bool> const has_ghost_elements = get_ghost_state(vectors);
+
+  DeserializationParameters const deserialization_parameters =
+    read_deserialization_parameters(mpi_comm, param.restart_data);
+
+  if(deserialization_parameters.n_vectors_u != dealii::numbers::invalid_unsigned_int)
+  {
+    AssertThrow(deserialization_parameters.n_vectors_u == vectors.size(),
+                dealii::ExcMessage("Number of serialized structure vectors (" +
+                                   std::to_string(deserialization_parameters.n_vectors_u) +
+                                   ") does not match the number of vectors to deserialize (" +
+                                   std::to_string(vectors.size()) + ")."));
+  }
+
+  std::shared_ptr<dealii::Triangulation<dim>> checkpoint_triangulation =
+    deserialize_triangulation<dim>(param.restart_data,
+                                   deserialization_parameters.triangulation_type,
+                                   mpi_comm);
+
+  dealii::DoFHandler<dim> checkpoint_dof_handler(*checkpoint_triangulation);
+  ElementType const       checkpoint_element_type = get_element_type(*checkpoint_triangulation);
+
+  std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe =
+    create_finite_element<dim>(checkpoint_element_type,
+                               false /* is_dg */,
+                               dim /* n_components */,
+                               deserialization_parameters.degree);
+  checkpoint_dof_handler.distribute_dofs(*checkpoint_fe);
+
+  std::vector<dealii::DoFHandler<dim> const *> checkpoint_dof_handlers{&checkpoint_dof_handler};
+
+  std::vector<VectorType>                checkpoint_vectors(vectors.size());
+  std::vector<std::vector<VectorType *>> checkpoint_vectors_ptr(1);
+  checkpoint_vectors_ptr[0].resize(vectors.size());
+  for(unsigned int i = 0; i < vectors.size(); ++i)
+  {
+    checkpoint_vectors[i].reinit(checkpoint_dof_handler.locally_owned_dofs(), mpi_comm);
+    checkpoint_vectors_ptr[0][i] = &checkpoint_vectors[i];
+  }
+
+  if(deserialization_parameters.consider_mapping_write)
+  {
+    dealii::DoFHandler<dim> checkpoint_dof_handler_mapping(*checkpoint_triangulation);
+    std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_mapping =
+      create_finite_element<dim>(checkpoint_element_type,
+                                 true /* is_dg */,
+                                 dim /* n_components */,
+                                 deserialization_parameters.mapping_degree);
+    checkpoint_dof_handler_mapping.distribute_dofs(*checkpoint_fe_mapping);
+
+    load_vectors(checkpoint_vectors_ptr,
+                 checkpoint_dof_handlers,
+                 &checkpoint_dof_handler_mapping,
+                 deserialization_parameters.mapping_degree);
+  }
+  else
+  {
+    load_vectors(checkpoint_vectors_ptr, checkpoint_dof_handlers);
+  }
+
+  for(unsigned int i = 0; i < vectors.size(); ++i)
+  {
+    vectors[i]->copy_locally_owned_data_from(checkpoint_vectors[i]);
+  }
+
+  set_ghost_state(vectors, has_ghost_elements);
 }
 
 template class Operator<2, float>;

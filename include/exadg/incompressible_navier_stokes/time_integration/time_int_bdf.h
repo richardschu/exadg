@@ -94,6 +94,12 @@ public:
   void
   ale_update();
 
+  VectorType const &
+  get_grid_coordinates(unsigned int const i = 0) const;
+
+  void
+  register_additional_restart_vector_velocity(VectorType * vector);
+
   void
   advance_one_timestep_partitioned_solve(bool const first_coupling_iteration,
                                          bool const update_velocity,
@@ -313,6 +319,8 @@ private:
   VectorType              grid_velocity;
   std::vector<VectorType> vec_grid_coordinates;
   VectorType              grid_coordinates_np;
+
+  std::vector<VectorType *> additional_restart_vectors_velocity;
 };
 
 } // namespace IncNS

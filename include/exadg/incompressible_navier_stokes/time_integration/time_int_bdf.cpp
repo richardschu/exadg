@@ -299,8 +299,25 @@ TimeIntBDF<dim, Number>::ale_update()
                               this->bdf,
                               this->get_time_step_size());
 
-  // and hand grid velocity over to spatial discretization
+  // hand grid velocity over to spatial discretization
   operator_base->set_grid_velocity(grid_velocity);
+}
+
+template<int dim, typename Number>
+typename TimeIntBDF<dim, Number>::VectorType const &
+TimeIntBDF<dim, Number>::get_grid_coordinates(unsigned int const i) const
+{
+  AssertThrow(param.ale_formulation and i < vec_grid_coordinates.size(),
+              dealii::ExcMessage("Grid coordinates requested out of range or without ALE."));
+  return vec_grid_coordinates[i];
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::register_additional_restart_vector_velocity(VectorType * vector)
+{
+  AssertThrow(vector != nullptr, dealii::ExcMessage("Null pointer registered for restart."));
+  additional_restart_vectors_velocity.push_back(vector);
 }
 
 template<int dim, typename Number>
@@ -462,6 +479,11 @@ TimeIntBDF<dim, Number>::read_restart_vectors()
     vectors_pressure_ptr.push_back(&vectors_pressure_add[i]);
   }
 
+  for(VectorType * vector : additional_restart_vectors_velocity)
+  {
+    vectors_velocity_ptr.push_back(vector);
+  }
+
   // Add vectors of the postprocessor, same sequence as in `write_restart_vectors()`.
   std::vector<VectorType const *> vectors_velocity_postprocessor_ptr;
   std::vector<VectorType const *> vectors_pressure_postprocessor_ptr;
@@ -575,6 +597,11 @@ TimeIntBDF<dim, Number>::write_restart_vectors() const
   vectors_pressure.insert(vectors_pressure.end(),
                           vectors_pressure_add.begin(),
                           vectors_pressure_add.end());
+
+  for(VectorType const * vector : additional_restart_vectors_velocity)
+  {
+    vectors_velocity.push_back(vector);
+  }
 
   // Add vectors of the postprocessor, after the ones of the derived class.
   std::vector<VectorType const *> vectors_velocity_postprocessor;

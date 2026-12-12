@@ -63,7 +63,10 @@ Driver<dim, Number>::setup()
   {
     dealii::Timer timer_local;
 
-    fluid->setup(application->fluid, mpi_comm, is_test);
+    VectorType * fluid_traction_restart =
+      (parameters.traction_transfer == TractionTransfer::PointEvaluation) ? &traction_fluid_np :
+                                                                            nullptr;
+    fluid->setup(application->fluid, mpi_comm, is_test, fluid_traction_restart);
 
     timer_tree.insert({"FSI", "Setup", "Fluid"}, timer_local.wall_time());
   }
@@ -72,7 +75,13 @@ Driver<dim, Number>::setup()
   {
     dealii::Timer timer_local;
 
-    structure->setup(application->structure, mpi_comm, is_test, compute_robin_parameter());
+    VectorType * structure_traction_restart =
+      (parameters.traction_transfer == TractionTransfer::Residual) ? &traction_fluid_np : nullptr;
+    structure->setup(application->structure,
+                     mpi_comm,
+                     is_test,
+                     compute_robin_parameter(),
+                     structure_traction_restart);
 
     timer_tree.insert({"FSI", "Setup", "Structure"}, timer_local.wall_time());
   }
@@ -478,17 +487,36 @@ Driver<dim, Number>::solve() const
 
   synchronize_time_step_size();
 
-  // compute initial acceleration for structural problem
+  bool const is_restart = application->fluid->get_parameters().restarted_simulation;
+  AssertThrow(is_restart == application->structure->get_parameters().restarted_simulation,
+              dealii::ExcMessage("Fluid and structure must use matching restart flags."));
+
+  if(is_restart)
   {
-    // update stress boundary condition for solid at time t_n (not t_{n+1})
-    // With `TractionTransfer::Residual`, the fluxes of the fluid depend on the
+    // Warm-start the ALE displacement field at t_n for the next grid-motion
+    // solve, then restore the checkpointed fluid grid coordinates (which
+    // correspond to the extrapolated displacement for GeometricExplicit or
+    // ImplicitPressureStructure) before the initial postprocessing at t_n.
+    coupling_structure_to_ale(structure->time_integrator->get_displacement_n());
+    fluid->helpers_ale->move_grid(fluid->time_integrator->get_time());
+    fluid->ale_mapping->initialize_mapping_from_dof_vector(
+      nullptr,
+      fluid->time_integrator->get_grid_coordinates(),
+      fluid->pde_operator->get_dof_handler_u());
+    application->fluid->update_after_grid_motion(fluid->time_integrator->get_time());
+    fluid->helpers_ale->update_pde_operator_after_grid_motion();
+  }
+  else
+  {
+    // compute initial acceleration for structural problem: update stress
+    // boundary condition for solid at time t_n (not t_{n+1}). With
+    // `TractionTransfer::Residual`, the fluxes of the fluid depend on the
     // Dirichlet data of the fluid, i.e., the structure velocity at t_n, which
     // is given to the fluid first.
     update_robin_parameters(0.0 /* Dirichlet-Neumann scheme */);
     structure_to_fluid->update_data(structure->time_integrator->get_velocity_n());
     coupling_fluid_to_structure(false /* end_of_time_step */, false /* first_coupling_iteration */);
-    structure->time_integrator->compute_initial_acceleration(
-      application->structure->get_parameters().restarted_simulation);
+    structure->time_integrator->compute_initial_acceleration(false);
   }
 
   // The fluid domain is the master that dictates when the time loop is finished

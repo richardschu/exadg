@@ -107,6 +107,12 @@ public:
                double const       scaling_factor_velocity,
                double const       time,
                bool const         update_preconditioner) const = 0;
+
+  virtual void
+  serialize_vectors(std::vector<VectorType const *> const & vectors) const = 0;
+
+  virtual void
+  deserialize_vectors(std::vector<VectorType *> & vectors) = 0;
 };
 
 } // namespace Interface

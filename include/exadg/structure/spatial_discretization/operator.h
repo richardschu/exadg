@@ -313,8 +313,7 @@ public:
    * hanging-node, and DirichletNormal constraints).
    */
   void
-  evaluate_unconstrained_internal_residual(VectorType &       dst,
-                                           VectorType const & displacement) const;
+  evaluate_unconstrained_internal_residual(VectorType & dst, VectorType const & displacement) const;
 
   /*
    * For large deformations, linearizes the elasticity operator at
@@ -415,6 +414,12 @@ public:
                double const       scaling_factor_velocity,
                double const       time,
                bool const         update_preconditioner) const final;
+
+  void
+  serialize_vectors(std::vector<VectorType const *> const & vectors) const final;
+
+  void
+  deserialize_vectors(std::vector<VectorType *> & vectors) final;
 
   /*
    * Setters and getters.

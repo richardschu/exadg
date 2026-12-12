@@ -55,7 +55,8 @@ public:
   void
   setup(std::shared_ptr<FluidFSI::ApplicationBase<dim, Number>> application,
         MPI_Comm const                                          mpi_comm,
-        bool const                                              is_test);
+        bool const                                              is_test,
+        VectorType *                                            extra_restart_vector = nullptr);
 
   void
   solve_ale() const;
@@ -96,7 +97,8 @@ template<int dim, typename Number>
 void
 SolverFluid<dim, Number>::setup(std::shared_ptr<FluidFSI::ApplicationBase<dim, Number>> application,
                                 MPI_Comm const                                          mpi_comm,
-                                bool const                                              is_test)
+                                bool const                                              is_test,
+                                VectorType * extra_restart_vector)
 {
   // setup application
   application->setup(grid, mapping, multigrid_mappings);
@@ -181,6 +183,12 @@ SolverFluid<dim, Number>::setup(std::shared_ptr<FluidFSI::ApplicationBase<dim, N
 
   time_integrator = IncNS::create_time_integrator<dim, Number>(
     pde_operator, helpers_ale, postprocessor, application->get_parameters(), mpi_comm, is_test);
+
+  if(extra_restart_vector != nullptr)
+  {
+    pde_operator->initialize_vector_velocity(*extra_restart_vector);
+    time_integrator->register_additional_restart_vector_velocity(extra_restart_vector);
+  }
 
   time_integrator->setup(application->get_parameters().restarted_simulation);
 }

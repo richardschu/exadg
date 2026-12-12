@@ -111,6 +111,9 @@ public:
   void
   advance_one_timestep_partitioned_solve(bool const first_coupling_iteration);
 
+  void
+  register_additional_restart_vector(VectorType * vector);
+
 private:
   void
   do_timestep_solve() final;
@@ -154,6 +157,8 @@ private:
   bool       store_solution;
   VectorType displacement_last_iter;
   VectorType velocity_fsi_interface;
+
+  std::vector<VectorType *> additional_restart_vectors;
 
   std::pair<
     unsigned int /* number of calls */,

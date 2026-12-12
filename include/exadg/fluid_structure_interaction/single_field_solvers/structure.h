@@ -35,11 +35,14 @@ template<int dim, typename Number>
 class SolverStructure
 {
 public:
+  using VectorType = dealii::LinearAlgebra::distributed::Vector<Number>;
+
   void
   setup(std::shared_ptr<StructureFSI::ApplicationBase<dim, Number>> application,
         MPI_Comm const                                              mpi_comm,
         bool const                                                  is_test,
-        double const &                                              robin_parameter_in);
+        double const &                                              robin_parameter_in,
+        VectorType *                                                extra_restart_vector = nullptr);
 
   void
   set_fsi_robin_parameters(std::set<dealii::types::boundary_id> const & boundary_IDs,
@@ -71,7 +74,8 @@ SolverStructure<dim, Number>::setup(
   std::shared_ptr<StructureFSI::ApplicationBase<dim, Number>> application,
   MPI_Comm const                                              mpi_comm,
   bool const                                                  is_test,
-  double const &                                              robin_parameter_in)
+  double const &                                              robin_parameter_in,
+  VectorType *                                                extra_restart_vector)
 {
   // setup application
   application->setup(grid, mapping, multigrid_mappings);
@@ -116,6 +120,12 @@ SolverStructure<dim, Number>::setup(
   // initialize time integrator
   time_integrator = std::make_shared<Structure::TimeIntGenAlpha<dim, Number>>(
     pde_operator, postprocessor, application->get_parameters(), mpi_comm, is_test);
+
+  if(extra_restart_vector != nullptr)
+  {
+    pde_operator->initialize_dof_vector(*extra_restart_vector);
+    time_integrator->register_additional_restart_vector(extra_restart_vector);
+  }
 
   time_integrator->setup(application->get_parameters().restarted_simulation);
 
