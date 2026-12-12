@@ -42,6 +42,7 @@ Parameters::Parameters()
     force_material_residual(false),
     stable_formulation(false),
     invalid_jacobian_treatment(InvalidJacobianTreatment::None),
+    jacobian_tolerance(1.0e-3),
     cache_level(CacheLevel::None),
 
     // PHYSICAL QUANTITIES
@@ -139,6 +140,23 @@ Parameters::check() const
     AssertThrow(mapping_degree == degree,
                 dealii::ExcMessage("Mapping degree and approximation degree "
                                    "need to match for spatial integration."));
+  }
+
+  AssertThrow(jacobian_tolerance > 0.0 and jacobian_tolerance < 1.0,
+              dealii::ExcMessage("jacobian_tolerance must lie strictly in (0, 1)."));
+
+  if(large_deformation and invalid_jacobian_treatment == InvalidJacobianTreatment::LocalQuasiNewton)
+  {
+    AssertThrow(not stable_formulation,
+                dealii::ExcMessage("InvalidJacobianTreatment::LocalQuasiNewton requires "
+                                   "stable_formulation == false."));
+    AssertThrow(cache_level == CacheLevel::ScalarsAndTensors and
+                  ((not spatial_integration) or force_material_residual),
+                dealii::ExcMessage("InvalidJacobianTreatment::LocalQuasiNewton requires "
+                                   "CacheLevel::ScalarsAndTensors and the residual "
+                                   "evaluated in the material configuration, i.e., "
+                                   "spatial_integration == false or "
+                                   "force_material_residual == true."));
   }
 
   if(problem_type == ProblemType::InverseAnalysis)
@@ -241,6 +259,8 @@ Parameters::print_parameters_mathematical_model(dealii::ConditionalOStream const
     print_parameter(pcout, "Pull back body force", pull_back_body_force);
     print_parameter(pcout, "Pull back traction", pull_back_traction);
     print_parameter(pcout, "Perform cell integral in spatial configuration", spatial_integration);
+    if(std::abs(jacobian_tolerance - 1.0e-3) > 1.0e-15)
+      print_parameter(pcout, "Jacobian tolerance", jacobian_tolerance);
   }
 }
 

@@ -89,7 +89,8 @@ public:
                            unsigned int const                        quad_index,
                            IncompressibleNeoHookeanData<dim> const & data,
                            bool const                                spatial_integration,
-                           bool const                                force_material_residual);
+                           bool const                                force_material_residual,
+                           Number const jacobian_tolerance = get_J_tol<Number>());
 
   /*
    * The second Piola-Kirchhoff stress is defined as S = S_vol + S_iso (Flory split),
@@ -178,10 +179,9 @@ public:
   gradient_displacement(unsigned int const cell, unsigned int const q) const final;
 
   void
-  update_stiffness_scaling(
-    dealii::MatrixFree<dim, Number> const &                          matrix_free,
-    dealii::LinearAlgebra::distributed::Vector<Number> const * const displacement =
-      nullptr) const final;
+  update_stiffness_scaling(dealii::MatrixFree<dim, Number> const & matrix_free,
+                           dealii::LinearAlgebra::distributed::Vector<Number> const * const
+                             displacement = nullptr) const final;
 
 private:
   /*
@@ -261,8 +261,10 @@ private:
   mutable VariableCoefficients<scalar> bulk_modulus_coefficients;
 
   // cache linearization data depending on cache_level and spatial_integration
-  bool spatial_integration;
-  bool force_material_residual;
+  bool         spatial_integration;
+  bool         force_material_residual;
+  Number const jacobian_tolerance;
+  mutable bool has_linearization_data = false;
 
   // required for nonlinear operator
   mutable VariableCoefficients<scalar> one_over_J_coefficients;

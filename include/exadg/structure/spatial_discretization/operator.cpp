@@ -377,6 +377,7 @@ Operator<dim, Number>::setup_operators()
     operator_data.force_material_residual    = param.force_material_residual;
     operator_data.cache_level                = param.cache_level;
     operator_data.invalid_jacobian_treatment = param.invalid_jacobian_treatment;
+    operator_data.jacobian_tolerance         = param.jacobian_tolerance;
   }
   else
   {
@@ -1444,13 +1445,6 @@ Operator<dim, Number>::evaluate_nonlinear_residual(VectorType &       dst,
   // before evaluating the elasticity operator.
   update_elasticity_operator(factor, factor_boundary, time);
 
-  // update linearization vector for interpolation and update mapping
-  // if we integrate in the spatial configuration
-  elasticity_operator_nonlinear.set_solution_linearization(src,
-                                                           false /* update_cell_data */,
-                                                           true /* update_mapping */,
-                                                           false /* update_matrix_if_necessary */);
-
   elasticity_operator_nonlinear.evaluate_nonlinear(dst, src);
 
   // dynamic problems
@@ -1636,14 +1630,6 @@ Operator<dim, Number>::evaluate_elasticity_operator(VectorType &       dst,
 
   if(param.large_deformation)
   {
-    // update linearization vector for interpolation and update mapping
-    // if we integrate in the spatial configuration
-    elasticity_operator_nonlinear.set_solution_linearization(
-      src,
-      false /* update_cell_data */,
-      true /* update_mapping */,
-      false /* update_matrix_if_necessary */);
-
     elasticity_operator_nonlinear.evaluate_nonlinear(dst, src);
   }
   else
@@ -1680,9 +1666,8 @@ Operator<dim, Number>::evaluate_unconstrained_internal_residual(
 
 template<int dim, typename Number>
 void
-Operator<dim, Number>::compute_unconstrained_tangent_diagonal(
-  VectorType &       diagonal,
-  VectorType const & displacement) const
+Operator<dim, Number>::compute_unconstrained_tangent_diagonal(VectorType &       diagonal,
+                                                              VectorType const & displacement) const
 {
   if(diagonal.size() == 0)
     initialize_dof_vector(diagonal);
@@ -1694,12 +1679,7 @@ Operator<dim, Number>::compute_unconstrained_tangent_diagonal(
     initialize_dof_vector(disp_full);
     disp_full.copy_locally_owned_data_from(displacement);
     elasticity_operator_nonlinear.set_inhomogeneous_constrained_values(disp_full);
-    elasticity_operator_nonlinear.set_solution_linearization(
-      disp_full,
-      true /* update_cell_data */,
-      false /* update_mapping */,
-      false /* update_matrix_if_necessary */);
-    elasticity_operator_nonlinear.compute_unconstrained_tangent_diagonal(diagonal);
+    elasticity_operator_nonlinear.compute_unconstrained_tangent_diagonal_at(diagonal, disp_full);
   }
   else
   {

@@ -1,0 +1,20 @@
+Case: material_stable_mf
+  None               cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+  Scalars            cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+  ScalarsAndTensors  cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+Case: material_unstable_mf
+  None               cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+  Scalars            cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+  ScalarsAndTensors  cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+Case: spatial_full_mf
+  None               cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+  Scalars            cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+  ScalarsAndTensors  cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+Case: spatial_mat_res_mf
+  None               cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+  Scalars            cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+  ScalarsAndTensors  cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+Case: material_stable_mb
+  None               cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+  Scalars            cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK
+  ScalarsAndTensors  cache_eq=OK after_residual=OK after_diagonal=OK after_stiffness=OK

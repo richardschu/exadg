@@ -64,7 +64,8 @@ public:
              bool const                                force_material_residual,
              InvalidJacobianTreatment const            invalid_jacobian_treatment,
              bool const                                stable_formulation,
-             CacheLevel const                          cache_level)
+             CacheLevel const                          cache_level,
+             double const                              jacobian_tolerance = 1.0e-3)
   {
     this->dof_index           = dof_index;
     this->material_descriptor = material_descriptor;
@@ -97,11 +98,8 @@ public:
         {
           std::shared_ptr<StVenantKirchhoffData<dim>> data_StVenantKirchhoff =
             std::static_pointer_cast<StVenantKirchhoffData<dim>>(data);
-          created = std::make_shared<StVenantKirchhoff<dim, Number>>(matrix_free,
-                                                                     dof_index,
-                                                                     quad_index,
-                                                                     *data_StVenantKirchhoff,
-                                                                     large_deformation);
+          created = std::make_shared<StVenantKirchhoff<dim, Number>>(
+            matrix_free, dof_index, quad_index, *data_StVenantKirchhoff, large_deformation);
           break;
         }
         case MaterialType::IncompressibleNeoHookean:
@@ -114,15 +112,17 @@ public:
           std::shared_ptr<IncompressibleNeoHookeanData<dim>> data_IncompressibleNeoHookean =
             std::static_pointer_cast<IncompressibleNeoHookeanData<dim>>(data);
 
-          created = create_nonlinear_material<IncompressibleNeoHookean>(matrix_free,
-                                                                        dof_index,
-                                                                        quad_index,
-                                                                        *data_IncompressibleNeoHookean,
-                                                                        spatial_integration,
-                                                                        force_material_residual,
-                                                                        invalid_jacobian_treatment,
-                                                                        stable_formulation,
-                                                                        cache_level);
+          created =
+            create_nonlinear_material<IncompressibleNeoHookean>(matrix_free,
+                                                                dof_index,
+                                                                quad_index,
+                                                                *data_IncompressibleNeoHookean,
+                                                                spatial_integration,
+                                                                force_material_residual,
+                                                                invalid_jacobian_treatment,
+                                                                stable_formulation,
+                                                                cache_level,
+                                                                jacobian_tolerance);
           break;
         }
         case MaterialType::IncompressibleFibrousTissue:
@@ -134,16 +134,17 @@ public:
           std::shared_ptr<IncompressibleFibrousTissueData<dim>> data_IncompressibleFibrousTissue =
             std::static_pointer_cast<IncompressibleFibrousTissueData<dim>>(data);
 
-          created =
-            create_nonlinear_material<IncompressibleFibrousTissue>(matrix_free,
-                                                                   dof_index,
-                                                                   quad_index,
-                                                                   *data_IncompressibleFibrousTissue,
-                                                                   spatial_integration,
-                                                                   force_material_residual,
-                                                                   invalid_jacobian_treatment,
-                                                                   stable_formulation,
-                                                                   cache_level);
+          created = create_nonlinear_material<IncompressibleFibrousTissue>(
+            matrix_free,
+            dof_index,
+            quad_index,
+            *data_IncompressibleFibrousTissue,
+            spatial_integration,
+            force_material_residual,
+            invalid_jacobian_treatment,
+            stable_formulation,
+            cache_level,
+            jacobian_tolerance);
           break;
         }
         case MaterialType::CompressibleNeoHookean:
@@ -164,7 +165,8 @@ public:
                                                                       force_material_residual,
                                                                       invalid_jacobian_treatment,
                                                                       stable_formulation,
-                                                                      cache_level);
+                                                                      cache_level,
+                                                                      jacobian_tolerance);
           break;
         }
         default:
@@ -237,7 +239,8 @@ private:
                             bool const                              force_material_residual,
                             InvalidJacobianTreatment const          invalid_jacobian_treatment,
                             bool const                              stable_formulation,
-                            CacheLevel const                        cache_level)
+                            CacheLevel const                        cache_level,
+                            double const                            jacobian_tolerance)
   {
     // Create the material model for template arguments given as
     // std::integral_constant.
@@ -247,8 +250,14 @@ private:
                                        Number,
                                        decltype(treatment)::value,
                                        decltype(stable)::value,
-                                       decltype(level)::value>>(
-          matrix_free, dof_index, quad_index, data, spatial_integration, force_material_residual));
+                                       decltype(level)::value>>(matrix_free,
+                                                                dof_index,
+                                                                quad_index,
+                                                                data,
+                                                                spatial_integration,
+                                                                force_material_residual,
+                                                                static_cast<Number>(
+                                                                  jacobian_tolerance)));
     };
 
     // Convert `stable_formulation` and `cache_level`.

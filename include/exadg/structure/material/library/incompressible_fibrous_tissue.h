@@ -132,7 +132,8 @@ public:
                               unsigned int const                           quad_index,
                               IncompressibleFibrousTissueData<dim> const & data,
                               bool const                                   spatial_integration,
-                              bool const                                   force_material_residual);
+                              bool const                                   force_material_residual,
+                              Number const jacobian_tolerance = get_J_tol<Number>());
 
   /*
    * The second Piola-Kirchhoff stress is defined as S = S_vol + S_iso + S_c
@@ -406,8 +407,9 @@ private:
   mutable VariableCoefficients<scalar> robin_k_scaling_coefficients;
 
   // cache linearization data depending on cache_level and spatial_integration
-  bool spatial_integration;
-  bool force_material_residual;
+  bool         spatial_integration;
+  bool         force_material_residual;
+  Number const jacobian_tolerance;
 
   // required for nonlinear operator
   mutable VariableCoefficients<scalar> one_over_J_coefficients;

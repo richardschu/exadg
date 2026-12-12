@@ -59,6 +59,15 @@ NonLinearOperator<dim, Number>::initialize_derived()
     // analysis setting.
     this->mapping_spatial =
       std::make_shared<MappingDoFVector<dim, Number>>(this->operator_data.mapping_degree);
+
+    if(this->operator_data.spatial_integration and
+       (not this->operator_data.force_material_residual))
+    {
+      this->matrix_free_spatial_eval.copy_from(*this->matrix_free);
+      this->mapping_spatial_eval =
+        std::make_shared<MappingDoFVector<dim, Number>>(this->operator_data.mapping_degree);
+      this->matrix_free->initialize_dof_vector(displacement_eval, this->operator_data.dof_index);
+    }
   }
 
   // integrator_lin always refers to evaluation in the reference configuration.
@@ -103,16 +112,38 @@ NonLinearOperator<dim, Number>::evaluate_nonlinear(VectorType & dst, VectorType 
 {
   bool const spatial_integration_residual =
     this->operator_data.spatial_integration and (not this->operator_data.force_material_residual);
-  if(spatial_integration_residual or
-     this->operator_data.problem_type == ProblemType::InverseAnalysis)
+  if(spatial_integration_residual)
   {
-    if(spatial_integration_residual)
-    {
-      AssertThrow(this->operator_data.pull_back_traction == false,
-                  dealii::ExcMessage("Neumann data expected in respective "
-                                     "configuration for comparison."));
-    }
+    AssertThrow(this->operator_data.pull_back_traction == false,
+                dealii::ExcMessage("Neumann data expected in respective "
+                                   "configuration for comparison."));
+    AssertThrow(this->operator_data.problem_type != ProblemType::InverseAnalysis,
+                dealii::ExcMessage("The combination of an inverse analysis problem "
+                                   "and spatial integration is not supported."));
+    AssertThrow(this->mapping_undeformed.get() != nullptr,
+                dealii::ExcMessage("mapping_undeformed not initialized."));
 
+    // Evaluate the spatial-configuration residual on a dedicated evaluation
+    // vector and spatial mapping so that `displacement_lin`, `matrix_free_spatial`,
+    // and the cached integration-point linearization data remain untouched.
+    displacement_eval = src;
+    displacement_eval.update_ghost_values();
+    this->mapping_spatial_eval->initialize_mapping_from_dof_vector(
+      this->mapping_undeformed.get(),
+      displacement_eval,
+      this->matrix_free->get_dof_handler(this->operator_data.dof_index));
+    this->matrix_free_spatial_eval.update_mapping(*mapping_spatial_eval->get_mapping());
+
+    this->matrix_free_spatial_eval.loop(&This::cell_loop_nonlinear,
+                                        &This::face_loop_empty,
+                                        &This::boundary_face_loop_nonlinear,
+                                        this,
+                                        dst,
+                                        src,
+                                        true /* zero_dst_vector */);
+  }
+  else if(this->operator_data.problem_type == ProblemType::InverseAnalysis)
+  {
     this->matrix_free_spatial.loop(&This::cell_loop_nonlinear,
                                    &This::face_loop_empty,
                                    &This::boundary_face_loop_nonlinear,
@@ -142,11 +173,8 @@ NonLinearOperator<dim, Number>::evaluate_unconstrained_internal_residual(
   AssertThrow(not this->is_dg,
               dealii::ExcMessage("evaluate_unconstrained_internal_residual supports CG only."));
 
-  this->matrix_free->cell_loop(&This::cell_loop_nonlinear_unconstrained,
-                               this,
-                               dst,
-                               src,
-                               true /* zero_dst_vector */);
+  this->matrix_free->cell_loop(
+    &This::cell_loop_nonlinear_unconstrained, this, dst, src, true /* zero_dst_vector */);
 }
 
 template<int dim, typename Number>
@@ -199,7 +227,7 @@ NonLinearOperator<dim, Number>::set_solution_linearization(
 {
   // Check for valid deformation state.
   bool const valid_deformation_field = valid_deformation(vector);
-  if(not valid_deformation_field)
+  if(not valid_deformation_field and this->operator_data.warn_on_invalid_jacobian)
   {
     if(dealii::Utilities::MPI::this_mpi_process(
          this->matrix_free->get_dof_handler(this->operator_data.dof_index)
@@ -213,14 +241,17 @@ NonLinearOperator<dim, Number>::set_solution_linearization(
   if(valid_deformation_field or
      this->operator_data.invalid_jacobian_treatment != InvalidJacobianTreatment::GlobalQuasiNewton)
   {
+    AssertThrow(update_cell_data,
+                dealii::ExcMessage("NonLinearOperator::set_solution_linearization requires "
+                                   "update_cell_data == true so that displacement_lin and cached "
+                                   "integration-point data always refer to the same state."));
+
     displacement_lin = vector;
     displacement_lin.update_ghost_values();
+    ++displacement_lin_state_id;
 
     // update cached linearization data
-    if(update_cell_data)
-    {
-      this->set_cell_linearization_data(displacement_lin);
-    }
+    this->set_cell_linearization_data(displacement_lin);
 
     // Update the mapping of the spatial configuration given the current
     // solution. This is invalid for in the inverse analysis setting, were the
@@ -559,9 +590,92 @@ NonLinearOperator<dim, Number>::set_shift_vector(VectorType const & vector)
 
 template<int dim, typename Number>
 void
+NonLinearOperator<dim, Number>::assert_consistent_linearization_state() const
+{
+#ifdef DEBUG
+  Assert(cache_state_id == displacement_lin_state_id,
+         dealii::ExcMessage("Cached integration-point linearization data is out of sync "
+                            "with displacement_lin."));
+  Assert(cache_stiffness_state_id == stiffness_state_id,
+         dealii::ExcMessage("Cached integration-point linearization data is out of sync "
+                            "with updated material stiffness scaling."));
+#endif
+}
+
+template<int dim, typename Number>
+void
+NonLinearOperator<dim, Number>::update_material_stiffness_scaling(
+  VectorType const * const displacement) const
+{
+  Base::update_material_stiffness_scaling(displacement);
+  ++stiffness_state_id;
+  this->set_cell_linearization_data(this->displacement_lin);
+}
+
+template<int dim, typename Number>
+void
+NonLinearOperator<dim, Number>::compute_unconstrained_tangent_diagonal(VectorType & diagonal) const
+{
+  AssertThrow(not this->is_dg,
+              dealii::ExcMessage("compute_unconstrained_tangent_diagonal supports CG only."));
+  assert_consistent_linearization_state();
+
+  if(this->operator_data.spatial_integration or
+     this->operator_data.problem_type == ProblemType::InverseAnalysis)
+  {
+    OperatorBase<dim, Number, dim /* n_components */> const * const operator_base = this;
+    dealii::MatrixFreeTools::compute_diagonal(this->matrix_free_spatial,
+                                              diagonal,
+                                              &This::cell_compute_matrix,
+                                              operator_base,
+                                              this->operator_data.dof_index_inhomogeneous,
+                                              this->operator_data.quad_index);
+  }
+  else
+  {
+    Base::compute_unconstrained_tangent_diagonal(diagonal);
+  }
+}
+
+template<int dim, typename Number>
+void
+NonLinearOperator<dim, Number>::compute_unconstrained_tangent_diagonal_at(
+  VectorType &       diagonal,
+  VectorType const & displacement) const
+{
+  VectorType const    saved_displacement_lin = displacement_lin;
+  std::uint64_t const saved_state_id         = displacement_lin_state_id;
+
+  auto const apply_state = [&](VectorType const & vec, std::uint64_t const state_id) {
+    displacement_lin = vec;
+    displacement_lin.update_ghost_values();
+    displacement_lin_state_id = state_id;
+    this->set_cell_linearization_data(displacement_lin);
+
+    if(this->operator_data.spatial_integration and
+       this->operator_data.problem_type != ProblemType::InverseAnalysis)
+    {
+      AssertThrow(this->mapping_undeformed.get() != nullptr,
+                  dealii::ExcMessage("mapping_undeformed not initialized."));
+      this->mapping_spatial->initialize_mapping_from_dof_vector(this->mapping_undeformed.get(),
+                                                                displacement_lin,
+                                                                this->matrix_free->get_dof_handler(
+                                                                  this->operator_data.dof_index));
+      this->matrix_free_spatial.update_mapping(*mapping_spatial->get_mapping());
+    }
+  };
+
+  apply_state(displacement, saved_state_id + 1);
+  compute_unconstrained_tangent_diagonal(diagonal);
+  apply_state(saved_displacement_lin, saved_state_id);
+}
+
+template<int dim, typename Number>
+void
 NonLinearOperator<dim, Number>::apply(VectorType & dst, VectorType const & src) const
 {
   AssertThrow(not this->is_dg, dealii::ExcMessage("NonLinearOperator::apply supports CG only"));
+  assert_consistent_linearization_state();
 
   if(this->operator_data.spatial_integration or
      this->operator_data.problem_type == ProblemType::InverseAnalysis)
@@ -651,6 +765,7 @@ NonLinearOperator<dim, Number>::add_diagonal(VectorType & diagonal) const
 {
   AssertThrow(not this->is_dg,
               dealii::ExcMessage("NonLinearOperator::add_diagonal supports CG only"));
+  assert_consistent_linearization_state();
 
   if(this->operator_data.spatial_integration or
      this->operator_data.problem_type == ProblemType::InverseAnalysis)
@@ -716,27 +831,35 @@ NonLinearOperator<dim, Number>::cell_loop_nonlinear(
   auto const unsteady_flag = this->operator_data.unsteady ? dealii::EvaluationFlags::values :
                                                             dealii::EvaluationFlags::nothing;
 
+  bool const spatial_integration_residual =
+    this->operator_data.spatial_integration and (not this->operator_data.force_material_residual);
+  std::unique_ptr<IntegratorCell> integrator_material;
+  if(spatial_integration_residual)
+  {
+    integrator_material =
+      std::make_unique<IntegratorCell>(*this->matrix_free,
+                                       this->operator_data.dof_index_inhomogeneous,
+                                       this->operator_data.quad_index);
+  }
+
   for(auto cell = range.first; cell < range.second; ++cell)
   {
     reinit_cell_nonlinear(integrator_inhom, cell);
     integrator.reinit(cell);
 
-    // Evaluating the stress terms requires interpolation in the reference
-    // configuration. Since we call `cell_loop_nonlinear()` on the most recent
-    // iterate, this is only needed for the spatial integration approach (and
-    // *not* for `ProblemType::InverseAnalysis`).
-    bool const spatial_integration_residual =
-      this->operator_data.spatial_integration and (not this->operator_data.force_material_residual);
+    // Evaluating the Kirchhoff stress in the spatial configuration requires the
+    // displacement gradient in the material configuration evaluated on `src`
+    // (`displacement_eval`), without mutating `displacement_lin`.
     if(spatial_integration_residual)
     {
-      integrator_lin->reinit(cell);
-      integrator_lin->read_dof_values(displacement_lin);
-      integrator_lin->evaluate(dealii::EvaluationFlags::gradients);
+      integrator_material->reinit(cell);
+      integrator_material->read_dof_values(displacement_eval);
+      integrator_material->evaluate(dealii::EvaluationFlags::gradients);
     }
 
     integrator_inhom.gather_evaluate(src, unsteady_flag | dealii::EvaluationFlags::gradients);
 
-    do_cell_integral_nonlinear(integrator_inhom);
+    do_cell_integral_nonlinear(integrator_inhom, integrator_material.get());
 
     // make sure that we do not write into Dirichlet degrees of freedom
     integrator_inhom.integrate(unsteady_flag | dealii::EvaluationFlags::gradients,
@@ -782,6 +905,9 @@ NonLinearOperator<dim, Number>::set_cell_linearization_data(
                                  dummy,
                                  linearization_vector);
   }
+
+  cache_state_id           = displacement_lin_state_id;
+  cache_stiffness_state_id = stiffness_state_id;
 }
 
 template<int dim, typename Number>
@@ -839,7 +965,7 @@ NonLinearOperator<dim, Number>::cell_loop_valid_deformation(
       for(unsigned int v = 0; v < n_lanes; ++v)
       {
         // if deformation is invalid, add a positive value to dst
-        if(J[v] <= 0.0)
+        if(J[v] <= static_cast<Number>(this->operator_data.jacobian_tolerance))
         {
           dst += 1.0;
         }
@@ -1249,7 +1375,9 @@ NonLinearOperator<dim, Number>::reinit_cell_derived(IntegratorCell &   integrato
 
 template<int dim, typename Number>
 void
-NonLinearOperator<dim, Number>::do_cell_integral_nonlinear(IntegratorCell & integrator) const
+NonLinearOperator<dim, Number>::do_cell_integral_nonlinear(
+  IntegratorCell &             integrator,
+  IntegratorCell const * const integrator_material) const
 {
   // Only the variants modifying F and J in place change the evaluation in the
   // integration points.
@@ -1258,13 +1386,16 @@ NonLinearOperator<dim, Number>::do_cell_integral_nonlinear(IntegratorCell & inte
     case InvalidJacobianTreatment::None:
     case InvalidJacobianTreatment::GlobalQuasiNewton:
     case InvalidJacobianTreatment::LocalQuasiNewton:
-      do_cell_integral_nonlinear_templated<InvalidJacobianTreatment::None>(integrator);
+      do_cell_integral_nonlinear_templated<InvalidJacobianTreatment::None>(integrator,
+                                                                           integrator_material);
       return;
     case InvalidJacobianTreatment::ClampJacobian:
-      do_cell_integral_nonlinear_templated<InvalidJacobianTreatment::ClampJacobian>(integrator);
+      do_cell_integral_nonlinear_templated<InvalidJacobianTreatment::ClampJacobian>(
+        integrator, integrator_material);
       return;
     case InvalidJacobianTreatment::IdentityShift:
-      do_cell_integral_nonlinear_templated<InvalidJacobianTreatment::IdentityShift>(integrator);
+      do_cell_integral_nonlinear_templated<InvalidJacobianTreatment::IdentityShift>(
+        integrator, integrator_material);
       return;
   }
 
@@ -1275,32 +1406,38 @@ template<int dim, typename Number>
 template<InvalidJacobianTreatment invalid_jacobian_treatment>
 void
 NonLinearOperator<dim, Number>::do_cell_integral_nonlinear_templated(
-  IntegratorCell & integrator) const
+  IntegratorCell &             integrator,
+  IntegratorCell const * const integrator_material) const
 {
   std::shared_ptr<Material<dim, Number>> material = this->material_handler.get_material();
+  Number const tol = static_cast<Number>(this->operator_data.jacobian_tolerance);
 
   if(this->operator_data.spatial_integration and (not this->operator_data.force_material_residual))
   {
+    Assert(integrator_material != nullptr,
+           dealii::ExcMessage("Material-configuration integrator required for spatial residual."));
+
     // Evaluate the residual operator in the spatial configuration.
     if(this->operator_data.stable_formulation)
     {
       for(unsigned int q = 0; q < integrator.n_q_points; ++q)
       {
-        tensor const           Grad_d_lin     = integrator_lin->get_gradient(q);
-        scalar const           Jm1_lin        = compute_modified_Jm1<dim,
-                                                    Number,
-                                                    invalid_jacobian_treatment,
-                                                    true /* stable_formulation */>(Grad_d_lin);
-        scalar const           one_over_J_lin = 1.0 / (Jm1_lin + 1.0);
-        symmetric_tensor const tau_lin =
-          material->kirchhoff_stress_eval(Grad_d_lin, integrator.get_current_cell_index(), q);
+        tensor const Grad_d_eval = integrator_material->get_gradient(q);
+        scalar const Jm1_eval =
+          compute_modified_Jm1<dim,
+                               Number,
+                               invalid_jacobian_treatment,
+                               true /* stable_formulation */>(Grad_d_eval, tol);
+        scalar const           one_over_J_eval = 1.0 / (Jm1_eval + 1.0);
+        symmetric_tensor const tau_eval =
+          material->kirchhoff_stress_eval(Grad_d_eval, integrator.get_current_cell_index(), q);
 
-        integrator.submit_gradient(tau_lin * one_over_J_lin, q);
+        integrator.submit_gradient(tau_eval * one_over_J_eval, q);
 
         if(this->operator_data.unsteady)
         {
           integrator.submit_value((this->scaling_factor_mass * this->operator_data.density *
-                                   one_over_J_lin) *
+                                   one_over_J_eval) *
                                     integrator.get_value(q),
                                   q);
         }
@@ -1310,21 +1447,22 @@ NonLinearOperator<dim, Number>::do_cell_integral_nonlinear_templated(
     {
       for(unsigned int q = 0; q < integrator.n_q_points; ++q)
       {
-        tensor const           Grad_d_lin     = integrator_lin->get_gradient(q);
-        scalar const           Jm1_lin        = compute_modified_Jm1<dim,
-                                                    Number,
-                                                    invalid_jacobian_treatment,
-                                                    true /* stable_formulation */>(Grad_d_lin);
-        scalar const           one_over_J_lin = 1.0 / (Jm1_lin + 1.0);
-        symmetric_tensor const tau_lin =
-          material->kirchhoff_stress_eval(Grad_d_lin, integrator.get_current_cell_index(), q);
+        tensor const Grad_d_eval = integrator_material->get_gradient(q);
+        scalar const Jm1_eval =
+          compute_modified_Jm1<dim,
+                               Number,
+                               invalid_jacobian_treatment,
+                               false /* stable_formulation */>(Grad_d_eval, tol);
+        scalar const           one_over_J_eval = 1.0 / (Jm1_eval + 1.0);
+        symmetric_tensor const tau_eval =
+          material->kirchhoff_stress_eval(Grad_d_eval, integrator.get_current_cell_index(), q);
 
-        integrator.submit_gradient(tau_lin * one_over_J_lin, q);
+        integrator.submit_gradient(tau_eval * one_over_J_eval, q);
 
         if(this->operator_data.unsteady)
         {
           integrator.submit_value(((this->scaling_factor_mass * this->operator_data.density) *
-                                   one_over_J_lin) *
+                                   one_over_J_eval) *
                                     integrator.get_value(q),
                                   q);
         }
@@ -1344,7 +1482,7 @@ NonLinearOperator<dim, Number>::do_cell_integral_nonlinear_templated(
         tensor const           F_lin      = compute_modified_F<dim,
                                                 Number,
                                                 invalid_jacobian_treatment,
-                                                true /* stable_formulation */>(Grad_d_lin);
+                                                true /* stable_formulation */>(Grad_d_lin, tol);
         symmetric_tensor const S_lin =
           material->second_piola_kirchhoff_stress_eval(Grad_d_lin,
                                                        integrator.get_current_cell_index(),
@@ -1368,7 +1506,7 @@ NonLinearOperator<dim, Number>::do_cell_integral_nonlinear_templated(
         tensor const           F_lin      = compute_modified_F<dim,
                                                 Number,
                                                 invalid_jacobian_treatment,
-                                                false /* stable_formulation */>(Grad_d_lin);
+                                                false /* stable_formulation */>(Grad_d_lin, tol);
         symmetric_tensor const S_lin =
           material->second_piola_kirchhoff_stress_eval(Grad_d_lin,
                                                        integrator.get_current_cell_index(),
@@ -1417,6 +1555,7 @@ void
 NonLinearOperator<dim, Number>::do_cell_integral_templated(IntegratorCell & integrator) const
 {
   std::shared_ptr<Material<dim, Number>> material = this->material_handler.get_material();
+  Number const tol = static_cast<Number>(this->operator_data.jacobian_tolerance);
 
   if(this->operator_data.spatial_integration)
   {
@@ -1431,10 +1570,11 @@ NonLinearOperator<dim, Number>::do_cell_integral_templated(IntegratorCell & inte
           tensor const           grad_delta = integrator.get_gradient(q);
           symmetric_tensor const delta_tau  = material->contract_with_J_times_C(
             symmetrize(grad_delta), Grad_d_lin, integrator.get_current_cell_index(), q);
-          scalar const           Jm1_lin        = compute_modified_Jm1<dim,
-                                                      Number,
-                                                      invalid_jacobian_treatment,
-                                                      true /* stable_formulation */>(Grad_d_lin);
+          scalar const Jm1_lin =
+            compute_modified_Jm1<dim,
+                                 Number,
+                                 invalid_jacobian_treatment,
+                                 true /* stable_formulation */>(Grad_d_lin, tol);
           scalar const           one_over_J_lin = 1.0 / (Jm1_lin + 1.0);
           symmetric_tensor const tau_lin =
             material->kirchhoff_stress(Grad_d_lin, integrator.get_current_cell_index(), q);
@@ -1458,10 +1598,11 @@ NonLinearOperator<dim, Number>::do_cell_integral_templated(IntegratorCell & inte
           tensor const           grad_delta = integrator.get_gradient(q);
           symmetric_tensor const delta_tau  = material->contract_with_J_times_C(
             symmetrize(grad_delta), Grad_d_lin, integrator.get_current_cell_index(), q);
-          scalar const           Jm1_lin        = compute_modified_Jm1<dim,
-                                                      Number,
-                                                      invalid_jacobian_treatment,
-                                                      false /* stable_formulation */>(Grad_d_lin);
+          scalar const Jm1_lin =
+            compute_modified_Jm1<dim,
+                                 Number,
+                                 invalid_jacobian_treatment,
+                                 false /* stable_formulation */>(Grad_d_lin, tol);
           scalar const           one_over_J_lin = 1.0 / (Jm1_lin + 1.0);
           symmetric_tensor const tau_lin =
             material->kirchhoff_stress(Grad_d_lin, integrator.get_current_cell_index(), q);
@@ -1539,7 +1680,7 @@ NonLinearOperator<dim, Number>::do_cell_integral_templated(IntegratorCell & inte
           tensor const           F_lin      = compute_modified_F<dim,
                                                   Number,
                                                   invalid_jacobian_treatment,
-                                                  true /* stable_formulation */>(Grad_d_lin);
+                                                  true /* stable_formulation */>(Grad_d_lin, tol);
           symmetric_tensor const S_lin =
             material->second_piola_kirchhoff_stress(Grad_d_lin,
                                                     integrator.get_current_cell_index(),
@@ -1568,7 +1709,7 @@ NonLinearOperator<dim, Number>::do_cell_integral_templated(IntegratorCell & inte
           tensor const           F_lin      = compute_modified_F<dim,
                                                   Number,
                                                   invalid_jacobian_treatment,
-                                                  false /* stable_formulation */>(Grad_d_lin);
+                                                  false /* stable_formulation */>(Grad_d_lin, tol);
           symmetric_tensor const S_lin =
             material->second_piola_kirchhoff_stress(Grad_d_lin,
                                                     integrator.get_current_cell_index(),
@@ -1602,7 +1743,7 @@ NonLinearOperator<dim, Number>::do_cell_integral_templated(IntegratorCell & inte
           tensor const           F_lin      = compute_modified_F<dim,
                                                   Number,
                                                   invalid_jacobian_treatment,
-                                                  true /*stable_formulation*/>(Grad_d_lin);
+                                                  true /*stable_formulation*/>(Grad_d_lin, tol);
           symmetric_tensor const S_lin =
             material->second_piola_kirchhoff_stress(integrator.get_current_cell_index(), q);
           tensor const delta_P =
@@ -1631,7 +1772,7 @@ NonLinearOperator<dim, Number>::do_cell_integral_templated(IntegratorCell & inte
           tensor const           F_lin      = compute_modified_F<dim,
                                                   Number,
                                                   invalid_jacobian_treatment,
-                                                  false /*stable_formulation*/>(Grad_d_lin);
+                                                  false /*stable_formulation*/>(Grad_d_lin, tol);
           symmetric_tensor const S_lin =
             material->second_piola_kirchhoff_stress(integrator.get_current_cell_index(), q);
           tensor const delta_P =
@@ -1738,6 +1879,8 @@ void
 NonLinearOperator<dim, Number>::calculate_system_matrix(
   dealii::TrilinosWrappers::SparseMatrix & system_matrix) const
 {
+  assert_consistent_linearization_state();
+
   if(this->operator_data.spatial_integration or
      this->operator_data.problem_type == ProblemType::InverseAnalysis)
   {
@@ -1757,6 +1900,8 @@ void
 NonLinearOperator<dim, Number>::calculate_system_matrix(
   dealii::PETScWrappers::MPI::SparseMatrix & system_matrix) const
 {
+  assert_consistent_linearization_state();
+
   if(this->operator_data.spatial_integration or
      this->operator_data.problem_type == ProblemType::InverseAnalysis)
   {

@@ -1176,10 +1176,10 @@ inline DEAL_II_ALWAYS_INLINE //
 
 template<typename Number>
 inline DEAL_II_ALWAYS_INLINE //
-  Number
+  constexpr Number
   get_J_tol()
 {
-  return 0.001;
+  return static_cast<Number>(0.001);
 }
 
 // Reconstruction of admissible deformation gradient F and Jacobian in place
@@ -1193,7 +1193,8 @@ template<int dim,
 inline DEAL_II_ALWAYS_INLINE //
   void
   reconstruct_admissible_F_Jm1(dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> & F,
-                               dealii::VectorizedArray<Number> &                         Jm1)
+                               dealii::VectorizedArray<Number> &                         Jm1,
+                               Number const tol = get_J_tol<Number>())
 {
   if constexpr(not modify_F_and_J_in_place(invalid_jacobian_treatment))
   {
@@ -1202,8 +1203,6 @@ inline DEAL_II_ALWAYS_INLINE //
                                    "intended for InvalidJacobianTreatment variants modifying "
                                    "F and J in place."));
   }
-
-  Number tol = get_J_tol<Number>();
 
   // TODO: vectorize the following operations whenever possible.
   for(unsigned int n = 0; n < dealii::VectorizedArray<Number>::size(); ++n)
@@ -1282,7 +1281,8 @@ inline DEAL_II_ALWAYS_INLINE //
   std::tuple<dealii::Tensor<2, dim, dealii::VectorizedArray<Number>>,
              dealii::VectorizedArray<Number>>
   compute_modified_F_Jm1(
-    dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> const & gradient_displacement)
+    dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> const & gradient_displacement,
+    Number const                                                    tol = get_J_tol<Number>())
 {
   dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> F = compute_F(gradient_displacement);
   dealii::VectorizedArray<Number>                         Jm1 =
@@ -1291,7 +1291,8 @@ inline DEAL_II_ALWAYS_INLINE //
   if constexpr(modify_F_and_J_in_place(invalid_jacobian_treatment))
   {
     reconstruct_admissible_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(F,
-                                                                                              Jm1);
+                                                                                              Jm1,
+                                                                                              tol);
   }
 
   return {F, Jm1};
@@ -1305,7 +1306,8 @@ template<int dim,
 inline DEAL_II_ALWAYS_INLINE //
   dealii::Tensor<2, dim, dealii::VectorizedArray<Number>>
   compute_modified_F(
-    dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> const & gradient_displacement)
+    dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> const & gradient_displacement,
+    Number const                                                    tol = get_J_tol<Number>())
 {
   if constexpr(not modify_F_and_J_in_place(invalid_jacobian_treatment))
   {
@@ -1319,7 +1321,8 @@ inline DEAL_II_ALWAYS_INLINE //
       compute_Jm1<dim, Number, stable_formulation>(gradient_displacement);
 
     reconstruct_admissible_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(F,
-                                                                                              Jm1);
+                                                                                              Jm1,
+                                                                                              tol);
 
     return F;
   }
@@ -1333,7 +1336,8 @@ template<int dim,
 inline DEAL_II_ALWAYS_INLINE //
   dealii::VectorizedArray<Number>
   compute_modified_Jm1(
-    dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> const & gradient_displacement)
+    dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> const & gradient_displacement,
+    Number const                                                    tol = get_J_tol<Number>())
 {
   if constexpr(not modify_F_and_J_in_place(invalid_jacobian_treatment))
   {
@@ -1343,7 +1347,6 @@ inline DEAL_II_ALWAYS_INLINE //
   {
     dealii::VectorizedArray<Number> Jm1 =
       compute_Jm1<dim, Number, stable_formulation>(gradient_displacement);
-    Number tol = get_J_tol<Number>();
 
     // All in-place variants enforce J >= tol.
     return std::max(Jm1, dealii::make_vectorized_array(static_cast<Number>(tol - 1.0)));

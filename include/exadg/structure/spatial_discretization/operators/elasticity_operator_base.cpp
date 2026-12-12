@@ -95,7 +95,8 @@ ElasticityOperatorBase<dim, Number>::initialize(
                               data.force_material_residual,
                               data.invalid_jacobian_treatment,
                               data.stable_formulation,
-                              data.cache_level);
+                              data.cache_level,
+                              data.jacobian_tolerance);
 
   initialize_derived();
 
@@ -160,7 +161,7 @@ ElasticityOperatorBase<dim, Number>::compute_unconstrained_tangent_diagonal(
   AssertThrow(not this->is_dg,
               dealii::ExcMessage("compute_unconstrained_tangent_diagonal supports CG only."));
 
-  using This = ElasticityOperatorBase<dim, Number>;
+  using This                       = ElasticityOperatorBase<dim, Number>;
   Base const * const operator_base = this;
   dealii::MatrixFreeTools::compute_diagonal(*this->matrix_free,
                                             diagonal,

@@ -95,7 +95,8 @@ enum class MaterialType
 
 /*
  *  Treatment of inadmissible deformation states with J = det(F) <= tol (see
- *  get_J_tol()) in the nonlinear material models:
+ *  Parameters::jacobian_tolerance, default get_J_tol() = 0.001) in the
+ *  nonlinear material models:
  *  .) None: J is neither checked nor modified.
  *  .) GlobalQuasiNewton: the linearization vector is only updated if the
  *     deformation field is admissible in all integration points, see

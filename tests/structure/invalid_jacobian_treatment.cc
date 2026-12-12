@@ -90,7 +90,7 @@ identity_shift(tensor<dim> const & F_out, tensor<dim> const & F_in)
 
 template<int dim, Structure::InvalidJacobianTreatment invalid_jacobian_treatment>
 void
-test_variant(tensor<dim> const & F_in)
+test_variant(tensor<dim> const & F_in, Number const tol, bool const print_output = true)
 {
   tensor<dim> gradient_displacement = F_in;
   for(unsigned int d = 0; d < dim; ++d)
@@ -98,64 +98,86 @@ test_variant(tensor<dim> const & F_in)
 
   auto const [F, Jm1] = Structure::
     compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, false /* stable_formulation */>(
-      gradient_displacement);
+      gradient_displacement, tol);
 
   // The variants returning only F or only J have to be consistent.
   tensor<dim> const F_only = Structure::
     compute_modified_F<dim, Number, invalid_jacobian_treatment, false /* stable_formulation */>(
-      gradient_displacement);
+      gradient_displacement, tol);
   scalar const Jm1_only = Structure::
     compute_modified_Jm1<dim, Number, invalid_jacobian_treatment, false /* stable_formulation */>(
-      gradient_displacement);
+      gradient_displacement, tol);
 
   bool consistent = std::abs(Jm1_only[0] - Jm1[0]) < 1e-12;
   for(unsigned int i = 0; i < dim; ++i)
     for(unsigned int j = 0; j < dim; ++j)
       consistent = consistent and std::abs(F_only[i][j][0] - F[i][j][0]) < 1e-12;
 
-  std::cout << "    " << std::left << std::setw(20)
-            << Utilities::enum_to_string(invalid_jacobian_treatment) << std::right
-            << " J = " << std::setw(11) << Jm1[0] + 1.0 << ", det(F) = " << std::setw(11)
-            << determinant(F)[0] << ", c = " << std::setw(11) << identity_shift(F, F_in)
-            << ", consistent: " << (consistent ? "yes" : "no") << "\n";
+  if constexpr(Structure::modify_F_and_J_in_place(invalid_jacobian_treatment))
+  {
+    Number const J_in = determinant(F_in)[0];
+    if(J_in <= tol)
+    {
+      AssertThrow(std::abs((Jm1[0] + 1.0) - tol) < 1e-12,
+                  dealii::ExcMessage("Modified J does not equal runtime tolerance."));
+      if constexpr(invalid_jacobian_treatment == Structure::InvalidJacobianTreatment::IdentityShift)
+        AssertThrow(std::abs(determinant(F)[0] - tol) < 1e-10,
+                    dealii::ExcMessage("Shifted det(F) does not equal runtime tolerance."));
+    }
+  }
+  AssertThrow(consistent, dealii::ExcMessage("Inconsistent F / Jm1 helper functions."));
+
+  if(print_output)
+  {
+    std::cout << "    " << std::left << std::setw(20)
+              << Utilities::enum_to_string(invalid_jacobian_treatment) << std::right
+              << " J = " << std::setw(11) << Jm1[0] + 1.0 << ", det(F) = " << std::setw(11)
+              << determinant(F)[0] << ", c = " << std::setw(11) << identity_shift(F, F_in)
+              << ", consistent: " << (consistent ? "yes" : "no") << "\n";
+  }
 }
 
 template<int dim>
 void
-test(std::string const & name, matrix<dim> const & F_in)
+test(std::string const & name,
+     matrix<dim> const & F_in,
+     Number const        tol,
+     bool const          print_output = true)
 {
   tensor<dim> const F = vectorize(F_in);
 
-  std::cout << "  " << name << ", J = " << determinant(F)[0] << ":\n";
+  if(print_output)
+    std::cout << "  " << name << ", J = " << determinant(F)[0] << ":\n";
 
-  test_variant<dim, Structure::InvalidJacobianTreatment::None>(F);
-  test_variant<dim, Structure::InvalidJacobianTreatment::GlobalQuasiNewton>(F);
-  test_variant<dim, Structure::InvalidJacobianTreatment::LocalQuasiNewton>(F);
-  test_variant<dim, Structure::InvalidJacobianTreatment::ClampJacobian>(F);
-  test_variant<dim, Structure::InvalidJacobianTreatment::IdentityShift>(F);
+  test_variant<dim, Structure::InvalidJacobianTreatment::None>(F, tol, print_output);
+  test_variant<dim, Structure::InvalidJacobianTreatment::GlobalQuasiNewton>(F, tol, print_output);
+  test_variant<dim, Structure::InvalidJacobianTreatment::LocalQuasiNewton>(F, tol, print_output);
+  test_variant<dim, Structure::InvalidJacobianTreatment::ClampJacobian>(F, tol, print_output);
+  test_variant<dim, Structure::InvalidJacobianTreatment::IdentityShift>(F, tol, print_output);
 }
 
 template<int dim>
 void
 test_all()
 {
-  std::cout << "dim = " << dim << ", tol = " << Structure::get_J_tol<Number>() << ":\n";
+  Number const tol = Structure::get_J_tol<Number>();
+  std::cout << "dim = " << dim << ", tol = " << tol << ":\n";
 
   // Admissible state with shear.
   matrix<dim> F = dealii::unit_symmetric_tensor<dim, Number>();
   F[0][1]       = 0.3;
   F[1][0]       = -0.2;
-  test<dim>("admissible", F);
+  test<dim>("admissible", F, tol);
 
   // 0 < J < tol, diagonal.
   F       = dealii::unit_symmetric_tensor<dim, Number>();
   F[0][0] = 0.0005;
-  test<dim>("0 < J < tol, diagonal", F);
+  test<dim>("0 < J < tol, diagonal", F, tol);
 
   // J < 0, diagonal.
   F       = dealii::unit_symmetric_tensor<dim, Number>();
   F[0][0] = -0.5;
-  test<dim>("J < 0, diagonal", F);
+  test<dim>("J < 0, diagonal", F, tol);
 
   // J < 0, with shear.
   F       = dealii::unit_symmetric_tensor<dim, Number>();
@@ -163,13 +185,23 @@ test_all()
   F[0][1] = 0.5;
   F[1][0] = 0.9;
   F[1][1] = 0.1;
-  test<dim>("J < 0, with shear", F);
+  test<dim>("J < 0, with shear", F, tol);
 
   // J < 0 with d det(F + x I) / dx < 0 at x = 0.
   F       = dealii::unit_symmetric_tensor<dim, Number>();
   F[0][0] = -0.5;
   F[1][1] = 0.2;
-  test<dim>("J < 0, decreasing det(F + x I)", F);
+  test<dim>("J < 0, decreasing det(F + x I)", F, tol);
+
+  // Also verify non-default runtime tolerances (e.g., tol = 0.05) via assertions.
+  Number const custom_tol = 0.05;
+  F                       = dealii::unit_symmetric_tensor<dim, Number>();
+  F[0][0]                 = 0.02; // admissible for 0.001, inadmissible for 0.05
+  test<dim>("custom tol sub-threshold", F, custom_tol, false /* print_output */);
+  F[0][0] = -0.35;
+  F[0][1] = 0.4;
+  F[1][0] = 0.6;
+  test<dim>("custom tol J < 0", F, custom_tol, false /* print_output */);
 
   std::cout << "\n";
 }

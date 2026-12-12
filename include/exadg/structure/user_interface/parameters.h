@@ -135,8 +135,14 @@ public:
   bool stable_formulation;
 
   // For nonlinear material models, treatment of inadmissible deformation
-  // states with J <= 0, see InvalidJacobianTreatment.
+  // states with J <= jacobian_tolerance, see InvalidJacobianTreatment.
   InvalidJacobianTreatment invalid_jacobian_treatment;
+
+  // Lower bound tol > 0 below or equal to which the deformation Jacobian
+  // J = det(F) at an integration point is treated as inadmissible
+  // (J <= jacobian_tolerance), see InvalidJacobianTreatment and
+  // NonLinearOperator::valid_deformation().
+  double jacobian_tolerance;
 
   // For nonlinear problems, data precomputed and stored in the integration
   // points, see CacheLevel. The implementation depends on the material model.

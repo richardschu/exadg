@@ -41,7 +41,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
                            unsigned int const                        quad_index,
                            IncompressibleNeoHookeanData<dim> const & data,
                            bool const                                spatial_integration,
-                           bool const                                force_material_residual)
+                           bool const                                force_material_residual,
+                           Number const                              jacobian_tolerance_in)
   : dof_index(dof_index),
     quad_index(quad_index),
     data(data),
@@ -49,7 +50,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
                             data.bulk_modulus_function != nullptr or
                             data.stiffness_scaling_hook != nullptr),
     spatial_integration(spatial_integration),
-    force_material_residual(force_material_residual)
+    force_material_residual(force_material_residual),
+    jacobian_tolerance(jacobian_tolerance_in)
 {
   // initialize (potentially variable) shear and bulk moduli
   Number const shear_modulus = data.shear_modulus;
@@ -182,7 +184,10 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
 
   if constexpr(store_scalars(cache_level))
   {
-    if(displacement == nullptr)
+    // Only initialize undeformed (J = 1, E = 0) c1/c2 coefficients before any
+    // deformed linearization data has been populated; NonLinearOperator
+    // refreshes the full linearization cache after updating stiffness scaling.
+    if(displacement == nullptr and not has_linearization_data)
     {
       unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
       for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
@@ -259,6 +264,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   AssertThrow(store_scalars(cache_level),
               dealii::ExcMessage("CacheLevel::Scalars or CacheLevel::ScalarsAndTensors expected."));
 
+  has_linearization_data = true;
+
   for(unsigned int q = 0; q < integrator_lin->n_q_points; ++q)
   {
     if(parameters_are_variable)
@@ -270,7 +277,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     tensor Grad_d_lin = integrator_lin->get_gradient(q);
     auto [F, Jm1] =
       compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        Grad_d_lin);
+        Grad_d_lin, jacobian_tolerance);
 
     // Overwrite computed values with admissible stored ones
     if constexpr(invalid_jacobian_treatment == InvalidJacobianTreatment::LocalQuasiNewton)
@@ -281,7 +288,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
       bool update_J = false;
       for(unsigned int i = 0; i < Jm1.size(); ++i)
       {
-        if(Jm1[i] + 1.0 <= get_J_tol<Number>())
+        if(Jm1[i] + 1.0 <= jacobian_tolerance)
         {
           update_J = true;
 
@@ -522,7 +529,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
 
     tensor const F =
       compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     tensor const           F_inv = invert(F);
     symmetric_tensor const C_inv = compute_C_inv(F_inv);
     scalar const           J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
@@ -568,7 +575,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
 
   auto const [F, Jm1] =
     compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-      gradient_displacement);
+      gradient_displacement, jacobian_tolerance);
   tensor const           F_inv = invert(F);
   symmetric_tensor const C_inv = compute_C_inv(F_inv);
   scalar const           J_pow = get_J_pow<true /* force_evaluation */>(Jm1, cell, q);
@@ -677,7 +684,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   {
     auto const [F, Jm1] =
       compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     symmetric_tensor const E =
       compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
     scalar const J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
@@ -702,7 +709,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   {
     tensor const F =
       compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
     scalar const c1    = c1_coefficients.get_coefficient_cell(cell, q);
     scalar const c2    = c2_coefficients.get_coefficient_cell(cell, q);
@@ -727,7 +734,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     // so we pass it in and use it here instead of loading it twice and not passing it.
     tensor const F =
       compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const           J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
     scalar const           c1    = c1_coefficients.get_coefficient_cell(cell, q);
     scalar const           c2    = c2_coefficients.get_coefficient_cell(cell, q);
@@ -782,7 +789,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     {
       tensor const F =
         compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-          gradient_displacement);
+          gradient_displacement, jacobian_tolerance);
       scalar const J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
       scalar const c1    = c1_coefficients.get_coefficient_cell(cell, q);
 
@@ -820,7 +827,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   {
     scalar const Jm1 =
       compute_modified_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const J_pow = get_J_pow<true /* force_evaluation */>(Jm1, cell, q);
 
     return compute_tau_stable(
@@ -830,7 +837,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   {
     auto const [F, Jm1] =
       compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const           J_pow = get_J_pow<true /* force_evaluation */>(Jm1, cell, q);
     symmetric_tensor const E =
       compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
@@ -930,7 +937,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   {
     auto const [F, Jm1] =
       compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     symmetric_tensor const E =
       compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
     scalar const J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
@@ -951,7 +958,7 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   {
     tensor const F =
       compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
     scalar const c1    = c1_coefficients.get_coefficient_cell(cell, q);
     scalar const c2    = c2_coefficients.get_coefficient_cell(cell, q);

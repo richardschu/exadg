@@ -22,6 +22,9 @@
 #ifndef EXADG_STRUCTURE_SPATIAL_DISCRETIZATION_OPERATORS_NONLINEAR_OPERATOR_H_
 #define EXADG_STRUCTURE_SPATIAL_DISCRETIZATION_OPERATORS_NONLINEAR_OPERATOR_H_
 
+// C/C++
+#include <cstdint>
+
 // ExaDG
 #include <exadg/grid/mapping_dof_vector.h>
 #include <exadg/matrix_free/matrix_free_data.h>
@@ -175,6 +178,20 @@ public:
   set_cell_linearization_data(VectorType const & linearization_vector) const;
 
   void
+  update_material_stiffness_scaling(VectorType const * const displacement = nullptr) const override;
+
+  void
+  compute_unconstrained_tangent_diagonal(VectorType & diagonal) const override;
+
+  /**
+   * Computes the unconstrained tangent diagonal linearized around `displacement`
+   * while restoring the operator's active linearization state afterwards.
+   */
+  void
+  compute_unconstrained_tangent_diagonal_at(VectorType &       diagonal,
+                                            VectorType const & displacement) const;
+
+  void
   cell_loop_set_linearization_data(dealii::MatrixFree<dim, Number> const & matrix_free,
                                    VectorType &                            dst,
                                    VectorType const &                      src,
@@ -309,7 +326,8 @@ private:
    *  d_h denotes the displacement vector.
    */
   void
-  do_cell_integral_nonlinear(IntegratorCell & integrator) const;
+  do_cell_integral_nonlinear(IntegratorCell &             integrator,
+                             IntegratorCell const * const integrator_material = nullptr) const;
 
   /*
    * Implementation of do_cell_integral_nonlinear() for the treatment of
@@ -318,7 +336,9 @@ private:
    */
   template<InvalidJacobianTreatment invalid_jacobian_treatment>
   void
-  do_cell_integral_nonlinear_templated(IntegratorCell & integrator) const;
+  do_cell_integral_nonlinear_templated(
+    IntegratorCell &             integrator,
+    IntegratorCell const * const integrator_material = nullptr) const;
 
   /*
    * Computes boundary integrals
@@ -439,12 +459,25 @@ private:
             VectorType const &                      src,
             Range const &                           range) const override;
 
+  void
+  assert_consistent_linearization_state() const;
+
   // Declared before `integrator_lin` and `integrator_lin_face`, which may refer
   // to it and release their scratch data to it on destruction.
   mutable dealii::MatrixFree<dim, Number> matrix_free_spatial;
+  mutable dealii::MatrixFree<dim, Number> matrix_free_spatial_eval;
 
   mutable std::shared_ptr<IntegratorCell> integrator_lin;
   mutable VectorType                      displacement_lin;
+  mutable VectorType                      displacement_eval;
+
+  // Monotonic counters ensuring `displacement_lin`, cached integration-point
+  // linearization data, and variable material stiffness scaling always refer to
+  // the same operator state when evaluating the linearized tangent.
+  mutable std::uint64_t displacement_lin_state_id = 0;
+  mutable std::uint64_t cache_state_id            = 0;
+  mutable std::uint64_t stiffness_state_id        = 0;
+  mutable std::uint64_t cache_stiffness_state_id  = 0;
 
   // Evaluates the point of linearization on boundary faces for the
   // linearization of the follower loads.
@@ -458,6 +491,7 @@ private:
   VectorType shift_vector;
 
   mutable std::shared_ptr<MappingDoFVector<dim, Number>> mapping_spatial;
+  mutable std::shared_ptr<MappingDoFVector<dim, Number>> mapping_spatial_eval;
   mutable std::shared_ptr<dealii::Mapping<dim> const>    mapping_undeformed;
 };
 

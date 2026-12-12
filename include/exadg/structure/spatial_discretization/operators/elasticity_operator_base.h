@@ -44,6 +44,8 @@ struct OperatorData : public OperatorBaseData
       force_material_residual(false),
       stable_formulation(false),
       invalid_jacobian_treatment(InvalidJacobianTreatment::None),
+      jacobian_tolerance(1.0e-3),
+      warn_on_invalid_jacobian(true),
       cache_level(CacheLevel::None),
       mapping_degree(1),
       unsteady(false),
@@ -75,8 +77,10 @@ struct OperatorData : public OperatorBaseData
   bool stable_formulation;
 
   // For nonlinear material models, treatment of inadmissible deformation
-  // states with J <= 0, see InvalidJacobianTreatment.
+  // states with J <= jacobian_tolerance, see InvalidJacobianTreatment.
   InvalidJacobianTreatment invalid_jacobian_treatment;
+  double                   jacobian_tolerance;
+  bool                     warn_on_invalid_jacobian;
 
   // This variable determines how much data is being precomputed
   // and stored in the integration points.
@@ -166,7 +170,7 @@ public:
   void
   get_reference_coordinates(VectorType & grid_coordinates) const;
 
-  void
+  virtual void
   update_material_stiffness_scaling(VectorType const * const displacement = nullptr) const;
 
   /*
@@ -177,7 +181,7 @@ public:
   void
   evaluate_unconstrained_linear_residual(VectorType & dst, VectorType const & src) const;
 
-  void
+  virtual void
   compute_unconstrained_tangent_diagonal(VectorType & diagonal) const;
 
 protected:

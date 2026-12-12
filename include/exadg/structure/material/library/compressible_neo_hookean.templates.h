@@ -41,7 +41,8 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
                          unsigned int const                      quad_index,
                          CompressibleNeoHookeanData<dim> const & data,
                          bool const                              spatial_integration,
-                         bool const                              force_material_residual)
+                         bool const                              force_material_residual,
+                         Number const                            jacobian_tolerance_in)
   : dof_index(dof_index),
     quad_index(quad_index),
     data(data),
@@ -49,7 +50,8 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
                             data.lambda_function != nullptr or
                             data.stiffness_scaling_hook != nullptr),
     spatial_integration(spatial_integration),
-    force_material_residual(force_material_residual)
+    force_material_residual(force_material_residual),
+    jacobian_tolerance(jacobian_tolerance_in)
 {
   // initialize (potentially variable) parameters
   Number const shear_modulus = data.shear_modulus;
@@ -227,7 +229,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
     tensor Grad_d_lin = integrator_lin->get_gradient(q);
     auto [F, Jm1] =
       compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        Grad_d_lin);
+        Grad_d_lin, jacobian_tolerance);
 
     // Overwrite computed values with admissible stored ones
     if constexpr(invalid_jacobian_treatment == InvalidJacobianTreatment::LocalQuasiNewton)
@@ -238,7 +240,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
       bool update_J = false;
       for(unsigned int i = 0; i < Jm1.size(); ++i)
       {
-        if(Jm1[i] + 1.0 <= get_J_tol<Number>())
+        if(Jm1[i] + 1.0 <= jacobian_tolerance)
         {
           update_J = true;
 
@@ -380,7 +382,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
 
     tensor const F =
       compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const           log_J = log_J_coefficients.get_coefficient_cell(cell, q);
     tensor const           F_inv = invert(F);
     symmetric_tensor const C_inv = compute_C_inv(F_inv);
@@ -424,7 +426,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
 
   auto const [F, Jm1] =
     compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-      gradient_displacement);
+      gradient_displacement, jacobian_tolerance);
   scalar const           log_J = get_log_J<true /* force_evaluation */>(Jm1, cell, q);
   tensor const           F_inv = invert(F);
   symmetric_tensor const C_inv = compute_C_inv(F_inv);
@@ -528,7 +530,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
   {
     auto const [F, Jm1] =
       compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const           log_J = get_log_J<false /*force_evaluation*/>(Jm1, cell, q);
     tensor const           F_inv = invert(F);
     symmetric_tensor const C_inv = compute_C_inv(F_inv);
@@ -545,7 +547,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
   {
     tensor const F =
       compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const           log_J = log_J_coefficients.get_coefficient_cell(cell, q);
     tensor const           F_inv = invert(F);
     symmetric_tensor const C_inv = compute_C_inv(F_inv);
@@ -607,7 +609,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
     {
       tensor const F =
         compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-          gradient_displacement);
+          gradient_displacement, jacobian_tolerance);
       return compute_tau_unstable(F, log_J, shear_modulus_stored, lambda_stored);
     }
   }
@@ -642,7 +644,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
   {
     scalar const Jm1 =
       compute_modified_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const log_J = get_log_J<true /* force_evaluation */>(Jm1, cell, q);
     return compute_tau_stable(gradient_displacement, log_J, shear_modulus_stored, lambda_stored);
   }
@@ -650,7 +652,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
   {
     auto const [F, Jm1] =
       compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const log_J = get_log_J<true /* force_evaluation */>(Jm1, cell, q);
     return compute_tau_unstable(F, log_J, shear_modulus_stored, lambda_stored);
   }
@@ -741,7 +743,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
   {
     scalar const Jm1 =
       compute_modified_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement);
+        gradient_displacement, jacobian_tolerance);
     scalar const     log_J = get_log_J<false /* force_evaluation */>(Jm1, cell, q);
     symmetric_tensor result =
       (2.0 * (shear_modulus_stored - 2.0 * lambda_stored * log_J)) * symmetric_gradient_increment;
