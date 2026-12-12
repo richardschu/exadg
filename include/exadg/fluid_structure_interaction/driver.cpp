@@ -88,7 +88,30 @@ Driver<dim, Number>::setup()
 
   setup_interface_coupling();
 
-  partitioned_solver->setup(fluid, structure);
+  if(parameters.coupling_scheme == CouplingScheme::Partitioned)
+  {
+    partitioned_solver->setup(fluid, structure);
+  }
+  else if(parameters.coupling_scheme == CouplingScheme::Monolithic)
+  {
+    if(parameters.update_method == UpdateMethod::ImplicitPressureStructure and
+       fluid->time_integrator->supports_monolithic_pressure_structure())
+    {
+      pressure_structure_monolithic_solver =
+        std::make_shared<PressureStructureMonolithicSolver<dim, Number>>(parameters,
+                                                                         mpi_comm,
+                                                                         is_test);
+      pressure_structure_monolithic_solver->setup(fluid,
+                                                  structure,
+                                                  structure_to_fluid,
+                                                  fluid_to_structure);
+    }
+    else
+    {
+      AssertThrow(false,
+                  dealii::ExcMessage("Selected Monolithic FSI configuration is not yet set up."));
+    }
+  }
 
   timer_tree.insert({"FSI", "Setup"}, timer.wall_time());
 }
@@ -403,6 +426,11 @@ template<int dim, typename Number>
 double
 Driver<dim, Number>::compute_robin_parameter() const
 {
+  if(parameters.coupling_scheme == CouplingScheme::Monolithic)
+  {
+    return 0.0;
+  }
+
   if(parameters.coupling_method == CouplingMethod::DirichletNeumann)
   {
     return 0.0;
@@ -526,15 +554,29 @@ Driver<dim, Number>::solve() const
     fluid->time_integrator->advance_one_timestep_pre_solve(true);
     structure->time_integrator->advance_one_timestep_pre_solve(false);
 
-    // Update Robin parameters before entering coupling loop
-    update_robin_parameters(compute_robin_parameter());
+    if(parameters.coupling_scheme == CouplingScheme::Partitioned)
+    {
+      // Update Robin parameters before entering coupling loop
+      update_robin_parameters(compute_robin_parameter());
 
-    // solve (using strongly-coupled partitioned scheme)
-    auto const lambda_dirichlet_robin =
-      [&](VectorType & d_tilde, VectorType const & d, unsigned int k) {
-        apply_dirichlet_robin_scheme(d_tilde, d, k);
-      };
-    partitioned_solver->solve(lambda_dirichlet_robin);
+      // solve (using strongly-coupled partitioned scheme)
+      auto const lambda_dirichlet_robin =
+        [&](VectorType & d_tilde, VectorType const & d, unsigned int k) {
+          apply_dirichlet_robin_scheme(d_tilde, d, k);
+        };
+      partitioned_solver->solve(lambda_dirichlet_robin);
+    }
+    else if(parameters.coupling_scheme == CouplingScheme::Monolithic)
+    {
+      update_robin_parameters(0.0);
+
+      AssertThrow(pressure_structure_monolithic_solver.get() != nullptr,
+                  dealii::ExcMessage("Monolithic FSI solver has not been initialized."));
+      pressure_structure_monolithic_solver->solve(
+        [this](VectorType const & d) { solve_subproblem_mesh(d); },
+        traction_fluid_n,
+        traction_fluid_np);
+    }
 
     // With `UpdateMethod::ImplicitPressureStructure`, the fluid velocity is
     // only computed in the first coupling iteration, with the structure
@@ -546,7 +588,14 @@ Driver<dim, Number>::solve() const
     // effect.
     if(parameters.update_method == UpdateMethod::ImplicitPressureStructure)
     {
-      coupling_structure_to_fluid(1 /* structure velocity at t_{n+1} */);
+      if(parameters.coupling_scheme == CouplingScheme::Partitioned)
+      {
+        coupling_structure_to_fluid(1 /* structure velocity at t_{n+1} */);
+      }
+      else
+      {
+        structure_to_fluid->update_data(structure->time_integrator->get_velocity_np());
+      }
       fluid->time_integrator->advance_one_timestep_partitioned_solve(
         false /* first_coupling_iteration */,
         true /* update_velocity */,
@@ -577,7 +626,10 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
   pcout << std::endl << "Average number of iterations:" << std::endl;
 
   pcout << std::endl << "FSI:" << std::endl;
-  partitioned_solver->print_iterations(pcout);
+  if(pressure_structure_monolithic_solver.get() != nullptr)
+    pressure_structure_monolithic_solver->print_iterations(pcout);
+  else
+    partitioned_solver->print_iterations(pcout);
 
   pcout << std::endl << "Fluid:" << std::endl;
   fluid->time_integrator->print_iterations();
@@ -596,7 +648,10 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
   timer_tree.insert({"FSI"}, fluid->time_integrator->get_timings(), "Fluid");
   timer_tree.insert({"FSI"}, fluid->get_timings_ale());
   timer_tree.insert({"FSI"}, structure->time_integrator->get_timings(), "Structure");
-  timer_tree.insert({"FSI"}, partitioned_solver->get_timings());
+  if(pressure_structure_monolithic_solver.get() != nullptr)
+    timer_tree.insert({"FSI"}, pressure_structure_monolithic_solver->get_timings());
+  else
+    timer_tree.insert({"FSI"}, partitioned_solver->get_timings());
 
   pcout << std::endl << "Timings for level 1:" << std::endl;
   timer_tree.print_level(pcout, 1);

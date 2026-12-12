@@ -97,10 +97,47 @@ enum class InitialGuessCouplingScheme
   ConvergedSolutionOfPreviousTimeStep
 };
 
+enum class CouplingScheme
+{
+  Partitioned,
+  Monolithic
+};
+
+enum class BlockPreconditionerType
+{
+  BlockJacobi,
+  BlockGaussSeidelFluidFirst,
+  BlockGaussSeidelStructureFirst,
+  BlockLowerTriangularSchur,
+  BlockLDUSchur
+};
+
+enum class SchurPreconditionerType
+{
+  StructureOnly,
+  LocalRobin,
+  AddedMassDtN
+};
+
+enum class AddedMassVariant
+{
+  ExactPoisson,
+  MultigridVcycle,
+  FrozenMesh,
+  LowRankWoodbury
+};
+
+enum class MonolithicGeometryUpdate
+{
+  FixedPoint,
+  InsideResidual
+};
+
 struct Parameters
 {
   Parameters()
-    : acceleration_method(FixedPointSolver::AccelerationMethod::Undefined),
+    : coupling_scheme(CouplingScheme::Partitioned),
+      acceleration_method(FixedPointSolver::AccelerationMethod::Undefined),
       update_method(UpdateMethod::Implicit),
       coupling_method(CouplingMethod::DirichletNeumann),
       robin_parameter_scale(0.0),
@@ -114,7 +151,23 @@ struct Parameters
       drop_tol_QR(FixedPointSolver::Parameters().drop_tol_QR),
       drop_tol_QR_max_norm(FixedPointSolver::Parameters().drop_tol_QR_max_norm),
       geometric_tolerance(1.e-10),
-      traction_transfer(TractionTransfer::PointEvaluation)
+      traction_transfer(TractionTransfer::PointEvaluation),
+      block_preconditioner_type(BlockPreconditionerType::BlockLDUSchur),
+      schur_preconditioner_type(SchurPreconditionerType::AddedMassDtN),
+      added_mass_variant(AddedMassVariant::MultigridVcycle),
+      monolithic_geometry_update(MonolithicGeometryUpdate::FixedPoint),
+      monolithic_max_newton_iter(30),
+      monolithic_max_krylov_iter(100),
+      monolithic_krylov_restart(50),
+      monolithic_linear_rel_tol(1.e-2),
+      schur_solver_rel_tol(1.e-2),
+      schur_solver_max_iter(30),
+      added_mass_vcycles(1),
+      added_mass_poisson_rel_tol(1.e-6),
+      added_mass_update_every_time_steps(10),
+      added_mass_low_rank(16),
+      include_viscous_impedance(true),
+      jfnk_perturbation(1.e-7)
   {
   }
 
@@ -123,11 +176,16 @@ struct Parameters
   {
     prm.enter_subsection(subsection_name);
     {
+      prm.add_parameter("CouplingScheme",
+                        coupling_scheme,
+                        "FSI coupling scheme: Partitioned or Monolithic.",
+                        Patterns::Enum<CouplingScheme>(),
+                        false);
       prm.add_parameter("AccelerationMethod",
                         acceleration_method,
                         "Acceleration method.",
                         Patterns::Enum<FixedPointSolver::AccelerationMethod>(),
-                        true);
+                        false);
       prm.add_parameter(
         "UpdateMethod", update_method, "Update method.", Patterns::Enum<UpdateMethod>(), false);
       prm.add_parameter("CouplingMethod",
@@ -154,7 +212,7 @@ struct Parameters
                         omega_init,
                         "Initial relaxation parameter.",
                         dealii::Patterns::Double(0.0, 1.0),
-                        true);
+                        false);
       prm.add_parameter("InitialGuessCouplingScheme",
                         initial_guess_coupling_scheme,
                         "Scheme for initial guess for the FSI coupling loop at every time step.",
@@ -169,7 +227,7 @@ struct Parameters
                         partitioned_max_iter,
                         "Maximum number of fixed-point iterations.",
                         dealii::Patterns::Integer(1, 1000),
-                        true);
+                        false);
       prm.add_parameter("DropTolQR",
                         drop_tol_QR,
                         "IQN methods: drop a column in the QR decomposition if its norm after "
@@ -193,10 +251,91 @@ struct Parameters
                         "Transfer of the fluid traction to the structure.",
                         Patterns::Enum<TractionTransfer>(),
                         false);
+      prm.add_parameter("BlockPreconditionerType",
+                        block_preconditioner_type,
+                        "2x2 block preconditioner for composed FSI operators.",
+                        Patterns::Enum<BlockPreconditionerType>(),
+                        false);
+      prm.add_parameter("SchurPreconditionerType",
+                        schur_preconditioner_type,
+                        "Interface Schur-complement approximation.",
+                        Patterns::Enum<SchurPreconditionerType>(),
+                        false);
+      prm.add_parameter("AddedMassVariant",
+                        added_mass_variant,
+                        "Cost/robustness variant of AddedMassDtN.",
+                        Patterns::Enum<AddedMassVariant>(),
+                        false);
+      prm.add_parameter("MonolithicGeometryUpdate",
+                        monolithic_geometry_update,
+                        "ALE mesh treatment for monolithic UpdateMethod::Implicit.",
+                        Patterns::Enum<MonolithicGeometryUpdate>(),
+                        false);
+      prm.add_parameter("MonolithicMaxNewtonIter",
+                        monolithic_max_newton_iter,
+                        "Maximum outer Newton iterations of monolithic FSI.",
+                        dealii::Patterns::Integer(1, 1000),
+                        false);
+      prm.add_parameter("MonolithicMaxKrylovIter",
+                        monolithic_max_krylov_iter,
+                        "Maximum FGMRES iterations per monolithic Newton step.",
+                        dealii::Patterns::Integer(1, 1000),
+                        false);
+      prm.add_parameter("MonolithicKrylovRestart",
+                        monolithic_krylov_restart,
+                        "FGMRES basis restart size for monolithic FSI.",
+                        dealii::Patterns::Integer(1, 500),
+                        false);
+      prm.add_parameter("MonolithicLinearRelTol",
+                        monolithic_linear_rel_tol,
+                        "Relative FGMRES tolerance per monolithic Newton step.",
+                        dealii::Patterns::Double(1.e-14, 1.0),
+                        false);
+      prm.add_parameter("SchurSolverRelTol",
+                        schur_solver_rel_tol,
+                        "Relative tolerance of inner (A_ss + S_fs) solve.",
+                        dealii::Patterns::Double(1.e-14, 1.0),
+                        false);
+      prm.add_parameter("SchurSolverMaxIter",
+                        schur_solver_max_iter,
+                        "Maximum iterations of inner (A_ss + S_fs) solve (0 = single MG V-cycle).",
+                        dealii::Patterns::Integer(0, 1000),
+                        false);
+      prm.add_parameter("AddedMassVcycles",
+                        added_mass_vcycles,
+                        "Number of pressure-Laplace MG V-cycles in AddedMassDtN.",
+                        dealii::Patterns::Integer(1, 20),
+                        false);
+      prm.add_parameter("AddedMassPoissonRelTol",
+                        added_mass_poisson_rel_tol,
+                        "Relative CG tolerance for ExactPoisson AddedMassDtN.",
+                        dealii::Patterns::Double(1.e-14, 1.0),
+                        false);
+      prm.add_parameter("AddedMassUpdateEveryTimeSteps",
+                        added_mass_update_every_time_steps,
+                        "Rebuild stride in time steps for FrozenMesh and LowRankWoodbury.",
+                        dealii::Patterns::Integer(1, 10000),
+                        false);
+      prm.add_parameter("AddedMassLowRank",
+                        added_mass_low_rank,
+                        "Subspace rank r for LowRankWoodbury AddedMassDtN.",
+                        dealii::Patterns::Integer(1, 200),
+                        false);
+      prm.add_parameter("IncludeViscousImpedance",
+                        include_viscous_impedance,
+                        "Include local Nitsche viscous impedance in Schur preconditioner.",
+                        dealii::Patterns::Bool(),
+                        false);
+      prm.add_parameter("JFNKPerturbation",
+                        jfnk_perturbation,
+                        "Relative finite-difference step for monolithic JFNK fluid probes.",
+                        dealii::Patterns::Double(1.e-13, 1.e-1),
+                        false);
     }
     prm.leave_subsection();
   }
 
+  CouplingScheme                       coupling_scheme;
   FixedPointSolver::AccelerationMethod acceleration_method;
   UpdateMethod                         update_method;
   CouplingMethod                       coupling_method;
@@ -215,6 +354,24 @@ struct Parameters
 
   // transfer of the fluid traction to the structure
   TractionTransfer traction_transfer;
+
+  // monolithic solver and FSI preconditioner parameters
+  BlockPreconditionerType  block_preconditioner_type;
+  SchurPreconditionerType  schur_preconditioner_type;
+  AddedMassVariant         added_mass_variant;
+  MonolithicGeometryUpdate monolithic_geometry_update;
+  unsigned int             monolithic_max_newton_iter;
+  unsigned int             monolithic_max_krylov_iter;
+  unsigned int             monolithic_krylov_restart;
+  double                   monolithic_linear_rel_tol;
+  double                   schur_solver_rel_tol;
+  unsigned int             schur_solver_max_iter;
+  unsigned int             added_mass_vcycles;
+  double                   added_mass_poisson_rel_tol;
+  unsigned int             added_mass_update_every_time_steps;
+  unsigned int             added_mass_low_rank;
+  bool                     include_viscous_impedance;
+  double                   jfnk_perturbation;
 };
 
 } // namespace FSI

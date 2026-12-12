@@ -421,6 +421,36 @@ public:
   void
   deserialize_vectors(std::vector<VectorType *> & vectors) final;
 
+  bool
+  is_nonlinear() const final;
+
+  void
+  resolve_step_constraints(VectorType & sol_mid, double const time) const final;
+
+  bool
+  is_valid_deformation(VectorType const & sol_mid) const final;
+
+  void
+  evaluate_step_residual(VectorType &       dst,
+                         VectorType const & sol_mid,
+                         VectorType const & const_vector,
+                         double const       scaling_factor_acceleration,
+                         double const       scaling_factor_velocity,
+                         double const       time) const final;
+
+  void
+  linearize_for_step(VectorType const & sol_mid,
+                     double const       scaling_factor_acceleration,
+                     double const       scaling_factor_velocity,
+                     double const       time,
+                     bool const         update_preconditioner) const final;
+
+  void
+  apply_step_tangent(VectorType & dst, VectorType const & src) const final;
+
+  void
+  apply_preconditioner(VectorType & dst, VectorType const & src) const final;
+
   /*
    * Setters and getters.
    */

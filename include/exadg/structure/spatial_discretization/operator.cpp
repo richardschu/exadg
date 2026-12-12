@@ -1988,6 +1988,137 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> & vectors)
   set_ghost_state(vectors, has_ghost_elements);
 }
 
+template<int dim, typename Number>
+bool
+Operator<dim, Number>::is_nonlinear() const
+{
+  return param.large_deformation;
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::resolve_step_constraints(VectorType & sol_mid, double const time) const
+{
+  if(param.large_deformation)
+  {
+    elasticity_operator_nonlinear.set_time(time);
+    elasticity_operator_nonlinear.set_inhomogeneous_constrained_values(sol_mid);
+  }
+  else
+  {
+    elasticity_operator_linear.set_time(time);
+    elasticity_operator_linear.set_inhomogeneous_constrained_values(sol_mid);
+  }
+}
+
+template<int dim, typename Number>
+bool
+Operator<dim, Number>::is_valid_deformation(VectorType const & sol_mid) const
+{
+  if(param.large_deformation)
+    return valid_deformation(sol_mid);
+  else
+    return true;
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::evaluate_step_residual(VectorType &       dst,
+                                              VectorType const & sol_mid,
+                                              VectorType const & const_vector,
+                                              double const       scaling_factor_acceleration,
+                                              double const       scaling_factor_velocity,
+                                              double const       time) const
+{
+  double const scaling_factor_mass =
+    compute_scaling_factor_mass(scaling_factor_acceleration, scaling_factor_velocity);
+
+  VectorType sol_resolved;
+  initialize_dof_vector(sol_resolved);
+  sol_resolved.copy_locally_owned_data_from(sol_mid);
+  resolve_step_constraints(sol_resolved, time);
+
+  if(param.large_deformation)
+  {
+    evaluate_nonlinear_residual(
+      dst, sol_resolved, const_vector, scaling_factor_mass, scaling_factor_velocity, time);
+  }
+  else
+  {
+    update_elasticity_operator(scaling_factor_mass, scaling_factor_velocity, time);
+    elasticity_operator_linear.evaluate(dst, sol_resolved);
+
+    if(param.problem_type == ProblemType::Unsteady)
+    {
+      dst.add(1.0, const_vector);
+    }
+
+    if(param.body_force)
+    {
+      VectorType body_forces;
+      body_forces.reinit(dst);
+      body_force_operator.evaluate_add(body_forces, sol_resolved, time);
+      dst -= body_forces;
+    }
+
+    if(force_fsi_interface.size() > 0)
+    {
+      dst.add(-1.0, force_fsi_interface);
+    }
+
+    elasticity_operator_linear.set_constrained_dofs_to_zero(dst);
+  }
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::linearize_for_step(VectorType const & sol_mid,
+                                          double const       scaling_factor_acceleration,
+                                          double const       scaling_factor_velocity,
+                                          double const       time,
+                                          bool const         update_preconditioner) const
+{
+  double const scaling_factor_mass =
+    compute_scaling_factor_mass(scaling_factor_acceleration, scaling_factor_velocity);
+
+  update_elasticity_operator(scaling_factor_mass, scaling_factor_velocity, time);
+
+  if(param.large_deformation)
+  {
+    VectorType sol_resolved;
+    initialize_dof_vector(sol_resolved);
+    sol_resolved.copy_locally_owned_data_from(sol_mid);
+    elasticity_operator_nonlinear.set_inhomogeneous_constrained_values(sol_resolved);
+    set_solution_linearization(sol_resolved);
+  }
+  else
+  {
+    elasticity_operator_linear.assemble_matrix_if_matrix_based();
+  }
+
+  if(preconditioner.get() != nullptr and (preconditioner->needs_update() or update_preconditioner))
+  {
+    preconditioner->update();
+  }
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::apply_step_tangent(VectorType & dst, VectorType const & src) const
+{
+  apply_elasticity_operator(dst, src);
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::apply_preconditioner(VectorType & dst, VectorType const & src) const
+{
+  if(preconditioner.get() != nullptr)
+    preconditioner->vmult(dst, src);
+  else
+    dst.copy_locally_owned_data_from(src);
+}
+
 template class Operator<2, float>;
 template class Operator<2, double>;
 

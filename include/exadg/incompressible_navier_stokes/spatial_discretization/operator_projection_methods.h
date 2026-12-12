@@ -183,6 +183,15 @@ public:
   void
   apply_laplace_operator(VectorType & dst, VectorType const & src) const;
 
+  void
+  update_pressure_poisson_preconditioner(bool const update_preconditioner) const;
+
+  void
+  apply_pressure_poisson_preconditioner(VectorType & dst, VectorType const & src) const;
+
+  void
+  set_jfnk_probe_mode(bool const active, double const probe_rel_tol) const override;
+
   /*
    * Momentum step:
    */
@@ -352,6 +361,11 @@ private:
 
   void
   setup_solver_pressure_poisson();
+
+  mutable bool               probe_mode_active = false;
+  mutable SolverData         saved_ppe_solver_data;
+  mutable SolverData         saved_momentum_linear_solver_data;
+  mutable Newton::SolverData saved_momentum_newton_solver_data;
 };
 
 } // namespace IncNS

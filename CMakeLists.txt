@@ -226,6 +226,9 @@ SET(TARGET_SRC
      # fluid-structure-interaction
      include/exadg/fluid_structure_interaction/driver.cpp
      include/exadg/fluid_structure_interaction/acceleration_schemes/partitioned_solver.cpp
+     include/exadg/fluid_structure_interaction/monolithic/added_mass_dtn_operator.cpp
+     include/exadg/fluid_structure_interaction/monolithic/fsi_schur_preconditioner.cpp
+     include/exadg/fluid_structure_interaction/monolithic/pressure_structure_monolithic_solver.cpp
      # acoustic conservation equations
      include/exadg/acoustic_conservation_equations/user_interface/parameters.cpp
      include/exadg/acoustic_conservation_equations/postprocessor/pointwise_output_generator.cpp

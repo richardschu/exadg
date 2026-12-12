@@ -114,6 +114,38 @@ public:
   void
   register_additional_restart_vector(VectorType * vector);
 
+  void
+  compute_step_const_vector(VectorType & const_vector) const;
+
+  void
+  compute_mid_displacement_from_np(VectorType & d_mid, VectorType const & d_np) const;
+
+  void
+  compute_displacement_np_from_mid(VectorType & d_np, VectorType const & d_mid) const;
+
+  void
+  compute_velocity_np_from_mid_displacement(VectorType & v_np, VectorType const & d_mid) const;
+
+  double
+  get_velocity_derivative_wrt_mid_displacement() const;
+
+  double
+  get_step_scaling_factor_acceleration() const;
+
+  double
+  get_step_scaling_factor_velocity() const;
+
+  double
+  get_step_mid_time() const;
+
+  bool
+  should_update_preconditioner() const;
+
+  void
+  commit_monolithic_step(VectorType const & d_mid,
+                         unsigned int const newton_iter,
+                         unsigned int const linear_iter);
+
 private:
   void
   do_timestep_solve() final;

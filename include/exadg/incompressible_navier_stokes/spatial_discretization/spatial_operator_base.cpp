@@ -990,6 +990,36 @@ SpatialOperatorBase<dim, Number>::get_mapping() const
 }
 
 template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::set_jfnk_probe_mode(bool const   active,
+                                                      double const probe_rel_tol) const
+{
+  auto const configure_probe_solver =
+    [&](std::shared_ptr<Krylov::SolverBase<VectorType>> const & solver, SolverData & saved_data) {
+      if(solver.get() == nullptr)
+        return;
+
+      if(active and not jfnk_probe_mode_active)
+      {
+        saved_data              = solver->get_solver_data();
+        SolverData probe        = saved_data;
+        probe.abs_tol           = 1.e-30;
+        probe.rel_tol           = std::min(saved_data.rel_tol, probe_rel_tol);
+        probe.rel_tol_reference = RelTolReference::InitialResidual;
+        solver->set_solver_data(probe);
+      }
+      else if(not active and jfnk_probe_mode_active)
+      {
+        solver->set_solver_data(saved_data);
+      }
+    };
+
+  configure_probe_solver(projection_solver, saved_projection_solver_data);
+  configure_probe_solver(mass_solver_rows, saved_mass_rows_solver_data);
+  jfnk_probe_mode_active = active;
+}
+
+template<int dim, typename Number>
 dealii::FiniteElement<dim> const &
 SpatialOperatorBase<dim, Number>::get_fe_u() const
 {

@@ -76,6 +76,37 @@ public:
   VectorType const &
   get_pressure_np() const final;
 
+  bool
+  supports_monolithic_pressure_structure() const final
+  {
+    return true;
+  }
+
+  void
+  get_monolithic_ppe_initial_guess(VectorType & ppe_unknown) const final;
+
+  void
+  evaluate_monolithic_pressure_poisson_rhs(VectorType & ppe_rhs) final;
+
+  void
+  evaluate_monolithic_pressure_poisson_rhs_delta(VectorType & delta_ppe_rhs,
+                                                 VectorType & delta_pressure_rotational,
+                                                 bool &       has_rotational_pressure_delta) final;
+
+  void
+  set_monolithic_pressure_from_ppe_unknown(VectorType const & ppe_unknown) final;
+
+  void
+  apply_monolithic_pressure_poisson_operator(VectorType & dst, VectorType const & src) const final;
+
+  void
+  apply_monolithic_pressure_poisson_preconditioner(VectorType &       dst,
+                                                   VectorType const & src) const final;
+
+  void
+  commit_monolithic_pressure_structure_step(VectorType const & ppe_unknown,
+                                            unsigned int const krylov_iterations) final;
+
 private:
   void
   allocate_vectors() final;

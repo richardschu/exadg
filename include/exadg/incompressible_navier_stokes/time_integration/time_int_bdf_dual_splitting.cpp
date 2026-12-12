@@ -1013,8 +1013,10 @@ TimeIntBDFDualSplitting<dim, Number>::viscous_step()
           double norm_rel = norm_abs / (std::abs(norm_0) > 1e-16 ? norm_0 : 1.0e-16);
 
           picard_iterations += 1;
+          double const picard_abs_tol =
+            this->jfnk_probe_active ? 1.e-30 : this->param.newton_solver_data_momentum.abs_tol;
           if(norm_rel < this->param.newton_solver_data_momentum.rel_tol or
-             norm_abs < this->param.newton_solver_data_momentum.abs_tol)
+             norm_abs < picard_abs_tol)
           {
             converged = true;
           }
@@ -1398,6 +1400,86 @@ TimeIntBDFDualSplitting<dim, Number>::print_iterations() const
   }
 
   print_list_of_iterations(this->pcout, names, iterations_avg);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFDualSplitting<dim, Number>::get_monolithic_ppe_initial_guess(
+  VectorType & ppe_unknown) const
+{
+  ppe_unknown.reinit(pressure_np, true /* omit_zeroing_entries */);
+  ppe_unknown.copy_locally_owned_data_from(pressure_last_iter);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFDualSplitting<dim, Number>::evaluate_monolithic_pressure_poisson_rhs(VectorType & ppe_rhs)
+{
+  this->update_velocity = false;
+  pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc_np, this->get_next_time());
+  ppe_rhs.reinit(pressure_np);
+  rhs_pressure(ppe_rhs);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFDualSplitting<dim, Number>::evaluate_monolithic_pressure_poisson_rhs_delta(
+  VectorType & delta_ppe_rhs,
+  VectorType &,
+  bool & has_rotational_pressure_delta)
+{
+  has_rotational_pressure_delta = false;
+
+  VectorType delta_dbc(velocity_dbc_np);
+  pde_operator->interpolate_velocity_dirichlet_bc(delta_dbc, this->get_next_time());
+  delta_dbc -= velocity_dbc_np;
+  delta_dbc *= this->bdf.get_gamma0() / this->get_time_step_size();
+
+  delta_ppe_rhs.reinit(pressure_np);
+  pde_operator->rhs_ppe_nbc_numerical_time_derivative_add(delta_ppe_rhs, delta_dbc);
+
+  if(pde_operator->is_pressure_level_undefined())
+    dealii::VectorTools::subtract_mean_value(delta_ppe_rhs);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFDualSplitting<dim, Number>::set_monolithic_pressure_from_ppe_unknown(
+  VectorType const & ppe_unknown)
+{
+  pressure_np.copy_locally_owned_data_from(ppe_unknown);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFDualSplitting<dim, Number>::apply_monolithic_pressure_poisson_operator(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  pde_operator->apply_laplace_operator(dst, src);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFDualSplitting<dim, Number>::apply_monolithic_pressure_poisson_preconditioner(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  pde_operator->apply_pressure_poisson_preconditioner(dst, src);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFDualSplitting<dim, Number>::commit_monolithic_pressure_structure_step(
+  VectorType const & ppe_unknown,
+  unsigned int const krylov_iterations)
+{
+  pressure_np.copy_locally_owned_data_from(ppe_unknown);
+  pde_operator->adjust_pressure_level_if_undefined(pressure_np, this->get_next_time());
+  pressure_last_iter = pressure_np;
+
+  iterations_pressure.first += 1;
+  iterations_pressure.second += krylov_iterations;
 }
 
 // instantiations

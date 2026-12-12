@@ -324,10 +324,11 @@ template<int dim, typename Number>
 void
 TimeIntBDF<dim, Number>::advance_one_timestep_partitioned_solve(bool const first_coupling_iteration,
                                                                 bool const update_velocity,
-                                                                bool const update_pressure)
+                                                                bool const update_pressure,
+                                                                bool const store_solution_in)
 {
   this->first_coupling_iteration = first_coupling_iteration;
-  this->store_solution           = true;
+  this->store_solution           = store_solution_in;
   this->update_velocity          = update_velocity;
   this->update_pressure          = update_pressure;
 
@@ -342,6 +343,82 @@ TimeIntBDF<dim, Number>::advance_one_timestep_partitioned_solve(bool const first
   {
     Base::advance_one_timestep_solve();
   }
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::set_jfnk_probe_mode(bool const active, double const probe_rel_tol)
+{
+  jfnk_probe_active = active;
+  operator_base->set_jfnk_probe_mode(active, probe_rel_tol);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::get_monolithic_ppe_initial_guess(VectorType &) const
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Monolithic pressure-structure coupling is not "
+                                 "supported by this fluid time integrator."));
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::evaluate_monolithic_pressure_poisson_rhs(VectorType &)
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Monolithic pressure-structure coupling is not "
+                                 "supported by this fluid time integrator."));
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::evaluate_monolithic_pressure_poisson_rhs_delta(VectorType &,
+                                                                        VectorType &,
+                                                                        bool &)
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Monolithic pressure-structure coupling is not "
+                                 "supported by this fluid time integrator."));
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::set_monolithic_pressure_from_ppe_unknown(VectorType const &)
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Monolithic pressure-structure coupling is not "
+                                 "supported by this fluid time integrator."));
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::apply_monolithic_pressure_poisson_operator(VectorType &,
+                                                                    VectorType const &) const
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Monolithic pressure-structure coupling is not "
+                                 "supported by this fluid time integrator."));
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::apply_monolithic_pressure_poisson_preconditioner(VectorType &,
+                                                                          VectorType const &) const
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Monolithic pressure-structure coupling is not "
+                                 "supported by this fluid time integrator."));
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::commit_monolithic_pressure_structure_step(VectorType const &,
+                                                                   unsigned int const)
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Monolithic pressure-structure coupling is not "
+                                 "supported by this fluid time integrator."));
 }
 
 template<int dim, typename Number>

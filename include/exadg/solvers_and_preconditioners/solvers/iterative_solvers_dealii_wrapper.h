@@ -107,6 +107,17 @@ public:
   {
   }
 
+  virtual SolverData
+  get_solver_data() const
+  {
+    return SolverData();
+  }
+
+  virtual void
+  set_solver_data(SolverData const & /*solver_data_in*/) const
+  {
+  }
+
   template<typename Control>
   void
   do_compute_performance_metrics(Control const & solver_control) const
@@ -192,6 +203,18 @@ public:
   set_relative_tolerance(double const rel_tol_in) const override
   {
     solver_data.rel_tol = rel_tol_in;
+  }
+
+  SolverData
+  get_solver_data() const override
+  {
+    return solver_data;
+  }
+
+  void
+  set_solver_data(SolverData const & solver_data_in) const override
+  {
+    solver_data = solver_data_in;
   }
 
   unsigned int

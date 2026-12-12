@@ -310,6 +310,114 @@ TimeIntGenAlpha<dim, Number>::register_additional_restart_vector(VectorType * ve
 
 template<int dim, typename Number>
 void
+TimeIntGenAlpha<dim, Number>::compute_step_const_vector(VectorType & const_vector) const
+{
+  VectorType tmp;
+  const_vector.reinit(displacement_n);
+  tmp.reinit(displacement_n);
+
+  this->compute_const_vector_acceleration_remainder(tmp,
+                                                    displacement_n,
+                                                    velocity_n,
+                                                    acceleration_n);
+  pde_operator->evaluate_mass_operator(const_vector, tmp);
+
+  this->compute_const_vector_velocity_remainder(tmp, displacement_n, velocity_n, acceleration_n);
+  pde_operator->apply_add_damping_operator(const_vector, tmp);
+  pde_operator->evaluate_add_boundary_mass_operator(const_vector, tmp);
+}
+
+template<int dim, typename Number>
+void
+TimeIntGenAlpha<dim, Number>::compute_mid_displacement_from_np(VectorType &       d_mid,
+                                                               VectorType const & d_np) const
+{
+  d_mid.reinit(displacement_n, true /* omit_zeroing_entries */);
+  double const alpha_f = this->get_alpha_f();
+  d_mid.equ(1.0 - alpha_f, d_np);
+  d_mid.add(alpha_f, displacement_n);
+}
+
+template<int dim, typename Number>
+void
+TimeIntGenAlpha<dim, Number>::compute_displacement_np_from_mid(VectorType &       d_np,
+                                                               VectorType const & d_mid) const
+{
+  d_np.reinit(displacement_n, true /* omit_zeroing_entries */);
+  d_np.copy_locally_owned_data_from(d_mid);
+  this->update_displacement(d_np, displacement_n);
+}
+
+template<int dim, typename Number>
+void
+TimeIntGenAlpha<dim, Number>::compute_velocity_np_from_mid_displacement(
+  VectorType &       v_np,
+  VectorType const & d_mid) const
+{
+  VectorType d_np;
+  compute_displacement_np_from_mid(d_np, d_mid);
+  v_np.reinit(velocity_n, true /* omit_zeroing_entries */);
+  this->update_velocity(v_np, d_np, displacement_n, velocity_n, acceleration_n);
+}
+
+template<int dim, typename Number>
+double
+TimeIntGenAlpha<dim, Number>::get_velocity_derivative_wrt_mid_displacement() const
+{
+  return this->get_scaling_factor_velocity() / (1.0 - this->get_alpha_f());
+}
+
+template<int dim, typename Number>
+double
+TimeIntGenAlpha<dim, Number>::get_step_scaling_factor_acceleration() const
+{
+  return this->get_scaling_factor_acceleration();
+}
+
+template<int dim, typename Number>
+double
+TimeIntGenAlpha<dim, Number>::get_step_scaling_factor_velocity() const
+{
+  return this->get_scaling_factor_velocity();
+}
+
+template<int dim, typename Number>
+double
+TimeIntGenAlpha<dim, Number>::get_step_mid_time() const
+{
+  return this->get_mid_time();
+}
+
+template<int dim, typename Number>
+bool
+TimeIntGenAlpha<dim, Number>::should_update_preconditioner() const
+{
+  return this->param.update_preconditioner and
+         ((this->time_step_number - 1) % this->param.update_preconditioner_every_time_steps == 0);
+}
+
+template<int dim, typename Number>
+void
+TimeIntGenAlpha<dim, Number>::commit_monolithic_step(VectorType const & d_mid,
+                                                     unsigned int const newton_iter,
+                                                     unsigned int const linear_iter)
+{
+  displacement_np.copy_locally_owned_data_from(d_mid);
+  pde_operator->resolve_step_constraints(displacement_np, this->get_mid_time());
+  displacement_last_iter = displacement_np;
+
+  this->update_displacement(displacement_np, displacement_n);
+  this->update_velocity(velocity_np, displacement_np, displacement_n, velocity_n, acceleration_n);
+  this->update_acceleration(
+    acceleration_np, displacement_np, displacement_n, velocity_n, acceleration_n);
+
+  iterations.first += 1;
+  std::get<0>(iterations.second) += newton_iter;
+  std::get<1>(iterations.second) += linear_iter;
+}
+
+template<int dim, typename Number>
+void
 TimeIntGenAlpha<dim, Number>::prepare_vectors_for_next_timestep()
 {
   displacement_n.swap(displacement_np);

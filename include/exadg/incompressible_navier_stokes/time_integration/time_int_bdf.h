@@ -103,7 +103,41 @@ public:
   void
   advance_one_timestep_partitioned_solve(bool const first_coupling_iteration,
                                          bool const update_velocity,
-                                         bool const update_pressure);
+                                         bool const update_pressure,
+                                         bool const store_solution_in = true);
+
+  void
+  set_jfnk_probe_mode(bool const active, double const probe_rel_tol);
+
+  virtual bool
+  supports_monolithic_pressure_structure() const
+  {
+    return false;
+  }
+
+  virtual void
+  get_monolithic_ppe_initial_guess(VectorType & ppe_unknown) const;
+
+  virtual void
+  evaluate_monolithic_pressure_poisson_rhs(VectorType & ppe_rhs);
+
+  virtual void
+  evaluate_monolithic_pressure_poisson_rhs_delta(VectorType & delta_ppe_rhs,
+                                                 VectorType & delta_pressure_rotational,
+                                                 bool &       has_rotational_pressure_delta);
+
+  virtual void
+  set_monolithic_pressure_from_ppe_unknown(VectorType const & ppe_unknown);
+
+  virtual void
+  apply_monolithic_pressure_poisson_operator(VectorType & dst, VectorType const & src) const;
+
+  virtual void
+  apply_monolithic_pressure_poisson_preconditioner(VectorType & dst, VectorType const & src) const;
+
+  virtual void
+  commit_monolithic_pressure_structure_step(VectorType const & ppe_unknown,
+                                            unsigned int const krylov_iterations);
 
   virtual void
   print_iterations() const = 0;
@@ -267,6 +301,7 @@ protected:
   bool store_solution;
   bool update_velocity;
   bool update_pressure;
+  bool jfnk_probe_active = false;
 
   // This object allows to access utility functions needed for ALE
   std::shared_ptr<HelpersALE<dim, Number> const> helpers_ale;

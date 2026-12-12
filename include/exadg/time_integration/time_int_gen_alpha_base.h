@@ -60,6 +60,18 @@ public:
   double
   get_alpha_f() const;
 
+  double
+  get_beta() const
+  {
+    return beta;
+  }
+
+  double
+  get_gamma() const
+  {
+    return gamma;
+  }
+
 protected:
   double
   get_scaling_factor_acceleration() const;

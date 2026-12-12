@@ -1894,6 +1894,50 @@ OperatorCoupled<dim, Number>::apply_inverse_negative_laplace_operator(VectorType
   }
 }
 
+template<int dim, typename Number>
+void
+OperatorCoupled<dim, Number>::set_jfnk_probe_mode(bool const   active,
+                                                  double const probe_rel_tol) const
+{
+  bool const was_active = this->probe_mode_active;
+
+  if(linear_solver.get() != nullptr)
+  {
+    if(active and not was_active)
+    {
+      saved_coupled_linear_solver_data = linear_solver->get_solver_data();
+      SolverData probe                 = saved_coupled_linear_solver_data;
+      probe.abs_tol                    = 1.e-30;
+      probe.rel_tol           = std::min(saved_coupled_linear_solver_data.rel_tol, probe_rel_tol);
+      probe.rel_tol_reference = RelTolReference::InitialResidual;
+      linear_solver->set_solver_data(probe);
+    }
+    else if(not active and was_active)
+    {
+      linear_solver->set_solver_data(saved_coupled_linear_solver_data);
+    }
+  }
+
+  if(newton_solver.get() != nullptr)
+  {
+    if(active and not was_active)
+    {
+      saved_coupled_newton_solver_data = newton_solver->get_solver_data();
+      Newton::SolverData probe         = saved_coupled_newton_solver_data;
+      probe.abs_tol                    = 1.e-30;
+      probe.rel_tol = std::min(saved_coupled_newton_solver_data.rel_tol, probe_rel_tol);
+      newton_solver->set_solver_data(probe);
+    }
+    else if(not active and was_active)
+    {
+      newton_solver->set_solver_data(saved_coupled_newton_solver_data);
+    }
+  }
+
+  this->probe_mode_active = active;
+  Base::set_jfnk_probe_mode(active, probe_rel_tol);
+}
+
 
 template class OperatorCoupled<2, float>;
 template class OperatorCoupled<2, double>;

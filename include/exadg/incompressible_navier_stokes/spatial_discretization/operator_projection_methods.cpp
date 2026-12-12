@@ -865,6 +865,85 @@ OperatorProjectionMethods<dim, Number>::local_interpolate_velocity_dirichlet_bc_
   }
 }
 
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::update_pressure_poisson_preconditioner(
+  bool const update_preconditioner) const
+{
+  if(pressure_poisson_solver.get() != nullptr)
+    pressure_poisson_solver->update_preconditioner(update_preconditioner);
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::apply_pressure_poisson_preconditioner(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  if(preconditioner_pressure_poisson.get() != nullptr)
+  {
+    if(preconditioner_pressure_poisson->needs_update())
+      preconditioner_pressure_poisson->update();
+    preconditioner_pressure_poisson->vmult(dst, src);
+    if(laplace_operator.operator_is_singular())
+      dealii::VectorTools::subtract_mean_value(dst);
+  }
+  else
+  {
+    dst.copy_locally_owned_data_from(src);
+  }
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(bool const   active,
+                                                            double const probe_rel_tol) const
+{
+  bool const was_active = this->probe_mode_active;
+
+  auto const configure_probe_solver =
+    [&](std::shared_ptr<Krylov::SolverBase<VectorType>> const & solver, SolverData & saved_data) {
+      if(solver.get() == nullptr)
+        return;
+
+      if(active and not was_active)
+      {
+        saved_data              = solver->get_solver_data();
+        SolverData probe        = saved_data;
+        probe.abs_tol           = 1.e-30;
+        probe.rel_tol           = std::min(saved_data.rel_tol, probe_rel_tol);
+        probe.rel_tol_reference = RelTolReference::InitialResidual;
+        solver->set_solver_data(probe);
+      }
+      else if(not active and was_active)
+      {
+        solver->set_solver_data(saved_data);
+      }
+    };
+
+  configure_probe_solver(pressure_poisson_solver, saved_ppe_solver_data);
+  configure_probe_solver(momentum_linear_solver, saved_momentum_linear_solver_data);
+
+  if(momentum_newton_solver.get() != nullptr)
+  {
+    if(active and not was_active)
+    {
+      saved_momentum_newton_solver_data = momentum_newton_solver->get_solver_data();
+      Newton::SolverData probe          = saved_momentum_newton_solver_data;
+      probe.abs_tol                     = 1.e-30;
+      probe.rel_tol = std::min(saved_momentum_newton_solver_data.rel_tol, probe_rel_tol);
+      momentum_newton_solver->set_solver_data(probe);
+    }
+    else if(not active and was_active)
+    {
+      momentum_newton_solver->set_solver_data(saved_momentum_newton_solver_data);
+    }
+  }
+
+  this->probe_mode_active = active;
+  Base::set_jfnk_probe_mode(active, probe_rel_tol);
+}
+
 template class OperatorProjectionMethods<2, float>;
 template class OperatorProjectionMethods<2, double>;
 

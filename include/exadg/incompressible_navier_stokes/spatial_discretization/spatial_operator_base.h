@@ -183,6 +183,39 @@ public:
   std::shared_ptr<dealii::Mapping<dim> const>
   get_mapping() const;
 
+  std::shared_ptr<Grid<dim> const>
+  get_grid() const
+  {
+    return grid;
+  }
+
+  std::shared_ptr<MultigridMappings<dim, Number>> const &
+  get_multigrid_mappings() const
+  {
+    return multigrid_mappings;
+  }
+
+  Parameters const &
+  get_parameters() const
+  {
+    return param;
+  }
+
+  std::shared_ptr<BoundaryDescriptor<dim> const>
+  get_boundary_descriptor() const
+  {
+    return boundary_descriptor;
+  }
+
+  std::shared_ptr<Poisson::BoundaryDescriptor<0, dim> const>
+  get_boundary_descriptor_laplace() const
+  {
+    return boundary_descriptor_laplace;
+  }
+
+  virtual void
+  set_jfnk_probe_mode(bool const active, double const probe_rel_tol) const;
+
   dealii::FiniteElement<dim> const &
   get_fe_u() const;
 
@@ -787,6 +820,10 @@ private:
    */
   mutable TurbulenceModel<dim, Number>           turbulence_model;
   mutable GeneralizedNewtonianModel<dim, Number> generalized_newtonian_model;
+
+  mutable bool       jfnk_probe_mode_active = false;
+  mutable SolverData saved_projection_solver_data;
+  mutable SolverData saved_mass_rows_solver_data;
 };
 
 } // namespace IncNS

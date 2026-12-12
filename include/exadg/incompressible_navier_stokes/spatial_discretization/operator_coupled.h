@@ -418,6 +418,9 @@ public:
   void
   apply_block_preconditioner(BlockVectorType & dst, BlockVectorType const & src) const;
 
+  void
+  set_jfnk_probe_mode(bool const active, double const probe_rel_tol) const override;
+
 private:
   void
   setup_solver_coupled();
@@ -557,6 +560,10 @@ private:
   mutable unsigned int n_vel_prec            = 0;
   mutable unsigned int n_pres_prec           = 0;
   unsigned int         n_prec_updates        = 0;
+
+  mutable bool               probe_mode_active = false;
+  mutable SolverData         saved_coupled_linear_solver_data;
+  mutable Newton::SolverData saved_coupled_newton_solver_data;
 };
 
 } // namespace IncNS

@@ -42,6 +42,12 @@ public:
                  MPI_Comm const &    mpi_comm_,
                  bool const          is_test_);
 
+  double
+  get_bdf_gamma0() const
+  {
+    return bdf.get_gamma0();
+  }
+
 protected:
   double
   get_scaling_factor_time_derivative_term() const;

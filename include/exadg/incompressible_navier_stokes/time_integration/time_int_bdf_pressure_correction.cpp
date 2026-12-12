@@ -592,8 +592,10 @@ TimeIntBDFPressureCorrection<dim, Number>::momentum_step()
           double norm_rel = norm_abs / (std::abs(norm_0) > 1e-16 ? norm_0 : 1.0e-16);
 
           picard_iterations += 1;
+          double const picard_abs_tol =
+            this->jfnk_probe_active ? 1.e-30 : this->param.newton_solver_data_momentum.abs_tol;
           if(norm_rel < this->param.newton_solver_data_momentum.rel_tol or
-             norm_abs < this->param.newton_solver_data_momentum.abs_tol)
+             norm_abs < picard_abs_tol)
           {
             converged = true;
           }
@@ -1331,6 +1333,109 @@ TimeIntBDFPressureCorrection<dim, Number>::print_iterations() const
   }
 
   print_list_of_iterations(this->pcout, names, iterations_avg);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFPressureCorrection<dim, Number>::get_monolithic_ppe_initial_guess(
+  VectorType & ppe_unknown) const
+{
+  ppe_unknown.reinit(pressure_np, true /* omit_zeroing_entries */);
+  ppe_unknown.copy_locally_owned_data_from(pressure_increment_last_iter);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFPressureCorrection<dim, Number>::evaluate_monolithic_pressure_poisson_rhs(
+  VectorType & ppe_rhs)
+{
+  this->update_velocity = false;
+
+  VectorType zero_velocity;
+  pde_operator->initialize_vector_velocity(zero_velocity);
+  monolithic_div_bc_base.reinit(pressure_np);
+  pde_operator->evaluate_velocity_divergence_term(monolithic_div_bc_base,
+                                                  zero_velocity,
+                                                  this->get_next_time());
+
+  ppe_rhs.reinit(pressure_np);
+  rhs_pressure(ppe_rhs);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFPressureCorrection<dim, Number>::evaluate_monolithic_pressure_poisson_rhs_delta(
+  VectorType & delta_ppe_rhs,
+  VectorType & delta_pressure_rotational,
+  bool &       has_rotational_pressure_delta)
+{
+  VectorType zero_velocity;
+  pde_operator->initialize_vector_velocity(zero_velocity);
+  VectorType delta_div(pressure_np);
+  pde_operator->evaluate_velocity_divergence_term(delta_div, zero_velocity, this->get_next_time());
+  delta_div -= monolithic_div_bc_base;
+
+  delta_ppe_rhs.reinit(pressure_np, true /* omit_zeroing_entries */);
+  delta_ppe_rhs.equ(-this->bdf.get_gamma0() / this->get_time_step_size(), delta_div);
+
+  if(pde_operator->is_pressure_level_undefined())
+    dealii::VectorTools::subtract_mean_value(delta_ppe_rhs);
+
+  if(this->param.rotational_formulation)
+  {
+    has_rotational_pressure_delta = true;
+    delta_pressure_rotational.reinit(pressure_np);
+    pde_operator->apply_inverse_pressure_mass_operator(delta_pressure_rotational, delta_div);
+    double chi = 0.0;
+    calculate_chi(chi);
+    delta_pressure_rotational *= -chi * this->param.viscosity;
+  }
+  else
+  {
+    has_rotational_pressure_delta = false;
+  }
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFPressureCorrection<dim, Number>::set_monolithic_pressure_from_ppe_unknown(
+  VectorType const & ppe_unknown)
+{
+  this->update_velocity = false;
+  pressure_update(ppe_unknown);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFPressureCorrection<dim, Number>::apply_monolithic_pressure_poisson_operator(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  pde_operator->apply_laplace_operator(dst, src);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFPressureCorrection<dim, Number>::apply_monolithic_pressure_poisson_preconditioner(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  pde_operator->apply_pressure_poisson_preconditioner(dst, src);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFPressureCorrection<dim, Number>::commit_monolithic_pressure_structure_step(
+  VectorType const & ppe_unknown,
+  unsigned int const krylov_iterations)
+{
+  this->update_velocity        = false;
+  pressure_increment_last_iter = ppe_unknown;
+  pressure_update(pressure_increment_last_iter);
+  pde_operator->adjust_pressure_level_if_undefined(pressure_np, this->get_next_time());
+
+  iterations_pressure.first += 1;
+  iterations_pressure.second += krylov_iterations;
 }
 
 // instantiations
