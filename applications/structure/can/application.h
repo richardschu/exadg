@@ -139,6 +139,52 @@ public:
       prm.add_parameter("Traction",
                         area_force,
                         "Traction acting on right boundary in case of Neumann BC.");
+      prm.add_parameter("MaterialType",
+                        material_type,
+                        "StVenantKirchhoff, IncompressibleNeoHookean, or CompressibleNeoHookean.");
+      prm.add_parameter("LoadIncrement",
+                        load_increment,
+                        "Load increment used in QuasiStatic solver.",
+                        dealii::Patterns::Double(1.0e-6, 1.0),
+                        false);
+      prm.add_parameter("MappingDegree",
+                        mapping_degree,
+                        "Polynomial degree of geometric mapping (0 uses FE degree).",
+                        dealii::Patterns::Integer(0, 15),
+                        false);
+      prm.add_parameter("CacheLevel", cache_level, "Data stored in the integration points.");
+      prm.add_parameter("StableFormulation",
+                        stable_formulation,
+                        "Use a stable formulation.",
+                        dealii::Patterns::Bool(),
+                        false);
+      prm.add_parameter("ForceMaterialResidual",
+                        force_material_residual,
+                        "Force evaluation of material residual.",
+                        dealii::Patterns::Bool(),
+                        false);
+      prm.add_parameter(
+        "InvalidJacobianTreatment",
+        invalid_jacobian_treatment,
+        "Treatment of inadmissible deformation states with J <= JacobianTolerance.");
+      prm.add_parameter("JacobianTolerance",
+                        jacobian_tolerance,
+                        "Lower bound on J = det(F) for admissible deformation states.",
+                        dealii::Patterns::Double(1.0e-12, 0.9999),
+                        false);
+      prm.add_parameter("MultigridLevelInvalidJacobianTreatment",
+                        multigrid_level_invalid_jacobian_treatment,
+                        "Treatment of inadmissible deformation states on MG levels.");
+      prm.add_parameter("MultigridCoarseLevelMinJacobian",
+                        multigrid_coarse_level_min_jacobian,
+                        "Min. J on coarse MG levels for finite strains (0 = off).",
+                        dealii::Patterns::Double(0.0, 0.9999),
+                        false);
+      prm.add_parameter("PrintSolverInfo",
+                        print_solver_info,
+                        "Print Newton and MG level linearization info.",
+                        dealii::Patterns::Bool(),
+                        false);
     }
     prm.leave_subsection();
   }
@@ -147,22 +193,37 @@ private:
   void
   set_parameters() final
   {
-    this->param.problem_type         = ProblemType::QuasiStatic; // Steady;
-    this->param.body_force           = use_volume_force;
-    this->param.large_deformation    = true;
-    this->param.pull_back_body_force = false;
-    this->param.pull_back_traction   = false;
+    this->param.problem_type               = ProblemType::QuasiStatic; // Steady;
+    this->param.body_force                 = use_volume_force;
+    this->param.large_deformation          = true;
+    this->param.pull_back_body_force       = false;
+    this->param.pull_back_traction         = false;
+    this->param.cache_level                = cache_level;
+    this->param.stable_formulation         = stable_formulation;
+    this->param.force_material_residual    = force_material_residual;
+    this->param.invalid_jacobian_treatment = invalid_jacobian_treatment;
+    this->param.jacobian_tolerance         = jacobian_tolerance;
 
-    this->param.grid.triangulation_type     = TriangulationType::Distributed;
-    this->param.mapping_degree              = 1;
+    this->param.grid.triangulation_type = TriangulationType::Distributed;
+    this->param.mapping_degree          = mapping_degree == 0 ? this->param.degree : mapping_degree;
     this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
 
-    this->param.load_increment = 0.1;
+    this->param.load_increment = load_increment;
 
-    this->param.newton_solver_data    = Newton::SolverData(1e3, 1.e-10, 1.e-6);
-    this->param.solver_data           = SolverData(1e3, 1.e-14, 1.e-6, LinearSolver::CG, 100);
-    this->param.preconditioner        = Preconditioner::Multigrid;
-    this->param.update_preconditioner = true;
+    this->param.newton_solver_data                  = Newton::SolverData(1e3, 1.e-10, 1.e-6);
+    this->param.newton_solver_data.print_iterations = print_solver_info;
+    this->param.solver_data =
+      SolverData(1e3,
+                 1.e-14,
+                 1.e-6,
+                 material_type == MaterialType::StVenantKirchhoff ? LinearSolver::CG :
+                                                                    LinearSolver::FGMRES,
+                 100);
+    this->param.preconditioner                      = Preconditioner::Multigrid;
+    this->param.multigrid_coarse_level_min_jacobian = multigrid_coarse_level_min_jacobian;
+    this->param.multigrid_level_invalid_jacobian_treatment =
+      multigrid_level_invalid_jacobian_treatment;
+    this->param.update_preconditioner                  = true;
     this->param.update_preconditioner_every_time_steps = 1;
     this->param.update_preconditioner_every_newton_iterations =
       this->param.newton_solver_data.max_iter;
@@ -297,13 +358,41 @@ private:
   {
     typedef std::pair<dealii::types::material_id, std::shared_ptr<MaterialData>> Pair;
 
-    MaterialType const type           = MaterialType::StVenantKirchhoff;
-    double const       youngs_modulus = 200.0e9;
-    double const       poissons_ratio = 0.3;
-    Type2D const       two_dim_type   = Type2D::PlaneStress;
+    double const youngs_modulus = 200.0e9;
+    double const poissons_ratio = 0.3;
+    Type2D const two_dim_type   = Type2D::PlaneStress;
 
-    this->material_descriptor->insert(
-      Pair(0, new StVenantKirchhoffData<dim>(type, youngs_modulus, poissons_ratio, two_dim_type)));
+    if(material_type == MaterialType::StVenantKirchhoff)
+    {
+      this->material_descriptor->insert(Pair(0,
+                                             new StVenantKirchhoffData<dim>(material_type,
+                                                                            youngs_modulus,
+                                                                            poissons_ratio,
+                                                                            two_dim_type)));
+    }
+    else if(material_type == MaterialType::IncompressibleNeoHookean)
+    {
+      double const shear_modulus = youngs_modulus / (2.0 * (1.0 + poissons_ratio));
+      double const bulk_modulus  = youngs_modulus / (3.0 * (1.0 - 2.0 * poissons_ratio));
+      this->material_descriptor->insert(Pair(0,
+                                             new IncompressibleNeoHookeanData<dim>(material_type,
+                                                                                   shear_modulus,
+                                                                                   bulk_modulus,
+                                                                                   two_dim_type)));
+    }
+    else if(material_type == MaterialType::CompressibleNeoHookean)
+    {
+      double const shear_modulus = youngs_modulus / (2.0 * (1.0 + poissons_ratio));
+      double const lambda =
+        youngs_modulus * poissons_ratio / ((1.0 + poissons_ratio) * (1.0 - 2.0 * poissons_ratio));
+      this->material_descriptor->insert(Pair(
+        0,
+        new CompressibleNeoHookeanData<dim>(material_type, shear_modulus, lambda, two_dim_type)));
+    }
+    else
+    {
+      AssertThrow(false, dealii::ExcMessage("Material type is not expected in can application."));
+    }
   }
 
   void
@@ -351,6 +440,20 @@ private:
 
   double displacement = 0.2; // "Dirichlet"
   double area_force   = 1.0; // "Neumann"
+
+  MaterialType material_type           = MaterialType::StVenantKirchhoff;
+  double       load_increment          = 0.1;
+  unsigned int mapping_degree          = 1;
+  CacheLevel   cache_level             = CacheLevel::None;
+  bool         stable_formulation      = true;
+  bool         force_material_residual = false;
+
+  InvalidJacobianTreatment invalid_jacobian_treatment = InvalidJacobianTreatment::None;
+  double                   jacobian_tolerance         = 1.0e-3;
+  MultigridLevelInvalidJacobianTreatment multigrid_level_invalid_jacobian_treatment =
+    MultigridLevelInvalidJacobianTreatment::SameAsFine;
+  double multigrid_coarse_level_min_jacobian = 0.0;
+  bool   print_solver_info                   = false;
 };
 
 } // namespace Structure

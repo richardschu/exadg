@@ -352,6 +352,23 @@ public:
                         use_matrix_based_operator,
                         "Use matrix-based operators in global Krylov solver and Multigrid.",
                         dealii::Patterns::Bool());
+      prm.add_parameter(
+        "InvalidJacobianTreatment",
+        invalid_jacobian_treatment,
+        "Treatment of inadmissible deformation states with J <= JacobianTolerance.");
+      prm.add_parameter("JacobianTolerance",
+                        jacobian_tolerance,
+                        "Lower bound on J = det(F) for admissible deformation states.",
+                        dealii::Patterns::Double(1.0e-12, 0.9999),
+                        false);
+      prm.add_parameter("MultigridLevelInvalidJacobianTreatment",
+                        multigrid_level_invalid_jacobian_treatment,
+                        "Treatment of inadmissible deformation states on MG levels.");
+      prm.add_parameter("MultigridCoarseLevelMinJacobian",
+                        multigrid_coarse_level_min_jacobian,
+                        "Min. J on coarse MG levels for finite strains (0 = off).",
+                        dealii::Patterns::Double(0.0, 0.9999),
+                        false);
     }
     prm.leave_subsection();
   }
@@ -360,11 +377,13 @@ private:
   void
   set_parameters() final
   {
-    this->param.problem_type         = unsteady ? ProblemType::Unsteady : ProblemType::Steady;
-    this->param.body_force           = true;
-    this->param.large_deformation    = true;
-    this->param.pull_back_body_force = false;
-    this->param.pull_back_traction   = false;
+    this->param.problem_type               = unsteady ? ProblemType::Unsteady : ProblemType::Steady;
+    this->param.body_force                 = true;
+    this->param.large_deformation          = true;
+    this->param.pull_back_body_force       = false;
+    this->param.pull_back_traction         = false;
+    this->param.invalid_jacobian_treatment = invalid_jacobian_treatment;
+    this->param.jacobian_tolerance         = jacobian_tolerance;
 
     this->param.density = density;
 
@@ -385,6 +404,9 @@ private:
     this->param.solver_data         = SolverData(1e4, 1.e-12, 1.e-6, linear_solver, 100);
     this->param.preconditioner      = Preconditioner::Multigrid;
     this->param.multigrid_data.type = MultigridType::phMG;
+    this->param.multigrid_coarse_level_min_jacobian = multigrid_coarse_level_min_jacobian;
+    this->param.multigrid_level_invalid_jacobian_treatment =
+      multigrid_level_invalid_jacobian_treatment;
 
     this->param.update_preconditioner                  = true;
     this->param.update_preconditioner_every_time_steps = 1;
@@ -536,6 +558,12 @@ private:
   LinearSolver linear_solver = LinearSolver::CG;
 
   bool use_matrix_based_operator = false;
+
+  InvalidJacobianTreatment invalid_jacobian_treatment = InvalidJacobianTreatment::None;
+  double                   jacobian_tolerance         = 1.0e-3;
+  MultigridLevelInvalidJacobianTreatment multigrid_level_invalid_jacobian_treatment =
+    MultigridLevelInvalidJacobianTreatment::SameAsFine;
+  double multigrid_coarse_level_min_jacobian = 0.0;
 
   bool const prescribe_initial_acceleration_as_field_function = false;
 };

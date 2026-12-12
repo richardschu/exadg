@@ -215,7 +215,11 @@ public:
       prm.add_parameter("StableFormulation",        stable_formulation,                         "Use a stable formulation.");
       prm.add_parameter("LoadIncrement",            load_increment,                             "Load increment used in QuasiStatic solver.");
       prm.add_parameter("CacheLevel",               cache_level,                                "Data stored in the integration points.");
-      prm.add_parameter("InvalidJacobianTreatment", invalid_jacobian_treatment,                 "Treatment of inadmissible deformation states with J <= 0.");
+      prm.add_parameter("InvalidJacobianTreatment", invalid_jacobian_treatment,                 "Treatment of inadmissible deformation states with J <= JacobianTolerance.");
+      prm.add_parameter("JacobianTolerance",        jacobian_tolerance,                         "Lower bound on J = det(F) for admissible deformation states.", dealii::Patterns::Double(1.0e-12, 0.9999), false);
+      prm.add_parameter("MultigridLevelInvalidJacobianTreatment", multigrid_level_invalid_jacobian_treatment, "Treatment of inadmissible deformation states on MG levels.");
+      prm.add_parameter("MultigridCoarseLevelMinJacobian", multigrid_coarse_level_min_jacobian, "Min. J on coarse MG levels for finite strains (0 = off).", dealii::Patterns::Double(0.0, 0.9999), false);
+      prm.add_parameter("PrintSolverInfo",          print_solver_info,                          "Print Newton and MG level linearization info.", dealii::Patterns::Bool(), false);
       prm.add_parameter("MappingStrength",          mapping_strength,                           "Strength of the mapping applied.");
       prm.add_parameter("VolumeForce",              volume_force,                               "Volume force.");
       prm.add_parameter("BoundaryType",             boundary_type,                              "Type of boundary condition, Dirichlet vs Neumann.");
@@ -254,6 +258,7 @@ private:
     this->param.spatial_integration        = spatial_integration;
     this->param.cache_level                = cache_level;
     this->param.invalid_jacobian_treatment = invalid_jacobian_treatment;
+    this->param.jacobian_tolerance         = jacobian_tolerance;
     this->param.force_material_residual    = force_material_residual;
     this->param.stable_formulation         = stable_formulation;
 
@@ -313,10 +318,14 @@ private:
     this->param.sparse_matrix_type                    = SparseMatrixType::Trilinos;
     this->param.multigrid_data.min_degree_matrix_free = min_degree_matrix_free;
 
-    this->param.newton_solver_data  = Newton::SolverData(1e2, 1.e-9, 1.e-4);
+    this->param.newton_solver_data                  = Newton::SolverData(1e2, 1.e-9, 1.e-4);
+    this->param.newton_solver_data.print_iterations = print_solver_info;
     this->param.solver_data         = SolverData(1e3, 1.e-14, 1.e-8, LinearSolver::FGMRES, 30);
     this->param.preconditioner      = preconditioner;
     this->param.multigrid_data.type = MultigridType::phMG;
+    this->param.multigrid_coarse_level_min_jacobian = multigrid_coarse_level_min_jacobian;
+    this->param.multigrid_level_invalid_jacobian_treatment =
+      multigrid_level_invalid_jacobian_treatment;
 
     this->param.multigrid_data.p_sequence             = PSequenceType::DecreaseByOne; // Bisect;
     this->param.multigrid_data.smoother_data.smoother = MultigridSmoother::Chebyshev;
@@ -817,7 +826,12 @@ private:
   bool stable_formulation      = true;
 
   InvalidJacobianTreatment invalid_jacobian_treatment = InvalidJacobianTreatment::None;
-  CacheLevel               cache_level                = CacheLevel::None;
+  double                   jacobian_tolerance         = 1.0e-3;
+  MultigridLevelInvalidJacobianTreatment multigrid_level_invalid_jacobian_treatment =
+    MultigridLevelInvalidJacobianTreatment::SameAsFine;
+  double     multigrid_coarse_level_min_jacobian = 0.0;
+  bool       print_solver_info                   = false;
+  CacheLevel cache_level                         = CacheLevel::None;
 
   bool const clamp_at_right_boundary = false;
   bool const clamp_at_left_boundary  = false;

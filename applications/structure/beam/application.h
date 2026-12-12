@@ -144,6 +144,23 @@ public:
       prm.add_parameter("Width", width, "Width of domain.");
       prm.add_parameter("BoundaryType", boundary_type, "Type of Neumann BC at right boundary.");
       prm.add_parameter("Force", force, "Value of force on right boundary.");
+      prm.add_parameter(
+        "InvalidJacobianTreatment",
+        invalid_jacobian_treatment,
+        "Treatment of inadmissible deformation states with J <= JacobianTolerance.");
+      prm.add_parameter("JacobianTolerance",
+                        jacobian_tolerance,
+                        "Lower bound on J = det(F) for admissible deformation states.",
+                        dealii::Patterns::Double(1.0e-12, 0.9999),
+                        false);
+      prm.add_parameter("MultigridLevelInvalidJacobianTreatment",
+                        multigrid_level_invalid_jacobian_treatment,
+                        "Treatment of inadmissible deformation states on MG levels.");
+      prm.add_parameter("MultigridCoarseLevelMinJacobian",
+                        multigrid_coarse_level_min_jacobian,
+                        "Min. J on coarse MG levels for finite strains (0 = off).",
+                        dealii::Patterns::Double(0.0, 0.9999),
+                        false);
     }
     prm.leave_subsection();
   }
@@ -152,9 +169,11 @@ private:
   void
   set_parameters() final
   {
-    this->param.problem_type      = ProblemType::QuasiStatic;
-    this->param.body_force        = false;
-    this->param.large_deformation = true;
+    this->param.problem_type               = ProblemType::QuasiStatic;
+    this->param.body_force                 = false;
+    this->param.large_deformation          = true;
+    this->param.invalid_jacobian_treatment = invalid_jacobian_treatment;
+    this->param.jacobian_tolerance         = jacobian_tolerance;
 
     this->param.grid.triangulation_type     = TriangulationType::Distributed;
     this->param.mapping_degree              = 1;
@@ -162,10 +181,13 @@ private:
 
     this->param.load_increment = 0.1;
 
-    this->param.newton_solver_data    = Newton::SolverData(1e3, 1.e-10, 1.e-6);
-    this->param.solver_data           = SolverData(1e3, 1.e-14, 1.e-6, LinearSolver::FGMRES, 100);
-    this->param.preconditioner        = Preconditioner::Multigrid;
-    this->param.update_preconditioner = true;
+    this->param.newton_solver_data = Newton::SolverData(1e3, 1.e-10, 1.e-6);
+    this->param.solver_data        = SolverData(1e3, 1.e-14, 1.e-6, LinearSolver::FGMRES, 100);
+    this->param.preconditioner     = Preconditioner::Multigrid;
+    this->param.multigrid_coarse_level_min_jacobian = multigrid_coarse_level_min_jacobian;
+    this->param.multigrid_level_invalid_jacobian_treatment =
+      multigrid_level_invalid_jacobian_treatment;
+    this->param.update_preconditioner                  = true;
     this->param.update_preconditioner_every_time_steps = 1;
     this->param.update_preconditioner_every_newton_iterations =
       this->param.newton_solver_data.max_iter;
@@ -377,6 +399,12 @@ private:
 
   // number of subdivisions in each direction
   unsigned int const repetitions0 = 20, repetitions1 = 4, repetitions2 = 1;
+
+  InvalidJacobianTreatment invalid_jacobian_treatment = InvalidJacobianTreatment::None;
+  double                   jacobian_tolerance         = 1.0e-3;
+  MultigridLevelInvalidJacobianTreatment multigrid_level_invalid_jacobian_treatment =
+    MultigridLevelInvalidJacobianTreatment::SameAsFine;
+  double multigrid_coarse_level_min_jacobian = 0.0;
 };
 
 } // namespace Structure

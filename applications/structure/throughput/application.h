@@ -48,7 +48,10 @@ public:
       prm.add_parameter("SpatialIntegration",    spatial_integration,      "Use spatial integration.");
       prm.add_parameter("ForceMaterialResidual", force_material_residual,  "Use undeformed configuration to evaluate the residual.");
       prm.add_parameter("CacheLevel",               cache_level,                "Data stored in the integration points.");
-      prm.add_parameter("InvalidJacobianTreatment", invalid_jacobian_treatment, "Treatment of inadmissible deformation states with J <= 0.");
+      prm.add_parameter("InvalidJacobianTreatment", invalid_jacobian_treatment, "Treatment of inadmissible deformation states with J <= JacobianTolerance.");
+      prm.add_parameter("JacobianTolerance",        jacobian_tolerance,         "Lower bound on J = det(F) for admissible deformation states.", dealii::Patterns::Double(1.0e-12, 0.9999), false);
+      prm.add_parameter("MultigridLevelInvalidJacobianTreatment", multigrid_level_invalid_jacobian_treatment, "Treatment of inadmissible deformation states on MG levels.");
+      prm.add_parameter("MultigridCoarseLevelMinJacobian", multigrid_coarse_level_min_jacobian, "Min. J on coarse MG levels for finite strains (0 = off).", dealii::Patterns::Double(0.0, 0.9999), false);
       prm.add_parameter("MappingStrength",       mapping_strength,         "Strength of the mapping applied.");
       prm.add_parameter("ProblemType",           problem_type,             "Problem type considered, QuasiStatic vs Unsteady vs. Steady");
       prm.add_parameter("MaterialType",          material_type,            "StVenantKirchhoff vs. IncompressibleNeoHookean");
@@ -62,15 +65,19 @@ private:
   void
   set_parameters() final
   {
-    this->param.problem_type               = problem_type;
-    this->param.body_force                 = true;
-    this->param.large_deformation          = true;
-    this->param.pull_back_body_force       = false;
-    this->param.pull_back_traction         = false;
-    this->param.spatial_integration        = spatial_integration;
-    this->param.cache_level                = cache_level;
-    this->param.invalid_jacobian_treatment = invalid_jacobian_treatment;
-    this->param.force_material_residual    = force_material_residual;
+    this->param.problem_type                        = problem_type;
+    this->param.body_force                          = true;
+    this->param.large_deformation                   = true;
+    this->param.pull_back_body_force                = false;
+    this->param.pull_back_traction                  = false;
+    this->param.spatial_integration                 = spatial_integration;
+    this->param.cache_level                         = cache_level;
+    this->param.invalid_jacobian_treatment          = invalid_jacobian_treatment;
+    this->param.jacobian_tolerance                  = jacobian_tolerance;
+    this->param.multigrid_coarse_level_min_jacobian = multigrid_coarse_level_min_jacobian;
+    this->param.multigrid_level_invalid_jacobian_treatment =
+      multigrid_level_invalid_jacobian_treatment;
+    this->param.force_material_residual = force_material_residual;
 
     this->param.density = density;
     if(this->param.problem_type == ProblemType::Unsteady and weak_damping_coefficient > 0.0)
@@ -330,7 +337,11 @@ private:
   bool force_material_residual = false;
 
   InvalidJacobianTreatment invalid_jacobian_treatment = InvalidJacobianTreatment::None;
-  CacheLevel               cache_level                = CacheLevel::None;
+  double                   jacobian_tolerance         = 1.0e-3;
+  MultigridLevelInvalidJacobianTreatment multigrid_level_invalid_jacobian_treatment =
+    MultigridLevelInvalidJacobianTreatment::SameAsFine;
+  double     multigrid_coarse_level_min_jacobian = 0.0;
+  CacheLevel cache_level                         = CacheLevel::None;
 
   ProblemType problem_type = ProblemType::Unsteady;
 
