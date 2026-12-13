@@ -289,6 +289,7 @@ MonolithicSchurSolver<dim, Number>::solve(
     extract_unblended_fluid_traction(traction_np_out, update_vel, update_pres);
   };
 
+  auto const & fluid_param = fluid->pde_operator->get_parameters();
   double const eval_rel_tol =
     std::min(1.e-2 * parameters.rel_tol, 1.e-2 * parameters.jfnk_perturbation);
 
@@ -298,9 +299,13 @@ MonolithicSchurSolver<dim, Number>::solve(
                                      bool const         store_fluid_state,
                                      bool const         move_mesh_now) {
     {
+      bool const is_linear_coupled_fluid =
+        (fluid_param.temporal_discretization ==
+         IncNS::TemporalDiscretization::BDFCoupledSolution) and
+        not fluid_param.nonlinear_problem_has_to_be_solved();
       ScopedJFNKProbeGuard<dim, Number> eval_guard(*fluid->time_integrator,
                                                    eval_rel_tol,
-                                                   0.0 /* preserve application abs_tol */,
+                                                   is_linear_coupled_fluid ? 1.e-18 : 0.0,
                                                    RelTolReference::InitialResidual);
       evaluate_fluid_traction_for_mid_disp(
         latest_traction_np, d_mid_in, is_first_solve, store_fluid_state, move_mesh_now);
@@ -441,7 +446,6 @@ MonolithicSchurSolver<dim, Number>::solve(
       std::max({norm_v_iface_base / std::sqrt(n_iface_pts), u_f_rms, 1.e-1});
     double const v_iface_norm_ref = v_iface_rms_ref * std::sqrt(n_iface_pts);
 
-    auto const & fluid_param = fluid->pde_operator->get_parameters();
     double const dv_dd_mid =
       std::abs(structure->time_integrator->get_velocity_derivative_wrt_mid_displacement());
 
@@ -507,7 +511,13 @@ MonolithicSchurSolver<dim, Number>::solve(
         VectorType traction_np_pert;
         {
           double const probe_abs_tol =
-            fluid_param.nonlinear_viscous_problem() ? 1.e-30 : 0.0;
+            fluid_param.nonlinear_viscous_problem() ?
+              1.e-30 :
+              ((fluid_param.temporal_discretization ==
+                  IncNS::TemporalDiscretization::BDFCoupledSolution and
+                not fluid_param.nonlinear_problem_has_to_be_solved()) ?
+                 1.e-20 :
+                 0.0);
           ScopedJFNKProbeGuard<dim, Number> probe_guard(*fluid->time_integrator,
                                                         step_probe_rel_tol,
                                                         probe_abs_tol,

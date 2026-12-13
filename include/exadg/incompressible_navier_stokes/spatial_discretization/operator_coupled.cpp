@@ -1966,10 +1966,13 @@ OperatorCoupled<dim, Number>::set_jfnk_probe_mode(bool const            active,
     return allow_relaxation ? std::max(saved_tol, target_tol) : std::min(saved_tol, target_tol);
   };
 
-  auto const combine_abs_tol = [allow_relaxation](double const saved_tol, double const target_tol) {
+  auto const combine_abs_tol = [allow_relaxation,
+                                probe_rel_tol_ref](double const saved_tol, double const target_tol) {
     if(target_tol <= 0.0)
       return saved_tol;
-    return allow_relaxation ? std::max(saved_tol, target_tol) : std::min(saved_tol, target_tol);
+    if(allow_relaxation and probe_rel_tol_ref != RelTolReference::InitialResidual)
+      return std::max(saved_tol, target_tol);
+    return std::min(saved_tol, target_tol);
   };
 
   if(linear_solver.get() != nullptr)
@@ -2008,8 +2011,10 @@ OperatorCoupled<dim, Number>::set_jfnk_probe_mode(bool const            active,
       if(not was_active)
         saved_coupled_newton_solver_data = newton_solver->get_solver_data();
       Newton::SolverData probe = saved_coupled_newton_solver_data;
-      probe.abs_tol            = combine_abs_tol(saved_coupled_newton_solver_data.abs_tol,
-                                      probe_abs_tol);
+      if(this->param.nonlinear_viscous_problem() or allow_relaxation)
+      {
+        probe.abs_tol = combine_abs_tol(saved_coupled_newton_solver_data.abs_tol, probe_abs_tol);
+      }
       probe.rel_tol =
         combine_rel_tol(saved_coupled_newton_solver_data.rel_tol, effective_newton_rel_tol);
       newton_solver->set_solver_data(probe);
