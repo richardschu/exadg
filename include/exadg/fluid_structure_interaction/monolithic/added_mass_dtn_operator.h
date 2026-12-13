@@ -83,6 +83,15 @@ public:
   apply_added_mass_add(VectorType & dst, VectorType const & src) const;
 
   /*
+   * Adds M_A * src and (when include_viscous == true) S_visc * src to `dst`
+   * using a single structure-to-fluid interface trace evaluation.
+   */
+  void
+  apply_added_mass_and_viscous_add(VectorType &       dst,
+                                   VectorType const & src,
+                                   bool const         include_viscous) const;
+
+  /*
    * Applies the unscaled geometric DtN operator
    *   \tilde{M}_A * src = C_s^T T^T N^T \hat{L}_p^{-1} N T C_s * src
    * into `dst` (overwriting `dst`), used to construct the low-rank Lanczos

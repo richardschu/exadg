@@ -73,6 +73,10 @@ PressureStructureMonolithicSolver<dim, Number>::setup(
   std::shared_ptr<InterfaceCoupling<1, dim, Number>> structure_to_fluid_in,
   std::shared_ptr<InterfaceCoupling<1, dim, Number>> fluid_to_structure_in)
 {
+  AssertThrow(
+    (std::is_same_v<Number, double>),
+    dealii::ExcMessage("PressureStructureMonolithicSolver requires double precision (Number = double)."));
+
   fluid              = fluid_in;
   structure          = structure_in;
   structure_to_fluid = structure_to_fluid_in;
@@ -115,8 +119,9 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
   timer_total.restart();
 
   // Preserve the converged fluid traction from t_n for generalized-alpha
-  // mid-step blending (1 - alpha_f) * traction_{n+1} + alpha_f * traction_n.
-  traction_fluid_n = traction_fluid_np;
+  // mid-step blending (1 - alpha_f) * traction_{n+1} + alpha_f * traction_n;
+  // commit into `traction_fluid_n` only upon convergence for exception safety.
+  VectorType const traction_n_step(traction_fluid_np);
 
   VectorType d_np_init, v_np_init;
   structure->pde_operator->initialize_dof_vector(d_np_init);
@@ -230,7 +235,7 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
                                                structure->pde_operator->get_affine_constraints());
 
       VectorType force_blended(latest_traction_np);
-      force_blended.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
+      force_blended.sadd(1.0 - alpha_f, alpha_f, traction_n_step);
       structure->pde_operator->set_fsi_interface_force(force_blended);
     }
     else
@@ -242,7 +247,7 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
       latest_traction_np *= -1.0;
 
       latest_stress_blended = latest_traction_np;
-      latest_stress_blended.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
+      latest_stress_blended.sadd(1.0 - alpha_f, alpha_f, traction_n_step);
       fluid_to_structure->update_data(latest_stress_blended);
     }
 
@@ -284,7 +289,9 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
     dealii::Timer timer_prec;
     structure->pde_operator->linearize_for_step(
       d_mid_base, scaling_acc, scaling_vel, mid_time, update_struct_prec);
-    schur_preconditioner->update_for_step(time_step_number, newton_iter == 0 /* mesh_moved */);
+    schur_preconditioner->update_for_step(time_step_number,
+                                          newton_iter == 0 /* mesh_moved */,
+                                          (newton_iter == 0) or structure_nonlinear);
     timer_tree->insert({"Monolithic IPS", "Preconditioner update"}, timer_prec.wall_time());
 
     double const dv_dd_mid =
@@ -438,7 +445,7 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
     double             norm_r_trial  = norm_r;
     unsigned int       n_damp        = 0;
     unsigned int const max_damp      = 10;
-    double const       armijo_factor = 0.5;
+    double const       armijo_factor = 1.e-4;
     bool               accepted      = false;
 
     while(n_damp < max_damp)
@@ -451,8 +458,10 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
         evaluate_residual(residual, trial);
         norm_r_trial = residual.l2_norm();
 
-        if(std::isfinite(norm_r_trial) and (norm_r_trial <= parameters.abs_tol or
-                                            norm_r_trial < (1.0 - armijo_factor * omega) * norm_r))
+        if(std::isfinite(norm_r_trial) and
+           (norm_r_trial <= parameters.abs_tol or
+            norm_r_trial <= parameters.rel_tol * norm_r_0 or
+            norm_r_trial < (1.0 - armijo_factor * omega) * norm_r))
         {
           accepted = true;
           break;
@@ -478,15 +487,17 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
   if(norm_r > parameters.abs_tol and norm_r > parameters.rel_tol * norm_r_0)
     throw Newton::NewtonExceptionMaxIterations();
 
+  traction_fluid_n  = traction_n_step;
   traction_fluid_np = latest_traction_np;
 
   VectorType phi_final(solution.block(0));
   phi_final *= static_cast<Number>(inv_s_phi);
 
-  fluid->time_integrator->commit_monolithic_pressure_structure_step(phi_final, step_krylov_iters);
-  structure->time_integrator->commit_monolithic_step(solution.block(1),
-                                                     newton_iter,
-                                                     step_krylov_iters);
+  // All pressure and structure multigrid V-cycles executed inside the 2x2
+  // block solver are recorded in n_block_p00_vcycles and schur_preconditioner;
+  // pass 0 standalone linear iterations here to prevent double-counting outer FGMRES steps.
+  fluid->time_integrator->commit_monolithic_pressure_structure_step(phi_final, 0u);
+  structure->time_integrator->commit_monolithic_step(solution.block(1), newton_iter, 0u);
 
   ++n_time_steps;
   n_newton_iterations += newton_iter;

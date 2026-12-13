@@ -211,10 +211,10 @@ struct Parameters
                         robin_parameter_scale,
                         "Robin parameter alpha in kg/(m^2 s) for "
                         "DirichletRobinFixedParameter. For "
-                        "DirichletRobinAdaptiveParameter, a length l in m "
-                        "giving alpha = l * rho_f / dt, e.g., l = gamma * mu_max "
-                        "with mu_max the largest eigenvalue of the added-mass "
-                        "operator and gamma ~ 0.01, see Badia, Nobile and "
+                        "DirichletRobinAdaptiveParameter and for Monolithic "
+                        "LocalRobin preconditioning, a length l in m "
+                        "giving alpha = l * rho_f * gamma_0 / dt (0 selects "
+                        "0.02 * |Gamma|^{1/(dim-1)}), see Badia, Nobile and "
                         "Vergara, J. Comput. Phys. 227 (2008).",
                         dealii::Patterns::Double(),
                         false);
@@ -387,6 +387,32 @@ struct Parameters
                         false);
     }
     prm.leave_subsection();
+  }
+
+  void
+  check() const
+  {
+    if(coupling_scheme == CouplingScheme::Partitioned)
+    {
+      AssertThrow(acceleration_method != FixedPointSolver::AccelerationMethod::Undefined,
+                  dealii::ExcMessage(
+                    "FSI::Parameters: AccelerationMethod must be specified when "
+                    "CouplingScheme = Partitioned."));
+      AssertThrow(partitioned_max_iter >= 1,
+                  dealii::ExcMessage("FSI::Parameters: PartitionedMaxIter must be >= 1."));
+    }
+    else if(coupling_scheme == CouplingScheme::Monolithic)
+    {
+      bool const needs_inner_krylov =
+        (schur_preconditioner_type == SchurPreconditionerType::LocalRobin) or
+        (schur_preconditioner_type == SchurPreconditionerType::AddedMassDtN and
+         added_mass_variant != AddedMassVariant::LowRankWoodbury);
+      AssertThrow(not needs_inner_krylov or schur_solver_max_iter >= 1,
+                  dealii::ExcMessage(
+                    "FSI::Parameters: SchurSolverMaxIter = 0 applies only the unperturbed "
+                    "structure preconditioner and ignores fluid added-mass / Robin impedance; "
+                    "set SchurSolverMaxIter >= 1 (or use StructureOnly / LowRankWoodbury)."));
+    }
   }
 
   CouplingScheme                       coupling_scheme;

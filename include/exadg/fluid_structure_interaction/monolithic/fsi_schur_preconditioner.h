@@ -23,6 +23,7 @@
 #define EXADG_FLUID_STRUCTURE_INTERACTION_MONOLITHIC_FSI_SCHUR_PRECONDITIONER_H_
 
 // C/C++
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -105,7 +106,9 @@ public:
    * Z_r = \hat{A}_{ss}^{-1} V_r when a rebuild is triggered.
    */
   void
-  update_for_step(unsigned int const time_step_number, bool const mesh_moved);
+  update_for_step(unsigned int const time_step_number,
+                  bool const         mesh_moved,
+                  bool const         structure_operator_updated = true);
 
   void
   update() override
@@ -161,6 +164,9 @@ private:
   void
   update_woodbury_structure_factors();
 
+  void
+  refresh_woodbury_small_inverse() const;
+
   Parameters const parameters;
   MPI_Comm const   mpi_comm;
   bool const       include_viscous;
@@ -170,11 +176,14 @@ private:
   std::shared_ptr<AddedMassDtNOperator<dim, Number>> added_mass_operator;
 
   // Low-rank Sherman-Morrison-Woodbury data:
-  // M_A \approx c_AM * V * T_r * V^T, Z = \hat{A}_{ss}^{-1} V, G = V^T Z.
-  std::vector<VectorType>    woodbury_V;
-  std::vector<VectorType>    woodbury_Z;
-  dealii::FullMatrix<double> woodbury_T;
-  dealii::FullMatrix<double> woodbury_G;
+  // M_A \approx c_AM * V * T_r * V^T, Z = \hat{A}_{ss}^{-1} V, G = V^T Z,
+  // W_inv = (I_r + c_AM * T_r * G)^{-1}.
+  std::vector<VectorType>            woodbury_V;
+  std::vector<VectorType>            woodbury_Z;
+  dealii::FullMatrix<double>         woodbury_T;
+  dealii::FullMatrix<double>         woodbury_G;
+  mutable dealii::FullMatrix<double> woodbury_W_inv;
+  mutable double                     woodbury_cached_c_am = -1.0;
 
   mutable unsigned long long n_applies                          = 0;
   mutable unsigned long long n_inner_iterations                 = 0;

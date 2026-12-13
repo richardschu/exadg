@@ -92,6 +92,7 @@ public:
     unsigned long long n_krylov_iterations      = 0;
     unsigned long long n_line_search_backtracks = 0;
     unsigned long long n_geom_probe_upgrades    = 0;
+    unsigned long long n_fluid_residual_solves  = 0;
     unsigned long long n_jfnk_fluid_probes      = 0;
     unsigned long long n_jfnk_zero_trace_skips  = 0;
     typename FSISchurPreconditionerBase<Number>::DetailedStats schur_stats;
@@ -106,6 +107,7 @@ public:
     s.n_krylov_iterations      = n_krylov_iterations;
     s.n_line_search_backtracks = n_line_search_backtracks;
     s.n_geom_probe_upgrades    = n_geom_probe_upgrades;
+    s.n_fluid_residual_solves  = n_fluid_residual_solves;
     s.n_jfnk_fluid_probes      = n_jfnk_fluid_probes;
     s.n_jfnk_zero_trace_skips  = n_jfnk_zero_trace_skips;
     if(schur_preconditioner.get() != nullptr)
@@ -151,6 +153,7 @@ private:
   unsigned long long n_krylov_iterations      = 0;
   unsigned long long n_line_search_backtracks = 0;
   unsigned long long n_geom_probe_upgrades    = 0;
+  unsigned long long n_fluid_residual_solves  = 0;
   unsigned long long n_jfnk_fluid_probes      = 0;
   unsigned long long n_jfnk_zero_trace_skips  = 0;
 };

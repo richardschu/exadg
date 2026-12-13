@@ -101,6 +101,18 @@ public:
     return 0;
   }
 
+  SolverData
+  get_solver_data() const override
+  {
+    return iterative_solver_data.solver_data;
+  }
+
+  void
+  set_solver_data(SolverData const & solver_data_in) const override
+  {
+    iterative_solver_data.solver_data = solver_data_in;
+  }
+
 private:
   void
   solve_elementwise(dealii::MatrixFree<dim, Number> const &       matrix_free,
@@ -170,7 +182,7 @@ private:
 
   Preconditioner & preconditioner;
 
-  IterativeSolverData const iterative_solver_data;
+  mutable IterativeSolverData iterative_solver_data;
 };
 
 } // namespace Elementwise

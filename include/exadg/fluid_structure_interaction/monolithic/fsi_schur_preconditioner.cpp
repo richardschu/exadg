@@ -64,6 +64,16 @@ FSISchurPreconditioner<dim, Number>::setup(
   fluid     = fluid_in;
   structure = structure_in;
 
+  bool const needs_inner_krylov =
+    (parameters.schur_preconditioner_type == SchurPreconditionerType::LocalRobin) or
+    (parameters.schur_preconditioner_type == SchurPreconditionerType::AddedMassDtN and
+     parameters.added_mass_variant != AddedMassVariant::LowRankWoodbury);
+  AssertThrow(not needs_inner_krylov or parameters.schur_solver_max_iter >= 1,
+              dealii::ExcMessage(
+                "FSISchurPreconditioner: SchurSolverMaxIter = 0 applies only the unperturbed "
+                "structure preconditioner; set SchurSolverMaxIter >= 1 for LocalRobin or "
+                "non-Woodbury AddedMassDtN."));
+
   if(parameters.schur_preconditioner_type != SchurPreconditionerType::StructureOnly)
   {
     added_mass_operator = std::make_shared<AddedMassDtNOperator<dim, Number>>(parameters, mpi_comm);
@@ -74,7 +84,8 @@ FSISchurPreconditioner<dim, Number>::setup(
 template<int dim, typename Number>
 void
 FSISchurPreconditioner<dim, Number>::update_for_step(unsigned int const time_step_number,
-                                                     bool const         mesh_moved)
+                                                     bool const         mesh_moved,
+                                                     bool const         structure_operator_updated)
 {
   if(added_mass_operator.get() == nullptr)
     return;
@@ -89,9 +100,14 @@ FSISchurPreconditioner<dim, Number>::update_for_step(unsigned int const time_ste
     {
       rebuild_woodbury_basis();
     }
-    if(rebuild_basis or structure->pde_operator->is_nonlinear())
+    if(rebuild_basis or structure_operator_updated or structure->pde_operator->is_nonlinear())
     {
       update_woodbury_structure_factors();
+    }
+    else if(std::abs(added_mass_operator->get_added_mass_scaling() - woodbury_cached_c_am) >
+            1.e-14 * std::max(1.0, std::abs(added_mass_operator->get_added_mass_scaling())))
+    {
+      refresh_woodbury_small_inverse();
     }
   }
 }
@@ -128,6 +144,37 @@ FSISchurPreconditioner<dim, Number>::update_woodbury_structure_factors()
       woodbury_G(i, j) = static_cast<double>(woodbury_V[i] * woodbury_Z[j]);
     }
   }
+
+  refresh_woodbury_small_inverse();
+}
+
+template<int dim, typename Number>
+void
+FSISchurPreconditioner<dim, Number>::refresh_woodbury_small_inverse() const
+{
+  unsigned int const rank = woodbury_V.size();
+  double const       c_am =
+    (added_mass_operator.get() != nullptr) ? added_mass_operator->get_added_mass_scaling() : 0.0;
+  woodbury_cached_c_am = c_am;
+
+  if(rank == 0 or c_am <= 0.0)
+  {
+    woodbury_W_inv.reinit(0, 0);
+    return;
+  }
+
+  woodbury_W_inv.reinit(rank, rank);
+  for(unsigned int i = 0; i < rank; ++i)
+  {
+    for(unsigned int j = 0; j < rank; ++j)
+    {
+      double sum = 0.0;
+      for(unsigned int k = 0; k < rank; ++k)
+        sum += woodbury_T(i, k) * woodbury_G(k, j);
+      woodbury_W_inv(i, j) = (i == j ? 1.0 : 0.0) + c_am * sum;
+    }
+  }
+  woodbury_W_inv.gauss_jordan();
 }
 
 template<int dim, typename Number>
@@ -218,22 +265,14 @@ FSISchurPreconditioner<dim, Number>::apply_low_rank_woodbury(VectorType &       
     rhs_small(i) = c_am * sum;
   }
 
-  // W = I_r + c_AM * T_r * G.
-  dealii::FullMatrix<double> W(rank, rank);
-  for(unsigned int i = 0; i < rank; ++i)
+  if(woodbury_W_inv.m() != rank or
+     std::abs(c_am - woodbury_cached_c_am) > 1.e-14 * std::max(1.0, std::abs(c_am)))
   {
-    for(unsigned int j = 0; j < rank; ++j)
-    {
-      double sum = 0.0;
-      for(unsigned int k = 0; k < rank; ++k)
-        sum += woodbury_T(i, k) * woodbury_G(k, j);
-      W(i, j) = (i == j ? 1.0 : 0.0) + c_am * sum;
-    }
+    refresh_woodbury_small_inverse();
   }
 
-  W.gauss_jordan();
   dealii::Vector<double> eta(rank);
-  W.vmult(eta, rhs_small);
+  woodbury_W_inv.vmult(eta, rhs_small);
 
   for(unsigned int j = 0; j < rank; ++j)
     dst.add(static_cast<Number>(-eta(j)), woodbury_Z[j]);
@@ -271,9 +310,7 @@ FSISchurPreconditioner<dim, Number>::vmult(VectorType & dst, VectorType const & 
 
     solve_inner_krylov(dst, src, [this](VectorType & op_dst, VectorType const & op_src) {
       structure->pde_operator->apply_step_tangent(op_dst, op_src);
-      added_mass_operator->apply_added_mass_add(op_dst, op_src);
-      if(include_viscous)
-        added_mass_operator->apply_viscous_impedance_add(op_dst, op_src);
+      added_mass_operator->apply_added_mass_and_viscous_add(op_dst, op_src, include_viscous);
     });
     return;
   }

@@ -22,6 +22,7 @@
 // C/C++
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 
 // deal.II
 #include <deal.II/base/timer.h>
@@ -93,6 +94,9 @@ MonolithicSchurSolver<dim, Number>::setup(
   std::shared_ptr<InterfaceCoupling<1, dim, Number>> structure_to_fluid_in,
   std::shared_ptr<InterfaceCoupling<1, dim, Number>> fluid_to_structure_in)
 {
+  AssertThrow((std::is_same_v<Number, double>),
+              dealii::ExcMessage("MonolithicSchurSolver requires double precision (Number = double)."));
+
   fluid              = fluid_in;
   structure          = structure_in;
   structure_to_fluid = structure_to_fluid_in;
@@ -199,7 +203,7 @@ MonolithicSchurSolver<dim, Number>::solve(
   dealii::Timer timer_total;
   timer_total.restart();
 
-  traction_fluid_n = traction_fluid_np;
+  VectorType const traction_n_step(traction_fluid_np);
 
   VectorType d_np_init;
   structure->pde_operator->initialize_dof_vector(d_np_init);
@@ -301,9 +305,10 @@ MonolithicSchurSolver<dim, Number>::solve(
       evaluate_fluid_traction_for_mid_disp(
         latest_traction_np, d_mid_in, is_first_solve, store_fluid_state, move_mesh_now);
     }
+    ++n_fluid_residual_solves;
 
     latest_traction_blended = latest_traction_np;
-    latest_traction_blended.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
+    latest_traction_blended.sadd(1.0 - alpha_f, alpha_f, traction_n_step);
 
     if(parameters.traction_transfer == TractionTransfer::Residual)
     {
@@ -338,7 +343,10 @@ MonolithicSchurSolver<dim, Number>::solve(
   bool const move_mesh_on_trial = (parameters.update_method == UpdateMethod::Implicit);
 
   auto const refresh_base_residual_safely = [&](VectorType const & d_mid_pt,
-                                                bool const         reseed_stored_state) {
+                                                bool const         reseed_stored_state,
+                                                VectorType const * fallback_traction_np = nullptr,
+                                                VectorType const * fallback_traction_blended =
+                                                  nullptr) {
     if(reseed_stored_state)
     {
       try
@@ -365,7 +373,18 @@ MonolithicSchurSolver<dim, Number>::solve(
     catch(Newton::NewtonExceptionMaxIterationsLinesearch const &)
     {
       // Inner fluid Newton solver is already at its floating-point round-off
-      // floor at `d_mid_pt`; recompute structure residual with existing traction.
+      // floor at `d_mid_pt`; restore known base traction before recomputing the
+      // structure residual so a rejected trial's traction never leaks.
+      if(fallback_traction_np != nullptr)
+        latest_traction_np = *fallback_traction_np;
+      if(fallback_traction_blended != nullptr)
+      {
+        latest_traction_blended = *fallback_traction_blended;
+        if(parameters.traction_transfer == TractionTransfer::Residual)
+          structure->pde_operator->set_fsi_interface_force(latest_traction_blended);
+        else
+          fluid_to_structure->update_data(latest_traction_blended);
+      }
       structure->pde_operator->evaluate_step_residual(
         residual, d_mid_pt, structure_const_vector, scaling_acc, scaling_vel, mid_time);
     }
@@ -408,7 +427,9 @@ MonolithicSchurSolver<dim, Number>::solve(
     dealii::Timer timer_prec;
     structure->pde_operator->linearize_for_step(
       d_mid_base, scaling_acc, scaling_vel, mid_time, update_struct_prec);
-    schur_preconditioner->update_for_step(time_step_number, mesh_moved_since_schur_update);
+    schur_preconditioner->update_for_step(time_step_number,
+                                          mesh_moved_since_schur_update,
+                                          (newton_iter == 0) or structure_nonlinear);
     mesh_moved_since_schur_update = false;
     timer_tree->insert({"Monolithic Schur", "Preconditioner update"}, timer_prec.wall_time());
 
@@ -485,9 +506,11 @@ MonolithicSchurSolver<dim, Number>::solve(
 
         VectorType traction_np_pert;
         {
+          double const probe_abs_tol =
+            fluid_param.nonlinear_viscous_problem() ? 1.e-30 : 0.0;
           ScopedJFNKProbeGuard<dim, Number> probe_guard(*fluid->time_integrator,
                                                         step_probe_rel_tol,
-                                                        0.0 /* preserve application abs_tol */,
+                                                        probe_abs_tol,
                                                         RelTolReference::InitialResidual,
                                                         true /* allow_relaxation */);
 
@@ -567,8 +590,9 @@ MonolithicSchurSolver<dim, Number>::solve(
         trial.copy_locally_owned_data_from(solution);
         trial.add(static_cast<Number>(omega), increment);
 
-        bool const store_on_this_trial = (n_damp == 0);
-        bool       trial_stored_fluid  = false;
+        bool const   store_on_this_trial = (n_damp == 0);
+        bool         trial_stored_fluid  = false;
+        unsigned int local_trial_ok      = 0u;
 
         if(structure->pde_operator->is_valid_deformation(trial))
         {
@@ -587,31 +611,39 @@ MonolithicSchurSolver<dim, Number>::solve(
                 norm_r_trial <= parameters.rel_tol * norm_r_0 or
                 norm_r_trial < (1.0 - armijo_factor * omega) * norm_r))
             {
-              if(not store_on_this_trial)
-              {
-                evaluate_residual(residual,
-                                  trial,
-                                  false /* is_first_solve */,
-                                  true /* store_fluid_state */,
-                                  false /* move_mesh_now */);
-                norm_r_trial = residual.l2_norm();
-              }
-              accepted_norm_r = norm_r_trial;
-              n_line_search_backtracks += n_damp;
-              return true;
+              local_trial_ok = 1u;
             }
           }
-          catch(...)
+          catch(std::exception const &)
           {
             // Halve step length if inner fluid or ALE solve rejected trial state.
           }
+        }
+
+        if(dealii::Utilities::MPI::min(local_trial_ok, mpi_comm) == 1u)
+        {
+          if(not store_on_this_trial)
+          {
+            evaluate_residual(residual,
+                              trial,
+                              false /* is_first_solve */,
+                              true /* store_fluid_state */,
+                              false /* move_mesh_now */);
+            norm_r_trial = residual.l2_norm();
+          }
+          accepted_norm_r = norm_r_trial;
+          n_line_search_backtracks += n_damp;
+          return true;
         }
 
         if(trial_stored_fluid)
         {
           if(move_mesh_on_trial)
             move_mesh_fn(d_np_base);
-          refresh_base_residual_safely(d_mid_base, true /* reseed_stored_state */);
+          refresh_base_residual_safely(d_mid_base,
+                                       true /* reseed_stored_state */,
+                                       &jfnk_traction_np_base,
+                                       &traction_blended_base);
           jfnk_traction_np_base = latest_traction_np;
           traction_blended_base = latest_traction_blended;
           r_s_base              = residual;
@@ -625,7 +657,10 @@ MonolithicSchurSolver<dim, Number>::solve(
       n_line_search_backtracks += n_damp;
       if(move_mesh_on_trial)
         move_mesh_fn(d_np_base);
-      refresh_base_residual_safely(d_mid_base, false /* reseed_stored_state */);
+      refresh_base_residual_safely(d_mid_base,
+                                   false /* reseed_stored_state */,
+                                   &jfnk_traction_np_base,
+                                   &traction_blended_base);
       jfnk_traction_np_base = latest_traction_np;
       traction_blended_base = latest_traction_blended;
       r_s_base              = residual;
@@ -669,9 +704,13 @@ MonolithicSchurSolver<dim, Number>::solve(
   if(norm_r > parameters.abs_tol and norm_r > parameters.rel_tol * norm_r_0)
     throw Newton::NewtonExceptionMaxIterations();
 
+  traction_fluid_n  = traction_n_step;
   traction_fluid_np = latest_traction_np;
 
-  structure->time_integrator->commit_monolithic_step(solution, newton_iter, step_krylov_iters);
+  // Solid multigrid V-cycles inside the Schur preconditioner are already
+  // recorded in schur_preconditioner->get_detailed_stats().n_structure_vcycles;
+  // pass 0 standalone linear iterations here to avoid double-counting outer FGMRES steps.
+  structure->time_integrator->commit_monolithic_step(solution, newton_iter, 0u);
 
   ++n_time_steps;
   n_newton_iterations += newton_iter;

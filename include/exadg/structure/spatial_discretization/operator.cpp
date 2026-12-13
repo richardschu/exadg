@@ -1934,6 +1934,12 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> & vectors)
                                    std::to_string(vectors.size()) + ")."));
   }
 
+  AssertThrow(deserialization_parameters.degree == param.degree,
+              dealii::ExcMessage("Serialized structure polynomial degree (" +
+                                 std::to_string(deserialization_parameters.degree) +
+                                 ") does not match current degree (" +
+                                 std::to_string(param.degree) + ")."));
+
   std::shared_ptr<dealii::Triangulation<dim>> checkpoint_triangulation =
     deserialize_triangulation<dim>(param.restart_data,
                                    deserialization_parameters.triangulation_type,

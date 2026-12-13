@@ -592,10 +592,10 @@ TimeIntBDFPressureCorrection<dim, Number>::momentum_step()
           double norm_rel = norm_abs / (std::abs(norm_0) > 1e-16 ? norm_0 : 1.0e-16);
 
           picard_iterations += 1;
-          double const picard_abs_tol =
-            this->jfnk_probe_active ? 1.e-30 : this->param.newton_solver_data_momentum.abs_tol;
-          if(norm_rel < this->param.newton_solver_data_momentum.rel_tol or
-             norm_abs < picard_abs_tol)
+          auto const [picard_rel_tol, picard_abs_tol] = this->get_effective_picard_tolerances(
+            this->param.newton_solver_data_momentum.rel_tol,
+            this->param.newton_solver_data_momentum.abs_tol);
+          if(norm_rel < picard_rel_tol or norm_abs < picard_abs_tol)
           {
             converged = true;
           }

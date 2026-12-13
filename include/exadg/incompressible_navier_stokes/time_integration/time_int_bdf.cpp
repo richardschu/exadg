@@ -353,7 +353,10 @@ TimeIntBDF<dim, Number>::set_jfnk_probe_mode(bool const            active,
                                              RelTolReference const probe_rel_tol_ref,
                                              bool const            allow_relaxation)
 {
-  jfnk_probe_active = active;
+  jfnk_probe_active           = active;
+  jfnk_probe_rel_tol          = probe_rel_tol;
+  jfnk_probe_abs_tol          = probe_abs_tol;
+  jfnk_probe_allow_relaxation = allow_relaxation;
   operator_base->set_jfnk_probe_mode(
     active, probe_rel_tol, probe_abs_tol, probe_rel_tol_ref, allow_relaxation);
 }

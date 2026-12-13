@@ -1006,8 +1006,12 @@ SpatialOperatorBase<dim, Number>::set_jfnk_probe_mode(bool const            acti
       {
         if(not jfnk_probe_mode_active)
           saved_data = solver->get_solver_data();
-        SolverData probe        = saved_data;
-        probe.abs_tol           = std::max(saved_data.abs_tol, probe_abs_tol);
+        SolverData probe = saved_data;
+        if(probe_abs_tol > 0.0)
+        {
+          probe.abs_tol = allow_relaxation ? std::max(saved_data.abs_tol, probe_abs_tol) :
+                                             std::min(saved_data.abs_tol, probe_abs_tol);
+        }
         probe.rel_tol           = allow_relaxation ? std::max(saved_data.rel_tol, probe_rel_tol) :
                                                      std::min(saved_data.rel_tol, probe_rel_tol);
         probe.rel_tol_reference = probe_rel_tol_ref;

@@ -322,7 +322,27 @@ protected:
   bool store_solution;
   bool update_velocity;
   bool update_pressure;
-  bool jfnk_probe_active = false;
+  bool   jfnk_probe_active           = false;
+  double jfnk_probe_rel_tol          = 1.0;
+  double jfnk_probe_abs_tol          = 0.0;
+  bool   jfnk_probe_allow_relaxation = false;
+
+  std::pair<double, double>
+  get_effective_picard_tolerances(double const base_rel_tol, double const base_abs_tol) const
+  {
+    if(not jfnk_probe_active)
+      return {base_rel_tol, base_abs_tol};
+
+    double const eff_rel = jfnk_probe_allow_relaxation ?
+                             std::max(base_rel_tol, jfnk_probe_rel_tol) :
+                             std::min(base_rel_tol, jfnk_probe_rel_tol);
+    double const eff_abs =
+      (jfnk_probe_abs_tol <= 0.0) ?
+        base_abs_tol :
+        (jfnk_probe_allow_relaxation ? jfnk_probe_abs_tol :
+                                       std::min(base_abs_tol, jfnk_probe_abs_tol));
+    return {eff_rel, eff_abs};
+  }
 
   // This object allows to access utility functions needed for ALE
   std::shared_ptr<HelpersALE<dim, Number> const> helpers_ale;

@@ -298,7 +298,11 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
     double const rho_f   = fluid->pde_operator->get_parameters().density;
     double const dt      = fluid->time_integrator->get_time_step_size();
     double const gamma_0 = fluid->time_integrator->get_bdf_gamma0();
-    double const s_phi   = (rho_f * dt) / gamma_0;
+    double const beta    = structure->time_integrator->get_beta();
+    double const gamma   = structure->time_integrator->get_gamma();
+    double const c_sp    = (1.0 - alpha_f) * rho_f;
+    double const c_ps    = (gamma_0 * gamma) / std::max((1.0 - alpha_f) * beta * dt * dt, 1.e-30);
+    double const s_phi   = std::sqrt(std::max(c_sp, 1.e-30) / std::max(c_ps, 1.e-30));
     double const inv_s   = 1.0 / s_phi;
 
     // Sync PPE rhs base at v_np_saved
@@ -527,14 +531,27 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
       structure->time_integrator->compute_velocity_np_from_mid_displacement(v_now, dm_res);
       structure_to_fluid->update_data(v_now);
 
-      fluid->time_integrator->set_jfnk_probe_mode(
-        true, 1.e-12, 1.e-14, RelTolReference::InitialResidual, false);
-      fluid->time_integrator->advance_one_timestep_partitioned_solve(
-        false /* first_coupling_iteration */,
-        true /* update_velocity */,
-        true /* update_pressure */,
-        false /* store_solution */);
-      fluid->time_integrator->set_jfnk_probe_mode(false, 1.0);
+      struct ScopedProbeTightGuard
+      {
+        IncNS::TimeIntBDF<dim, Number> & ti;
+        explicit ScopedProbeTightGuard(IncNS::TimeIntBDF<dim, Number> & ti_in) : ti(ti_in)
+        {
+          ti.set_jfnk_probe_mode(true, 1.e-12, 1.e-14, RelTolReference::InitialResidual, false);
+        }
+        ~ScopedProbeTightGuard()
+        {
+          ti.set_jfnk_probe_mode(false, 1.0);
+        }
+      };
+
+      {
+        ScopedProbeTightGuard tight_guard(*fluid->time_integrator);
+        fluid->time_integrator->advance_one_timestep_partitioned_solve(
+          false /* first_coupling_iteration */,
+          true /* update_velocity */,
+          true /* update_pressure */,
+          false /* store_solution */);
+      }
 
       std::vector<dealii::Tensor<1, dim, double>> fq;
       fluid->pde_operator->compute_interface_force(fq,
@@ -557,8 +574,22 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
     // ALE linear solver tolerances.
     auto ale_struct =
       std::dynamic_pointer_cast<Structure::DeformedMapping<dim, Number>>(fluid->ale_mapping);
-    if(ale_struct.get() != nullptr)
-      ale_struct->get_pde_operator()->set_inexact_solver_mode(true, 1.e-12, true);
+    struct ScopedALETightGuard
+    {
+      std::shared_ptr<Structure::DeformedMapping<dim, Number>> ale;
+      explicit ScopedALETightGuard(std::shared_ptr<Structure::DeformedMapping<dim, Number>> ale_in)
+        : ale(ale_in)
+      {
+        if(ale.get() != nullptr)
+          ale->get_pde_operator()->set_inexact_solver_mode(true, 1.e-12, true);
+      }
+      ~ScopedALETightGuard()
+      {
+        if(ale.get() != nullptr)
+          ale->get_pde_operator()->set_inexact_solver_mode(false, 1.0);
+      }
+    };
+    ScopedALETightGuard ale_tight_guard(ale_struct);
 
     // Re-establish clean base mesh & base residual
     driver.move_fluid_mesh(d_np_saved);
@@ -650,10 +681,8 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
     report.norm_omitted_visc_conv_fixed_w = omitted_fixed.l2_norm();
     report.norm_omitted_ale_shape_deriv_w = omitted_ale.l2_norm();
 
-    // Restore base fluid state & ALE solver tolerances cleanly
+    // Restore base fluid state cleanly (ALE tolerances restore via ScopedALETightGuard)
     driver.move_fluid_mesh(d_np_saved);
-    if(ale_struct.get() != nullptr)
-      ale_struct->get_pde_operator()->set_inexact_solver_mode(false, 1.0);
     eval_full_residual(r_base_fixed, d_mid_base, false);
   }
 

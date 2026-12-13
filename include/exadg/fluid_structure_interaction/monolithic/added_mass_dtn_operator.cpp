@@ -53,54 +53,57 @@ AddedMassDtNOperator<dim, Number>::setup(
   structure          = structure_in;
   structure_to_fluid = structure_to_fluid_in;
 
-  auto const & fluid_op    = *fluid->pde_operator;
-  auto const & fluid_param = fluid_op.get_parameters();
-
-  Poisson::LaplaceOperatorData<0, dim> laplace_data;
-  laplace_data.dof_index                 = fluid_op.get_dof_index_pressure();
-  laplace_data.quad_index                = fluid_op.get_quad_index_pressure();
-  laplace_data.operator_is_singular      = fluid_op.is_pressure_level_undefined();
-  laplace_data.bc                        = fluid_op.get_boundary_descriptor_laplace();
-  laplace_data.use_cell_based_face_loops = fluid_param.use_cell_based_face_loops;
-  laplace_data.implement_block_diagonal_preconditioner_matrix_free =
-    fluid_param.implement_block_diagonal_preconditioner_matrix_free;
-  laplace_data.kernel_data.IP_factor = fluid_param.IP_factor_pressure;
-
-  laplace_operator.initialize(fluid_op.get_matrix_free(),
-                              fluid_op.get_constraint_p(),
-                              laplace_data,
-                              true /* assemble_matrix */);
-
-  MultigridData mg_data =
-    (fluid_param.temporal_discretization == IncNS::TemporalDiscretization::BDFCoupledSolution) ?
-      fluid_param.multigrid_data_pressure_block :
-      fluid_param.multigrid_data_pressure_poisson;
-
-  if(mg_data.involves_h_transfer() and not fluid_param.involves_h_multigrid())
+  if(parameters.schur_preconditioner_type == SchurPreconditionerType::AddedMassDtN)
   {
-    if(mg_data.involves_c_transfer() and mg_data.involves_p_transfer())
-      mg_data.type = MultigridType::cpMG;
-    else if(mg_data.involves_c_transfer())
-      mg_data.type = MultigridType::cMG;
-    else
-      mg_data.type = MultigridType::pMG;
+    auto const & fluid_op    = *fluid->pde_operator;
+    auto const & fluid_param = fluid_op.get_parameters();
+
+    Poisson::LaplaceOperatorData<0, dim> laplace_data;
+    laplace_data.dof_index                 = fluid_op.get_dof_index_pressure();
+    laplace_data.quad_index                = fluid_op.get_quad_index_pressure();
+    laplace_data.operator_is_singular      = fluid_op.is_pressure_level_undefined();
+    laplace_data.bc                        = fluid_op.get_boundary_descriptor_laplace();
+    laplace_data.use_cell_based_face_loops = fluid_param.use_cell_based_face_loops;
+    laplace_data.implement_block_diagonal_preconditioner_matrix_free =
+      fluid_param.implement_block_diagonal_preconditioner_matrix_free;
+    laplace_data.kernel_data.IP_factor = fluid_param.IP_factor_pressure;
+
+    laplace_operator.initialize(fluid_op.get_matrix_free(),
+                                fluid_op.get_constraint_p(),
+                                laplace_data,
+                                true /* assemble_matrix */);
+
+    MultigridData mg_data =
+      (fluid_param.temporal_discretization == IncNS::TemporalDiscretization::BDFCoupledSolution) ?
+        fluid_param.multigrid_data_pressure_block :
+        fluid_param.multigrid_data_pressure_poisson;
+
+    if(mg_data.involves_h_transfer() and not fluid_param.involves_h_multigrid())
+    {
+      if(mg_data.involves_c_transfer() and mg_data.involves_p_transfer())
+        mg_data.type = MultigridType::cpMG;
+      else if(mg_data.involves_c_transfer())
+        mg_data.type = MultigridType::cMG;
+      else
+        mg_data.type = MultigridType::pMG;
+    }
+
+    multigrid_preconditioner =
+      std::make_shared<Poisson::MultigridPreconditioner<dim, Number, 1>>(mpi_comm);
+
+    std::map<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>>
+      dirichlet_boundary_conditions = laplace_data.bc->dirichlet_bc;
+    std::map<dealii::types::boundary_id, dealii::ComponentMask> dirichlet_bc_component_mask;
+
+    multigrid_preconditioner->initialize(mg_data,
+                                         fluid_op.get_grid(),
+                                         fluid_op.get_multigrid_mappings(),
+                                         fluid_op.get_dof_handler_p().get_fe(),
+                                         laplace_data,
+                                         fluid_param.ale_formulation,
+                                         dirichlet_boundary_conditions,
+                                         dirichlet_bc_component_mask);
   }
-
-  multigrid_preconditioner =
-    std::make_shared<Poisson::MultigridPreconditioner<dim, Number, 1>>(mpi_comm);
-
-  std::map<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>>
-    dirichlet_boundary_conditions = laplace_data.bc->dirichlet_bc;
-  std::map<dealii::types::boundary_id, dealii::ComponentMask> dirichlet_bc_component_mask;
-
-  multigrid_preconditioner->initialize(mg_data,
-                                       fluid_op.get_grid(),
-                                       fluid_op.get_multigrid_mappings(),
-                                       fluid_op.get_dof_handler_p().get_fe(),
-                                       laplace_data,
-                                       fluid_param.ale_formulation,
-                                       dirichlet_boundary_conditions,
-                                       dirichlet_bc_component_mask);
 
   is_initialized    = false;
   last_rebuild_step = 0;
@@ -402,9 +405,83 @@ void
 AddedMassDtNOperator<dim, Number>::apply_added_mass_add(VectorType &       dst,
                                                         VectorType const & src) const
 {
-  VectorType tmp;
-  apply_unit_added_mass(tmp, src);
-  dst.add(static_cast<Number>(added_mass_scaling), tmp);
+  apply_added_mass_and_viscous_add(dst, src, false /* include_viscous */);
+}
+
+template<int dim, typename Number>
+void
+AddedMassDtNOperator<dim, Number>::apply_added_mass_and_viscous_add(VectorType &       dst,
+                                                                    VectorType const & src,
+                                                                    bool const include_viscous) const
+{
+  auto const & fluid_op    = *fluid->pde_operator;
+  auto const & fluid_param = fluid_op.get_parameters();
+  bool const   has_viscous = include_viscous and fluid_param.viscous_problem();
+
+  SavedInterfaceArrays const saved = save_fluid_interface_data();
+  evaluate_structure_on_fluid_interface(src);
+
+  VectorType rhs_p, sol_p, tmp_am;
+  apply_normal_projection_to_pressure(rhs_p);
+  apply_inverse_pressure_laplace(sol_p, rhs_p);
+  apply_transposed_normal_projection_to_structure(tmp_am, sol_p);
+  dst.add(static_cast<Number>(added_mass_scaling), tmp_am);
+
+  if(has_viscous)
+  {
+    auto const &       matrix_free  = fluid_op.get_matrix_free();
+    auto               container    = fluid->pde_operator->get_container_interface_data();
+    unsigned int const dof_index_u  = fluid_op.get_dof_index_velocity();
+    unsigned int const quad_index_u = fluid_op.get_quad_index_velocity_standard();
+    auto const &       g_array      = container->get_array_solution(quad_index_u);
+
+    std::vector<dealii::Tensor<1, dim, double>> force_points(
+      container->get_array_q_points(quad_index_u).size(), dealii::Tensor<1, dim, double>());
+
+    FaceIntegrator<dim, dim, Number> integrator_u(matrix_free, true, dof_index_u, quad_index_u);
+    double const                     rho_f          = fluid_param.density;
+    double const                     gamma0_over_dt = bdf_gamma0 / time_step_size;
+
+    for(unsigned int face = matrix_free.n_inner_face_batches();
+        face < matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches();
+        ++face)
+    {
+      dealii::types::boundary_id const boundary_id = matrix_free.get_boundary_id(face);
+      if(fluid_op.get_boundary_descriptor()->velocity->get_boundary_type(boundary_id) !=
+         IncNS::BoundaryTypeU::DirichletCached)
+        continue;
+
+      integrator_u.reinit(face);
+      unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
+
+      for(unsigned int q = 0; q < integrator_u.n_q_points; ++q)
+      {
+        auto const JxW       = integrator_u.JxW(q);
+        auto const viscosity = fluid_op.get_viscosity_boundary_face(face, q);
+
+        for(unsigned int v = 0; v < n_filled_lanes; ++v)
+        {
+          double const nu_qv   = std::max(0.0, static_cast<double>(viscosity[v]));
+          double const alpha_q = rho_f * std::sqrt(nu_qv * gamma0_over_dt);
+          double const weight  = velocity_time_scaling * alpha_q * static_cast<double>(JxW[v]);
+          dealii::types::global_dof_index const idx =
+            container->get_vector_index(quad_index_u, face, q, v);
+          for(unsigned int d = 0; d < dim; ++d)
+            force_points[idx][d] = weight * g_array[idx][d];
+        }
+      }
+    }
+
+    VectorType tmp_visc;
+    structure->pde_operator->initialize_dof_vector(tmp_visc);
+    structure_to_fluid->integrate_transposed(tmp_visc,
+                                             quad_index_u,
+                                             force_points,
+                                             structure->pde_operator->get_affine_constraints());
+    dst.add(1.0, tmp_visc);
+  }
+
+  restore_fluid_interface_data(saved);
 }
 
 template<int dim, typename Number>
@@ -595,12 +672,16 @@ AddedMassDtNOperator<dim, Number>::build_low_rank_basis(
       auto const q_pts  = integrator_p.quadrature_point(q);
       auto const normal = integrator_p.normal_vector(q);
       auto const JxW    = integrator_p.JxW(q);
+      double const inv_geom_scale =
+        1.0 / std::max(1.e-12,
+                       std::pow(std::max(interface_measure, 1.e-16),
+                                1.0 / double(std::max(1, dim - 1))));
       for(unsigned int v = 0; v < n_filled_lanes; ++v)
       {
         double coord_hash = 1.0;
         for(unsigned int d = 0; d < dim; ++d)
         {
-          double const xd = static_cast<double>(q_pts[d][v]);
+          double const xd = static_cast<double>(q_pts[d][v]) * inv_geom_scale;
           coord_hash += 0.37 * double(d + 1) * std::sin(3.1 * xd) +
                         0.29 * double(d + 1) * std::cos(2.7 * xd + 0.8 * double(d));
         }
@@ -621,7 +702,7 @@ AddedMassDtNOperator<dim, Number>::build_low_rank_basis(
                                            structure->pde_operator->get_affine_constraints());
 
   double norm_v = v_curr.l2_norm();
-  if(norm_v < 1.e-20)
+  if(norm_v == 0.0)
   {
     projected_matrix.reinit(0, 0);
     return;
@@ -631,10 +712,15 @@ AddedMassDtNOperator<dim, Number>::build_low_rank_basis(
   std::vector<VectorType> av_vectors;
   basis_vectors.reserve(target_rank);
   av_vectors.reserve(target_rank);
+  double norm_av_0 = 0.0;
 
   for(unsigned int j = 0; j < target_rank; ++j)
   {
-    // Two-pass Modified Gram-Schmidt re-orthogonalization for stability.
+    double const pre_orth_norm = v_curr.l2_norm();
+    if(pre_orth_norm == 0.0 or (j > 0 and pre_orth_norm <= 1.e-14 * norm_av_0))
+      break;
+
+    // Two-pass classical Gram-Schmidt re-orthogonalization against full Krylov basis.
     for(unsigned int pass = 0; pass < 2; ++pass)
     {
       for(unsigned int i = 0; i < basis_vectors.size(); ++i)
@@ -645,7 +731,7 @@ AddedMassDtNOperator<dim, Number>::build_low_rank_basis(
     }
 
     norm_v = v_curr.l2_norm();
-    if(norm_v < 1.e-12)
+    if(norm_v <= 1.e-11 * pre_orth_norm)
       break;
 
     v_curr *= static_cast<Number>(1.0 / norm_v);
@@ -653,6 +739,8 @@ AddedMassDtNOperator<dim, Number>::build_low_rank_basis(
 
     VectorType av;
     apply_unit_added_mass(av, basis_vectors.back());
+    if(j == 0)
+      norm_av_0 = std::max(static_cast<double>(av.l2_norm()), 1.e-30);
     av_vectors.push_back(av);
 
     if(j + 1 < target_rank)
