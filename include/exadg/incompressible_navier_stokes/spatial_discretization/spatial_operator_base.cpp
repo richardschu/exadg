@@ -1982,7 +1982,8 @@ SpatialOperatorBase<dim, Number>::apply_inverse_mass_operator(VectorType &      
 {
   inverse_mass_velocity.apply(dst, src);
 
-  return inverse_mass_velocity.get_n_iter_global_last();
+  unsigned int const n_iter = inverse_mass_velocity.get_n_iter_global_last();
+  return n_iter == dealii::numbers::invalid_unsigned_int ? 0u : n_iter;
 }
 
 template<int dim, typename Number>

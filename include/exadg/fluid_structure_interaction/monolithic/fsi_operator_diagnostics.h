@@ -536,7 +536,7 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
         IncNS::TimeIntBDF<dim, Number> & ti;
         explicit ScopedProbeTightGuard(IncNS::TimeIntBDF<dim, Number> & ti_in) : ti(ti_in)
         {
-          ti.set_jfnk_probe_mode(true, 1.e-12, 1.e-14, RelTolReference::InitialResidual, false);
+          ti.set_jfnk_probe_mode(true, 1.e-11, 1.e-13, RelTolReference::RightHandSide, false);
         }
         ~ScopedProbeTightGuard()
         {

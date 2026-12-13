@@ -1010,10 +1010,15 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
     return allow_relaxation ? std::max(saved_tol, target_tol) : std::min(saved_tol, target_tol);
   };
 
-  auto const combine_abs_tol = [allow_relaxation](double const saved_tol, double const target_tol) {
+  auto const combine_abs_tol = [allow_relaxation,
+                                probe_rel_tol_ref](double const saved_tol, double const target_tol) {
     if(target_tol <= 0.0)
       return saved_tol;
-    return allow_relaxation ? std::max(saved_tol, target_tol) : std::min(saved_tol, target_tol);
+    if(allow_relaxation)
+      return std::max(saved_tol, target_tol);
+    double const combined = std::min(saved_tol, target_tol);
+    return probe_rel_tol_ref == RelTolReference::InitialResidual ? std::max(combined, 1.e-14) :
+                                                                   combined;
   };
 
   auto const configure_probe_solver =
