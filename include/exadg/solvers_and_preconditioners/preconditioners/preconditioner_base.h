@@ -44,7 +44,7 @@ public:
   {
   }
 
-  bool
+  virtual bool
   needs_update() const
   {
     return update_needed;

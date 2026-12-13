@@ -319,7 +319,8 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
                 dealii::ExcNotImplemented());
   }
 
-  if(this->reduced_order_port_operators.has_implicit_coupling() and
+  if(this->param.temporal_discretization == TemporalDiscretization::BDFConsistentSplitting and
+     this->reduced_order_port_operators.has_implicit_coupling() and
      momentum_preconditioner != nullptr)
   {
     std::function<double()> scale_getter = nullptr;

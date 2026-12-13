@@ -964,6 +964,13 @@ public:
       (inner_preconditioner != nullptr) ? inner_preconditioner->needs_update() : false;
   }
 
+  bool
+  needs_update() const override
+  {
+    return this->update_needed or
+           (inner_preconditioner != nullptr and inner_preconditioner->needs_update());
+  }
+
   void
   update() override
   {
@@ -1020,6 +1027,12 @@ private:
       return;
     }
 
+    if(inner_preconditioner->needs_update())
+    {
+      inner_preconditioner->update();
+      basis_dirty = true;
+      core_dirty  = true;
+    }
     inner_preconditioner->vmult(dst, src);
     if(inner_scale_getter)
     {
