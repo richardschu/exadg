@@ -222,8 +222,13 @@ public:
   {
     dealii::Timer timer;
 
+    double const min_safe_abs_tol =
+      10.0 * std::sqrt(
+               static_cast<double>(std::numeric_limits<typename VectorType::value_type>::min()));
+    double const effective_abs_tol = std::max(solver_data.abs_tol, min_safe_abs_tol);
+
     PrintingReductionControl solver_control(create_solver_control(solver_data.max_iter,
-                                                                  solver_data.abs_tol,
+                                                                  effective_abs_tol,
                                                                   solver_data.rel_tol,
                                                                   solver_data.rel_tol_reference,
                                                                   rhs),
