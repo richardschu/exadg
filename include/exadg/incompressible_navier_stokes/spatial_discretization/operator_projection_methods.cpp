@@ -900,7 +900,8 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
   bool const            active,
   double const          probe_rel_tol,
   double const          probe_abs_tol,
-  RelTolReference const probe_rel_tol_ref) const
+  RelTolReference const probe_rel_tol_ref,
+  bool const            allow_relaxation) const
 {
   bool const was_active          = this->probe_mode_active;
   bool const has_momentum_newton = (momentum_newton_solver.get() != nullptr);
@@ -908,6 +909,10 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
   double const effective_newton_rel_tol = this->param.nonlinear_viscous_problem() ?
                                             std::max(probe_rel_tol, 1.e-4) :
                                             std::max(probe_rel_tol, 1.e-8);
+
+  auto const combine_rel_tol = [allow_relaxation](double const saved_tol, double const target_tol) {
+    return allow_relaxation ? std::max(saved_tol, target_tol) : std::min(saved_tol, target_tol);
+  };
 
   auto const configure_probe_solver =
     [&](std::shared_ptr<Krylov::SolverBase<VectorType>> const & solver,
@@ -925,11 +930,11 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
         if(is_inner_newton_linear)
         {
           probe.rel_tol =
-            std::min(saved_data.rel_tol, std::max(1.e-4, 0.1 * effective_newton_rel_tol));
+            combine_rel_tol(saved_data.rel_tol, std::max(1.e-4, 0.1 * effective_newton_rel_tol));
         }
         else
         {
-          probe.rel_tol           = std::min(saved_data.rel_tol, probe_rel_tol);
+          probe.rel_tol           = combine_rel_tol(saved_data.rel_tol, probe_rel_tol);
           probe.rel_tol_reference = probe_rel_tol_ref;
         }
         solver->set_solver_data(probe);
@@ -953,7 +958,8 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
         saved_momentum_newton_solver_data = momentum_newton_solver->get_solver_data();
       Newton::SolverData probe = saved_momentum_newton_solver_data;
       probe.abs_tol            = std::max(saved_momentum_newton_solver_data.abs_tol, probe_abs_tol);
-      probe.rel_tol = std::min(saved_momentum_newton_solver_data.rel_tol, effective_newton_rel_tol);
+      probe.rel_tol =
+        combine_rel_tol(saved_momentum_newton_solver_data.rel_tol, effective_newton_rel_tol);
       momentum_newton_solver->set_solver_data(probe);
     }
     else if(was_active)
@@ -963,7 +969,8 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
   }
 
   this->probe_mode_active = active;
-  Base::set_jfnk_probe_mode(active, probe_rel_tol, probe_abs_tol, probe_rel_tol_ref);
+  Base::set_jfnk_probe_mode(
+    active, probe_rel_tol, probe_abs_tol, probe_rel_tol_ref, allow_relaxation);
 }
 
 template class OperatorProjectionMethods<2, float>;

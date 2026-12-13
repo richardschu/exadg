@@ -100,7 +100,9 @@ template<int dim, typename Number>
 void
 FSISchurPreconditioner<dim, Number>::rebuild_woodbury_basis()
 {
+  unsigned long long const p_before = added_mass_operator->get_pressure_vcycles();
   added_mass_operator->build_low_rank_basis(woodbury_V, woodbury_T);
+  n_woodbury_setup_pressure_vcycles += (added_mass_operator->get_pressure_vcycles() - p_before);
 }
 
 template<int dim, typename Number>
@@ -111,11 +113,13 @@ FSISchurPreconditioner<dim, Number>::update_woodbury_structure_factors()
   woodbury_Z.resize(rank);
   woodbury_G.reinit(rank, rank);
 
+  unsigned long long const s_before = n_inner_iterations;
   for(unsigned int j = 0; j < rank; ++j)
   {
     structure->pde_operator->initialize_dof_vector(woodbury_Z[j]);
     apply_unperturbed_structure(woodbury_Z[j], woodbury_V[j]);
   }
+  n_woodbury_setup_structure_vcycles += (n_inner_iterations - s_before);
 
   for(unsigned int i = 0; i < rank; ++i)
   {

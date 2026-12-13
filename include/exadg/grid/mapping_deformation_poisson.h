@@ -139,6 +139,12 @@ public:
     print_list_of_iterations(pcout, names, iterations_avg);
   }
 
+  std::tuple<unsigned long long, unsigned long long, unsigned long long>
+  get_ale_work_stats() const override
+  {
+    return {iterations.first, 0ull, iterations.second};
+  }
+
 private:
   // PDE operator
   std::shared_ptr<Poisson::Operator<dim, dim, Number>> pde_operator;

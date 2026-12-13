@@ -143,6 +143,16 @@ public:
 
   virtual void
   apply_preconditioner(VectorType & dst, VectorType const & src) const = 0;
+
+  virtual void
+  set_inexact_solver_mode(bool const   active,
+                          double const rel_tol_override,
+                          bool const   allow_tightening = false) const
+  {
+    (void)active;
+    (void)rel_tol_override;
+    (void)allow_tightening;
+  }
 };
 
 } // namespace Interface

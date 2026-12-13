@@ -64,6 +64,12 @@ public:
                     bool const             errors_only      = false,
                     double const           time             = 0.0,
                     types::time_step const time_step_number = numbers::steady_timestep) = 0;
+
+  virtual void
+  set_velocity_for_postprocessing(VectorType const * velocity_ptr)
+  {
+    (void)velocity_ptr;
+  }
 };
 
 } // namespace Structure

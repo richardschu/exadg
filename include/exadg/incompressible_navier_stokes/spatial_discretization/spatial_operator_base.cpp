@@ -994,7 +994,8 @@ void
 SpatialOperatorBase<dim, Number>::set_jfnk_probe_mode(bool const            active,
                                                       double const          probe_rel_tol,
                                                       double const          probe_abs_tol,
-                                                      RelTolReference const probe_rel_tol_ref) const
+                                                      RelTolReference const probe_rel_tol_ref,
+                                                      bool const            allow_relaxation) const
 {
   auto const configure_probe_solver =
     [&](std::shared_ptr<Krylov::SolverBase<VectorType>> const & solver, SolverData & saved_data) {
@@ -1007,7 +1008,8 @@ SpatialOperatorBase<dim, Number>::set_jfnk_probe_mode(bool const            acti
           saved_data = solver->get_solver_data();
         SolverData probe        = saved_data;
         probe.abs_tol           = std::max(saved_data.abs_tol, probe_abs_tol);
-        probe.rel_tol           = std::min(saved_data.rel_tol, probe_rel_tol);
+        probe.rel_tol           = allow_relaxation ? std::max(saved_data.rel_tol, probe_rel_tol) :
+                                                     std::min(saved_data.rel_tol, probe_rel_tol);
         probe.rel_tol_reference = probe_rel_tol_ref;
         solver->set_solver_data(probe);
       }

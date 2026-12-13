@@ -350,10 +350,12 @@ void
 TimeIntBDF<dim, Number>::set_jfnk_probe_mode(bool const            active,
                                              double const          probe_rel_tol,
                                              double const          probe_abs_tol,
-                                             RelTolReference const probe_rel_tol_ref)
+                                             RelTolReference const probe_rel_tol_ref,
+                                             bool const            allow_relaxation)
 {
   jfnk_probe_active = active;
-  operator_base->set_jfnk_probe_mode(active, probe_rel_tol, probe_abs_tol, probe_rel_tol_ref);
+  operator_base->set_jfnk_probe_mode(
+    active, probe_rel_tol, probe_abs_tol, probe_rel_tol_ref, allow_relaxation);
 }
 
 template<int dim, typename Number>

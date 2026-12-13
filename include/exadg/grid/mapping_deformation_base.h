@@ -99,6 +99,12 @@ public:
     AssertThrow(false, dealii::ExcMessage("Has to be overwritten by derived classes."));
   }
 
+  virtual std::tuple<unsigned long long, unsigned long long, unsigned long long>
+  get_ale_work_stats() const
+  {
+    return {0ull, 0ull, 0ull};
+  }
+
 protected:
   /**
    * mapping describing undeformed reference state

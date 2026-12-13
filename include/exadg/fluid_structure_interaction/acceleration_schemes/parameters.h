@@ -133,6 +133,13 @@ enum class MonolithicGeometryUpdate
   InsideResidual
 };
 
+enum class PartitionedConvergenceCriterion
+{
+  DisplacementIncrement,
+  CoupledForceResidual,
+  Both
+};
+
 struct Parameters
 {
   Parameters()
@@ -167,7 +174,14 @@ struct Parameters
       added_mass_update_every_time_steps(10),
       added_mass_low_rank(16),
       include_viscous_impedance(true),
-      jfnk_perturbation(1.e-7)
+      jfnk_perturbation(1.e-7),
+      use_interface_trace_probe_scaling(true),
+      partitioned_convergence_criterion(PartitionedConvergenceCriterion::DisplacementIncrement),
+      partitioned_inexact_inner_solvers(false),
+      partitioned_inner_rel_tol_factor(0.1),
+      print_detailed_work_stats(false),
+      run_operator_diagnostics(false),
+      operator_diagnostics_output_file("")
   {
   }
 
@@ -331,6 +345,46 @@ struct Parameters
                         "Relative finite-difference step for monolithic JFNK fluid probes.",
                         dealii::Patterns::Double(1.e-13, 1.e-1),
                         false);
+      prm.add_parameter("UseInterfaceTraceProbeScaling",
+                        use_interface_trace_probe_scaling,
+                        "Normalize JFNK probe perturbation by interface trace norm ||T w|| "
+                        "instead of solid volume norm ||w||.",
+                        dealii::Patterns::Bool(),
+                        false);
+      prm.add_parameter("PartitionedConvergenceCriterion",
+                        partitioned_convergence_criterion,
+                        "Convergence criterion for partitioned FSI solver.",
+                        Patterns::Enum<PartitionedConvergenceCriterion>(),
+                        false);
+      prm.add_parameter("PartitionedInexactInnerSolvers",
+                        partitioned_inexact_inner_solvers,
+                        "Abbreviate inner fluid and solid solves during early partitioned "
+                        "coupling iterations.",
+                        dealii::Patterns::Bool(),
+                        false);
+      prm.add_parameter("PartitionedInnerRelTolFactor",
+                        partitioned_inner_rel_tol_factor,
+                        "Factor multiplying the current partitioned relative residual ratio "
+                        "to set inner solver tolerances when PartitionedInexactInnerSolvers "
+                        "is enabled.",
+                        dealii::Patterns::Double(1.e-4, 1.0),
+                        false);
+      prm.add_parameter("PrintDetailedWorkStats",
+                        print_detailed_work_stats,
+                        "Print machine-readable [FSI_WORK_STATS] V-cycle and residual summary.",
+                        dealii::Patterns::Bool(),
+                        false);
+      prm.add_parameter("RunOperatorDiagnostics",
+                        run_operator_diagnostics,
+                        "Run virtual-work, Schur-complement, FD-Jacobian, and generalized-spectrum "
+                        "diagnostics on the final time step.",
+                        dealii::Patterns::Bool(),
+                        false);
+      prm.add_parameter("OperatorDiagnosticsOutputFile",
+                        operator_diagnostics_output_file,
+                        "Optional CSV path to write generalized eigenvalues and modal energies.",
+                        dealii::Patterns::Anything(),
+                        false);
     }
     prm.leave_subsection();
   }
@@ -372,6 +426,15 @@ struct Parameters
   unsigned int             added_mass_low_rank;
   bool                     include_viscous_impedance;
   double                   jfnk_perturbation;
+  bool                     use_interface_trace_probe_scaling;
+
+  // partitioned fairness, tuning, and detailed work-accounting options
+  PartitionedConvergenceCriterion partitioned_convergence_criterion;
+  bool                            partitioned_inexact_inner_solvers;
+  double                          partitioned_inner_rel_tol_factor;
+  bool                            print_detailed_work_stats;
+  bool                            run_operator_diagnostics;
+  std::string                     operator_diagnostics_output_file;
 };
 
 } // namespace FSI

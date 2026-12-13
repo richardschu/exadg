@@ -64,6 +64,20 @@ public:
   void
   print_iterations() const final;
 
+  typename Base::FluidWorkStats
+  get_fluid_work_stats() const final
+  {
+    typename Base::FluidWorkStats s;
+    s.momentum_or_coupled_calls        = iterations_momentum.first;
+    s.momentum_or_coupled_newton_iters = std::get<0>(iterations_momentum.second);
+    s.momentum_or_coupled_linear_iters = std::get<1>(iterations_momentum.second);
+    s.pressure_calls                   = iterations_pressure.first;
+    s.pressure_linear_iters            = iterations_pressure.second;
+    s.projection_or_penalty_calls      = iterations_projection.first;
+    s.projection_or_penalty_iters      = iterations_projection.second;
+    return s;
+  }
+
   VectorType const &
   get_velocity() const final;
 

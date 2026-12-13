@@ -352,6 +352,7 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
 
     auto const apply_P00 = [&](VectorType & dst_0, VectorType const & src_0) {
       fluid->time_integrator->apply_monolithic_pressure_poisson_preconditioner(dst_0, src_0);
+      ++n_block_p00_vcycles;
     };
 
     auto const apply_A01 = [&](VectorType & dst_0, VectorType const & src_1) {
@@ -465,6 +466,7 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
     if(not accepted)
       throw Newton::NewtonExceptionMaxIterationsLinesearch();
 
+    n_line_search_backtracks += n_damp;
     solution.copy_locally_owned_data_from(trial);
     structure->pde_operator->resolve_step_constraints(solution.block(1), mid_time);
     norm_r = norm_r_trial;

@@ -218,7 +218,8 @@ public:
     bool const            active,
     double const          probe_rel_tol,
     double const          probe_abs_tol     = 1.e-13,
-    RelTolReference const probe_rel_tol_ref = RelTolReference::InitialResidual) const;
+    RelTolReference const probe_rel_tol_ref = RelTolReference::InitialResidual,
+    bool const            allow_relaxation  = false) const;
 
   dealii::FiniteElement<dim> const &
   get_fe_u() const;

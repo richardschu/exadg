@@ -146,6 +146,12 @@ public:
                          unsigned int const newton_iter,
                          unsigned int const linear_iter);
 
+  std::tuple<unsigned long long, unsigned long long, unsigned long long>
+  get_structure_work_stats() const
+  {
+    return {iterations.first, std::get<0>(iterations.second), std::get<1>(iterations.second)};
+  }
+
 private:
   void
   do_timestep_solve() final;

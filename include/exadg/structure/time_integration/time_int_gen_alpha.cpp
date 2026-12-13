@@ -486,6 +486,7 @@ TimeIntGenAlpha<dim, Number>::postprocessing() const
   dealii::Timer timer;
   timer.restart();
 
+  postprocessor->set_velocity_for_postprocessing(&velocity_n);
   postprocessor->do_postprocessing(displacement_n,
                                    false /* errors_only */,
                                    this->get_time(),

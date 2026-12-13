@@ -133,8 +133,11 @@ template<int dim, typename Number>
 void
 PartitionedSolver<dim, Number>::solve(
   std::function<void(VectorType &, VectorType const &, unsigned int const)> const &
-    apply_dirichlet_robin_scheme)
+    apply_dirichlet_robin_scheme,
+  std::function<bool(VectorType const &, bool)> const & external_convergence_callback)
 {
+  bool step_converged = false;
+
   // Define lambda functions for fixed-point iteration.
   auto const lambda_set_up_vector = [&](VectorType & vector) {
     structure->pde_operator->initialize_dof_vector(vector);
@@ -172,7 +175,13 @@ PartitionedSolver<dim, Number>::solve(
       apply_dirichlet_robin_scheme(dst, src, iteration_counter);
     };
   auto const lambda_check_convergence = [&](VectorType const & residual) {
-    return check_convergence(residual);
+    bool const disp_conv = check_convergence(residual);
+    bool const conv = external_convergence_callback ?
+                        external_convergence_callback(residual, disp_conv) :
+                        disp_conv;
+    if(conv)
+      step_converged = true;
+    return conv;
   };
 
   // Print the solver info in the same time steps as the fluid time integrator.
@@ -187,6 +196,23 @@ PartitionedSolver<dim, Number>::solve(
   // Update counters to compute average FSI iterations over time steps.
   partitioned_iterations.first += 1;
   partitioned_iterations.second += iteration_counter;
+
+  work_stats.n_time_steps += 1;
+  work_stats.total_iterations += iteration_counter;
+  if(not step_converged)
+    work_stats.n_unconverged_steps += 1;
+
+  unsigned int const cold_window = std::max(1u, parameters.reused_time_steps);
+  if(work_stats.n_time_steps <= cold_window)
+  {
+    work_stats.cold_start_steps += 1;
+    work_stats.cold_start_iterations += iteration_counter;
+  }
+  else
+  {
+    work_stats.warm_steps += 1;
+    work_stats.warm_iterations += iteration_counter;
+  }
 }
 
 template class PartitionedSolver<2, float>;

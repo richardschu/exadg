@@ -80,6 +80,30 @@ public:
   void
   print_iterations(dealii::ConditionalOStream const & pcout_in) const;
 
+  struct WorkStats
+  {
+    unsigned int       n_time_steps             = 0;
+    unsigned long long n_newton_iterations      = 0;
+    unsigned long long n_krylov_iterations      = 0;
+    unsigned long long n_line_search_backtracks = 0;
+    unsigned long long n_block_p00_vcycles      = 0;
+    typename FSISchurPreconditionerBase<Number>::DetailedStats schur_stats;
+  };
+
+  WorkStats
+  get_work_stats() const
+  {
+    WorkStats s;
+    s.n_time_steps             = n_time_steps;
+    s.n_newton_iterations      = n_newton_iterations;
+    s.n_krylov_iterations      = n_krylov_iterations;
+    s.n_line_search_backtracks = n_line_search_backtracks;
+    s.n_block_p00_vcycles      = n_block_p00_vcycles;
+    if(schur_preconditioner.get() != nullptr)
+      s.schur_stats = schur_preconditioner->get_detailed_stats();
+    return s;
+  }
+
   std::shared_ptr<TimerTree>
   get_timings() const
   {
@@ -106,9 +130,11 @@ private:
   std::vector<dealii::Tensor<1, dim, double>> force_fluid_velocity;
   std::vector<dealii::Tensor<1, dim, double>> force_fluid_pressure;
 
-  unsigned int       n_time_steps        = 0;
-  unsigned long long n_newton_iterations = 0;
-  unsigned long long n_krylov_iterations = 0;
+  unsigned int       n_time_steps             = 0;
+  unsigned long long n_newton_iterations      = 0;
+  unsigned long long n_krylov_iterations      = 0;
+  unsigned long long n_line_search_backtracks = 0;
+  unsigned long long n_block_p00_vcycles      = 0;
 };
 
 } // namespace FSI

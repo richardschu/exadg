@@ -56,6 +56,23 @@ public:
 
   virtual std::pair<unsigned long long, unsigned long long>
   get_iteration_stats() const = 0;
+
+  struct DetailedStats
+  {
+    unsigned long long n_applies                          = 0;
+    unsigned long long n_structure_vcycles                = 0;
+    unsigned long long n_woodbury_setup_structure_vcycles = 0;
+    unsigned long long n_pressure_vcycles                 = 0;
+    unsigned long long n_woodbury_setup_pressure_vcycles  = 0;
+    unsigned long long n_operator_rebuilds                = 0;
+  };
+
+  virtual DetailedStats
+  get_detailed_stats() const
+  {
+    auto const s = get_iteration_stats();
+    return DetailedStats{s.first, s.second, 0ull, 0ull, 0ull, 0ull};
+  }
 };
 
 /*
@@ -107,6 +124,28 @@ public:
     return {n_applies, n_inner_iterations};
   }
 
+  typename FSISchurPreconditionerBase<Number>::DetailedStats
+  get_detailed_stats() const override
+  {
+    typename FSISchurPreconditionerBase<Number>::DetailedStats s;
+    s.n_applies                          = n_applies;
+    s.n_structure_vcycles                = n_inner_iterations;
+    s.n_woodbury_setup_structure_vcycles = n_woodbury_setup_structure_vcycles;
+    if(added_mass_operator.get() != nullptr)
+    {
+      s.n_pressure_vcycles                = added_mass_operator->get_pressure_vcycles();
+      s.n_woodbury_setup_pressure_vcycles = n_woodbury_setup_pressure_vcycles;
+      s.n_operator_rebuilds               = added_mass_operator->get_operator_rebuilds();
+    }
+    return s;
+  }
+
+  std::shared_ptr<AddedMassDtNOperator<dim, Number>>
+  get_added_mass_operator() const
+  {
+    return added_mass_operator;
+  }
+
 private:
   void
   solve_inner_krylov(VectorType &                                                  dst,
@@ -137,8 +176,10 @@ private:
   dealii::FullMatrix<double> woodbury_T;
   dealii::FullMatrix<double> woodbury_G;
 
-  mutable unsigned long long n_applies          = 0;
-  mutable unsigned long long n_inner_iterations = 0;
+  mutable unsigned long long n_applies                          = 0;
+  mutable unsigned long long n_inner_iterations                 = 0;
+  mutable unsigned long long n_woodbury_setup_structure_vcycles = 0;
+  mutable unsigned long long n_woodbury_setup_pressure_vcycles  = 0;
 };
 
 } // namespace FSI

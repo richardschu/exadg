@@ -122,6 +122,24 @@ public:
     return added_mass_scaling;
   }
 
+  unsigned long long
+  get_pressure_vcycles() const
+  {
+    return n_pressure_vcycles;
+  }
+
+  unsigned long long
+  get_operator_rebuilds() const
+  {
+    return n_operator_rebuilds;
+  }
+
+  Poisson::LaplaceOperator<dim, Number, 1> const &
+  get_laplace_operator() const
+  {
+    return laplace_operator;
+  }
+
 private:
   using SavedInterfaceArrays =
     std::vector<std::pair<unsigned int, std::vector<dealii::Tensor<1, dim, double>>>>;
@@ -172,6 +190,9 @@ private:
   double       velocity_time_scaling = 0.0;
   double       bdf_gamma0            = 1.0;
   double       time_step_size        = 1.0;
+
+  mutable unsigned long long n_pressure_vcycles  = 0;
+  mutable unsigned long long n_operator_rebuilds = 0;
 };
 
 } // namespace FSI

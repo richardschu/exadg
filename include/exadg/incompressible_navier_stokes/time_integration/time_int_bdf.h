@@ -110,7 +110,25 @@ public:
   set_jfnk_probe_mode(bool const            active,
                       double const          probe_rel_tol,
                       double const          probe_abs_tol     = 1.e-13,
-                      RelTolReference const probe_rel_tol_ref = RelTolReference::InitialResidual);
+                      RelTolReference const probe_rel_tol_ref = RelTolReference::InitialResidual,
+                      bool const            allow_relaxation  = false);
+
+  struct FluidWorkStats
+  {
+    unsigned long long momentum_or_coupled_calls        = 0;
+    unsigned long long momentum_or_coupled_newton_iters = 0;
+    unsigned long long momentum_or_coupled_linear_iters = 0;
+    unsigned long long pressure_calls                   = 0;
+    unsigned long long pressure_linear_iters            = 0;
+    unsigned long long projection_or_penalty_calls      = 0;
+    unsigned long long projection_or_penalty_iters      = 0;
+  };
+
+  virtual FluidWorkStats
+  get_fluid_work_stats() const
+  {
+    return FluidWorkStats{};
+  }
 
   virtual bool
   supports_monolithic_pressure_structure() const

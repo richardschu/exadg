@@ -153,6 +153,7 @@ AddedMassDtNOperator<dim, Number>::update(unsigned int const time_step_number,
       laplace_operator.update_penalty_parameter();
       multigrid_preconditioner->update();
     }
+    ++n_operator_rebuilds;
 
     interface_measure = compute_interface_measure();
     // When RobinParameterScale is left at 0, use the Badia-Nobile-Vergara
@@ -273,13 +274,17 @@ AddedMassDtNOperator<dim, Number>::apply_inverse_pressure_laplace(VectorType &  
   if(parameters.added_mass_variant == AddedMassVariant::ExactPoisson)
   {
     double const src_norm = src_p.l2_norm();
-    if(src_norm == 0.0)
+    if(src_norm < 1.e-20)
     {
       dst_p = 0.0;
       return;
     }
 
-    dealii::ReductionControl solver_control(1000, 1.e-30, parameters.added_mass_poisson_rel_tol);
+    // Multigrid V-cycles run in single precision (FLT_MIN ~ 1.17e-38), so keep the
+    // absolute tolerance safely above single-precision underflow while allowing 14
+    // digits of relative reduction for physical vectors.
+    double const             abs_tol = std::max(1.e-20, 1.e-14 * src_norm);
+    dealii::ReductionControl solver_control(1000, abs_tol, parameters.added_mass_poisson_rel_tol);
     dealii::SolverCG<VectorType> solver(solver_control);
     try
     {
@@ -289,6 +294,7 @@ AddedMassDtNOperator<dim, Number>::apply_inverse_pressure_laplace(VectorType &  
     {
       // Keep the current CG iterate as approximate DtN action.
     }
+    n_pressure_vcycles += solver_control.last_step();
   }
   else
   {
@@ -305,6 +311,7 @@ AddedMassDtNOperator<dim, Number>::apply_inverse_pressure_laplace(VectorType &  
         dst_p += correction_p;
       }
     }
+    n_pressure_vcycles += parameters.added_mass_vcycles;
   }
 
   if(laplace_operator.operator_is_singular())

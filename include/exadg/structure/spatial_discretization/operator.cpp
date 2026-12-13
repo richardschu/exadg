@@ -2119,6 +2119,71 @@ Operator<dim, Number>::apply_preconditioner(VectorType & dst, VectorType const &
     dst.copy_locally_owned_data_from(src);
 }
 
+template<int dim, typename Number>
+void
+Operator<dim, Number>::set_inexact_solver_mode(bool const   active,
+                                               double const rel_tol_override,
+                                               bool const   allow_tightening) const
+{
+  bool const was_active = inexact_solver_mode_active;
+  bool const has_newton = (newton_solver.get() != nullptr) and param.large_deformation;
+
+  if(linear_solver.get() != nullptr)
+  {
+    if(active)
+    {
+      if(not was_active)
+        saved_linear_solver_data = linear_solver->get_solver_data();
+      SolverData relaxed = saved_linear_solver_data;
+      if(allow_tightening)
+      {
+        relaxed.rel_tol = rel_tol_override;
+        relaxed.abs_tol = std::min(saved_linear_solver_data.abs_tol, 1.e-15);
+      }
+      else if(has_newton)
+      {
+        relaxed.rel_tol =
+          std::max(saved_linear_solver_data.rel_tol, std::min(0.2, 0.2 * rel_tol_override));
+      }
+      else
+      {
+        relaxed.rel_tol = std::max(saved_linear_solver_data.rel_tol, rel_tol_override);
+      }
+      linear_solver->set_solver_data(relaxed);
+    }
+    else if(was_active)
+    {
+      linear_solver->set_solver_data(saved_linear_solver_data);
+    }
+  }
+
+  if(has_newton)
+  {
+    if(active)
+    {
+      if(not was_active)
+        saved_newton_solver_data = newton_solver->get_solver_data();
+      Newton::SolverData relaxed = saved_newton_solver_data;
+      if(allow_tightening)
+      {
+        relaxed.rel_tol = rel_tol_override;
+        relaxed.abs_tol = std::min(saved_newton_solver_data.abs_tol, 1.e-14);
+      }
+      else
+      {
+        relaxed.rel_tol = std::max(saved_newton_solver_data.rel_tol, rel_tol_override);
+      }
+      newton_solver->set_solver_data(relaxed);
+    }
+    else if(was_active)
+    {
+      newton_solver->set_solver_data(saved_newton_solver_data);
+    }
+  }
+
+  inexact_solver_mode_active = active;
+}
+
 template class Operator<2, float>;
 template class Operator<2, double>;
 

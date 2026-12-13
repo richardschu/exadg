@@ -49,10 +49,29 @@ public:
 
   void
   solve(std::function<void(VectorType &, VectorType const &, unsigned int)> const &
-          apply_dirichlet_robin_scheme);
+          apply_dirichlet_robin_scheme,
+        std::function<bool(VectorType const &, bool)> const &
+          external_convergence_callback = {});
 
   void
   print_iterations(dealii::ConditionalOStream const & pcout) const;
+
+  struct WorkStats
+  {
+    unsigned int       n_time_steps          = 0;
+    unsigned int       n_unconverged_steps   = 0;
+    unsigned long long total_iterations      = 0;
+    unsigned int       cold_start_steps      = 0;
+    unsigned long long cold_start_iterations = 0;
+    unsigned int       warm_steps            = 0;
+    unsigned long long warm_iterations       = 0;
+  };
+
+  WorkStats
+  get_work_stats() const
+  {
+    return work_stats;
+  }
 
   std::shared_ptr<TimerTree>
   get_timings() const;
@@ -83,6 +102,7 @@ private:
    * (accumulated over all time steps) of iterations of the partitioned FSI scheme.
    */
   std::pair<unsigned int, unsigned long long> partitioned_iterations;
+  WorkStats                                   work_stats;
 };
 
 } // namespace FSI

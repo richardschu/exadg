@@ -37,6 +37,7 @@ namespace ExaDG
 {
 namespace FSI
 {
+struct OperatorVerificationReport;
 template<int dim, typename Number>
 class Driver
 {
@@ -57,6 +58,48 @@ public:
 
   void
   print_performance_results(double const total_time) const;
+
+  std::shared_ptr<SolverFluid<dim, Number>>
+  get_fluid() const
+  {
+    return fluid;
+  }
+
+  std::shared_ptr<SolverStructure<dim, Number>>
+  get_structure() const
+  {
+    return structure;
+  }
+
+  std::shared_ptr<InterfaceCoupling<1, dim, Number>>
+  get_structure_to_fluid() const
+  {
+    return structure_to_fluid;
+  }
+
+  std::shared_ptr<InterfaceCoupling<1, dim, Number>>
+  get_fluid_to_structure() const
+  {
+    return fluid_to_structure;
+  }
+
+  Parameters const &
+  get_parameters() const
+  {
+    return parameters;
+  }
+
+  void
+  move_fluid_mesh(VectorType const & displacement_structure) const
+  {
+    solve_subproblem_mesh(displacement_structure);
+  }
+
+  std::shared_ptr<OperatorVerificationReport>
+  get_last_operator_report() const
+  {
+    return last_operator_report;
+  }
 
 private:
   void
@@ -99,6 +142,13 @@ private:
   apply_dirichlet_robin_scheme(VectorType &       displacement_structure_tilde,
                                VectorType const & displacement_structure,
                                unsigned int const iteration) const;
+
+  double
+  evaluate_unpenalized_coupled_force_residual(VectorType const & d_np_candidate,
+                                              double const       active_robin_parameter) const;
+
+  double
+  compute_interface_velocity_jump_l2() const;
 
   // MPI communicator
   MPI_Comm const mpi_comm;
@@ -152,6 +202,23 @@ private:
 
   // General monolithic Schur Newton-Krylov FSI solver (Mode 2)
   std::shared_ptr<MonolithicSchurSolver<dim, Number>> monolithic_schur_solver;
+
+  // Per-step state for fair partitioned coupled-residual stopping and inexact inner solves
+  mutable double active_partitioned_robin_parameter = 0.0;
+  mutable double part_step_coupled_res_0            = -1.0;
+  mutable double part_step_latest_coupled_res       = 0.0;
+  mutable double part_step_prev_rel_ratio           = 1.0;
+  mutable bool   part_step_force_converged          = false;
+  mutable bool   part_iter_used_inexact_solvers     = false;
+
+  // End-of-step parity diagnostics accumulated when print_detailed_work_stats is enabled
+  mutable double max_end_step_coupled_residual      = 0.0;
+  mutable double sum_sq_end_step_coupled_residual   = 0.0;
+  mutable double max_end_step_interface_vel_jump_l2 = 0.0;
+  mutable double sum_sq_end_step_interface_vel_jump = 0.0;
+  mutable unsigned int n_diagnostic_steps           = 0;
+
+  mutable std::shared_ptr<OperatorVerificationReport> last_operator_report;
 };
 
 } // namespace FSI

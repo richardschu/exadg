@@ -233,6 +233,12 @@ public:
     print_list_of_iterations(pcout, names, iterations_avg);
   }
 
+  std::tuple<unsigned long long, unsigned long long, unsigned long long>
+  get_ale_work_stats() const override
+  {
+    return {iterations.first, std::get<0>(iterations.second), std::get<1>(iterations.second)};
+  }
+
 private:
   // matrix-free
   std::shared_ptr<MatrixFreeData<dim, Number>>     matrix_free_data;

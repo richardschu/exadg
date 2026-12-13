@@ -451,6 +451,11 @@ public:
   void
   apply_preconditioner(VectorType & dst, VectorType const & src) const final;
 
+  void
+  set_inexact_solver_mode(bool const   active,
+                          double const rel_tol_override,
+                          bool const   allow_tightening = false) const final;
+
   /*
    * Setters and getters.
    */
@@ -807,6 +812,10 @@ private:
    * Output to screen.
    */
   dealii::ConditionalOStream pcout;
+
+  mutable bool               inexact_solver_mode_active = false;
+  mutable SolverData         saved_linear_solver_data;
+  mutable Newton::SolverData saved_newton_solver_data;
 };
 
 } // namespace Structure

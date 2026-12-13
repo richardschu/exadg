@@ -59,10 +59,11 @@ struct ScopedJFNKProbeGuard
   ScopedJFNKProbeGuard(IncNS::TimeIntBDF<dim, Number> & time_int_in,
                        double const                     probe_rel_tol,
                        double const                     probe_abs_tol,
-                       RelTolReference const            probe_ref)
+                       RelTolReference const            probe_ref,
+                       bool const                       allow_relaxation = false)
     : time_int(time_int_in)
   {
-    time_int.set_jfnk_probe_mode(true, probe_rel_tol, probe_abs_tol, probe_ref);
+    time_int.set_jfnk_probe_mode(true, probe_rel_tol, probe_abs_tol, probe_ref, allow_relaxation);
   }
 
   ~ScopedJFNKProbeGuard()
@@ -453,25 +454,29 @@ MonolithicSchurSolver<dim, Number>::solve(
         structure->pde_operator->get_affine_constraints().distribute(w_constrained);
 
         // Normalize the JFNK perturbation by the actual interface trace norm ||T w||
-        // seen by the fluid solver rather than the full volume norm ||w||_{Omega_s},
-        // so heavy added-mass modes (where ||T w|| << ||w||_{Omega_s}) retain full
-        // signal-to-noise above the inner fluid solver tolerances.
+        // seen by the fluid solver (unless disabled for ablation against ||w||_{Omega_s}).
         structure_to_fluid->update_data(w_constrained);
         double const norm_w_iface = compute_interface_array_stats().first;
         if(norm_w_iface == 0.0)
         {
+          ++n_jfnk_zero_trace_skips;
           structure_to_fluid->update_data(v_np_base);
           return;
         }
 
-        double eta = (eff_jfnk_eps * v_iface_norm_ref) / (dv_dd_mid * norm_w_iface);
+        double const norm_w_scale =
+          parameters.use_interface_trace_probe_scaling ?
+            norm_w_iface :
+            std::max(static_cast<double>(w_constrained.l2_norm()), norm_w_iface);
+
+        double eta = (eff_jfnk_eps * v_iface_norm_ref) / (dv_dd_mid * norm_w_scale);
         if(step_move_mesh_in_probe)
         {
           double const d_iface_norm_ref =
             std::max(static_cast<double>(d_mid_base.l2_norm()), 1.e-3 * std::sqrt(n_iface_pts));
           double const eta_mesh_cap =
             (std::max(parameters.jfnk_perturbation, 1.e-5) * d_iface_norm_ref * (1.0 - alpha_f)) /
-            norm_w_iface;
+            norm_w_scale;
           eta = std::min(eta, eta_mesh_cap);
         }
 
@@ -483,7 +488,8 @@ MonolithicSchurSolver<dim, Number>::solve(
           ScopedJFNKProbeGuard<dim, Number> probe_guard(*fluid->time_integrator,
                                                         step_probe_rel_tol,
                                                         0.0 /* preserve application abs_tol */,
-                                                        RelTolReference::InitialResidual);
+                                                        RelTolReference::InitialResidual,
+                                                        true /* allow_relaxation */);
 
           evaluate_fluid_traction_for_mid_disp(traction_np_pert,
                                                d_mid_pert,
@@ -491,6 +497,7 @@ MonolithicSchurSolver<dim, Number>::solve(
                                                false /* store_fluid_state */,
                                                step_move_mesh_in_probe);
         }
+        ++n_jfnk_fluid_probes;
 
         if(step_move_mesh_in_probe)
           move_mesh_fn(d_np_base);
@@ -590,6 +597,7 @@ MonolithicSchurSolver<dim, Number>::solve(
                 norm_r_trial = residual.l2_norm();
               }
               accepted_norm_r = norm_r_trial;
+              n_line_search_backtracks += n_damp;
               return true;
             }
           }
@@ -614,6 +622,7 @@ MonolithicSchurSolver<dim, Number>::solve(
         ++n_damp;
       }
 
+      n_line_search_backtracks += n_damp;
       if(move_mesh_on_trial)
         move_mesh_fn(d_np_base);
       refresh_base_residual_safely(d_mid_base, false /* reseed_stored_state */);
@@ -639,6 +648,7 @@ MonolithicSchurSolver<dim, Number>::solve(
       (move_mesh_on_trial and not move_mesh_in_probe) or (base_eff_linear_rel_tol > 1.e-4);
     if(not accepted and can_upgrade_step)
     {
+      ++n_geom_probe_upgrades;
       accepted = try_krylov_and_linesearch(move_mesh_on_trial,
                                            std::min(base_eff_linear_rel_tol, 1.e-4),
                                            n_krylov,
