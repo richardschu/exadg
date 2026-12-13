@@ -699,6 +699,18 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   momentum_operator.initialize(
     *matrix_free, constraint_dummy, data, viscous_kernel, convective_kernel);
 
+  reduced_order_port_operators.initialize(*matrix_free,
+                                          constraint_u,
+                                          constraint_p,
+                                          get_dof_index_velocity(),
+                                          get_dof_index_pressure(),
+                                          get_quad_index_velocity_standard(),
+                                          gradient_operator.get_operator_data(),
+                                          inverse_mass_velocity,
+                                          boundary_descriptor->get_reduced_order_network(),
+                                          mpi_comm);
+  momentum_operator.set_reduced_order_port_operators(&reduced_order_port_operators);
+
   // The momentum operator contains the homogeneous part of the grad-div term.
   // This operator provides the inhomogeneous boundary terms for the right-hand
   // side and the residual.
@@ -2176,6 +2188,7 @@ SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_mat
   // updated after the grid has been deformed.
   inverse_mass_velocity.update();
   inverse_mass_velocity_scalar.update();
+  reduced_order_port_operators.update_after_grid_motion();
 
   // note that the update of div-div and continuity penalty terms is done separately
 }

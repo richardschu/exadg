@@ -22,14 +22,26 @@
 #ifndef EXADG_INCOMPRESSIBLE_NAVIER_STOKES_POSTPROCESSOR_POSTPROCESSOR_H_
 #define EXADG_INCOMPRESSIBLE_NAVIER_STOKES_POSTPROCESSOR_POSTPROCESSOR_H_
 
+// C/C++
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+// boost
+#include <boost/archive/binary_iarchive.hpp>
+#include <boost/archive/binary_oarchive.hpp>
+
 // ExaDG
 #include <exadg/incompressible_navier_stokes/postprocessor/divergence_and_mass_error.h>
+#include <exadg/incompressible_navier_stokes/postprocessor/flow_rate_calculator.h>
 #include <exadg/incompressible_navier_stokes/postprocessor/kinetic_energy_dissipation_detailed.h>
 #include <exadg/incompressible_navier_stokes/postprocessor/line_plot_calculation.h>
 #include <exadg/incompressible_navier_stokes/postprocessor/output_generator.h>
 #include <exadg/incompressible_navier_stokes/postprocessor/pointwise_output_generator.h>
 #include <exadg/incompressible_navier_stokes/postprocessor/postprocessor_base.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
+#include <exadg/incompressible_navier_stokes/user_interface/windkessel_model.h>
 #include <exadg/postprocessor/error_calculation.h>
 #include <exadg/postprocessor/kinetic_energy_spectrum.h>
 #include <exadg/postprocessor/lift_and_drag_calculation.h>
@@ -86,7 +98,41 @@ public:
                     double const           time             = 0.0,
                     types::time_step const time_step_number = numbers::steady_timestep) override;
 
+  std::string
+  get_restart_state() const override;
+
+  void
+  set_restart_state(std::string const & state) override;
+
 protected:
+  std::vector<std::shared_ptr<WindkesselBoundary>> const &
+  get_windkessel_boundaries() const
+  {
+    return windkessel_boundaries;
+  }
+
+  std::map<dealii::types::boundary_id, Number> const &
+  get_windkessel_flow_rates() const
+  {
+    return windkessel_flow_rates;
+  }
+
+  void
+  serialize_windkessel_restart(boost::archive::binary_oarchive & oa) const;
+
+  void
+  deserialize_windkessel_restart(boost::archive::binary_iarchive & ia);
+
+  void
+  serialize_windkessel_multistep_extension(boost::archive::binary_oarchive & oa) const;
+
+  void
+  deserialize_windkessel_multistep_extension(boost::archive::binary_iarchive & ia);
+
+  void
+  log_windkessel_restart_state(std::string const & action,
+                               std::string const & caller_name) const;
+
   MPI_Comm const mpi_comm;
 
 private:
@@ -146,6 +192,12 @@ private:
 
   // evaluate particle transport
   ParticleCalculator<dim, Number> particle_calculator;
+
+  // native Windkessel 0D boundary models discovered from BoundaryDescriptorP
+  std::vector<std::shared_ptr<WindkesselBoundary>>      windkessel_boundaries;
+  FlowRateCalculatorData<dim>                           windkessel_flow_rate_data;
+  std::unique_ptr<FlowRateCalculator<dim, Number>>      windkessel_flow_rate_calculator;
+  std::map<dealii::types::boundary_id, Number>          windkessel_flow_rates;
 };
 
 } // namespace IncNS

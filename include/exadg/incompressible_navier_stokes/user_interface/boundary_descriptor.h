@@ -32,6 +32,7 @@
 // ExaDG
 #include <exadg/functions_and_boundary_conditions/container_interface_data.h>
 #include <exadg/functions_and_boundary_conditions/verify_boundary_conditions.h>
+#include <exadg/incompressible_navier_stokes/user_interface/windkessel_model.h>
 
 namespace ExaDG
 {
@@ -196,6 +197,34 @@ struct BoundaryDescriptorP
   // prescribed
   std::set<dealii::types::boundary_id> neumann_bc;
 
+  // Windkessel reduced-order 0D outlets (ordered by insertion). Each entry is
+  // also registered as a WindkesselOutlet<dim> function in `dirichlet_bc`.
+  std::vector<std::shared_ptr<WindkesselBoundary>> windkessel_bc;
+
+  void
+  insert_windkessel_bc(std::shared_ptr<WindkesselBoundary> const & wk)
+  {
+    AssertThrow(wk != nullptr, dealii::ExcMessage("Null WindkesselBoundary pointer."));
+    windkessel_bc.push_back(wk);
+    dirichlet_bc.insert(
+      std::make_pair(wk->get_boundary_id(), std::make_shared<WindkesselOutlet<dim>>(wk)));
+  }
+
+  std::vector<std::shared_ptr<WindkesselBoundary>>
+  collect_windkessel_boundaries() const
+  {
+    if(not windkessel_bc.empty())
+      return windkessel_bc;
+
+    std::vector<std::shared_ptr<WindkesselBoundary>> discovered;
+    for(auto const & entry : dirichlet_bc)
+    {
+      if(auto const wk_fn = std::dynamic_pointer_cast<WindkesselOutlet<dim>>(entry.second))
+        discovered.push_back(wk_fn->get_windkessel_boundary());
+    }
+    return discovered;
+  }
+
   // add more types of boundary conditions
 
 
@@ -246,6 +275,31 @@ struct BoundaryDescriptor
 
   std::shared_ptr<BoundaryDescriptorU<dim>> velocity;
   std::shared_ptr<BoundaryDescriptorP<dim>> pressure;
+
+  void
+  set_reduced_order_network(std::shared_ptr<ReducedOrderNetworkInterface> network) const
+  {
+    reduced_order_network = std::move(network);
+  }
+
+  std::shared_ptr<ReducedOrderNetworkInterface>
+  get_reduced_order_network() const
+  {
+    if(reduced_order_network != nullptr)
+      return reduced_order_network;
+
+    if(pressure != nullptr)
+    {
+      auto const outlets = pressure->collect_windkessel_boundaries();
+      if(not outlets.empty())
+        reduced_order_network = std::make_shared<WindkesselNetwork>(outlets);
+    }
+
+    return reduced_order_network;
+  }
+
+private:
+  mutable std::shared_ptr<ReducedOrderNetworkInterface> reduced_order_network;
 };
 
 template<int dim>

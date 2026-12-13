@@ -20,6 +20,7 @@
  */
 
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/momentum_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/reduced_order_port_operators.h>
 #include <exadg/operators/evaluate_at_vertices.h>
 
 namespace ExaDG
@@ -401,6 +402,79 @@ MomentumOperator<dim, Number>::update_penalty_parameters(VectorType const & velo
     div_penalty_kernel->calculate_penalty_parameter(velocity);
   if(conti_penalty_kernel)
     conti_penalty_kernel->calculate_penalty_parameter(velocity);
+}
+
+template<int dim, typename Number>
+void
+MomentumOperator<dim, Number>::set_reduced_order_port_operators(
+  ReducedOrderPortOperators<dim, Number> const * port_operators_in)
+{
+  reduced_order_port_operators = port_operators_in;
+}
+
+template<int dim, typename Number>
+void
+MomentumOperator<dim, Number>::apply(VectorType & dst, VectorType const & src) const
+{
+  Base::apply(dst, src);
+
+  if(reduced_order_port_operators != nullptr and
+     reduced_order_port_operators->is_momentum_coupling_active())
+  {
+    reduced_order_port_operators->apply_momentum_add(dst, src);
+  }
+}
+
+template<int dim, typename Number>
+void
+MomentumOperator<dim, Number>::apply_before_after(
+  VectorType &                                                        dst,
+  VectorType const &                                                  src,
+  std::function<void(const unsigned int, const unsigned int)> const & before,
+  std::function<void(const unsigned int, const unsigned int)> const & after) const
+{
+  if(reduced_order_port_operators != nullptr and
+     reduced_order_port_operators->is_momentum_coupling_active())
+  {
+    unsigned int const n_local = dst.locally_owned_size();
+    if(n_local > 0)
+      before(0, n_local);
+
+    this->apply(dst, src);
+
+    if(n_local > 0)
+      after(0, n_local);
+  }
+  else
+  {
+    Base::apply_before_after(dst, src, before, after);
+  }
+}
+
+template<int dim, typename Number>
+void
+MomentumOperator<dim, Number>::apply_add(VectorType & dst, VectorType const & src) const
+{
+  Base::apply_add(dst, src);
+
+  if(reduced_order_port_operators != nullptr and
+     reduced_order_port_operators->is_momentum_coupling_active())
+  {
+    reduced_order_port_operators->apply_momentum_add(dst, src);
+  }
+}
+
+template<int dim, typename Number>
+void
+MomentumOperator<dim, Number>::add_diagonal(VectorType & diagonal) const
+{
+  Base::add_diagonal(diagonal);
+
+  if(reduced_order_port_operators != nullptr and
+     reduced_order_port_operators->is_momentum_coupling_active())
+  {
+    reduced_order_port_operators->add_momentum_diagonal(diagonal);
+  }
 }
 
 template<int dim, typename Number>

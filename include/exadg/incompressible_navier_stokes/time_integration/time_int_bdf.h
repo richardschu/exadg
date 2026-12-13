@@ -199,6 +199,18 @@ protected:
   void
   prepare_vectors_for_next_timestep() override;
 
+  void
+  initialize_reduced_order_network();
+
+  void
+  prepare_reduced_order_network_step(bool const reset_trial_to_prediction);
+
+  void
+  update_reduced_order_network_trial_velocity(VectorType const & velocity_trial_np);
+
+  void
+  commit_reduced_order_network_step(VectorType const & velocity_final_np);
+
   /*
    * Overwrites `dst` by the initial guess of type `initial_guess_type` for an iterative solver,
    * computed from the solutions at previous time steps, `history`, where history[i] is the

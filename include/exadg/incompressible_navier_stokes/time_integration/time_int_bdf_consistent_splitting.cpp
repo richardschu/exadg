@@ -390,6 +390,9 @@ template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
 {
+  if(this->first_coupling_iteration or (this->update_pressure and this->update_velocity))
+    this->prepare_reduced_order_network_step(this->first_coupling_iteration);
+
   // update the vector holding the time derivative of Dirichlet data
   if(not this->param.apply_leray_projection)
     pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc_np, this->get_next_time());
@@ -405,6 +408,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
 
     if(this->param.apply_penalty_terms_in_postprocessing_step)
       penalty_step();
+
+    this->update_reduced_order_network_trial_velocity(velocity_np);
 
     // evaluate convective term once the final solution at time
     // t_{n+1} is known in the explicit case (Eulerian case only, see
@@ -616,6 +621,34 @@ TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
 {
   dealii::Timer timer;
   timer.restart();
+
+  struct ScopedMomentumPortGuard
+  {
+    ReducedOrderPortOperators<dim, Number> & port_ops;
+    bool                                     active;
+
+    explicit ScopedMomentumPortGuard(ReducedOrderPortOperators<dim, Number> & ops)
+      : port_ops(ops), active(ops.has_implicit_coupling())
+    {
+      if(active)
+      {
+        port_ops.get_network()->set_evaluation_stage(PortPressureEvaluationStage::ImplicitRhs);
+        port_ops.set_momentum_coupling_active(true);
+      }
+    }
+
+    ~ScopedMomentumPortGuard()
+    {
+      if(active)
+      {
+        port_ops.set_momentum_coupling_active(false);
+        port_ops.get_network()->set_evaluation_stage(
+          PortPressureEvaluationStage::PredictorOrCurrent);
+      }
+    }
+  };
+
+  ScopedMomentumPortGuard port_guard(pde_operator->get_reduced_order_port_operators());
 
   // On a moving mesh, the explicit convective term of the previous time steps
   // is evaluated on the current mesh, see do_timestep_solve() for the Eulerian
@@ -1010,6 +1043,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::prepare_vectors_for_next_timestep()
 {
+  this->commit_reduced_order_network_step(velocity_np);
+
   Base::prepare_vectors_for_next_timestep();
 
   swap_back_one_step(velocity);

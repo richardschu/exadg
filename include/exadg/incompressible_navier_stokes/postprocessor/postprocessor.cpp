@@ -19,6 +19,15 @@
  *  ______________________________________________________________________
  */
 
+// C/C++
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+
+// boost
+#include <boost/archive/archive_exception.hpp>
+
+// ExaDG
 #include <exadg/incompressible_navier_stokes/postprocessor/postprocessor.h>
 #include <exadg/utilities/evaluate_convergence_study.h>
 
@@ -131,6 +140,31 @@ PostProcessor<dim, Number>::setup(Operator const & pde_operator, bool const rest
                              *navier_stokes_operator->get_mapping(),
                              pp_data.line_plot_data,
                              restarted_simulation);
+
+  windkessel_boundaries =
+    navier_stokes_operator->get_boundary_descriptor()->pressure->collect_windkessel_boundaries();
+  windkessel_flow_rates.clear();
+  windkessel_flow_rate_calculator.reset();
+
+  if(not windkessel_boundaries.empty())
+  {
+    for(auto const & wk : windkessel_boundaries)
+    {
+      windkessel_flow_rates.insert({wk->get_boundary_id(), static_cast<Number>(0.0)});
+      windkessel_flow_rates.insert({wk->get_reference_id(), static_cast<Number>(0.0)});
+    }
+
+    windkessel_flow_rate_data.calculate     = true;
+    windkessel_flow_rate_data.write_to_file = false;
+    windkessel_flow_rate_data.directory     = ".";
+
+    windkessel_flow_rate_calculator = std::make_unique<FlowRateCalculator<dim, Number>>(
+      navier_stokes_operator->get_matrix_free(),
+      navier_stokes_operator->get_dof_index_velocity(),
+      navier_stokes_operator->get_quad_index_velocity_standard(),
+      windkessel_flow_rate_data,
+      mpi_comm);
+  }
 }
 
 template<int dim, typename Number>
@@ -295,6 +329,129 @@ PostProcessor<dim, Number>::do_postprocessing(VectorType const &     velocity,
    */
   if(line_plot_calculator.time_control.needs_evaluation(time, time_step_number))
     line_plot_calculator.evaluate(velocity, pressure);
+
+  /*
+   *  Update / integrate Windkessel 0D outlet models
+   */
+  if(not windkessel_boundaries.empty())
+  {
+    windkessel_flow_rate_calculator->calculate_flow_rates(velocity, time, windkessel_flow_rates);
+
+    for(auto & wk : windkessel_boundaries)
+    {
+      double const q_i   = static_cast<double>(windkessel_flow_rates.at(wk->get_boundary_id()));
+      double const q_ref = static_cast<double>(windkessel_flow_rates.at(wk->get_reference_id()));
+
+      if(not wk->is_time_integrator_managed())
+      {
+        wk->set_flow_rates(q_i, q_ref);
+        wk->update_current_time(time);
+        wk->integrate_windkessel();
+      }
+      else
+      {
+        wk->set_reported_flow_rates(q_i, q_ref, time);
+      }
+    }
+  }
+}
+
+template<int dim, typename Number>
+void
+PostProcessor<dim, Number>::serialize_windkessel_restart(
+  boost::archive::binary_oarchive & oa) const
+{
+  unsigned int const n_wk = static_cast<unsigned int>(windkessel_boundaries.size());
+  oa &               n_wk;
+  for(auto const & wk : windkessel_boundaries)
+    oa & *wk;
+}
+
+template<int dim, typename Number>
+void
+PostProcessor<dim, Number>::deserialize_windkessel_restart(boost::archive::binary_iarchive & ia)
+{
+  unsigned int n_wk = 0;
+  ia &         n_wk;
+  AssertThrow(n_wk == windkessel_boundaries.size(),
+              dealii::ExcMessage("The number of Windkessel boundaries changed at restart."));
+  for(auto & wk : windkessel_boundaries)
+    ia & *wk;
+}
+
+template<int dim, typename Number>
+void
+PostProcessor<dim, Number>::serialize_windkessel_multistep_extension(
+  boost::archive::binary_oarchive & oa) const
+{
+  for(auto const & wk : windkessel_boundaries)
+    wk->serialize_multistep_extension(oa);
+}
+
+template<int dim, typename Number>
+void
+PostProcessor<dim, Number>::deserialize_windkessel_multistep_extension(
+  boost::archive::binary_iarchive & ia)
+{
+  if(windkessel_boundaries.empty())
+    return;
+
+  try
+  {
+    for(auto & wk : windkessel_boundaries)
+      wk->deserialize_multistep_extension(ia);
+  }
+  catch(boost::archive::archive_exception const &)
+  {
+    // Restart archive was written before multistep extension existed;
+    // WindkesselBoundary reconstructs history from legacy 12 fields on first step.
+  }
+}
+
+template<int dim, typename Number>
+void
+PostProcessor<dim, Number>::log_windkessel_restart_state(std::string const & action,
+                                                         std::string const & caller_name) const
+{
+  dealii::ConditionalOStream pcout(std::cout,
+                                   dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0);
+  for(auto const & wk : windkessel_boundaries)
+  {
+    std::ostringstream line;
+    line << "  " << caller_name << ": restart state " << action << " for Windkessel boundary "
+         << wk->get_boundary_id() << ": t = " << std::scientific << std::setprecision(10)
+         << wk->get_time() << ", p = " << wk->get_pressure() << "\n";
+    pcout << line.str();
+  }
+}
+
+template<int dim, typename Number>
+std::string
+PostProcessor<dim, Number>::get_restart_state() const
+{
+  if(windkessel_boundaries.empty())
+    return std::string();
+
+  std::ostringstream              oss;
+  boost::archive::binary_oarchive oa(oss);
+  serialize_windkessel_restart(oa);
+  serialize_windkessel_multistep_extension(oa);
+  log_windkessel_restart_state("written", "PostProcessor");
+  return oss.str();
+}
+
+template<int dim, typename Number>
+void
+PostProcessor<dim, Number>::set_restart_state(std::string const & state)
+{
+  if(windkessel_boundaries.empty() or state.empty())
+    return;
+
+  std::istringstream              iss(state);
+  boost::archive::binary_iarchive ia(iss);
+  deserialize_windkessel_restart(ia);
+  deserialize_windkessel_multistep_extension(ia);
+  log_windkessel_restart_state("read", "PostProcessor");
 }
 
 template<int dim, typename Number>

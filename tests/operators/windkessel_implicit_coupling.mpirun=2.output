@@ -1,0 +1,18 @@
+Part A: Implicit Windkessel agreement across all 4 fluid solvers
+  [Trapezoidal] BDFCoupledSolution: 3D-0D law exact = 1, PDE match = 1
+  [Trapezoidal] BDFConsistentSplitting: 3D-0D law exact = 1, PDE match = 1
+  [Trapezoidal] BDFPressureCorrection: 3D-0D law exact = 1, PDE match = 1
+  [Trapezoidal] BDFDualSplitting: 3D-0D law exact = 1, PDE match = 1
+  [BDF+L] BDFCoupledSolution: 3D-0D law exact = 1, PDE match = 1
+  [BDF+L] BDFConsistentSplitting: 3D-0D law exact = 1, PDE match = 1
+  [BDF+L] BDFPressureCorrection: 3D-0D law exact = 1, PDE match = 1
+  [BDF+L] BDFDualSplitting: 3D-0D law exact = 1, PDE match = 1
+  [Strong grad(p)] BDFPressureCorrection: 3D-0D law exact = 1, PDE match = 1
+Part B: Explicit vs Implicit temporal convergence
+  [Trapezoidal] 2nd-order Explicit/Implicit convergence: 1
+  [BDF] 2nd-order Explicit/Implicit convergence: 1
+Part C: Stiff Windkessel stability across all 4 fluid solvers
+  [Stiff R_p=1e4, C=1e-4] BDFCoupledSolution: stable & 3D-0D exact = 1
+  [Stiff R_p=1e4, C=1e-4] BDFConsistentSplitting: stable & 3D-0D exact = 1
+  [Stiff R_p=1e4, C=1e-4] BDFPressureCorrection: stable & 3D-0D exact = 1
+  [Stiff R_p=1e4, C=1e-4] BDFDualSplitting: stable & 3D-0D exact = 1

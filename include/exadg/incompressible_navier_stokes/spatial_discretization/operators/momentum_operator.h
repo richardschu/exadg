@@ -38,6 +38,9 @@ namespace ExaDG
 {
 namespace IncNS
 {
+template<int dim, typename Number>
+class ReducedOrderPortOperators;
+
 template<int dim>
 struct MomentumOperatorData : public OperatorBaseData
 {
@@ -165,9 +168,29 @@ public:
   void
   update_penalty_parameters(VectorType const & velocity) const;
 
+  void
+  set_reduced_order_port_operators(
+    ReducedOrderPortOperators<dim, Number> const * port_operators_in);
+
   /*
    * Interfaces of OperatorBase.
    */
+  void
+  apply(VectorType & dst, VectorType const & src) const override;
+
+  void
+  apply_before_after(
+    VectorType &                                                        dst,
+    VectorType const &                                                  src,
+    std::function<void(const unsigned int, const unsigned int)> const & before,
+    std::function<void(const unsigned int, const unsigned int)> const & after) const override;
+
+  void
+  apply_add(VectorType & dst, VectorType const & src) const override;
+
+  void
+  add_diagonal(VectorType & diagonal) const override;
+
   void
   rhs(VectorType & dst) const final;
 
@@ -276,6 +299,8 @@ private:
   mutable GeneralizedNewtonianModel<dim, Number> generalized_newtonian_model_own_storage;
 
   double scaling_factor_mass;
+
+  ReducedOrderPortOperators<dim, Number> const * reduced_order_port_operators = nullptr;
 };
 
 } // namespace IncNS

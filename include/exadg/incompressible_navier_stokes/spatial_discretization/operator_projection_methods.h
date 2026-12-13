@@ -190,6 +190,25 @@ public:
   apply_pressure_poisson_preconditioner(VectorType & dst, VectorType const & src) const;
 
   void
+  prepare_implicit_port_ppe_step(VectorType const & r_proj_base, double const dt_over_gamma0) const;
+
+  unsigned int
+  do_solve_pressure_with_implicit_ports(VectorType &       dst,
+                                        VectorType const & src,
+                                        bool const         update_preconditioner,
+                                        double const       dt_over_gamma0) const;
+
+  void
+  apply_monolithic_ppe_operator_with_ports(VectorType & dst, VectorType const & src) const;
+
+  void
+  apply_monolithic_ppe_preconditioner_with_ports(VectorType & dst, VectorType const & src) const;
+
+  void
+  update_implicit_ports_from_ppe_solution(VectorType const & phi,
+                                          double const       dt_over_gamma0) const;
+
+  void
   set_jfnk_probe_mode(
     bool const            active,
     double const          probe_rel_tol,

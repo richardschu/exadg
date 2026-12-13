@@ -376,6 +376,9 @@ template<int dim, typename Number>
 void
 TimeIntBDFPressureCorrection<dim, Number>::do_timestep_solve()
 {
+  if(this->first_coupling_iteration or (this->update_velocity and this->update_pressure))
+    this->prepare_reduced_order_network_step(this->first_coupling_iteration);
+
   // perform the sub-steps of the pressure-correction scheme
   if(this->update_velocity)
   {
@@ -786,8 +789,54 @@ TimeIntBDFPressureCorrection<dim, Number>::pressure_step(VectorType & pressure_i
   timer.restart();
 
   // compute right-hand side vector
-  VectorType rhs(pressure_np);
-  rhs_pressure(rhs);
+  VectorType   rhs(pressure_np);
+  auto const & port_ops      = pde_operator->get_reduced_order_port_operators();
+  bool const   implicit_port = port_ops.has_implicit_coupling();
+  double const dt_over_g0    = this->get_time_step_size() / this->bdf.get_gamma0();
+
+  if(implicit_port)
+  {
+    struct ScopedOverrideGuard
+    {
+      ReducedOrderNetworkInterface & net;
+      explicit ScopedOverrideGuard(ReducedOrderNetworkInterface & n,
+                                   std::vector<double> const &    vals)
+        : net(n)
+      {
+        net.set_override_port_pressures(vals);
+      }
+      ~ScopedOverrideGuard()
+      {
+        net.clear_override_port_pressures();
+      }
+    };
+
+    std::vector<double> const zeros(port_ops.n_ports(), 0.0);
+    VectorType                zero_phi(pressure_np);
+    zero_phi = 0.0;
+    VectorType r_proj_base(velocity_np);
+    {
+      ScopedOverrideGuard zero_guard(*port_ops.get_network(), zeros);
+      rhs_projection(r_proj_base, zero_phi);
+      if(not this->update_velocity)
+      {
+        VectorType delta_m(velocity_np);
+        VectorType diff_u(velocity_momentum_last_iter);
+        diff_u -= velocity_np;
+        pde_operator->apply_mass_operator(delta_m, diff_u);
+        r_proj_base += delta_m;
+      }
+    }
+
+    pde_operator->prepare_implicit_port_ppe_step(r_proj_base, dt_over_g0);
+
+    ScopedOverrideGuard gp0_guard(*port_ops.get_network(), port_ops.get_ppe_base_port_pressures());
+    rhs_pressure(rhs);
+  }
+  else
+  {
+    rhs_pressure(rhs);
+  }
 
   // calculate initial guess for pressure solve
   if(this->first_coupling_iteration)
@@ -847,7 +896,10 @@ TimeIntBDFPressureCorrection<dim, Number>::pressure_step(VectorType & pressure_i
      0);
 
   unsigned int const n_iter =
-    pde_operator->solve_pressure(pressure_increment, rhs, update_preconditioner);
+    implicit_port ?
+      pde_operator->do_solve_pressure_with_implicit_ports(
+        pressure_increment, rhs, update_preconditioner, dt_over_g0) :
+      pde_operator->solve_pressure(pressure_increment, rhs, update_preconditioner);
 
   iterations_pressure.first += 1;
   iterations_pressure.second += n_iter;
@@ -1132,6 +1184,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFPressureCorrection<dim, Number>::prepare_vectors_for_next_timestep()
 {
+  this->commit_reduced_order_network_step(velocity_np);
+
   Base::prepare_vectors_for_next_timestep();
 
   // keep the oldest velocity and pressure for the projection initial guess,
@@ -1359,7 +1413,47 @@ TimeIntBDFPressureCorrection<dim, Number>::evaluate_monolithic_pressure_poisson_
                                                   this->get_next_time());
 
   ppe_rhs.reinit(pressure_np);
-  rhs_pressure(ppe_rhs);
+  auto const & port_ops = pde_operator->get_reduced_order_port_operators();
+  if(port_ops.has_implicit_coupling())
+  {
+    struct ScopedOverrideGuard
+    {
+      ReducedOrderNetworkInterface & net;
+      explicit ScopedOverrideGuard(ReducedOrderNetworkInterface & n,
+                                   std::vector<double> const &    vals)
+        : net(n)
+      {
+        net.set_override_port_pressures(vals);
+      }
+      ~ScopedOverrideGuard()
+      {
+        net.clear_override_port_pressures();
+      }
+    };
+
+    double const              dt_over_g0 = this->get_time_step_size() / this->bdf.get_gamma0();
+    std::vector<double> const zeros(port_ops.n_ports(), 0.0);
+    VectorType                zero_phi(pressure_np);
+    zero_phi = 0.0;
+    VectorType r_proj_base(velocity_np);
+    {
+      ScopedOverrideGuard zero_guard(*port_ops.get_network(), zeros);
+      rhs_projection(r_proj_base, zero_phi);
+      VectorType delta_m(velocity_np);
+      VectorType diff_u(velocity_momentum_last_iter);
+      diff_u -= velocity_np;
+      pde_operator->apply_mass_operator(delta_m, diff_u);
+      r_proj_base += delta_m;
+    }
+
+    pde_operator->prepare_implicit_port_ppe_step(r_proj_base, dt_over_g0);
+    ScopedOverrideGuard gp0_guard(*port_ops.get_network(), port_ops.get_ppe_base_port_pressures());
+    rhs_pressure(ppe_rhs);
+  }
+  else
+  {
+    rhs_pressure(ppe_rhs);
+  }
 }
 
 template<int dim, typename Number>
@@ -1402,6 +1496,8 @@ TimeIntBDFPressureCorrection<dim, Number>::set_monolithic_pressure_from_ppe_unkn
   VectorType const & ppe_unknown)
 {
   this->update_velocity = false;
+  pde_operator->update_implicit_ports_from_ppe_solution(
+    ppe_unknown, this->get_time_step_size() / this->bdf.get_gamma0());
   pressure_update(ppe_unknown);
 }
 
@@ -1411,7 +1507,7 @@ TimeIntBDFPressureCorrection<dim, Number>::apply_monolithic_pressure_poisson_ope
   VectorType &       dst,
   VectorType const & src) const
 {
-  pde_operator->apply_laplace_operator(dst, src);
+  pde_operator->apply_monolithic_ppe_operator_with_ports(dst, src);
 }
 
 template<int dim, typename Number>
@@ -1420,7 +1516,7 @@ TimeIntBDFPressureCorrection<dim, Number>::apply_monolithic_pressure_poisson_pre
   VectorType &       dst,
   VectorType const & src) const
 {
-  pde_operator->apply_pressure_poisson_preconditioner(dst, src);
+  pde_operator->apply_monolithic_ppe_preconditioner_with_ports(dst, src);
 }
 
 template<int dim, typename Number>
@@ -1429,7 +1525,9 @@ TimeIntBDFPressureCorrection<dim, Number>::commit_monolithic_pressure_structure_
   VectorType const & ppe_unknown,
   unsigned int const krylov_iterations)
 {
-  this->update_velocity        = false;
+  this->update_velocity = false;
+  pde_operator->update_implicit_ports_from_ppe_solution(
+    ppe_unknown, this->get_time_step_size() / this->bdf.get_gamma0());
   pressure_increment_last_iter = ppe_unknown;
   pressure_update(pressure_increment_last_iter);
   pde_operator->adjust_pressure_level_if_undefined(pressure_np, this->get_next_time());

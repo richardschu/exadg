@@ -529,6 +529,9 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual(BlockVectorType &     
   this->gradient_operator.evaluate(temp_vector, src.block(1), time);
   dst.block(0).add(scaling_factor_continuity, temp_vector);
 
+  if(this->reduced_order_port_operators.is_momentum_coupling_active())
+    this->reduced_order_port_operators.apply_momentum_add(dst.block(0), src.block(0));
+
   // HDIV: identity rows for the normal velocity DoFs on Dirichlet boundaries
   this->copy_velocity_dirichlet_normal_values(dst.block(0), src.block(0));
 
@@ -611,6 +614,9 @@ OperatorCoupled<dim, Number>::evaluate_linearized_residual(BlockVectorType &    
   // gradient operator scaled by scaling_factor_continuity
   this->gradient_operator.evaluate(temp_vector, src.block(1), time);
   dst.block(0).add(scaling_factor_continuity, temp_vector);
+
+  if(this->reduced_order_port_operators.is_momentum_coupling_active())
+    this->reduced_order_port_operators.apply_momentum_add(dst.block(0), src.block(0));
 
   // HDIV: identity rows for the normal velocity DoFs on Dirichlet boundaries
   this->copy_velocity_dirichlet_normal_values(dst.block(0), src.block(0));
@@ -706,6 +712,9 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual_steady(BlockVectorType
   this->gradient_operator.evaluate(temp_vector, src.block(1), time);
   dst.block(0).add(scaling_factor_continuity, temp_vector);
 
+  if(this->reduced_order_port_operators.is_momentum_coupling_active())
+    this->reduced_order_port_operators.apply_momentum_add(dst.block(0), src.block(0));
+
   // HDIV: The rows of the normal velocity DoFs on Dirichlet boundaries are
   // replaced by the Dirichlet data, which the solution satisfies exactly.
   temp_vector = 0.0;
@@ -796,6 +805,29 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_velocity_block()
   else
   {
     AssertThrow(type == MomentumPreconditioner::None, dealii::ExcNotImplemented());
+  }
+
+  if(this->reduced_order_port_operators.has_implicit_coupling() and
+     preconditioner_momentum != nullptr)
+  {
+    std::function<double()> scale_getter = nullptr;
+    if(type == MomentumPreconditioner::InverseMassMatrix)
+    {
+      scale_getter = [this]() {
+        return 1.0 /
+               static_cast<double>(this->momentum_operator.get_scaling_factor_mass_operator());
+      };
+    }
+
+    woodbury_preconditioner_momentum =
+      std::make_shared<WoodburyMomentumPreconditioner<dim, Number>>(
+        preconditioner_momentum, this->reduced_order_port_operators, scale_getter);
+
+    if(type == MomentumPreconditioner::Multigrid and
+       this->param.iterative_solve_of_velocity_block == true)
+    {
+      setup_iterative_solver_momentum();
+    }
   }
 }
 
@@ -920,7 +952,10 @@ OperatorCoupled<dim, Number>::setup_iterative_solver_momentum()
       SolverType;
 
   // initialize solver
-  PreconditionerBase<Number> * prec_ptr = preconditioner_momentum.get();
+  PreconditionerBase<Number> * prec_ptr =
+    woodbury_preconditioner_momentum != nullptr ?
+      static_cast<PreconditionerBase<Number> *>(woodbury_preconditioner_momentum.get()) :
+      preconditioner_momentum.get();
   if(this->has_velocity_dirichlet_normal_rows())
   {
     preconditioner_momentum_rows = std::make_shared<PreconditionerWithIdentityRows<Number>>(
@@ -1367,7 +1402,10 @@ OperatorCoupled<dim, Number>::update_block_preconditioner()
     timer.restart();
 
   // momentum block
-  preconditioner_momentum->update();
+  if(woodbury_preconditioner_momentum != nullptr)
+    woodbury_preconditioner_momentum->update();
+  else
+    preconditioner_momentum->update();
 
   if(print_coupled_timings)
   {
@@ -1589,20 +1627,33 @@ OperatorCoupled<dim, Number>::apply_preconditioner_velocity_block(VectorType &  
   else if(type == MomentumPreconditioner::PointJacobi or
           type == MomentumPreconditioner::BlockJacobi)
   {
-    preconditioner_momentum->vmult(dst, src);
+    if(woodbury_preconditioner_momentum != nullptr)
+      woodbury_preconditioner_momentum->vmult(dst, src);
+    else
+      preconditioner_momentum->vmult(dst, src);
   }
   else if(type == MomentumPreconditioner::InverseMassMatrix)
   {
-    // use the inverse mass operator as an approximation to the momentum block
-    preconditioner_momentum->vmult(dst, src);
-    dst *= 1. / this->momentum_operator.get_scaling_factor_mass_operator();
+    if(woodbury_preconditioner_momentum != nullptr)
+    {
+      woodbury_preconditioner_momentum->vmult(dst, src);
+    }
+    else
+    {
+      // use the inverse mass operator as an approximation to the momentum block
+      preconditioner_momentum->vmult(dst, src);
+      dst *= 1. / this->momentum_operator.get_scaling_factor_mass_operator();
+    }
   }
   else if(type == MomentumPreconditioner::Multigrid)
   {
     if(this->param.iterative_solve_of_velocity_block == false)
     {
       // perform one multigrid V-cylce
-      preconditioner_momentum->vmult(dst, src);
+      if(woodbury_preconditioner_momentum != nullptr)
+        woodbury_preconditioner_momentum->vmult(dst, src);
+      else
+        preconditioner_momentum->vmult(dst, src);
     }
     else // iterative_solve_of_velocity_block == true
     {

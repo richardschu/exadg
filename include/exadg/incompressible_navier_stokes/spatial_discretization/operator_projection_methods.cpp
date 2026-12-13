@@ -318,6 +318,22 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
     AssertThrow(this->param.preconditioner_momentum == MomentumPreconditioner::None,
                 dealii::ExcNotImplemented());
   }
+
+  if(this->reduced_order_port_operators.has_implicit_coupling() and
+     momentum_preconditioner != nullptr)
+  {
+    std::function<double()> scale_getter = nullptr;
+    if(this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
+    {
+      scale_getter = [this]() {
+        return 1.0 /
+               static_cast<double>(this->momentum_operator.get_scaling_factor_mass_operator());
+      };
+    }
+
+    momentum_preconditioner = std::make_shared<WoodburyMomentumPreconditioner<dim, Number>>(
+      momentum_preconditioner, this->reduced_order_port_operators, scale_getter);
+  }
 }
 
 template<int dim, typename Number>
@@ -630,6 +646,9 @@ OperatorProjectionMethods<dim, Number>::evaluate_nonlinear_residual(
   this->viscous_operator.set_time(time);
   this->viscous_operator.evaluate_add(dst, src);
 
+  if(this->reduced_order_port_operators.is_momentum_coupling_active())
+    this->reduced_order_port_operators.apply_momentum_add(dst, src);
+
   // rhs vector
   dst.add(-1.0, *rhs_vector);
 
@@ -686,6 +705,9 @@ OperatorProjectionMethods<dim, Number>::evaluate_linearized_residual(
   // viscous term
   this->viscous_operator.set_time(time);
   this->viscous_operator.evaluate_add(dst, src);
+
+  if(this->reduced_order_port_operators.is_momentum_coupling_active())
+    this->reduced_order_port_operators.apply_momentum_add(dst, src);
 
   // rhs vector
   dst.add(-1.0, *rhs_vector);
@@ -872,6 +894,8 @@ OperatorProjectionMethods<dim, Number>::update_pressure_poisson_preconditioner(
 {
   if(pressure_poisson_solver.get() != nullptr)
     pressure_poisson_solver->update_preconditioner(update_preconditioner);
+  if(update_preconditioner)
+    this->reduced_order_port_operators.invalidate_ppe_preconditioner_cache();
 }
 
 template<int dim, typename Number>
@@ -883,7 +907,10 @@ OperatorProjectionMethods<dim, Number>::apply_pressure_poisson_preconditioner(
   if(preconditioner_pressure_poisson.get() != nullptr)
   {
     if(preconditioner_pressure_poisson->needs_update())
+    {
       preconditioner_pressure_poisson->update();
+      this->reduced_order_port_operators.invalidate_ppe_preconditioner_cache();
+    }
     preconditioner_pressure_poisson->vmult(dst, src);
     if(laplace_operator.operator_is_singular())
       dealii::VectorTools::subtract_mean_value(dst);
@@ -892,6 +919,73 @@ OperatorProjectionMethods<dim, Number>::apply_pressure_poisson_preconditioner(
   {
     dst.copy_locally_owned_data_from(src);
   }
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::prepare_implicit_port_ppe_step(
+  VectorType const & r_proj_base,
+  double const       dt_over_gamma0) const
+{
+  this->reduced_order_port_operators.prepare_ppe_step(
+    this->laplace_operator, r_proj_base, dt_over_gamma0);
+}
+
+template<int dim, typename Number>
+unsigned int
+OperatorProjectionMethods<dim, Number>::do_solve_pressure_with_implicit_ports(
+  VectorType &       dst,
+  VectorType const & src,
+  bool const         update_preconditioner,
+  double const       dt_over_gamma0) const
+{
+  unsigned int const n_iter = this->do_solve_pressure(dst, src, update_preconditioner);
+  if(this->reduced_order_port_operators.has_implicit_coupling())
+  {
+    this->reduced_order_port_operators.apply_exact_ppe_woodbury_correction(
+      dst, this->laplace_operator, preconditioner_pressure_poisson.get());
+    this->reduced_order_port_operators.update_network_trial_from_ppe_solution(dst, dt_over_gamma0);
+  }
+  return n_iter;
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::apply_monolithic_ppe_operator_with_ports(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  this->laplace_operator.vmult(dst, src);
+  if(this->reduced_order_port_operators.has_implicit_coupling())
+    this->reduced_order_port_operators.apply_monolithic_ppe_operator_add(dst, src);
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::apply_monolithic_ppe_preconditioner_with_ports(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  this->apply_pressure_poisson_preconditioner(dst, src);
+  if(this->reduced_order_port_operators.has_implicit_coupling())
+  {
+    this->reduced_order_port_operators.apply_monolithic_ppe_preconditioner_correction(
+      dst,
+      this->laplace_operator,
+      [this](VectorType & y, VectorType const & x) {
+        this->apply_pressure_poisson_preconditioner(y, x);
+      });
+  }
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::update_implicit_ports_from_ppe_solution(
+  VectorType const & phi,
+  double const       dt_over_gamma0) const
+{
+  if(this->reduced_order_port_operators.has_implicit_coupling())
+    this->reduced_order_port_operators.update_network_trial_from_ppe_solution(phi, dt_over_gamma0);
 }
 
 template<int dim, typename Number>

@@ -170,6 +170,19 @@ AddedMassDtNOperator<dim, Number>::update(unsigned int const time_step_number,
     last_rebuild_step = time_step_number;
   }
 
+  if(parameters.schur_preconditioner_type == SchurPreconditionerType::AddedMassDtN)
+  {
+    auto const & port_ops = fluid->pde_operator->get_reduced_order_port_operators();
+    if(port_ops.has_implicit_coupling())
+    {
+      port_ops.prepare_homogeneous_ppe_impedance(
+        laplace_operator, time_step_size / bdf_gamma0, M_WK_dtn);
+      port_core_dirty_dtn = true;
+      if(rebuild_now)
+        port_basis_dirty_dtn = true;
+    }
+  }
+
   return rebuild_now;
 }
 
@@ -272,53 +285,71 @@ void
 AddedMassDtNOperator<dim, Number>::apply_inverse_pressure_laplace(VectorType &       dst_p,
                                                                   VectorType const & src_p) const
 {
-  dst_p.reinit(src_p);
+  auto const apply_raw_inv_lp = [&](VectorType & out_p, VectorType const & in_p) {
+    out_p.reinit(in_p);
 
-  if(parameters.added_mass_variant == AddedMassVariant::ExactPoisson)
-  {
-    double const src_norm = src_p.l2_norm();
-    if(src_norm < 1.e-20)
+    if(parameters.added_mass_variant == AddedMassVariant::ExactPoisson)
     {
-      dst_p = 0.0;
-      return;
-    }
-
-    // Multigrid V-cycles run in single precision (FLT_MIN ~ 1.17e-38), so keep the
-    // absolute tolerance safely above single-precision underflow while allowing 14
-    // digits of relative reduction for physical vectors.
-    double const             abs_tol = std::max(1.e-20, 1.e-14 * src_norm);
-    dealii::ReductionControl solver_control(1000, abs_tol, parameters.added_mass_poisson_rel_tol);
-    dealii::SolverCG<VectorType> solver(solver_control);
-    try
-    {
-      solver.solve(laplace_operator, dst_p, src_p, *multigrid_preconditioner);
-    }
-    catch(dealii::SolverControl::NoConvergence const &)
-    {
-      // Keep the current CG iterate as approximate DtN action.
-    }
-    n_pressure_vcycles += solver_control.last_step();
-  }
-  else
-  {
-    multigrid_preconditioner->vmult(dst_p, src_p);
-    if(parameters.added_mass_vcycles > 1)
-    {
-      VectorType residual_p(src_p);
-      VectorType correction_p(src_p);
-      for(unsigned int cycle = 1; cycle < parameters.added_mass_vcycles; ++cycle)
+      double const src_norm = in_p.l2_norm();
+      if(src_norm < 1.e-20)
       {
-        laplace_operator.vmult(residual_p, dst_p);
-        residual_p.sadd(-1.0, 1.0, src_p);
-        multigrid_preconditioner->vmult(correction_p, residual_p);
-        dst_p += correction_p;
+        out_p = 0.0;
+        return;
       }
-    }
-    n_pressure_vcycles += parameters.added_mass_vcycles;
-  }
 
-  if(laplace_operator.operator_is_singular())
-    dealii::VectorTools::subtract_mean_value(dst_p);
+      // Multigrid V-cycles run in single precision (FLT_MIN ~ 1.17e-38), so keep the
+      // absolute tolerance safely above single-precision underflow while allowing 14
+      // digits of relative reduction for physical vectors.
+      double const             abs_tol = std::max(1.e-20, 1.e-14 * src_norm);
+      dealii::ReductionControl solver_control(
+        1000, abs_tol, parameters.added_mass_poisson_rel_tol);
+      dealii::SolverCG<VectorType> solver(solver_control);
+      try
+      {
+        solver.solve(laplace_operator, out_p, in_p, *multigrid_preconditioner);
+      }
+      catch(dealii::SolverControl::NoConvergence const &)
+      {
+        // Keep the current CG iterate as approximate DtN action.
+      }
+      n_pressure_vcycles += solver_control.last_step();
+    }
+    else
+    {
+      multigrid_preconditioner->vmult(out_p, in_p);
+      if(parameters.added_mass_vcycles > 1)
+      {
+        VectorType residual_p(in_p);
+        VectorType correction_p(in_p);
+        for(unsigned int cycle = 1; cycle < parameters.added_mass_vcycles; ++cycle)
+        {
+          laplace_operator.vmult(residual_p, out_p);
+          residual_p.sadd(-1.0, 1.0, in_p);
+          multigrid_preconditioner->vmult(correction_p, residual_p);
+          out_p += correction_p;
+        }
+      }
+      n_pressure_vcycles += parameters.added_mass_vcycles;
+    }
+
+    if(laplace_operator.operator_is_singular())
+      dealii::VectorTools::subtract_mean_value(out_p);
+  };
+
+  apply_raw_inv_lp(dst_p, src_p);
+
+  auto const & port_ops = fluid->pde_operator->get_reduced_order_port_operators();
+  if(port_ops.has_implicit_coupling())
+  {
+    port_ops.apply_approximate_ppe_woodbury_correction(dst_p,
+                                                       laplace_operator,
+                                                       apply_raw_inv_lp,
+                                                       M_WK_dtn,
+                                                       psi_port_dtn,
+                                                       port_woodbury_core_dtn,
+                                                       port_basis_dirty_dtn,
+                                                       port_core_dirty_dtn);
+  }
 }
 
 template<int dim, typename Number>

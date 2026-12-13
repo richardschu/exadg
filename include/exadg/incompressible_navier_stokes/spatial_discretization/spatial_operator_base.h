@@ -41,6 +41,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/gradient_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/momentum_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/projection_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/reduced_order_port_operators.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/rhs_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/viscous_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/turbulence_model.h>
@@ -211,6 +212,18 @@ public:
   get_boundary_descriptor_laplace() const
   {
     return boundary_descriptor_laplace;
+  }
+
+  ReducedOrderPortOperators<dim, Number> &
+  get_reduced_order_port_operators()
+  {
+    return reduced_order_port_operators;
+  }
+
+  ReducedOrderPortOperators<dim, Number> const &
+  get_reduced_order_port_operators() const
+  {
+    return reduced_order_port_operators;
   }
 
   virtual void
@@ -756,6 +769,8 @@ protected:
   ViscosityCalculator<dim, Number>  viscosity_calculator;
   MagnitudeCalculator<dim, Number>  magnitude_calculator;
   QCriterionCalculator<dim, Number> q_criterion_calculator;
+
+  ReducedOrderPortOperators<dim, Number> reduced_order_port_operators;
 
   MPI_Comm const mpi_comm;
 

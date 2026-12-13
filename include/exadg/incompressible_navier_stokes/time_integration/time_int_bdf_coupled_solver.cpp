@@ -177,6 +177,41 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
   dealii::Timer timer;
   timer.restart();
 
+  this->prepare_reduced_order_network_step(this->first_coupling_iteration);
+
+  struct ScopedCoupledPortGuard
+  {
+    ReducedOrderPortOperators<dim, Number> & port_ops;
+    bool                                     active;
+
+    explicit ScopedCoupledPortGuard(ReducedOrderPortOperators<dim, Number> & ops)
+      : port_ops(ops), active(ops.has_implicit_coupling())
+    {
+      if(active)
+      {
+        port_ops.get_network()->set_evaluation_stage(PortPressureEvaluationStage::ImplicitRhs);
+        port_ops.set_momentum_coupling_active(true);
+      }
+    }
+
+    void
+    release()
+    {
+      if(active)
+      {
+        port_ops.set_momentum_coupling_active(false);
+        port_ops.get_network()->set_evaluation_stage(
+          PortPressureEvaluationStage::PredictorOrCurrent);
+        active = false;
+      }
+    }
+
+    ~ScopedCoupledPortGuard()
+    {
+      release();
+    }
+  };
+
   // extrapolate old solutions to update the viscosity model or the penalty parameters based on
   // this extrapolated solution, and to obtain an initial guess for the solver (by default)
   if(this->first_coupling_iteration)
@@ -286,6 +321,7 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
 
   if(this->param.implicit_nonlinear_convective_problem())
   {
+    ScopedCoupledPortGuard port_guard(pde_operator->get_reduced_order_port_operators());
     // Captures the nonlinearity in the convective term with a Newton method,
     // and the potential nonlinearity in the viscous term with a Picard scheme.
     // If the viscous term is linear, the update of the viscosity in the Picard
@@ -332,6 +368,7 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
   }
   else // convective term is linear, viscous term might not be.
   {
+    ScopedCoupledPortGuard port_guard(pde_operator->get_reduced_order_port_operators());
     // Picard iteration to converge the nonlinear viscous term.
     bool constexpr apply_aitken_relaxation = true;
     unsigned int picard_iterations         = 0;
@@ -466,6 +503,8 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
   // reconstruct pressure solution p from auxiliary variable p^{*}: p = scaling_factor * p^{*}
   solution_np.block(1) *= scaling_factor_continuity;
 
+  this->update_reduced_order_network_trial_velocity(solution_np.block(0));
+
   // special case: pressure level is undefined
   // Adjust the pressure level in order to allow a calculation of the pressure error.
   // This is necessary because otherwise the pressure solution moves away from the exact solution.
@@ -486,6 +525,7 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
       timer.restart();
 
       penalty_step();
+      this->update_reduced_order_network_trial_velocity(solution_np.block(0));
 
       this->timer_tree->insert({"Timeloop", "Penalty step"}, timer.wall_time());
     }
@@ -556,6 +596,41 @@ TimeIntBDFCoupled<dim, Number>::penalty_step()
 {
   dealii::Timer timer;
   timer.restart();
+
+  this->prepare_reduced_order_network_step(this->first_coupling_iteration);
+
+  struct ScopedCoupledPortGuard
+  {
+    ReducedOrderPortOperators<dim, Number> & port_ops;
+    bool                                     active;
+
+    explicit ScopedCoupledPortGuard(ReducedOrderPortOperators<dim, Number> & ops)
+      : port_ops(ops), active(ops.has_implicit_coupling())
+    {
+      if(active)
+      {
+        port_ops.get_network()->set_evaluation_stage(PortPressureEvaluationStage::ImplicitRhs);
+        port_ops.set_momentum_coupling_active(true);
+      }
+    }
+
+    void
+    release()
+    {
+      if(active)
+      {
+        port_ops.set_momentum_coupling_active(false);
+        port_ops.get_network()->set_evaluation_stage(
+          PortPressureEvaluationStage::PredictorOrCurrent);
+        active = false;
+      }
+    }
+
+    ~ScopedCoupledPortGuard()
+    {
+      release();
+    }
+  };
 
   // right-hand side term: apply mass operator
   VectorType rhs;
@@ -679,6 +754,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFCoupled<dim, Number>::prepare_vectors_for_next_timestep()
 {
+  this->commit_reduced_order_network_step(solution_np.block(0));
+
   Base::prepare_vectors_for_next_timestep();
 
   swap_back_one_step(solution);

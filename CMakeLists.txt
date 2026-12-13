@@ -154,6 +154,7 @@ SET(TARGET_SRC
      include/exadg/convection_diffusion/driver.cpp
      # incompressible Navier-Stokes equations
      include/exadg/incompressible_navier_stokes/user_interface/parameters.cpp
+     include/exadg/incompressible_navier_stokes/user_interface/windkessel_model.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/operators/convective_operator.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/operators/viscous_operator.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/operators/gradient_operator.cpp

@@ -132,6 +132,71 @@ TimeIntBDF<dim, Number>::setup_derived()
       initialize_vec_convective_term();
     }
   }
+
+  if(this->param.restarted_simulation == false)
+  {
+    initialize_reduced_order_network();
+  }
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::initialize_reduced_order_network()
+{
+  auto const & port_ops = this->operator_base->get_reduced_order_port_operators();
+  if(not port_ops.has_ports())
+    return;
+
+  auto const & network = port_ops.get_network();
+  if(not network->has_time_integrator_managed_ports())
+    return;
+
+  std::vector<double> Q_init;
+  port_ops.compute_flow_rates(this->get_velocity(), Q_init);
+  network->initialize_from_initial_flow_rates(Q_init, this->get_time(), this->order);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::prepare_reduced_order_network_step(bool const reset_trial_to_prediction)
+{
+  auto const & port_ops = this->operator_base->get_reduced_order_port_operators();
+  if(not port_ops.has_ports())
+    return;
+
+  port_ops.get_network()->prepare_time_step(
+    this->get_time(), this->get_next_time(), this->bdf, this->extra, reset_trial_to_prediction);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::update_reduced_order_network_trial_velocity(
+  VectorType const & velocity_trial_np)
+{
+  auto const & port_ops = this->operator_base->get_reduced_order_port_operators();
+  if(not port_ops.has_implicit_coupling())
+    return;
+
+  std::vector<double> Q_trial;
+  port_ops.compute_flow_rates(velocity_trial_np, Q_trial);
+  port_ops.get_network()->update_trial_flow_rates(Q_trial);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::commit_reduced_order_network_step(VectorType const & velocity_final_np)
+{
+  auto const & port_ops = this->operator_base->get_reduced_order_port_operators();
+  if(not port_ops.has_ports())
+    return;
+
+  auto const & network = port_ops.get_network();
+  if(not network->has_time_integrator_managed_ports())
+    return;
+
+  std::vector<double> Q_final;
+  port_ops.compute_flow_rates(velocity_final_np, Q_final);
+  network->commit_time_step(Q_final, this->get_next_time(), this->bdf);
 }
 
 template<int dim, typename Number>

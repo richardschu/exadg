@@ -200,6 +200,12 @@ private:
   double       bdf_gamma0            = 1.0;
   double       time_step_size        = 1.0;
 
+  mutable std::vector<VectorType>    psi_port_dtn;
+  mutable dealii::FullMatrix<double> M_WK_dtn;
+  mutable dealii::FullMatrix<double> port_woodbury_core_dtn;
+  mutable bool                       port_basis_dirty_dtn = true;
+  mutable bool                       port_core_dirty_dtn  = true;
+
   mutable unsigned long long n_pressure_vcycles  = 0;
   mutable unsigned long long n_operator_rebuilds = 0;
 };
