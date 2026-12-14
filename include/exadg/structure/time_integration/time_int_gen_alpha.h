@@ -75,7 +75,7 @@ public:
   print_iterations() const;
 
   void
-  extrapolate_displacement_to_np(VectorType & displacement);
+  extrapolate_displacement_to_np(VectorType & displacement, unsigned int const order = 2);
 
   VectorType const &
   get_displacement_np();

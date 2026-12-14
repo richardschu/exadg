@@ -1466,6 +1466,70 @@ template<int dim,
          InvalidJacobianTreatment invalid_jacobian_treatment,
          bool                     stable_formulation,
          CacheLevel               cache_level>
+dealii::VectorizedArray<Number>
+IncompressibleFibrousTissue<dim,
+                            Number,
+                            invalid_jacobian_treatment,
+                            stable_formulation,
+                            cache_level>::strain_energy_density_eval(tensor const &
+                                                                       gradient_displacement,
+                                                                     unsigned int const cell,
+                                                                     unsigned int const q) const
+{
+  scalar const scale = material_parameters_are_variable ?
+                         stiffness_scaling_coefficients.get_coefficient_cell(cell, q) :
+                         dealii::make_vectorized_array<Number>(static_cast<Number>(1.0));
+
+  auto const [F, Jm1] =
+    compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
+      gradient_displacement, jacobian_tolerance);
+  (void)F;
+
+  scalar const           J     = std::max(Jm1 + static_cast<Number>(1.0),
+                            dealii::make_vectorized_array<Number>(jacobian_tolerance));
+  scalar const           J_pow = get_J_pow<true /* force_evaluation */>(Jm1, cell, q);
+  symmetric_tensor const E =
+    compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
+  scalar const I_1 = static_cast<Number>(2.0) * trace(E) + static_cast<Number>(dim);
+
+  scalar psi =
+    (static_cast<Number>(0.25) * bulk_modulus * scale) *
+      (Jm1 * (Jm1 + static_cast<Number>(2.0)) - static_cast<Number>(2.0) * std::log(J)) +
+    (static_cast<Number>(0.5) * shear_modulus * scale) * (J_pow * I_1 - static_cast<Number>(dim));
+
+  for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
+  {
+    vector const           M_1 = fiber_direction_M_1[i].get_coefficient_cell(cell, q);
+    symmetric_tensor const H_i = get_structure_tensor(M_1, i, cell, q);
+    scalar const           E_i = get_E_i<true /* force_evaluation */>(H_i, E, i, cell, q);
+    scalar const I_i_star = compute_squared_fiber_stretch<dim, Number, stable_formulation>(M_1, E);
+
+    scalar const fiber_switch = dealii::compare_and_apply_mask<dealii::SIMDComparison::less_than>(
+      I_i_star,
+      dealii::make_vectorized_array<Number>(fiber_switch_limit),
+      dealii::make_vectorized_array<Number>(static_cast<Number>(0.0)),
+      dealii::make_vectorized_array<Number>(static_cast<Number>(1.0)));
+
+    if(std::abs(fiber_k_2) > static_cast<Number>(1.e-12))
+    {
+      psi += fiber_switch * (static_cast<Number>(0.5) * fiber_k_1 * scale / fiber_k_2) *
+             (exp_limited<Number>(fiber_k_2 * E_i * E_i, compute_numerical_upper_bound(fiber_k_1)) -
+              static_cast<Number>(1.0));
+    }
+    else
+    {
+      psi += fiber_switch * (static_cast<Number>(0.5) * fiber_k_1 * scale) * (E_i * E_i);
+    }
+  }
+
+  return psi;
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
 dealii::SymmetricTensor<2, dim, dealii::VectorizedArray<Number>>
 IncompressibleFibrousTissue<dim,
                             Number,

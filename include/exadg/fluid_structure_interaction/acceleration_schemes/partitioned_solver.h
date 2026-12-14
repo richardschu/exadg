@@ -49,22 +49,23 @@ public:
 
   void
   solve(std::function<void(VectorType &, VectorType const &, unsigned int)> const &
-          apply_dirichlet_robin_scheme,
-        std::function<bool(VectorType const &, bool)> const &
-          external_convergence_callback = {});
+                                                              apply_dirichlet_robin_scheme,
+        std::function<bool(VectorType const &, bool)> const & external_convergence_callback = {});
 
   void
   print_iterations(dealii::ConditionalOStream const & pcout) const;
 
   struct WorkStats
   {
-    unsigned int       n_time_steps          = 0;
-    unsigned int       n_unconverged_steps   = 0;
-    unsigned long long total_iterations      = 0;
-    unsigned int       cold_start_steps      = 0;
-    unsigned long long cold_start_iterations = 0;
-    unsigned int       warm_steps            = 0;
-    unsigned long long warm_iterations       = 0;
+    unsigned int       n_time_steps           = 0;
+    unsigned int       n_unconverged_steps    = 0;
+    unsigned int       n_max_iter_hits        = 0;
+    bool               last_step_hit_max_iter = false;
+    unsigned long long total_iterations       = 0;
+    unsigned int       cold_start_steps       = 0;
+    unsigned long long cold_start_iterations  = 0;
+    unsigned int       warm_steps             = 0;
+    unsigned long long warm_iterations        = 0;
   };
 
   WorkStats

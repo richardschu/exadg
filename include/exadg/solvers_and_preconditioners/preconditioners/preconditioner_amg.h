@@ -188,7 +188,7 @@ public:
     amg.vmult(dst, src);
   }
 
-  void
+  unsigned int
   apply_krylov_solver_with_amg_preconditioner(VectorType &                      dst,
                                               VectorType const &                src,
                                               MultigridCoarseGridSolver const & solver_type,
@@ -218,6 +218,8 @@ public:
     {
       AssertThrow(false, dealii::ExcMessage("Not implemented."));
     }
+
+    return solver_control.last_step();
   }
 
   void
@@ -352,7 +354,7 @@ public:
                             });
   }
 
-  void
+  unsigned int
   apply_krylov_solver_with_amg_preconditioner(VectorType &                      dst,
                                               VectorType const &                src,
                                               MultigridCoarseGridSolver const & solver_type,
@@ -363,6 +365,7 @@ public:
                 dealii::ExcNotImplemented("Only RelTolReference::InitialResidual is "
                                           "implemented for PETSc solvers."));
 
+    unsigned int n_iter = 0;
     apply_petsc_operation(dst,
                           src,
                           system_matrix.get_mpi_communicator(),
@@ -386,7 +389,9 @@ public:
                             {
                               AssertThrow(false, dealii::ExcMessage("Not implemented."));
                             }
+                            n_iter = solver_control.last_step();
                           });
+    return n_iter;
   }
 
   void
@@ -513,22 +518,23 @@ public:
     }
   }
 
-  void
+  unsigned int
   apply_krylov_solver_with_amg_preconditioner(VectorType &                      dst,
                                               VectorType const &                src,
                                               MultigridCoarseGridSolver const & solver_type,
                                               SolverData const &                solver_data) const
   {
+    unsigned int n_iter = 0;
     if(data.amg_type == AMGType::BoomerAMG)
     {
 #ifdef DEAL_II_WITH_PETSC
       std::shared_ptr<PreconditionerBoomerAMG<Operator, Number>> preconditioner =
         std::dynamic_pointer_cast<PreconditionerBoomerAMG<Operator, Number>>(preconditioner_boomer);
 
-      preconditioner->apply_krylov_solver_with_amg_preconditioner(dst,
-                                                                  src,
-                                                                  solver_type,
-                                                                  solver_data);
+      n_iter = preconditioner->apply_krylov_solver_with_amg_preconditioner(dst,
+                                                                           src,
+                                                                           solver_type,
+                                                                           solver_data);
 #else
       AssertThrow(false, dealii::ExcMessage("deal.II is not compiled with PETSc!"));
 #endif
@@ -544,10 +550,10 @@ public:
         src,
         [&](dealii::LinearAlgebra::distributed::Vector<double> &       dst_double,
             dealii::LinearAlgebra::distributed::Vector<double> const & src_double) {
-          preconditioner->apply_krylov_solver_with_amg_preconditioner(dst_double,
-                                                                      src_double,
-                                                                      solver_type,
-                                                                      solver_data);
+          n_iter = preconditioner->apply_krylov_solver_with_amg_preconditioner(dst_double,
+                                                                               src_double,
+                                                                               solver_type,
+                                                                               solver_data);
         });
 #else
       AssertThrow(false, dealii::ExcMessage("deal.II is not compiled with Trilinos!"));
@@ -557,6 +563,7 @@ public:
     {
       AssertThrow(false, dealii::ExcNotImplemented());
     }
+    return n_iter;
   }
 
   void

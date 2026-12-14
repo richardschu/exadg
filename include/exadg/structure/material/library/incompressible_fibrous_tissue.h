@@ -205,6 +205,11 @@ public:
                                      unsigned int const cell,
                                      unsigned int const q) const final;
 
+  scalar
+  strain_energy_density_eval(tensor const &     gradient_displacement,
+                             unsigned int const cell,
+                             unsigned int const q) const final;
+
   symmetric_tensor
   second_piola_kirchhoff_stress(unsigned int const cell, unsigned int const q) const final;
 

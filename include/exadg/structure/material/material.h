@@ -91,6 +91,24 @@ public:
   }
 
   /*
+   * Evaluate the Lagrangian strain-energy density Psi(Grad(u)) at a quadrature
+   * point. The default form 1/2 S : E is exact for quadratic energy laws in E
+   * (such as St. Venant-Kirchhoff); non-quadratic hyperelastic models override
+   * this function.
+   */
+  virtual scalar
+  strain_energy_density_eval(tensor const &     gradient_displacement,
+                             unsigned int const cell,
+                             unsigned int const q) const
+  {
+    symmetric_tensor const E =
+      compute_E_scaled<dim, Number, Number, true>(gradient_displacement, 1.0);
+    symmetric_tensor const S =
+      this->second_piola_kirchhoff_stress_eval(gradient_displacement, cell, q);
+    return static_cast<Number>(0.5) * scalar_product(S, E);
+  }
+
+  /*
    * Variant of the above function intended for loading a stored stress tensor.
    */
   virtual symmetric_tensor

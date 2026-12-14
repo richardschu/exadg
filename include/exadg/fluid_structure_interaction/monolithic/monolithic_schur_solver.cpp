@@ -225,7 +225,8 @@ MonolithicSchurSolver<dim, Number>::solve(
   if(parameters.initial_guess_coupling_scheme ==
      InitialGuessCouplingScheme::SolutionExtrapolatedToEndOfTimeStep)
   {
-    structure->time_integrator->extrapolate_displacement_to_np(d_np_init);
+    structure->time_integrator->extrapolate_displacement_to_np(
+      d_np_init, parameters.displacement_extrapolation_order);
   }
   else if(parameters.initial_guess_coupling_scheme ==
           InitialGuessCouplingScheme::ConvergedSolutionOfPreviousTimeStep)

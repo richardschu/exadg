@@ -22,7 +22,12 @@
 #ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_PRECONDITIONER_BASE_H_
 #define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_PRECONDITIONER_BASE_H_
 
+// C/C++
+#include <string>
+#include <vector>
+
 // deal.II
+#include <deal.II/base/types.h>
 #include <deal.II/lac/la_parallel_vector.h>
 
 // ExaDG
@@ -30,6 +35,20 @@
 
 namespace ExaDG
 {
+struct MultigridDiagnosticInfo
+{
+  bool                                          is_multigrid = false;
+  unsigned int                                  n_levels     = 0;
+  std::string                                   mg_type;
+  std::string                                   coarse_solver;
+  std::vector<unsigned int>                     level_h;
+  std::vector<unsigned int>                     level_degree;
+  std::vector<dealii::types::global_cell_index> level_global_cells;
+  std::vector<dealii::types::global_dof_index>  level_global_dofs;
+  unsigned long long                            coarse_solve_calls       = 0;
+  unsigned long long                            coarse_solver_iterations = 0;
+};
+
 template<typename value_type>
 class PreconditionerBase
 {
@@ -60,6 +79,12 @@ public:
   get_timings() const
   {
     return std::make_shared<TimerTree>();
+  }
+
+  virtual MultigridDiagnosticInfo
+  get_multigrid_diagnostic_info() const
+  {
+    return MultigridDiagnosticInfo{};
   }
 
 protected:

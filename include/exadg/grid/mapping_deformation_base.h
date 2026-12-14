@@ -22,6 +22,9 @@
 #ifndef EXADG_GRID_MAPPING_DEFORMATION_BASE_H_
 #define EXADG_GRID_MAPPING_DEFORMATION_BASE_H_
 
+// C/C++
+#include <limits>
+
 // deal.II
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/fe/mapping.h>
@@ -29,6 +32,7 @@
 
 // ExaDG
 #include <exadg/grid/mapping_dof_vector.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
 #include <exadg/utilities/numbers.h>
 
 namespace ExaDG
@@ -103,6 +107,18 @@ public:
   get_ale_work_stats() const
   {
     return {0ull, 0ull, 0ull};
+  }
+
+  virtual MultigridDiagnosticInfo
+  get_ale_multigrid_diagnostic_info() const
+  {
+    return MultigridDiagnosticInfo{};
+  }
+
+  virtual double
+  compute_min_cell_jacobian() const
+  {
+    return 1.0;
   }
 
 protected:

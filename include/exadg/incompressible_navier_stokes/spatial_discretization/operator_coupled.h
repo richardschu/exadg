@@ -260,6 +260,14 @@ public:
   bool
   prolongate_velocity_from_2h_to_fine(VectorType & dst_fine, VectorType const & src_2h) const;
 
+  MultigridDiagnosticInfo
+  get_pressure_multigrid_diagnostic_info() const override
+  {
+    return (multigrid_preconditioner_schur_complement.get() != nullptr) ?
+             multigrid_preconditioner_schur_complement->get_multigrid_diagnostic_info() :
+             MultigridDiagnosticInfo{};
+  }
+
 private:
   void
   setup_derived() final;

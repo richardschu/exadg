@@ -239,6 +239,45 @@ public:
     return {iterations.first, std::get<0>(iterations.second), std::get<1>(iterations.second)};
   }
 
+  MultigridDiagnosticInfo
+  get_ale_multigrid_diagnostic_info() const override
+  {
+    return (pde_operator.get() != nullptr) ? pde_operator->get_multigrid_diagnostic_info() :
+                                             MultigridDiagnosticInfo{};
+  }
+
+  double
+  compute_min_cell_jacobian() const override
+  {
+    bool const was_ghosted = displacement.has_ghost_elements();
+    displacement.update_ghost_values();
+    auto const &                     mf       = *pde_operator->get_matrix_free();
+    unsigned int const               dof_idx  = pde_operator->get_dof_index();
+    unsigned int const               quad_idx = pde_operator->get_quad_index();
+    CellIntegrator<dim, dim, Number> integrator(mf, dof_idx, quad_idx, 0);
+    double                           local_min_J = std::numeric_limits<double>::max();
+    for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
+    {
+      integrator.reinit(cell);
+      integrator.read_dof_values_plain(displacement);
+      integrator.evaluate(dealii::EvaluationFlags::gradients);
+      unsigned int const n_lanes = mf.n_active_entries_per_cell_batch(cell);
+      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      {
+        dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> F = integrator.get_gradient(q);
+        for(unsigned int d = 0; d < dim; ++d)
+          F[d][d] += static_cast<Number>(1.0);
+        auto const J = dealii::determinant(F);
+        for(unsigned int v = 0; v < n_lanes; ++v)
+          local_min_J = std::min(local_min_J, static_cast<double>(J[v]));
+      }
+    }
+    if(not was_ghosted)
+      displacement.zero_out_ghost_values();
+    return dealii::Utilities::MPI::min(local_min_J,
+                                       pde_operator->get_dof_handler().get_mpi_communicator());
+  }
+
 private:
   // matrix-free
   std::shared_ptr<MatrixFreeData<dim, Number>>     matrix_free_data;

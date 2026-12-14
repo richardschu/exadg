@@ -153,6 +153,7 @@ struct Parameters
       omega_init(0.1),
       initial_guess_coupling_scheme(
         InitialGuessCouplingScheme::SolutionExtrapolatedToEndOfTimeStep),
+      displacement_extrapolation_order(2),
       reused_time_steps(0),
       partitioned_max_iter(100),
       drop_tol_QR(FixedPointSolver::Parameters().drop_tol_QR),
@@ -183,6 +184,7 @@ struct Parameters
       partitioned_inexact_inner_solvers(false),
       partitioned_inner_rel_tol_factor(0.1),
       print_detailed_work_stats(false),
+      print_extended_diagnostics(false),
       run_operator_diagnostics(false),
       operator_diagnostics_output_file("")
   {
@@ -234,6 +236,12 @@ struct Parameters
                         initial_guess_coupling_scheme,
                         "Scheme for initial guess for the FSI coupling loop at every time step.",
                         Patterns::Enum<InitialGuessCouplingScheme>(),
+                        false);
+      prm.add_parameter("DisplacementExtrapolationOrder",
+                        displacement_extrapolation_order,
+                        "Polynomial order (1 or 2) of the displacement extrapolation d* at the "
+                        "start of a time step.",
+                        dealii::Patterns::Integer(1, 2),
                         false);
       prm.add_parameter("ReusedTimeSteps",
                         reused_time_steps,
@@ -395,6 +403,12 @@ struct Parameters
                         "Print machine-readable [FSI_WORK_STATS] V-cycle and residual summary.",
                         dealii::Patterns::Bool(),
                         false);
+      prm.add_parameter("PrintExtendedDiagnostics",
+                        print_extended_diagnostics,
+                        "Print multigrid level summaries, per-step mechanical/port diagnostics, "
+                        "and partitioned iteration residual histories.",
+                        dealii::Patterns::Bool(),
+                        false);
       prm.add_parameter("RunOperatorDiagnostics",
                         run_operator_diagnostics,
                         "Run virtual-work, Schur-complement, FD-Jacobian, and generalized-spectrum "
@@ -416,9 +430,8 @@ struct Parameters
     if(coupling_scheme == CouplingScheme::Partitioned)
     {
       AssertThrow(acceleration_method != FixedPointSolver::AccelerationMethod::Undefined,
-                  dealii::ExcMessage(
-                    "FSI::Parameters: AccelerationMethod must be specified when "
-                    "CouplingScheme = Partitioned."));
+                  dealii::ExcMessage("FSI::Parameters: AccelerationMethod must be specified when "
+                                     "CouplingScheme = Partitioned."));
       AssertThrow(partitioned_max_iter >= 1,
                   dealii::ExcMessage("FSI::Parameters: PartitionedMaxIter must be >= 1."));
     }
@@ -445,6 +458,7 @@ struct Parameters
   double                               rel_tol;
   double                               omega_init;
   InitialGuessCouplingScheme           initial_guess_coupling_scheme;
+  unsigned int                         displacement_extrapolation_order;
   unsigned int                         reused_time_steps;
   unsigned int                         partitioned_max_iter;
   double                               drop_tol_QR;
@@ -483,6 +497,7 @@ struct Parameters
   bool                            partitioned_inexact_inner_solvers;
   double                          partitioned_inner_rel_tol_factor;
   bool                            print_detailed_work_stats;
+  bool                            print_extended_diagnostics;
   bool                            run_operator_diagnostics;
   std::string                     operator_diagnostics_output_file;
 };

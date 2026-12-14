@@ -192,6 +192,14 @@ private:
   compute_fluid_interface_power_uh(
     std::vector<dealii::Tensor<1, dim, double>> const & force_q) const;
 
+  double
+  compute_fluid_domain_volume() const;
+
+  void
+  print_multigrid_summary_line(std::string const &             tag,
+                               std::string const &             field_name,
+                               MultigridDiagnosticInfo const & info) const;
+
   // MPI communicator
   MPI_Comm const mpi_comm;
 
@@ -246,12 +254,13 @@ private:
   std::shared_ptr<MonolithicSchurSolver<dim, Number>> monolithic_schur_solver;
 
   // Per-step state for fair partitioned coupled-residual stopping and inexact inner solves
-  mutable double active_partitioned_robin_parameter = 0.0;
-  mutable double part_step_coupled_res_0            = -1.0;
-  mutable double part_step_latest_coupled_res       = 0.0;
-  mutable double part_step_prev_rel_ratio           = 1.0;
-  mutable bool   part_step_force_converged          = false;
-  mutable bool   part_iter_used_inexact_solvers     = false;
+  mutable double       active_partitioned_robin_parameter = 0.0;
+  mutable double       part_step_coupled_res_0            = -1.0;
+  mutable double       part_step_latest_coupled_res       = 0.0;
+  mutable double       part_step_prev_rel_ratio           = 1.0;
+  mutable bool         part_step_force_converged          = false;
+  mutable bool         part_iter_used_inexact_solvers     = false;
+  mutable unsigned int part_step_iter_counter             = 0;
 
   // End-of-step parity diagnostics accumulated when print_detailed_work_stats is enabled
   mutable double       max_end_step_coupled_residual        = 0.0;

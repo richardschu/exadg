@@ -133,7 +133,7 @@ template<int dim, typename Number>
 void
 PartitionedSolver<dim, Number>::solve(
   std::function<void(VectorType &, VectorType const &, unsigned int const)> const &
-    apply_dirichlet_robin_scheme,
+                                                        apply_dirichlet_robin_scheme,
   std::function<bool(VectorType const &, bool)> const & external_convergence_callback)
 {
   bool step_converged = false;
@@ -148,7 +148,8 @@ PartitionedSolver<dim, Number>::solve(
       if(this->parameters.initial_guess_coupling_scheme ==
          InitialGuessCouplingScheme::SolutionExtrapolatedToEndOfTimeStep)
       {
-        structure->time_integrator->extrapolate_displacement_to_np(vector);
+        structure->time_integrator->extrapolate_displacement_to_np(
+          vector, this->parameters.displacement_extrapolation_order);
       }
       else if(this->parameters.initial_guess_coupling_scheme ==
               InitialGuessCouplingScheme::ConvergedSolutionOfPreviousTimeStep)
@@ -176,9 +177,9 @@ PartitionedSolver<dim, Number>::solve(
     };
   auto const lambda_check_convergence = [&](VectorType const & residual) {
     bool const disp_conv = check_convergence(residual);
-    bool const conv = external_convergence_callback ?
-                        external_convergence_callback(residual, disp_conv) :
-                        disp_conv;
+    bool const conv      = external_convergence_callback ?
+                             external_convergence_callback(residual, disp_conv) :
+                             disp_conv;
     if(conv)
       step_converged = true;
     return conv;
@@ -199,8 +200,12 @@ PartitionedSolver<dim, Number>::solve(
 
   work_stats.n_time_steps += 1;
   work_stats.total_iterations += iteration_counter;
+  work_stats.last_step_hit_max_iter =
+    (not step_converged) and (iteration_counter >= parameters.partitioned_max_iter);
   if(not step_converged)
     work_stats.n_unconverged_steps += 1;
+  if(work_stats.last_step_hit_max_iter)
+    work_stats.n_max_iter_hits += 1;
 
   unsigned int const cold_window = std::max(1u, parameters.reused_time_steps);
   if(work_stats.n_time_steps <= cold_window)

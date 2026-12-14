@@ -249,12 +249,21 @@ TimeIntGenAlpha<dim, Number>::get_displacement_n()
 
 template<int dim, typename Number>
 void
-TimeIntGenAlpha<dim, Number>::extrapolate_displacement_to_np(VectorType & displacement)
+TimeIntGenAlpha<dim, Number>::extrapolate_displacement_to_np(VectorType &       displacement,
+                                                             unsigned int const order)
 {
-  // D_np = D_n + dt * V_n + dt^2 / 2 * A_n
   double const dt = this->get_time_step_size();
   displacement    = displacement_n;
-  displacement.add(dt, velocity_n, 0.5 * dt * dt, acceleration_n);
+  if(order <= 1)
+  {
+    // D_np = D_n + dt * V_n
+    displacement.add(dt, velocity_n);
+  }
+  else
+  {
+    // D_np = D_n + dt * V_n + dt^2 / 2 * A_n
+    displacement.add(dt, velocity_n, 0.5 * dt * dt, acceleration_n);
+  }
 }
 
 template<int dim, typename Number>

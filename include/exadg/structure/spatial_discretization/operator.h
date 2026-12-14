@@ -468,6 +468,17 @@ public:
     return s;
   }
 
+  MultigridDiagnosticInfo
+  get_multigrid_diagnostic_info() const
+  {
+    return (preconditioner.get() != nullptr) ? preconditioner->get_multigrid_diagnostic_info() :
+                                               MultigridDiagnosticInfo{};
+  }
+
+  typename Interface::Operator<Number>::StepMechanicalDiagnostics
+  compute_step_mechanical_diagnostics(VectorType const & displacement,
+                                      VectorType const & velocity) const final;
+
   /*
    * Setters and getters.
    */

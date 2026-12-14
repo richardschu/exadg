@@ -2199,6 +2199,110 @@ Operator<dim, Number>::set_inexact_solver_mode(bool const   active,
   inexact_solver_mode_active = active;
 }
 
+template<int dim, typename Number>
+typename Interface::Operator<Number>::StepMechanicalDiagnostics
+Operator<dim, Number>::compute_step_mechanical_diagnostics(VectorType const & displacement,
+                                                           VectorType const & velocity) const
+{
+  typename Interface::Operator<Number>::StepMechanicalDiagnostics diag;
+
+  VectorType m_v;
+  initialize_dof_vector(m_v);
+  evaluate_mass_operator(m_v, velocity);
+  diag.kinetic_energy = 0.5 * static_cast<double>(velocity * m_v);
+
+  bool has_fibers = false;
+  if(material_descriptor.get() != nullptr)
+  {
+    for(auto const & kv : *material_descriptor)
+      if(kv.second.get() != nullptr and
+         kv.second->type == MaterialType::IncompressibleFibrousTissue)
+        has_fibers = true;
+  }
+
+  bool const was_ghosted = displacement.has_ghost_elements();
+  displacement.update_ghost_values();
+
+  CellIntegrator<dim, dim, Number> integrator(*matrix_free, get_dof_index(), get_quad_index(), 0);
+  double                           local_el_energy = 0.0;
+  double                           local_min_J     = std::numeric_limits<double>::max();
+  double                           local_max_fib   = 0.0;
+
+  for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
+  {
+    integrator.reinit(cell);
+    integrator.read_dof_values_plain(displacement);
+    integrator.evaluate(dealii::EvaluationFlags::gradients);
+    unsigned int const n_lanes = matrix_free->n_active_entries_per_cell_batch(cell);
+
+    bool cell_has_fibers = false;
+    if(param.large_deformation and has_fibers and n_lanes > 0)
+    {
+      auto const mat_id = matrix_free->get_cell_iterator(cell, 0)->material_id();
+      auto const it     = material_descriptor->find(mat_id);
+      if(it != material_descriptor->end() and it->second.get() != nullptr and
+         it->second->type == MaterialType::IncompressibleFibrousTissue)
+      {
+        cell_has_fibers = true;
+      }
+    }
+
+    for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+    {
+      auto const grad_d = integrator.get_gradient(q);
+      auto const F      = compute_F(grad_d);
+      auto const J      = determinant(F);
+      auto const jxw    = integrator.JxW(q);
+
+      for(unsigned int v = 0; v < n_lanes; ++v)
+        local_min_J = std::min(local_min_J, static_cast<double>(J[v]));
+
+      if(param.large_deformation)
+      {
+        Material<dim, Number> const & mat =
+          elasticity_operator_nonlinear.get_material_in_cell(*matrix_free, cell);
+        auto const psi = mat.strain_energy_density_eval(grad_d, cell, q);
+        for(unsigned int v = 0; v < n_lanes; ++v)
+          local_el_energy += static_cast<double>(psi[v] * jxw[v]);
+
+        if(cell_has_fibers)
+        {
+          auto const E   = compute_E_scaled<dim, Number, Number, true>(grad_d, 1.0);
+          auto const M_1 = mat.get_mean_fiber_directions_M1(cell, q);
+          for(unsigned int i = 0; i < M_1.size(); ++i)
+          {
+            auto const stretch =
+              std::sqrt(compute_squared_fiber_stretch<dim, Number, true>(M_1[i], E));
+            for(unsigned int v = 0; v < n_lanes; ++v)
+              local_max_fib = std::max(local_max_fib, static_cast<double>(stretch[v]));
+          }
+        }
+      }
+    }
+  }
+
+  if(not was_ghosted)
+    displacement.zero_out_ghost_values();
+
+  MPI_Comm const comm = dof_handler.get_mpi_communicator();
+  diag.min_jacobian   = dealii::Utilities::MPI::min(local_min_J, comm);
+  if(param.large_deformation)
+  {
+    diag.elastic_energy    = dealii::Utilities::MPI::sum(local_el_energy, comm);
+    diag.max_fiber_stretch = has_fibers ? dealii::Utilities::MPI::max(local_max_fib, comm) : 1.0;
+  }
+  else
+  {
+    VectorType k_d;
+    initialize_dof_vector(k_d);
+    evaluate_unconstrained_internal_residual(k_d, displacement);
+    diag.elastic_energy    = 0.5 * static_cast<double>(displacement * k_d);
+    diag.max_fiber_stretch = 1.0;
+  }
+
+  return diag;
+}
+
 template class Operator<2, float>;
 template class Operator<2, double>;
 

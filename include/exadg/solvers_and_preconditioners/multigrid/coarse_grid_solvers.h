@@ -67,6 +67,16 @@ public:
 
   virtual void
   update() = 0;
+
+  std::pair<unsigned long long, unsigned long long>
+  get_coarse_solver_work_stats() const
+  {
+    return {coarse_solve_calls, coarse_solver_iterations};
+  }
+
+protected:
+  mutable unsigned long long coarse_solve_calls       = 0;
+  mutable unsigned long long coarse_solver_iterations = 0;
 };
 
 template<int dim, typename Operator>
@@ -193,10 +203,10 @@ public:
                   dealii::ExcMessage("Constructed preconditioner is not of type "
                                      "PreconditionerAMG<Operator, Number>."));
 
-      preconditioner_amg->apply_krylov_solver_with_amg_preconditioner(dst,
-                                                                      r,
-                                                                      additional_data.solver_type,
-                                                                      additional_data.solver_data);
+      unsigned int const n_iter = preconditioner_amg->apply_krylov_solver_with_amg_preconditioner(
+        dst, r, additional_data.solver_type, additional_data.solver_data);
+      ++this->coarse_solve_calls;
+      this->coarse_solver_iterations += n_iter;
     }
     else if(additional_data.preconditioner == MultigridCoarseGridPreconditioner::VertexPatch)
     {
@@ -216,6 +226,8 @@ public:
       dealii::SolverFGMRES<VectorType> solver(control, fgmres_data);
       dst = 0.0;
       solver.solve(pde_operator, dst, r, *preconditioner);
+      ++this->coarse_solve_calls;
+      this->coarse_solver_iterations += control.last_step();
     }
     else
     {
@@ -262,7 +274,9 @@ public:
                         compute_eigenvalues);
 
       // Note that the preconditioner has already been updated
-      solver.solve(dst, r);
+      unsigned int const n_iter = solver.solve(dst, r);
+      ++this->coarse_solve_calls;
+      this->coarse_solver_iterations += n_iter;
     }
   }
 
@@ -338,6 +352,7 @@ public:
 
     dealii_additional_data.degree = static_cast<unsigned int>(
       std::log(1. / eps + std::sqrt(1. / eps / eps - 1.)) / std::log(1. / sigma));
+    chebyshev_degree                           = dealii_additional_data.degree;
     dealii_additional_data.eig_cg_n_iterations = 0;
 
     chebyshev_smoother = std::make_shared<DealiiChebyshev>();
@@ -353,12 +368,15 @@ public:
     AssertThrow(level == 0, dealii::ExcNotImplemented());
 
     chebyshev_smoother->vmult(dst, src);
+    ++this->coarse_solve_calls;
+    this->coarse_solver_iterations += chebyshev_degree;
   }
 
 private:
   Operator const & coarse_operator;
   double const     relative_tolerance;
   bool const       operator_is_singular;
+  unsigned int     chebyshev_degree = 0;
 
   std::shared_ptr<DealiiChebyshev> chebyshev_smoother;
 };
@@ -392,6 +410,8 @@ public:
   operator()(unsigned int const /*level*/, VectorType & dst, VectorType const & src) const final
   {
     amg_preconditioner->vmult(dst, src);
+    ++this->coarse_solve_calls;
+    ++this->coarse_solver_iterations;
   }
 
 private:
@@ -625,6 +645,8 @@ public:
         false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::PETScMUMPS requires PETSc!"));
 #endif
     }
+    ++this->coarse_solve_calls;
+    ++this->coarse_solver_iterations;
   }
 
 private:

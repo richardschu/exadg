@@ -73,9 +73,9 @@ PressureStructureMonolithicSolver<dim, Number>::setup(
   std::shared_ptr<InterfaceCoupling<1, dim, Number>> structure_to_fluid_in,
   std::shared_ptr<InterfaceCoupling<1, dim, Number>> fluid_to_structure_in)
 {
-  AssertThrow(
-    (std::is_same_v<Number, double>),
-    dealii::ExcMessage("PressureStructureMonolithicSolver requires double precision (Number = double)."));
+  AssertThrow((std::is_same_v<Number, double>),
+              dealii::ExcMessage(
+                "PressureStructureMonolithicSolver requires double precision (Number = double)."));
 
   fluid              = fluid_in;
   structure          = structure_in;
@@ -130,7 +130,8 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
   if(parameters.initial_guess_coupling_scheme ==
      InitialGuessCouplingScheme::SolutionExtrapolatedToEndOfTimeStep)
   {
-    structure->time_integrator->extrapolate_displacement_to_np(d_np_init);
+    structure->time_integrator->extrapolate_displacement_to_np(
+      d_np_init, parameters.displacement_extrapolation_order);
     structure->time_integrator->extrapolate_velocity_to_np(v_np_init);
   }
   else if(parameters.initial_guess_coupling_scheme ==
@@ -257,8 +258,8 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
 
   evaluate_residual(residual, solution);
   last_initial_wall_residual = residual.block(1);
-  double       norm_r   = residual.l2_norm();
-  double const norm_r_0 = norm_r;
+  double       norm_r        = residual.l2_norm();
+  double const norm_r_0      = norm_r;
 
   unsigned int newton_iter                 = 0;
   unsigned int step_krylov_iters           = 0;
@@ -462,8 +463,7 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
         norm_r_trial = residual.l2_norm();
 
         if(std::isfinite(norm_r_trial) and
-           (norm_r_trial <= parameters.abs_tol or
-            norm_r_trial <= parameters.rel_tol * norm_r_0 or
+           (norm_r_trial <= parameters.abs_tol or norm_r_trial <= parameters.rel_tol * norm_r_0 or
             norm_r_trial < (1.0 - armijo_factor * omega) * norm_r))
         {
           accepted = true;

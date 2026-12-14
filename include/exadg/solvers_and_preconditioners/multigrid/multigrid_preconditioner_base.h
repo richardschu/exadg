@@ -136,6 +136,9 @@ public:
   std::shared_ptr<TimerTree>
   get_timings() const override;
 
+  MultigridDiagnosticInfo
+  get_multigrid_diagnostic_info() const override;
+
   void
   print_level_timings(dealii::ConditionalOStream const & pcout) const;
 

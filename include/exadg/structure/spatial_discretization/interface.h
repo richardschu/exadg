@@ -166,6 +166,23 @@ public:
   {
     return OperatorEvalStats{};
   }
+
+  struct StepMechanicalDiagnostics
+  {
+    double kinetic_energy    = 0.0;
+    double elastic_energy    = 0.0;
+    double min_jacobian      = 1.0;
+    double max_fiber_stretch = 1.0;
+  };
+
+  virtual StepMechanicalDiagnostics
+  compute_step_mechanical_diagnostics(VectorType const & displacement,
+                                      VectorType const & velocity) const
+  {
+    (void)displacement;
+    (void)velocity;
+    return StepMechanicalDiagnostics{};
+  }
 };
 
 } // namespace Interface

@@ -217,12 +217,19 @@ public:
                                      std::vector<double> const & delta_gp) const;
 
   void
-  set_jfnk_probe_mode(
-    bool const            active,
-    double const          probe_rel_tol,
-    double const          probe_abs_tol     = 1.e-13,
-    RelTolReference const probe_rel_tol_ref = RelTolReference::InitialResidual,
-    bool const            allow_relaxation  = false) const override;
+  set_jfnk_probe_mode(bool const            active,
+                      double const          probe_rel_tol,
+                      double const          probe_abs_tol     = 1.e-13,
+                      RelTolReference const probe_rel_tol_ref = RelTolReference::InitialResidual,
+                      bool const            allow_relaxation  = false) const override;
+
+  MultigridDiagnosticInfo
+  get_pressure_multigrid_diagnostic_info() const override
+  {
+    return (preconditioner_pressure_poisson.get() != nullptr) ?
+             preconditioner_pressure_poisson->get_multigrid_diagnostic_info() :
+             MultigridDiagnosticInfo{};
+  }
 
   /*
    * Momentum step:

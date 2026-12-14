@@ -124,6 +124,13 @@ public:
   std::shared_ptr<TimerTree>
   get_timings() const;
 
+  MultigridDiagnosticInfo
+  get_multigrid_diagnostic_info() const
+  {
+    return (preconditioner.get() != nullptr) ? preconditioner->get_multigrid_diagnostic_info() :
+                                               MultigridDiagnosticInfo{};
+  }
+
   std::shared_ptr<dealii::Mapping<dim> const>
   get_mapping() const;
 

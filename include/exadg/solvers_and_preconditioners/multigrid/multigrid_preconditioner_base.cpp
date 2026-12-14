@@ -1102,6 +1102,138 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::get_multigrid_transfe
 }
 
 template<int dim, typename Number, typename MultigridNumber>
+MultigridDiagnosticInfo
+MultigridPreconditionerBase<dim, Number, MultigridNumber>::get_multigrid_diagnostic_info() const
+{
+  MultigridDiagnosticInfo info;
+  info.is_multigrid = true;
+  info.n_levels     = this->get_number_of_levels();
+
+  switch(data.type)
+  {
+    case MultigridType::hMG:
+      info.mg_type = "hMG";
+      break;
+    case MultigridType::chMG:
+      info.mg_type = "chMG";
+      break;
+    case MultigridType::hcMG:
+      info.mg_type = "hcMG";
+      break;
+    case MultigridType::cMG:
+      info.mg_type = "cMG";
+      break;
+    case MultigridType::pMG:
+      info.mg_type = "pMG";
+      break;
+    case MultigridType::cpMG:
+      info.mg_type = "cpMG";
+      break;
+    case MultigridType::pcMG:
+      info.mg_type = "pcMG";
+      break;
+    case MultigridType::hpMG:
+      info.mg_type = "hpMG";
+      break;
+    case MultigridType::chpMG:
+      info.mg_type = "chpMG";
+      break;
+    case MultigridType::hcpMG:
+      info.mg_type = "hcpMG";
+      break;
+    case MultigridType::hpcMG:
+      info.mg_type = "hpcMG";
+      break;
+    case MultigridType::phMG:
+      info.mg_type = "phMG";
+      break;
+    case MultigridType::cphMG:
+      info.mg_type = "cphMG";
+      break;
+    case MultigridType::pchMG:
+      info.mg_type = "pchMG";
+      break;
+    case MultigridType::phcMG:
+      info.mg_type = "phcMG";
+      break;
+    default:
+      info.mg_type = "Undefined";
+      break;
+  }
+
+  auto const precond_str = [&]() -> std::string {
+    switch(data.coarse_problem.preconditioner)
+    {
+      case MultigridCoarseGridPreconditioner::None:
+        return "None";
+      case MultigridCoarseGridPreconditioner::PointJacobi:
+        return "PointJacobi";
+      case MultigridCoarseGridPreconditioner::BlockJacobi:
+        return "BlockJacobi";
+      case MultigridCoarseGridPreconditioner::AMG:
+        return "AMG";
+      case MultigridCoarseGridPreconditioner::VertexPatch:
+        return "VertexPatch";
+      default:
+        return "Unknown";
+    }
+  }();
+
+  switch(data.coarse_problem.solver)
+  {
+    case MultigridCoarseGridSolver::Chebyshev:
+      info.coarse_solver = "Chebyshev+" + precond_str;
+      break;
+    case MultigridCoarseGridSolver::CG:
+      info.coarse_solver = "CG+" + precond_str;
+      break;
+    case MultigridCoarseGridSolver::GMRES:
+      info.coarse_solver = "GMRES+" + precond_str;
+      break;
+    case MultigridCoarseGridSolver::AMG:
+      info.coarse_solver = "AMG";
+      break;
+    case MultigridCoarseGridSolver::Direct:
+      if(data.coarse_problem.direct_solver == MultigridCoarseGridDirectSolver::AmesosKLU)
+        info.coarse_solver = "Direct(AmesosKLU)";
+      else if(data.coarse_problem.direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS)
+        info.coarse_solver = "Direct(PETScMUMPS)";
+      else
+        info.coarse_solver = "Direct(PETScMUMPSBLR)";
+      break;
+    default:
+      info.coarse_solver = "Unknown";
+      break;
+  }
+
+  info.level_h.reserve(info.n_levels);
+  info.level_degree.reserve(info.n_levels);
+  info.level_global_cells.reserve(info.n_levels);
+  info.level_global_dofs.reserve(info.n_levels);
+  for(unsigned int l = 0; l < info.n_levels; ++l)
+  {
+    info.level_h.push_back(level_info[l].h_level());
+    info.level_degree.push_back(level_info[l].degree());
+    dealii::types::global_cell_index const local_cells =
+      (matrix_free_objects[l].get() != nullptr) ?
+        static_cast<dealii::types::global_cell_index>(matrix_free_objects[l]->n_physical_cells()) :
+        0;
+    info.level_global_cells.push_back(dealii::Utilities::MPI::sum(local_cells, mpi_comm));
+    info.level_global_dofs.push_back(
+      (dof_handlers[l].get() != nullptr) ? dof_handlers[l]->n_dofs() : 0);
+  }
+
+  if(coarse_grid_solver.get() != nullptr)
+  {
+    auto const [calls, iters]     = coarse_grid_solver->get_coarse_solver_work_stats();
+    info.coarse_solve_calls       = calls;
+    info.coarse_solver_iterations = iters;
+  }
+
+  return info;
+}
+
+template<int dim, typename Number, typename MultigridNumber>
 void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_algorithm()
 {
