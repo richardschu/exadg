@@ -1288,10 +1288,11 @@ OperatorConsistentSplitting<dim, Number>::compute_traction_boundary_pressure(
                                  h.norm_square());
       scalar const mu = mu_bface_q[b * n_q_points_face + q];
 
-      // The dashpot acts implicitly in the momentum step. Including it here
-      // would cancel against its extrapolated value in p^*, leaving the
-      // unstable second difference c (v^{n+1} - 2 v^n + v^{n-1}) in the normal
-      // traction balance of the next momentum step.
+      // The dashpot acts implicitly in the momentum step. By default it is
+      // left out here: the trace then misses the normal dashpot traction,
+      // which vanishes in the static limit, while including it couples the
+      // boundary pressure to the end-of-step velocity, which is unstable for
+      // large dashpot coefficients relative to the mesh size.
       vector const t0 = compute_reference_traction(face_u,
                                                    q,
                                                    btype,
@@ -1300,7 +1301,7 @@ OperatorConsistentSplitting<dim, Number>::compute_traction_boundary_pressure(
                                                    face_u.get_value(q),
                                                    face_v.get_value(q),
                                                    time,
-                                                   false /* include_dashpot */);
+                                                   param.splitting_dashpot_in_pressure_trace);
 
       scalar gp;
       if(param.splitting_isochoric_traction_bc)

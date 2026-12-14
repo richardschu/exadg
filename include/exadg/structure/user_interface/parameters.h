@@ -243,6 +243,10 @@ public:
   double splitting_volume_penalty_factor_startup;
   double splitting_augmented_lagrangian_factor;
   double splitting_grad_div_parameter;
+  // include the Robin dashpot traction in the isochoric traction trace of
+  // the pressure Poisson equation (consistent in transients, but unstable
+  // for large dashpot coefficients relative to the mesh size)
+  bool splitting_dashpot_in_pressure_trace;
   // print one machine-readable [SPLIT_STEP] line per time step with solver
   // work, wall times, and constraint violation norms
   bool splitting_print_step_diagnostics;
