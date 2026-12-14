@@ -1000,6 +1000,7 @@ run_robin_block(MPI_Comm const & mpi_comm, Structure::Preconditioner const preco
   param.splitting_leray_factor_startup          = 1.0;
   param.splitting_volume_penalty_factor_startup = 0.5;
   param.splitting_augmented_lagrangian_factor   = 2.0;
+  param.splitting_print_step_diagnostics        = true;
   param.newton_solver_data                      = Newton::SolverData(25, 1.e-11, 1.e-9);
   param.solver_data                  = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::GMRES, 50);
   param.pressure_solver_data         = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::CG, 50);

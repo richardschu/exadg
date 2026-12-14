@@ -91,6 +91,7 @@ Parameters::Parameters()
     splitting_volume_penalty_factor_startup(-1.0),
     splitting_augmented_lagrangian_factor(2.0),
     splitting_grad_div_parameter(0.0),
+    splitting_print_step_diagnostics(false),
     use_matrix_based_operator(false),
     sparse_matrix_type(SparseMatrixType::Undefined),
 
@@ -391,6 +392,7 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
     }
     print_parameter(pcout, "Augmented Lagrangian factor", splitting_augmented_lagrangian_factor);
     print_parameter(pcout, "Grad-div parameter", splitting_grad_div_parameter);
+    print_parameter(pcout, "Print step diagnostics", splitting_print_step_diagnostics);
   }
 
   print_parameter(pcout, "Use matrix-based operator", use_matrix_based_operator);

@@ -21,6 +21,7 @@
 
 // C/C++
 #include <cmath>
+#include <iomanip>
 
 // ExaDG
 #include <exadg/structure/time_integration/time_int_bdf_consistent_splitting.h>
@@ -248,6 +249,23 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
   iterations_pressure.second += n_lin_ppe;
   double const time_ppe = timer_ppe.wall_time();
   timer_tree->insert({"Timeloop", "Pressure step"}, time_ppe);
+
+  if(param.splitting_print_step_diagnostics)
+  {
+    double l2_Jm1 = 0.0, linf_Jm1 = 0.0;
+    splitting_operator->compute_volume_error_norms(displacement_np, l2_Jm1, linf_Jm1);
+    double const div_v =
+      splitting_operator->compute_velocity_divergence_l2_norm(displacement_np, velocity_np);
+    double const wall_max = dealii::Utilities::MPI::max(timer_total.wall_time(), this->mpi_comm);
+    this->pcout << "[SPLIT_STEP] step=" << this->time_step_number << std::scientific
+                << std::setprecision(6) << " t=" << t_np << " dt=" << dt
+                << " order=" << this->get_current_order() << " c1=" << c1 << " c0=" << c0
+                << " newton=" << n_newton << " lin_mom=" << n_lin_mom << " ppe=" << n_lin_ppe
+                << " update_prec=" << (upd_prec ? 1 : 0) << " wall_mom_s=" << time_mom
+                << " wall_ppe_s=" << time_ppe << " wall_step_max_s=" << wall_max
+                << " Jm1_l2=" << l2_Jm1 << " Jm1_linf=" << linf_Jm1 << " div_v_l2=" << div_v
+                << std::endl;
+  }
 
   if(print_solver_info() and not(this->is_test))
   {
