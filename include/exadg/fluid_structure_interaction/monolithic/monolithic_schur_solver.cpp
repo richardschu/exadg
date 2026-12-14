@@ -55,18 +55,18 @@ struct SchurJacobianOperator
 template<int dim, typename Number>
 struct ScopedJFNKProbeGuard
 {
-  IncNS::TimeIntBDF<dim, Number> &         time_int;
-  IncNS::ReducedOrderNetworkInterface *    network_ptr = nullptr;
-  std::vector<double>                      saved_trial_port_pressures;
-  bool                                     restore_port_state = false;
+  IncNS::TimeIntBDF<dim, Number> &      time_int;
+  IncNS::ReducedOrderNetworkInterface * network_ptr = nullptr;
+  std::vector<double>                   saved_trial_port_pressures;
+  bool                                  restore_port_state = false;
 
   ScopedJFNKProbeGuard(IncNS::TimeIntBDF<dim, Number> &      time_int_in,
                        double const                          probe_rel_tol,
                        double const                          probe_abs_tol,
                        RelTolReference const                 probe_ref,
-                       bool const                            allow_relaxation   = false,
-                       IncNS::ReducedOrderNetworkInterface * net_in             = nullptr,
-                       bool const                            restore_ports_in   = false)
+                       bool const                            allow_relaxation = false,
+                       IncNS::ReducedOrderNetworkInterface * net_in           = nullptr,
+                       bool const                            restore_ports_in = false)
     : time_int(time_int_in), network_ptr(net_in), restore_port_state(restore_ports_in)
   {
     if(restore_port_state and network_ptr != nullptr and network_ptr->has_implicit_coupling())
@@ -108,7 +108,8 @@ MonolithicSchurSolver<dim, Number>::setup(
   std::shared_ptr<InterfaceCoupling<1, dim, Number>> fluid_to_structure_in)
 {
   AssertThrow((std::is_same_v<Number, double>),
-              dealii::ExcMessage("MonolithicSchurSolver requires double precision (Number = double)."));
+              dealii::ExcMessage(
+                "MonolithicSchurSolver requires double precision (Number = double)."));
 
   fluid              = fluid_in;
   structure          = structure_in;
@@ -351,7 +352,7 @@ MonolithicSchurSolver<dim, Number>::solve(
   unsigned int       step_krylov_iters           = 0;
   bool               step_converged_by_increment = false;
   bool const         structure_nonlinear         = structure->pde_operator->is_nonlinear();
-  unsigned int const time_step_number    = n_time_steps + 1;
+  unsigned int const time_step_number            = n_time_steps + 1;
 
   bool const move_mesh_in_probe =
     (parameters.update_method == UpdateMethod::Implicit) and
@@ -637,9 +638,17 @@ MonolithicSchurSolver<dim, Number>::solve(
               local_trial_ok = 1u;
             }
           }
-          catch(std::exception const &)
+          // Halve the step length if an inner fluid or ALE solve rejects the
+          // trial state. These exceptions are raised on all ranks alike since
+          // the convergence tests use global norms; other exceptions abort.
+          catch(dealii::SolverControl::NoConvergence const &)
           {
-            // Halve step length if inner fluid or ALE solve rejected trial state.
+          }
+          catch(Newton::NewtonExceptionMaxIterations const &)
+          {
+          }
+          catch(Newton::NewtonExceptionMaxIterationsLinesearch const &)
+          {
           }
         }
 
