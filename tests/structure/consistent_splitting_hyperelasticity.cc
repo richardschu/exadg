@@ -47,6 +47,7 @@
 #include <deal.II/base/function.h>
 #include <deal.II/base/mpi.h>
 #include <deal.II/grid/grid_generator.h>
+#include <deal.II/grid/manifold_lib.h>
 
 // ExaDG
 #include <exadg/grid/grid_utilities.h>
@@ -1111,6 +1112,241 @@ run_robin_block(MPI_Comm const & mpi_comm, Structure::Preconditioner const preco
   return out;
 }
 
+/*
+ * Inflation of a thick-walled incompressible neo-Hookean tube in plane strain:
+ * quarter annulus A <= R <= B of axial length L with symmetry conditions on
+ * X_1 = 0, X_2 = 0 and both end faces, follower pressure p_in on R = A, and a
+ * normal Robin spring k with normal dashpot c on R = B. With d = a^2 - A^2,
+ * r^2 = R^2 + d and the hoop stretch lambda = r / R, radial equilibrium gives
+ *   sigma_r(r) = -p_in + mu/2 [ln((s - d)/s) - d/s]_{s = a^2}^{s = r^2},
+ * and the inner radius a solves sigma_r(b) = -k (b - B) B / b. The physical
+ * pressure is p = mu / lambda^2 - sigma_r. The load is ramped and damped to
+ * the static limit.
+ */
+struct TubeResult
+{
+  double      u_inner = 0.0;
+  SplitErrors errors;
+};
+
+TubeResult
+run_pressurized_tube(MPI_Comm const &                mpi_comm,
+                     Structure::Preconditioner const preconditioner,
+                     unsigned int const              n_refine)
+{
+  std::ostringstream sink;
+  auto * const       old_buf = std::cout.rdbuf(sink.rdbuf());
+
+  double const A      = 1.0;
+  double const B      = 1.5;
+  double const L      = 0.25;
+  double const mu     = 1.0;
+  double const rho0   = 1.0;
+  double const p_in   = 0.3;
+  double const k      = 1.0;
+  double const c      = 1.0;
+  double const t_ramp = 1.0;
+  double const t_end  = 16.0;
+
+  // Bisection for the deformed inner radius a.
+  auto const sigma_r_jump = [mu](double const d, double const s0, double const s1) {
+    auto const F = [d](double const s) { return std::log((s - d) / s) - d / s; };
+    return 0.5 * mu * (F(s1) - F(s0));
+  };
+  auto const residual = [&](double const a) {
+    double const d = a * a - A * A;
+    double const b = std::sqrt(B * B + d);
+    return -p_in + sigma_r_jump(d, a * a, b * b) + k * (b - B) * B / b;
+  };
+  double lo = A, hi = 3.0 * A;
+  for(unsigned int it = 0; it < 200; ++it)
+  {
+    double const m = 0.5 * (lo + hi);
+    if(residual(lo) * residual(m) <= 0.0)
+      hi = m;
+    else
+      lo = m;
+  }
+  double const a = 0.5 * (lo + hi);
+  double const d = a * a - A * A;
+
+  Structure::Parameters param;
+  param.problem_type             = Structure::ProblemType::Unsteady;
+  param.large_deformation        = true;
+  param.body_force               = false;
+  param.pull_back_traction       = true;
+  param.density                  = rho0;
+  param.weak_damping_active      = true;
+  param.weak_damping_coefficient = 2.0;
+  param.start_time               = 0.0;
+  param.end_time                 = t_end;
+  param.time_step_size           = 0.05;
+  param.temporal_discretization  = Structure::TemporalDiscretizationScheme::BDFConsistentSplitting;
+  param.bdf_order                = 2;
+  param.bdf_start_with_low_order = true;
+  param.grid.triangulation_type  = TriangulationType::Distributed;
+  param.grid.element_type        = ElementType::Hypercube;
+  param.grid.n_refine_global     = n_refine;
+  param.degree                   = 2;
+  param.mapping_degree           = 2;
+  param.mapping_degree_coarse_grids             = 2;
+  param.pressure_degree                         = Structure::PressureDegree::MixedOrder;
+  param.splitting_leray_factor                  = 0.75;
+  param.splitting_volume_penalty_factor         = 0.25;
+  param.splitting_leray_factor_startup          = 1.0;
+  param.splitting_volume_penalty_factor_startup = 0.5;
+  param.splitting_augmented_lagrangian_factor   = 2.0;
+  param.newton_solver_data                      = Newton::SolverData(25, 1.e-11, 1.e-9);
+  param.solver_data                  = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::GMRES, 50);
+  param.pressure_solver_data         = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::CG, 50);
+  param.preconditioner               = preconditioner;
+  param.pressure_preconditioner      = preconditioner;
+  param.multigrid_data.type          = MultigridType::hpMG;
+  param.pressure_multigrid_data.type = MultigridType::hpMG;
+  param.check();
+
+  auto grid = std::make_shared<Grid<3>>();
+  auto create_tria =
+    [A, B, L](dealii::Triangulation<3> &                             tria,
+              std::vector<dealii::GridTools::PeriodicFacePair<
+                typename dealii::Triangulation<3>::cell_iterator>> & periodic_faces,
+              unsigned int const                                     global_ref,
+              std::vector<unsigned int> const &                      local_ref) {
+      (void)periodic_faces;
+      (void)local_ref;
+      dealii::Triangulation<2> annulus;
+      dealii::GridGenerator::quarter_hyper_shell(annulus, dealii::Point<2>(), A, B, 2);
+      dealii::GridGenerator::extrude_triangulation(annulus, 2, L, tria);
+
+      double const tol = 1.e-8;
+      for(auto & cell : tria.active_cell_iterators())
+      {
+        cell->set_material_id(0);
+        for(auto const & face : cell->face_iterators())
+        {
+          if(not face->at_boundary())
+            continue;
+          dealii::Point<3> const x = face->center();
+          if(std::abs(x[2]) < tol)
+            face->set_boundary_id(4);
+          else if(std::abs(x[2] - L) < tol)
+            face->set_boundary_id(5);
+          else if(std::abs(x[0]) < tol)
+            face->set_boundary_id(2);
+          else if(std::abs(x[1]) < tol)
+            face->set_boundary_id(3);
+          else if(std::hypot(x[0], x[1]) < 0.5 * (A + B))
+            face->set_boundary_id(0);
+          else
+            face->set_boundary_id(1);
+        }
+      }
+      tria.set_all_manifold_ids(0);
+      tria.set_manifold(0, dealii::CylindricalManifold<3>(2));
+
+      if(global_ref > 0)
+        tria.refine_global(global_ref);
+    };
+
+  std::shared_ptr<dealii::Mapping<3>>           mapping;
+  std::shared_ptr<MultigridMappings<3, double>> mg_mappings;
+  GridUtilities::create_triangulation_with_multigrid<3>(
+    *grid, mpi_comm, param.grid, param.involves_h_multigrid(), create_tria, {});
+  GridUtilities::create_mapping_with_multigrid(mapping,
+                                               mg_mappings,
+                                               param.grid.element_type,
+                                               param.mapping_degree,
+                                               param.mapping_degree_coarse_grids,
+                                               param.involves_h_multigrid());
+
+  auto bc = std::make_shared<Structure::BoundaryDescriptor<3>>();
+  for(unsigned int const bid : {2u, 3u, 4u, 5u})
+  {
+    std::vector<bool> mask(3, false);
+    mask[bid < 4 ? bid - 2 : 2] = true;
+    bc->dirichlet_bc.emplace(bid, std::make_shared<dealii::Functions::ZeroFunction<3>>(3));
+    bc->dirichlet_bc_initial_acceleration.emplace(
+      bid, std::make_shared<dealii::Functions::ZeroFunction<3>>(3));
+    bc->dirichlet_bc_acceleration.emplace(bid,
+                                          std::make_shared<dealii::Functions::ZeroFunction<3>>(3));
+    bc->dirichlet_bc_component_mask.emplace(bid, dealii::ComponentMask(mask));
+  }
+  bc->robin_bc.emplace(0,
+                       Structure::RobinParameters(true /* velocity_normal_projection */,
+                                                  true /* displacement_normal_projection */,
+                                                  0.0,
+                                                  0.0,
+                                                  p_in,
+                                                  t_ramp));
+  bc->robin_bc.emplace(1,
+                       Structure::RobinParameters(true /* velocity_normal_projection */,
+                                                  true /* displacement_normal_projection */,
+                                                  c,
+                                                  k,
+                                                  0.0,
+                                                  t_ramp));
+
+  auto ff                  = std::make_shared<Structure::FieldFunctions<3>>();
+  ff->right_hand_side      = std::make_shared<dealii::Functions::ZeroFunction<3>>(3);
+  ff->initial_displacement = std::make_shared<dealii::Functions::ZeroFunction<3>>(3);
+  ff->initial_velocity     = std::make_shared<dealii::Functions::ZeroFunction<3>>(3);
+  ff->initial_pressure     = std::make_shared<dealii::Functions::ConstantFunction<3>>(mu);
+
+  auto md = std::make_shared<Structure::MaterialDescriptor>();
+  md->emplace(
+    0,
+    std::make_shared<Structure::IncompressibleNeoHookeanData<3>>(
+      Structure::MaterialType::IncompressibleNeoHookean, mu, 0.0, Structure::Type2D::Undefined));
+
+  auto split_op = std::make_shared<Structure::OperatorConsistentSplitting<3, double>>(
+    grid, mapping, bc, ff, md, param, mpi_comm, mg_mappings);
+  split_op->setup();
+
+  Structure::TimeIntBDFConsistentSplitting<3, double> ti(
+    split_op, nullptr, nullptr, param, mpi_comm, true /* is_test */);
+  ti.setup(false);
+  try
+  {
+    ti.timeloop();
+  }
+  catch(...)
+  {
+    std::cout.rdbuf(old_buf);
+    throw;
+  }
+
+  auto u_fn = std::make_shared<
+    VectorLambdaFunction<3, std::function<dealii::Tensor<1, 3>(dealii::Point<3> const &, double)>>>(
+    [d](dealii::Point<3> const & X, double) {
+      double const         R = std::hypot(X[0], X[1]);
+      double const         s = (std::sqrt(R * R + d) / R) - 1.0;
+      dealii::Tensor<1, 3> u;
+      u[0] = s * X[0];
+      u[1] = s * X[1];
+      return u;
+    });
+  auto p_fn = std::make_shared<
+    ScalarLambdaFunction<3, std::function<double(dealii::Point<3> const &, double)>>>(
+    [=](dealii::Point<3> const & X, double) {
+      double const R2      = X[0] * X[0] + X[1] * X[1];
+      double const r2      = R2 + d;
+      double const sigma_r = -p_in + sigma_r_jump(d, a * a, r2);
+      return mu * R2 / r2 - sigma_r;
+    });
+
+  TubeResult out;
+  out.u_inner           = a - A;
+  out.errors.iterations = ti.get_average_iterations();
+  double linf_J = 0.0, linf_p = 0.0;
+  out.errors.err_u = split_op->compute_displacement_l2_error(ti.get_displacement(), *u_fn, t_end);
+  split_op->compute_pressure_errors(
+    ti.get_pressure(), *p_fn, t_end, false, out.errors.err_p, linf_p, out.errors.err_p_b);
+  split_op->compute_volume_error_norms(ti.get_displacement(), out.errors.err_J, linf_J);
+
+  std::cout.rdbuf(old_buf);
+  return out;
+}
+
 void
 run_all_tests(MPI_Comm const & mpi_comm)
 {
@@ -1342,6 +1578,38 @@ run_all_tests(MPI_Comm const & mpi_comm)
         << ((robin_jac.errors.err_u < 1.e-3 * u_scale and
              robin_mg.errors.err_u < 1.e-3 * u_scale and robin_jac.errors.err_p < 1.e-3 and
              robin_mg.errors.err_p < 1.e-3) ?
+              "OK" :
+              "FAIL")
+        << "\n";
+
+  // 7. 3D pressurized thick-walled tube with Robin outer support.
+  auto const tube_c  = run_pressurized_tube(mpi_comm, Structure::Preconditioner::PointJacobi, 1);
+  auto const tube_f  = run_pressurized_tube(mpi_comm, Structure::Preconditioner::PointJacobi, 2);
+  auto const tube_mg = run_pressurized_tube(mpi_comm, Structure::Preconditioner::Multigrid, 2);
+  if(std::getenv("EXADG_SPLITTING_PRINT_ITERATIONS") != nullptr)
+  {
+    for(auto const & r : {tube_c, tube_f, tube_mg})
+      pcout << "  Tube: u_inner " << r.u_inner << " err_u " << r.errors.err_u << " err_p "
+            << r.errors.err_p << " err_p_b " << r.errors.err_p_b << " err_J " << r.errors.err_J
+            << " lin_mom " << r.errors.iterations[1] << " ppe " << r.errors.iterations[2] << "\n";
+  }
+  auto const same = [](double const x, double const y) {
+    return std::abs(x - y) <= 1.e-3 * std::abs(y);
+  };
+  pcout << "7. 3D pressurized tube, Robin outer support (static limit):\n";
+  pcout << "  Exact inflation, order >= 1.8 (u, p, J):    "
+        << ((tube_f.errors.err_u < 1.e-4 * tube_f.u_inner and
+             std::log2(tube_c.errors.err_u / tube_f.errors.err_u) >= 1.8 and
+             std::log2(tube_c.errors.err_p / tube_f.errors.err_p) >= 1.8 and
+             std::log2(tube_c.errors.err_J / tube_f.errors.err_J) >= 1.8) ?
+              "OK" :
+              "FAIL")
+        << "\n";
+  pcout << "  Multigrid matches Jacobi, fewer iterations: "
+        << ((same(tube_mg.errors.err_u, tube_f.errors.err_u) and
+             same(tube_mg.errors.err_p, tube_f.errors.err_p) and
+             tube_mg.errors.iterations[1] < tube_f.errors.iterations[1] and
+             tube_mg.errors.iterations[2] < tube_f.errors.iterations[2]) ?
               "OK" :
               "FAIL")
         << "\n";

@@ -17,3 +17,6 @@
   hp-multigrid iterations h-robust:           OK
 6. Robin spring-dashpot-pressure boundary (static limit):
   Jacobi and multigrid match exact stretch:   OK
+7. 3D pressurized tube, Robin outer support (static limit):
+  Exact inflation, order >= 1.8 (u, p, J):    OK
+  Multigrid matches Jacobi, fewer iterations: OK
