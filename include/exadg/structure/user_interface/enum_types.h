@@ -129,6 +129,22 @@ enum class PressureDegree
 };
 
 /*
+ *  Evaluation of the elastic stress divergence Div_X P_e(F_h) in the weak
+ *  pressure Poisson right-hand side of consistent splitting:
+ *  .) ProjectedC0: row-wise L^2 projection of P_e(F_h) onto the unconstrained
+ *     continuous displacement space, evaluated using first derivatives only.
+ *  .) CellHessian: cellwise divergence mu * Delta_X u_h omitting interior-face
+ *     traction jumps.
+ *  .) Distributional: cellwise divergence plus interior-face traction jumps.
+ */
+enum class StressDivergenceRecovery
+{
+  ProjectedC0,
+  CellHessian,
+  Distributional
+};
+
+/*
  *  Treatment of inadmissible deformation states with J = det(F) <= tol (see
  *  Parameters::jacobian_tolerance, default get_J_tol() = 0.001) in the
  *  nonlinear material models:

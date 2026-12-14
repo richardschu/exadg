@@ -318,6 +318,8 @@ private:
 
   dealii::AlignedVector<scalar> mu_cell_q;
   dealii::AlignedVector<scalar> mu_bface_q;
+  dealii::AlignedVector<scalar> mu_iface_m_q;
+  dealii::AlignedVector<scalar> mu_iface_p_q;
 
   // Cached quadrature-point states for the momentum residual and PPE.
   mutable dealii::AlignedVector<scalar> p_star_q;

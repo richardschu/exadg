@@ -231,11 +231,13 @@ public:
   PressureDegree pressure_degree;
 
   // consistent splitting formulation and stabilization parameters
-  CofactorTreatment splitting_cofactor_treatment;
-  bool              splitting_include_geometric_rate;
-  bool              splitting_isochoric_traction_bc;
-  double            splitting_leray_factor;
-  double            splitting_volume_penalty_factor;
+  CofactorTreatment        splitting_cofactor_treatment;
+  StressDivergenceRecovery splitting_stress_divergence_recovery;
+  bool                     splitting_include_geometric_rate;
+  bool                     splitting_isochoric_traction_bc;
+  bool                     splitting_leray_use_bdf_history;
+  double                   splitting_leray_factor;
+  double                   splitting_volume_penalty_factor;
   // (c1, c0) used in the first-order startup steps of a higher-order BDF
   // scheme; negative values select splitting_leray_factor and
   // splitting_volume_penalty_factor

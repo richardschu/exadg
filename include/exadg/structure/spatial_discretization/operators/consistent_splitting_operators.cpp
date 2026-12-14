@@ -103,7 +103,12 @@ compute_shear_modulus_at_cell_quadrature_points(dealii::MatrixFree<dim, Number> 
 
 template<int dim, typename Number>
 SplittingMomentumOperator<dim, Number>::SplittingMomentumOperator()
-  : mass_factor(0.0), velocity_factor(0.0), n_q_points_cell(0), n_q_points_face(0), current_cell(0)
+  : mass_factor(0.0),
+    velocity_factor(0.0),
+    n_q_points_cell(0),
+    n_q_points_face(0),
+    current_cell(0),
+    has_gV_lin(false)
 {
 }
 
@@ -149,6 +154,8 @@ SplittingMomentumOperator<dim, Number>::initialize(
   J_lin_q.resize_fast(n_cell_q);
   H_mom_q.resize_fast(n_cell_q);
   J_mom_q.resize_fast(n_cell_q);
+  gV_lin_q.resize_fast(n_cell_q);
+  has_gV_lin = false;
   p_star_q.resize_fast(n_cell_q);
   for(unsigned int i = 0; i < n_cell_q; ++i)
   {
@@ -157,6 +164,7 @@ SplittingMomentumOperator<dim, Number>::initialize(
     J_lin_q[i]  = static_cast<Number>(1.0);
     H_mom_q[i]  = identity;
     J_mom_q[i]  = static_cast<Number>(1.0);
+    gV_lin_q[i] = tensor();
     p_star_q[i] = static_cast<Number>(0.0);
   }
 
@@ -219,15 +227,20 @@ SplittingMomentumOperator<dim, Number>::has_follower_pressure() const
 template<int dim, typename Number>
 void
 SplittingMomentumOperator<dim, Number>::set_linearization(VectorType const & u_lin,
-                                                          VectorType const & u_star)
+                                                          VectorType const & u_star,
+                                                          VectorType const * u_hist_vel)
 {
   dealii::MatrixFree<dim, Number> const & mf = *this->matrix_free;
 
   bool const extrap_cof = (operator_data.cofactor_treatment == CofactorTreatment::Extrapolated);
+  has_gV_lin =
+    (not extrap_cof) and (operator_data.grad_div_parameter > 0.0) and (u_hist_vel != nullptr);
 
   u_lin.update_ghost_values();
   if(extrap_cof)
     u_star.update_ghost_values();
+  if(has_gV_lin)
+    u_hist_vel->update_ghost_values();
 
   CellIntegrator<dim, dim, Number> int_u(mf,
                                          operator_data.dof_index_coefficients,
@@ -235,8 +248,12 @@ SplittingMomentumOperator<dim, Number>::set_linearization(VectorType const & u_l
   CellIntegrator<dim, dim, Number> int_ustar(mf,
                                              operator_data.dof_index_coefficients,
                                              operator_data.quad_index);
+  CellIntegrator<dim, dim, Number> int_uhist(mf,
+                                             operator_data.dof_index_coefficients,
+                                             operator_data.quad_index);
 
   scalar const J_min = dealii::make_vectorized_array<Number>(static_cast<Number>(1.e-3));
+  Number const v_fac = static_cast<Number>(velocity_factor);
 
   for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
   {
@@ -249,10 +266,17 @@ SplittingMomentumOperator<dim, Number>::set_linearization(VectorType const & u_l
       int_ustar.gather_evaluate(u_star, dealii::EvaluationFlags::gradients);
     }
 
+    if(has_gV_lin)
+    {
+      int_uhist.reinit(cell);
+      int_uhist.gather_evaluate(*u_hist_vel, dealii::EvaluationFlags::gradients);
+    }
+
     for(unsigned int q = 0; q < n_q_points_cell; ++q)
     {
       unsigned int const idx = cell * n_q_points_cell + q;
-      tensor const       F   = compute_F<dim, Number>(int_u.get_gradient(q));
+      tensor const       gu  = int_u.get_gradient(q);
+      tensor const       F   = compute_F<dim, Number>(gu);
       tensor const       H   = compute_cofactor<dim, scalar>(F);
       scalar const       J   = determinant(F);
 
@@ -271,6 +295,9 @@ SplittingMomentumOperator<dim, Number>::set_linearization(VectorType const & u_l
         H_mom_q[idx] = H;
         J_mom_q[idx] = std::max(J_min, J);
       }
+
+      if(has_gV_lin)
+        gV_lin_q[idx] = v_fac * gu + int_uhist.get_gradient(q);
     }
   }
 
@@ -366,8 +393,23 @@ SplittingMomentumOperator<dim, Number>::do_cell_integral(IntegratorCell & integr
     if(gamma_gd > static_cast<Number>(0.0))
     {
       tensor const & H_mom = H_mom_q[idx];
+      scalar const   J_mom = J_mom_q[idx];
       scalar const   H_gdu = scalar_product(H_mom, gdu);
-      dP += (gamma_gd * v_fac / J_mom_q[idx]) * H_gdu * H_mom;
+      dP += (gamma_gd * v_fac / J_mom) * H_gdu * H_mom;
+
+      if(impl_cof and has_gV_lin)
+      {
+        tensor const   dH = compute_cofactor_directional_derivative<dim, scalar>(F_lin_q[idx], gdu);
+        tensor const & gV = gV_lin_q[idx];
+        scalar const   D_v  = scalar_product(H_mom, gV);
+        scalar const   dJ_m = dealii::compare_and_apply_mask<dealii::SIMDComparison::greater_than>(
+          J_lin_q[idx],
+          dealii::make_vectorized_array<Number>(static_cast<Number>(1.e-3)),
+          H_gdu,
+          dealii::make_vectorized_array<Number>(static_cast<Number>(0.0)));
+        dP +=
+          (gamma_gd / J_mom) * ((scalar_product(dH, gV) - (D_v / J_mom) * dJ_m) * H_mom + D_v * dH);
+      }
     }
 
     integrator.submit_value(m_fac * du, q);

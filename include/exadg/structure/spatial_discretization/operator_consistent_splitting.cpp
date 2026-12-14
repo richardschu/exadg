@@ -337,6 +337,14 @@ OperatorConsistentSplitting<dim, Number>::setup()
   MappingFlags flags;
   flags.cells = dealii::update_values | dealii::update_gradients | dealii::update_JxW_values |
                 dealii::update_quadrature_points;
+  if(param.splitting_stress_divergence_recovery != StressDivergenceRecovery::ProjectedC0)
+    flags.cells |= dealii::update_hessians;
+  if(param.splitting_stress_divergence_recovery == StressDivergenceRecovery::Distributional)
+  {
+    flags.inner_faces = dealii::update_values | dealii::update_gradients |
+                        dealii::update_JxW_values | dealii::update_normal_vectors |
+                        dealii::update_quadrature_points;
+  }
   flags.boundary_faces = dealii::update_values | dealii::update_gradients |
                          dealii::update_JxW_values | dealii::update_normal_vectors |
                          dealii::update_quadrature_points;
@@ -778,6 +786,73 @@ OperatorConsistentSplitting<dim, Number>::initialize_material_coefficients()
       mu_bface_q[b * n_q_points_face + q] = mu_vec;
     }
   }
+
+  if(param.splitting_stress_divergence_recovery == StressDivergenceRecovery::Distributional)
+  {
+    mu_iface_m_q.resize(n_inner * n_q_points_face);
+    mu_iface_p_q.resize(n_inner * n_q_points_face);
+
+    FaceIntegrator<dim, dim, Number> face_m(*matrix_free, true, dof_index_u, quad_index);
+    FaceIntegrator<dim, dim, Number> face_p(*matrix_free, false, dof_index_u, quad_index);
+    for(unsigned int face = 0; face < n_inner; ++face)
+    {
+      face_m.reinit(face);
+      face_p.reinit(face);
+      unsigned int const n_lanes = matrix_free->n_active_entries_per_face_batch(face);
+
+      for(unsigned int q = 0; q < n_q_points_face; ++q)
+      {
+        auto const Xq_m = face_m.quadrature_point(q);
+        auto const Xq_p = face_p.quadrature_point(q);
+        scalar     mu_m = dealii::make_vectorized_array<Number>(0.0);
+        scalar     mu_p = dealii::make_vectorized_array<Number>(0.0);
+        for(unsigned int v = 0; v < n_lanes; ++v)
+        {
+          auto const [cell_m, fn_m] = matrix_free->get_face_iterator(face, v, true, dof_index_u);
+          auto const [cell_p, fn_p] = matrix_free->get_face_iterator(face, v, false, dof_index_u);
+          (void)fn_m;
+          (void)fn_p;
+          auto const nh_m = std::static_pointer_cast<IncompressibleNeoHookeanData<dim>>(
+            material_descriptor->find(cell_m->material_id())->second);
+          auto const nh_p = std::static_pointer_cast<IncompressibleNeoHookeanData<dim>>(
+            material_descriptor->find(cell_p->material_id())->second);
+          if(nh_m->shear_modulus_function != nullptr)
+          {
+            dealii::Point<dim> pt;
+            for(unsigned int d = 0; d < dim; ++d)
+              pt[d] = Xq_m[d][v];
+            mu_m[v] = static_cast<Number>(nh_m->shear_modulus_function->value(pt));
+          }
+          else
+          {
+            mu_m[v] = static_cast<Number>(nh_m->shear_modulus);
+          }
+
+          if(nh_p->shear_modulus_function != nullptr)
+          {
+            dealii::Point<dim> pt;
+            for(unsigned int d = 0; d < dim; ++d)
+              pt[d] = Xq_p[d][v];
+            mu_p[v] = static_cast<Number>(nh_p->shear_modulus_function->value(pt));
+          }
+          else
+          {
+            mu_p[v] = static_cast<Number>(nh_p->shear_modulus);
+          }
+        }
+        if(n_lanes > 0)
+        {
+          for(unsigned int v = n_lanes; v < scalar::size(); ++v)
+          {
+            mu_m[v] = mu_m[0];
+            mu_p[v] = mu_p[0];
+          }
+        }
+        mu_iface_m_q[face * n_q_points_face + q] = mu_m;
+        mu_iface_p_q[face * n_q_points_face + q] = mu_p;
+      }
+    }
+  }
 }
 
 template<int dim, typename Number>
@@ -910,7 +985,7 @@ OperatorConsistentSplitting<dim, Number>::set_momentum_linearization(VectorType 
   momentum_linearization.copy_locally_owned_data_from(u_lin);
   momentum_linearization.update_ghost_values();
 
-  momentum_operator.set_linearization(momentum_linearization, *active_u_star);
+  momentum_operator.set_linearization(momentum_linearization, *active_u_star, active_u_hist_vel);
 }
 
 template<int dim, typename Number>
@@ -1363,8 +1438,11 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
   v_np.update_ghost_values();
   bdf_boundary_acc.update_ghost_values();
 
-  // 1. Update H_ppe_q and C^0-projected elastic stress rows Pi_h^{(a)}.
-  recover_projected_elastic_stress(u_np);
+  // 1. Update configuration and (for ProjectedC0) C^0-projected stress rows.
+  bool const use_proj =
+    (param.splitting_stress_divergence_recovery == StressDivergenceRecovery::ProjectedC0);
+  if(use_proj)
+    recover_projected_elastic_stress(u_np);
   ppe_operator.set_configuration(u_np, dof_index_u_inhom);
   if(pressure_multigrid != nullptr)
     interpolate_displacement_into_pressure_space(displacement_in_pressure_space, u_np);
@@ -1381,35 +1459,52 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
   Number const damp_rate = param.weak_damping_active ?
                              static_cast<Number>(param.weak_damping_coefficient) :
                              static_cast<Number>(0.0);
+  Number const c1_fac    = static_cast<Number>(leray_factor);
   Number const c1_dt     = static_cast<Number>(leray_factor / dt);
   Number const c0_dt2    = static_cast<Number>(volume_penalty_factor / (dt * dt));
 
   CellIntegrator<dim, dim, Number> int_u(*matrix_free, dof_index_u_inhom, quad_index);
   CellIntegrator<dim, dim, Number> int_v(*matrix_free, dof_index_u_inhom, quad_index);
+  CellIntegrator<dim, dim, Number> int_acc(*matrix_free, dof_index_u_inhom, quad_index);
   std::array<std::unique_ptr<CellIntegrator<dim, dim, Number>>, dim> int_pi;
-  for(unsigned int a = 0; a < dim; ++a)
+  if(use_proj)
   {
-    int_pi[a] = std::make_unique<CellIntegrator<dim, dim, Number>>(*matrix_free,
-                                                                   dof_index_u_inhom,
-                                                                   quad_index);
+    for(unsigned int a = 0; a < dim; ++a)
+    {
+      int_pi[a] = std::make_unique<CellIntegrator<dim, dim, Number>>(*matrix_free,
+                                                                     dof_index_u_inhom,
+                                                                     quad_index);
+    }
   }
   CellIntegrator<dim, 1, Number> int_p_out(*matrix_free, dof_index_p, quad_index);
 
   auto const p_int_flags = dealii::EvaluationFlags::values | dealii::EvaluationFlags::gradients;
+  auto const u_eval_flags =
+    use_proj ? dealii::EvaluationFlags::gradients :
+               (dealii::EvaluationFlags::gradients | dealii::EvaluationFlags::hessians);
 
   for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
   {
     int_u.reinit(cell);
-    int_u.gather_evaluate(u_np, dealii::EvaluationFlags::gradients);
+    int_u.gather_evaluate(u_np, u_eval_flags);
 
     int_v.reinit(cell);
     int_v.gather_evaluate(v_np,
                           dealii::EvaluationFlags::values | dealii::EvaluationFlags::gradients);
 
-    for(unsigned int a = 0; a < dim; ++a)
+    if(param.splitting_leray_use_bdf_history)
     {
-      int_pi[a]->reinit(cell);
-      int_pi[a]->gather_evaluate(projected_stress_rows[a], dealii::EvaluationFlags::gradients);
+      int_acc.reinit(cell);
+      int_acc.gather_evaluate(bdf_boundary_acc, dealii::EvaluationFlags::gradients);
+    }
+
+    if(use_proj)
+    {
+      for(unsigned int a = 0; a < dim; ++a)
+      {
+        int_pi[a]->reinit(cell);
+        int_pi[a]->gather_evaluate(projected_stress_rows[a], dealii::EvaluationFlags::gradients);
+      }
     }
 
     int_p_out.reinit(cell);
@@ -1419,13 +1514,22 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
       unsigned int const idx = cell * n_q_points_cell + q;
       tensor const       F   = compute_F<dim, Number>(int_u.get_gradient(q));
       scalar const       J   = determinant(F);
-      tensor const &     H   = H_ppe_q[idx];
-      tensor const       gV  = int_v.get_gradient(q);
-      vector const       V_q = int_v.get_value(q);
+      if(not use_proj)
+        H_ppe_q[idx] = compute_cofactor<dim, scalar>(F);
+      tensor const & H   = H_ppe_q[idx];
+      tensor const   gV  = int_v.get_gradient(q);
+      vector const   V_q = int_v.get_value(q);
 
       vector div_Pe;
-      for(unsigned int a = 0; a < dim; ++a)
-        div_Pe[a] = int_pi[a]->get_divergence(q);
+      if(use_proj)
+      {
+        for(unsigned int a = 0; a < dim; ++a)
+          div_Pe[a] = int_pi[a]->get_divergence(q);
+      }
+      else
+      {
+        div_Pe = mu_cell_q[idx] * int_u.get_laplacian(q);
+      }
 
       vector f_body;
       if(param.body_force and field_functions->right_hand_side != nullptr)
@@ -1445,7 +1549,11 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
         tensor const dH = compute_cofactor_directional_derivative<dim, scalar>(F, gV);
         vol_source += scalar_product(dH, gV);
       }
-      vol_source += c1_dt * scalar_product(H, gV) + c0_dt2 * (J - static_cast<Number>(1.0));
+      if(param.splitting_leray_use_bdf_history)
+        vol_source += c1_fac * scalar_product(H, int_acc.get_gradient(q));
+      else
+        vol_source += c1_dt * scalar_product(H, gV);
+      vol_source += c0_dt2 * (J - static_cast<Number>(1.0));
 
       int_p_out.submit_value(-vol_source, q);
       int_p_out.submit_gradient(transpose(H) * Ae, q);
@@ -1454,9 +1562,48 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
     int_p_out.integrate_scatter(p_int_flags, rhs_p);
   }
 
-  // Boundary acceleration term -int_{Gamma_D} q_h (H N) . d^2 g_D / dt^2 dS.
   unsigned int const n_inner  = matrix_free->n_inner_face_batches();
   unsigned int const n_bfaces = matrix_free->n_boundary_face_batches();
+
+  // Interior-face traction jump term for distributional stress divergence.
+  if(param.splitting_stress_divergence_recovery == StressDivergenceRecovery::Distributional and
+     n_inner > 0)
+  {
+    FaceIntegrator<dim, dim, Number> face_u_m(*matrix_free, true, dof_index_u_inhom, quad_index);
+    FaceIntegrator<dim, dim, Number> face_u_p(*matrix_free, false, dof_index_u_inhom, quad_index);
+    FaceIntegrator<dim, 1, Number>   face_p_m(*matrix_free, true, dof_index_p, quad_index);
+    FaceIntegrator<dim, 1, Number>   face_p_p(*matrix_free, false, dof_index_p, quad_index);
+    Number const                     half_inv_rho = static_cast<Number>(-0.5) * inv_rho0;
+
+    for(unsigned int face = 0; face < n_inner; ++face)
+    {
+      face_u_m.reinit(face);
+      face_u_p.reinit(face);
+      face_u_m.gather_evaluate(u_np, dealii::EvaluationFlags::gradients);
+      face_u_p.gather_evaluate(u_np, dealii::EvaluationFlags::gradients);
+      face_p_m.reinit(face);
+      face_p_p.reinit(face);
+
+      for(unsigned int q = 0; q < n_q_points_face; ++q)
+      {
+        unsigned int const fidx      = face * n_q_points_face + q;
+        tensor const       F_m       = compute_F<dim, Number>(face_u_m.get_gradient(q));
+        tensor const       F_p       = compute_F<dim, Number>(face_u_p.get_gradient(q));
+        tensor const       H_m       = compute_cofactor<dim, scalar>(F_m);
+        tensor const       H_p       = compute_cofactor<dim, scalar>(F_p);
+        vector const       N_m       = face_u_m.normal_vector(q);
+        vector const       jump_Pe_N = (mu_iface_m_q[fidx] * F_m - mu_iface_p_q[fidx] * F_p) * N_m;
+
+        face_p_m.submit_gradient(half_inv_rho * (transpose(H_m) * jump_Pe_N), q);
+        face_p_p.submit_gradient(half_inv_rho * (transpose(H_p) * jump_Pe_N), q);
+      }
+
+      face_p_m.integrate_scatter(dealii::EvaluationFlags::gradients, rhs_p);
+      face_p_p.integrate_scatter(dealii::EvaluationFlags::gradients, rhs_p);
+    }
+  }
+
+  // Boundary acceleration term -int_{Gamma_D} q_h (H N) . d^2 g_D / dt^2 dS.
   if(n_bfaces > 0)
   {
     FaceIntegrator<dim, dim, Number> face_u(*matrix_free, true, dof_index_u_inhom, quad_index);

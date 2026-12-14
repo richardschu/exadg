@@ -83,8 +83,10 @@ Parameters::Parameters()
     degree(1),
     pressure_degree(PressureDegree::MixedOrder),
     splitting_cofactor_treatment(CofactorTreatment::Implicit),
+    splitting_stress_divergence_recovery(StressDivergenceRecovery::ProjectedC0),
     splitting_include_geometric_rate(true),
     splitting_isochoric_traction_bc(true),
+    splitting_leray_use_bdf_history(false),
     splitting_leray_factor(0.75),
     splitting_volume_penalty_factor(0.25),
     splitting_leray_factor_startup(-1.0),
@@ -375,8 +377,10 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
   {
     print_parameter(pcout, "Pressure degree", pressure_degree);
     print_parameter(pcout, "Cofactor treatment", splitting_cofactor_treatment);
+    print_parameter(pcout, "Stress divergence recovery", splitting_stress_divergence_recovery);
     print_parameter(pcout, "Include geometric cofactor rate", splitting_include_geometric_rate);
     print_parameter(pcout, "Isochoric traction pressure BC", splitting_isochoric_traction_bc);
+    print_parameter(pcout, "Leray uses BDF velocity history", splitting_leray_use_bdf_history);
     print_parameter(pcout, "Leray divergence factor c1", splitting_leray_factor);
     print_parameter(pcout, "Volume penalty factor c0", splitting_volume_penalty_factor);
     if(bdf_order > 1 and bdf_start_with_low_order)

@@ -190,11 +190,15 @@ public:
   get_velocity_factor() const;
 
   /*
-   * Point of linearization u_lin and extrapolated displacement u_star (used
-   * for the extrapolated cofactor only), read via dof_index_coefficients.
+   * Point of linearization u_lin, extrapolated displacement u_star (used for
+   * the extrapolated cofactor only), and optional BDF velocity history sum
+   * u_hist_vel (used for the exact implicit-cofactor grad-div tangent), read
+   * via dof_index_coefficients.
    */
   void
-  set_linearization(VectorType const & u_lin, VectorType const & u_star);
+  set_linearization(VectorType const & u_lin,
+                    VectorType const & u_star,
+                    VectorType const * u_hist_vel = nullptr);
 
   /*
    * Extrapolated pressure p^*, read from the component `first_component` of
@@ -237,6 +241,8 @@ private:
   dealii::AlignedVector<scalar> J_lin_q;
   dealii::AlignedVector<tensor> H_mom_q;
   dealii::AlignedVector<scalar> J_mom_q;
+  dealii::AlignedVector<tensor> gV_lin_q;
+  bool                          has_gV_lin;
   dealii::AlignedVector<scalar> p_star_q;
 
   // F at the point of linearization on boundary faces for the follower
