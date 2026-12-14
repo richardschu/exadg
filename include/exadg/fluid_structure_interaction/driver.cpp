@@ -19,6 +19,9 @@
  *  ______________________________________________________________________
  */
 
+// deal.II
+#include <deal.II/base/utilities.h>
+
 // ExaDG
 #include <exadg/fluid_structure_interaction/driver.h>
 #include <exadg/fluid_structure_interaction/monolithic/fsi_operator_diagnostics.h>
@@ -638,8 +641,10 @@ Driver<dim, Number>::assemble_interface_net_volume_vector(VectorType & c_gamma) 
   }
 
   structure->pde_operator->initialize_dof_vector(c_gamma);
-  structure_to_fluid->integrate_transposed(
-    c_gamma, quad_index_u, normal_area_points, structure->pde_operator->get_affine_constraints());
+  structure_to_fluid->integrate_transposed(c_gamma,
+                                           quad_index_u,
+                                           normal_area_points,
+                                           structure->pde_operator->get_affine_constraints());
   structure->pde_operator->get_affine_constraints().set_zero(c_gamma);
 }
 
@@ -747,18 +752,16 @@ Driver<dim, Number>::apply_dirichlet_robin_scheme(VectorType &       displacemen
                                                   VectorType const & displacement_structure,
                                                   unsigned int const iteration) const
 {
-  bool const check_force_res =
-    parameters.partitioned_convergence_criterion !=
-    PartitionedConvergenceCriterion::DisplacementIncrement;
+  bool const check_force_res = parameters.partitioned_convergence_criterion !=
+                               PartitionedConvergenceCriterion::DisplacementIncrement;
 
-  part_iter_used_inexact_solvers =
-    parameters.partitioned_inexact_inner_solvers and (iteration > 0) and
-    (iteration + 2 < parameters.partitioned_max_iter) and
-    (part_step_prev_rel_ratio > 100.0 * parameters.rel_tol);
+  part_iter_used_inexact_solvers = parameters.partitioned_inexact_inner_solvers and
+                                   (iteration > 0) and
+                                   (iteration + 2 < parameters.partitioned_max_iter) and
+                                   (part_step_prev_rel_ratio > 100.0 * parameters.rel_tol);
 
-  double const inexact_rel_tol =
-    std::min(1.e-2,
-             std::max(1.e-5, parameters.partitioned_inner_rel_tol_factor * part_step_prev_rel_ratio));
+  double const inexact_rel_tol = std::min(
+    1.e-2, std::max(1.e-5, parameters.partitioned_inner_rel_tol_factor * part_step_prev_rel_ratio));
 
   struct ScopedInnerRelaxGuard
   {
@@ -849,10 +852,9 @@ Driver<dim, Number>::apply_dirichlet_robin_scheme(VectorType &       displacemen
     if(iteration == 0)
       part_step_coupled_res_0 = part_step_latest_coupled_res;
 
-    bool force_tol_met =
-      (part_step_latest_coupled_res <= parameters.abs_tol) or
-      (part_step_latest_coupled_res <=
-       parameters.rel_tol * std::max(part_step_coupled_res_0, 1.e-30));
+    bool force_tol_met = (part_step_latest_coupled_res <= parameters.abs_tol) or
+                         (part_step_latest_coupled_res <=
+                          parameters.rel_tol * std::max(part_step_coupled_res_0, 1.e-30));
 
     if(force_tol_met and part_iter_used_inexact_solvers and
        parameters.partitioned_convergence_criterion ==
@@ -863,19 +865,16 @@ Driver<dim, Number>::apply_dirichlet_robin_scheme(VectorType &       displacemen
       // inexact solid solve.
       relax_guard.release();
       part_iter_used_inexact_solvers = false;
-      bool const update_vel =
-        parameters.update_method != UpdateMethod::ImplicitPressureStructure;
-      bool const update_pres =
-        parameters.update_method != UpdateMethod::ImplicitVelocityStructure;
+      bool const update_vel  = parameters.update_method != UpdateMethod::ImplicitPressureStructure;
+      bool const update_pres = parameters.update_method != UpdateMethod::ImplicitVelocityStructure;
       solve_subproblem_fluid(iteration, update_vel, update_pres);
       coupling_fluid_to_structure(true /* end_of_time_step */, false /* first_coupling_iter */);
       part_step_latest_coupled_res =
         evaluate_unpenalized_coupled_force_residual(displacement_structure,
                                                     active_partitioned_robin_parameter);
-      force_tol_met =
-        (part_step_latest_coupled_res <= parameters.abs_tol) or
-        (part_step_latest_coupled_res <=
-         parameters.rel_tol * std::max(part_step_coupled_res_0, 1.e-30));
+      force_tol_met = (part_step_latest_coupled_res <= parameters.abs_tol) or
+                      (part_step_latest_coupled_res <=
+                       parameters.rel_tol * std::max(part_step_coupled_res_0, 1.e-30));
     }
 
     if(force_tol_met and not part_iter_used_inexact_solvers and
@@ -923,8 +922,7 @@ Driver<dim, Number>::apply_dirichlet_robin_scheme(VectorType &       displacemen
           double const mid_time = structure->time_integrator->get_step_mid_time();
           double const scaling_acc =
             structure->time_integrator->get_step_scaling_factor_acceleration();
-          double const scaling_vel =
-            structure->time_integrator->get_step_scaling_factor_velocity();
+          double const scaling_vel = structure->time_integrator->get_step_scaling_factor_velocity();
           structure->pde_operator->resolve_step_constraints(d_mid_lin, mid_time);
           structure->pde_operator->linearize_for_step(
             d_mid_lin, scaling_acc, scaling_vel, mid_time, false /* update_preconditioner */);
@@ -964,8 +962,7 @@ Driver<dim, Number>::apply_dirichlet_robin_scheme(VectorType &       displacemen
           structure->pde_operator->get_affine_constraints().set_zero(part_net_vol_z_gamma);
           n_net_vol_robin_structure_vcycles += ctrl.last_step();
 
-          double const c_dot_z =
-            static_cast<double>(part_net_vol_c_gamma * part_net_vol_z_gamma);
+          double const c_dot_z = static_cast<double>(part_net_vol_c_gamma * part_net_vol_z_gamma);
           if(c_dot_z > 0.0)
             part_net_vol_denom = 1.0 + part_net_vol_alpha * c_dot_z;
           else
@@ -988,6 +985,68 @@ Driver<dim, Number>::apply_dirichlet_robin_scheme(VectorType &       displacemen
       structure->time_integrator->set_displacement(displacement_structure_tilde);
     }
   }
+}
+
+template<int dim, typename Number>
+std::vector<std::pair<std::string, double>>
+Driver<dim, Number>::collect_cumulative_work_counters() const
+{
+  std::vector<std::pair<std::string, double>> c;
+
+  double outer = 0.0, fgmres = 0.0, backtracks = 0.0, probes = 0.0, applies = 0.0, p_vcycles = 0.0,
+         s_vcycles = 0.0, rebuilds = 0.0, unconverged = 0.0;
+  auto const add_schur = [&](auto const & st) {
+    applies   = static_cast<double>(st.n_applies);
+    p_vcycles = static_cast<double>(st.n_pressure_vcycles);
+    s_vcycles = static_cast<double>(st.n_structure_vcycles);
+    rebuilds  = static_cast<double>(st.n_operator_rebuilds);
+  };
+  if(pressure_structure_monolithic_solver.get() != nullptr)
+  {
+    auto const ms = pressure_structure_monolithic_solver->get_work_stats();
+    outer         = static_cast<double>(ms.n_newton_iterations);
+    fgmres        = static_cast<double>(ms.n_krylov_iterations);
+    backtracks    = static_cast<double>(ms.n_line_search_backtracks);
+    add_schur(ms.schur_stats);
+  }
+  else if(monolithic_schur_solver.get() != nullptr)
+  {
+    auto const ms = monolithic_schur_solver->get_work_stats();
+    outer         = static_cast<double>(ms.n_newton_iterations);
+    fgmres        = static_cast<double>(ms.n_krylov_iterations);
+    backtracks    = static_cast<double>(ms.n_line_search_backtracks);
+    probes        = static_cast<double>(ms.n_jfnk_fluid_probes);
+    add_schur(ms.schur_stats);
+  }
+  else if(partitioned_solver.get() != nullptr)
+  {
+    auto const ps = partitioned_solver->get_work_stats();
+    outer         = static_cast<double>(ps.total_iterations);
+    unconverged   = static_cast<double>(ps.n_unconverged_steps);
+  }
+
+  auto const fl  = fluid->time_integrator->get_fluid_work_stats();
+  auto const st  = structure->time_integrator->get_structure_work_stats();
+  auto const ale = fluid->ale_mapping->get_ale_work_stats();
+
+  c.emplace_back("outer", outer);
+  c.emplace_back("fgmres", fgmres);
+  c.emplace_back("backtracks", backtracks);
+  c.emplace_back("jfnk_probes", probes);
+  c.emplace_back("pc_applies", applies);
+  c.emplace_back("pc_p_vcycles", p_vcycles);
+  c.emplace_back("pc_s_vcycles", s_vcycles);
+  c.emplace_back("pc_rebuilds", rebuilds);
+  c.emplace_back("fl_mom_lin", static_cast<double>(fl.momentum_or_coupled_linear_iters));
+  c.emplace_back("fl_ppe_lin", static_cast<double>(fl.pressure_linear_iters));
+  c.emplace_back("fl_proj_lin", static_cast<double>(fl.projection_or_penalty_iters));
+  c.emplace_back("st_newton", static_cast<double>(std::get<1>(st)));
+  c.emplace_back("st_lin",
+                 static_cast<double>(std::get<2>(st) + n_net_vol_robin_structure_vcycles));
+  c.emplace_back("ale_lin", static_cast<double>(std::get<2>(ale)));
+  c.emplace_back("unconverged", unconverged);
+
+  return c;
 }
 
 template<int dim, typename Number>
@@ -1033,6 +1092,12 @@ Driver<dim, Number>::solve() const
   // The fluid domain is the master that dictates when the time loop is finished
   while(not fluid->time_integrator->finished())
   {
+    if(parameters.print_detailed_work_stats)
+    {
+      step_counters_begin = collect_cumulative_work_counters();
+      step_timer.restart();
+    }
+
     // pre-solve
     fluid->time_integrator->advance_one_timestep_pre_solve(true);
     structure->time_integrator->advance_one_timestep_pre_solve(false);
@@ -1055,17 +1120,16 @@ Driver<dim, Number>::solve() const
           apply_dirichlet_robin_scheme(d_tilde, d, k);
         };
 
-      auto const lambda_check_partitioned_conv =
-        [&](VectorType const & disp_residual, bool const disp_conv) -> bool {
+      auto const lambda_check_partitioned_conv = [&](VectorType const & disp_residual,
+                                                     bool const         disp_conv) -> bool {
         if(part_step_force_converged)
           return true;
 
         double const disp_norm = disp_residual.l2_norm();
-        double const disp_ref =
-          std::max(1.e-30,
-                   structure->time_integrator->get_velocity_np().l2_norm() *
-                     structure->time_integrator->get_time_step_size());
-        double rel_ratio = disp_norm / disp_ref;
+        double const disp_ref  = std::max(1.e-30,
+                                         structure->time_integrator->get_velocity_np().l2_norm() *
+                                           structure->time_integrator->get_time_step_size());
+        double       rel_ratio = disp_norm / disp_ref;
 
         bool force_conv = false;
         if(parameters.partitioned_convergence_criterion !=
@@ -1157,8 +1221,10 @@ Driver<dim, Number>::solve() const
 
     if(parameters.print_detailed_work_stats)
     {
-      double const dt      = fluid->time_integrator->get_time_step_size();
-      double const alpha_f = structure->time_integrator->get_alpha_f();
+      double const step_wall           = step_timer.wall_time();
+      double const dt                  = fluid->time_integrator->get_time_step_size();
+      double const alpha_f             = structure->time_integrator->get_alpha_f();
+      double       step_port_bc_def_pa = 0.0;
 
       // Refresh traction on the structure from the converged (u_{n+1}, p_{n+1}) state
       // without swapping traction_fluid_n so all coupling schemes evaluate the identical
@@ -1186,8 +1252,10 @@ Driver<dim, Number>::solve() const
         unsigned int const q_idx_u = fluid->pde_operator->get_quad_index_velocity_standard();
         VectorType         force_s_np;
         structure->pde_operator->initialize_dof_vector(force_s_np);
-        structure_to_fluid->integrate_transposed(
-          force_s_np, q_idx_u, f_tot, structure->pde_operator->get_affine_constraints());
+        structure_to_fluid->integrate_transposed(force_s_np,
+                                                 q_idx_u,
+                                                 f_tot,
+                                                 structure->pde_operator->get_affine_constraints());
 
         VectorType force_s_mid(force_s_np);
         force_s_mid.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
@@ -1210,29 +1278,28 @@ Driver<dim, Number>::solve() const
         cum_interface_work_fluid_uh_np += dt * power_uh;
       }
 
-      double const active_robin =
-        (parameters.coupling_scheme == CouplingScheme::Partitioned) ?
-          active_partitioned_robin_parameter :
-          0.0;
-      double const step_res = evaluate_unpenalized_coupled_force_residual(
+      double const active_robin = (parameters.coupling_scheme == CouplingScheme::Partitioned) ?
+                                    active_partitioned_robin_parameter :
+                                    0.0;
+      double const step_res     = evaluate_unpenalized_coupled_force_residual(
         structure->time_integrator->get_displacement_np(), active_robin);
       double const step_jump = compute_interface_velocity_jump_l2();
 
       max_end_step_coupled_residual = std::max(max_end_step_coupled_residual, step_res);
       sum_sq_end_step_coupled_residual += step_res * step_res;
-      max_end_step_interface_vel_jump_l2 =
-        std::max(max_end_step_interface_vel_jump_l2, step_jump);
+      max_end_step_interface_vel_jump_l2 = std::max(max_end_step_interface_vel_jump_l2, step_jump);
       sum_sq_end_step_interface_vel_jump += step_jump * step_jump;
 
       auto const & port_ops = fluid->pde_operator->get_reduced_order_port_operators();
       if(port_ops.has_implicit_coupling())
       {
-        double const       rho_f   = application->fluid->get_parameters().density;
-        unsigned int const m_ports = port_ops.n_ports();
+        double const        rho_f   = application->fluid->get_parameters().density;
+        unsigned int const  m_ports = port_ops.n_ports();
         std::vector<double> Q_np, p_mean_kin, port_areas;
         port_ops.compute_flow_rates(fluid->time_integrator->get_velocity_np(), Q_np);
-        port_ops.compute_port_mean_pressures_and_areas(
-          fluid->time_integrator->get_pressure_np(), p_mean_kin, port_areas);
+        port_ops.compute_port_mean_pressures_and_areas(fluid->time_integrator->get_pressure_np(),
+                                                       p_mean_kin,
+                                                       port_areas);
 
         auto const & R_eff   = port_ops.get_network()->get_effective_impedance_matrix();
         auto const & g_hist  = port_ops.get_network()->get_history_pressure_vector();
@@ -1249,6 +1316,7 @@ Driver<dim, Number>::solve() const
           step_bc_def    = std::max(step_bc_def, rho_f * std::abs(g_trial[k] - g_target));
           step_trace_def = std::max(step_trace_def, rho_f * std::abs(p_mean_kin[k] - g_target));
         }
+        step_port_bc_def_pa            = step_bc_def;
         max_end_step_port_bc_defect_pa = std::max(max_end_step_port_bc_defect_pa, step_bc_def);
         sum_sq_end_step_port_bc_defect_pa += step_bc_def * step_bc_def;
         max_end_step_port_trace_defect_pa =
@@ -1257,10 +1325,33 @@ Driver<dim, Number>::solve() const
       }
 
       ++n_diagnostic_steps;
+
+      // One machine-readable line per time step with the work of this step.
+      auto const   counters_end = collect_cumulative_work_counters();
+      double const time_np      = fluid->time_integrator->get_next_time();
+      double const wall_max     = dealii::Utilities::MPI::max(step_wall, mpi_comm);
+      double const wall_min     = dealii::Utilities::MPI::min(step_wall, mpi_comm);
+      bool         unconverged  = false;
+      pcout << "[FSI_STEP] step=" << n_diagnostic_steps << std::scientific << std::setprecision(6)
+            << " t=" << time_np << " dt=" << dt << " wall_max_s=" << wall_max
+            << " wall_min_s=" << wall_min;
+      for(std::size_t i = 0; i < counters_end.size(); ++i)
+      {
+        double const delta = counters_end[i].second - step_counters_begin[i].second;
+        if(counters_end[i].first == "unconverged")
+          unconverged = delta > 0.0;
+        else
+          pcout << " " << counters_end[i].first << "=" << static_cast<long long>(delta);
+      }
+      pcout << " converged=" << (unconverged ? 0 : 1) << " coupled_res=" << step_res
+            << " vel_jump_l2=" << step_jump << " port_bc_defect_pa=" << step_port_bc_def_pa
+            << std::endl;
+      if(unconverged)
+        unconverged_step_list.emplace_back(n_diagnostic_steps, time_np, step_res);
     }
 
     // post-solve
-    auto const & fl_param            = application->fluid->get_parameters();
+    auto const & fl_param = application->fluid->get_parameters();
     bool const   is_last_step_for_diag =
       parameters.run_operator_diagnostics and
       ((fluid->time_integrator->get_time() + 1.5 * fluid->time_integrator->get_time_step_size() >=
@@ -1270,7 +1361,8 @@ Driver<dim, Number>::solve() const
 
     if(is_last_step_for_diag)
     {
-      auto const rep = run_operator_and_spectrum_diagnostics(*this, true /* compute_full_spectrum */);
+      auto const rep =
+        run_operator_and_spectrum_diagnostics(*this, true /* compute_full_spectrum */);
       last_operator_report = std::make_shared<OperatorVerificationReport>(rep);
 
       pcout << std::endl << "[FSI_OPERATOR_DIAGNOSTICS_BEGIN]" << std::endl;
@@ -1304,10 +1396,8 @@ Driver<dim, Number>::solve() const
       pcout << "norm_A_ss_w=" << rep.norm_A_ss_w << std::endl;
       pcout << "norm_M_A_w=" << rep.norm_M_A_w << std::endl;
       pcout << "norm_S_visc_w=" << rep.norm_S_visc_w << std::endl;
-      pcout << "norm_omitted_visc_conv_fixed_w=" << rep.norm_omitted_visc_conv_fixed_w
-            << std::endl;
-      pcout << "norm_omitted_ale_shape_deriv_w=" << rep.norm_omitted_ale_shape_deriv_w
-            << std::endl;
+      pcout << "norm_omitted_visc_conv_fixed_w=" << rep.norm_omitted_visc_conv_fixed_w << std::endl;
+      pcout << "norm_omitted_ale_shape_deriv_w=" << rep.norm_omitted_ale_shape_deriv_w << std::endl;
       pcout << "n_free_structure_dofs=" << rep.n_free_structure_dofs << std::endl;
       unsigned int n_gt_1 = 0, n_gt_01 = 0;
       for(double const lam : rep.generalized_eigenvalues_desc)
@@ -1472,7 +1562,7 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
 
     if(pressure_structure_monolithic_solver.get() != nullptr)
     {
-      auto const ms = pressure_structure_monolithic_solver->get_work_stats();
+      auto const   ms     = pressure_structure_monolithic_solver->get_work_stats();
       double const newt_d = std::max(1.0, static_cast<double>(ms.n_newton_iterations));
       pcout << "solver_mode=SemiMonolithicIPS" << std::endl;
       pcout << "unconverged_steps=0" << std::endl;
@@ -1509,7 +1599,7 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
     }
     else if(monolithic_schur_solver.get() != nullptr)
     {
-      auto const ms = monolithic_schur_solver->get_work_stats();
+      auto const   ms     = monolithic_schur_solver->get_work_stats();
       double const newt_d = std::max(1.0, static_cast<double>(ms.n_newton_iterations));
       pcout << "solver_mode=MonolithicSchur" << std::endl;
       pcout << "unconverged_steps=0" << std::endl;
@@ -1614,7 +1704,25 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
     pcout << "max_end_step_port_trace_defect_pa=" << max_end_step_port_trace_defect_pa << std::endl;
     pcout << "rms_end_step_port_trace_defect_pa="
           << std::sqrt(sum_sq_end_step_port_trace_defect_pa / diag_d) << std::endl;
+    for(auto const & [step, time, res] : unconverged_step_list)
+      pcout << "unconverged_step=" << step << " t=" << time << " coupled_res=" << res << std::endl;
+
+    // Wall time, memory, and timer imbalance over the MPI processes.
+    dealii::Utilities::MPI::MinMaxAvg const wall =
+      dealii::Utilities::MPI::min_max_avg(total_time, mpi_comm);
+    pcout << "wall_time_min_s=" << wall.min << std::endl;
+    pcout << "wall_time_max_s=" << wall.max << std::endl;
+    dealii::Utilities::System::MemoryStats mem;
+    dealii::Utilities::System::get_memory_stats(mem);
+    dealii::Utilities::MPI::MinMaxAvg const peak_rss =
+      dealii::Utilities::MPI::min_max_avg(static_cast<double>(mem.VmHWM) / 1024.0, mpi_comm);
+    pcout << "peak_rss_per_rank_min_mb=" << peak_rss.min << std::endl;
+    pcout << "peak_rss_per_rank_avg_mb=" << peak_rss.avg << std::endl;
+    pcout << "peak_rss_per_rank_max_mb=" << peak_rss.max << std::endl;
+    pcout << "peak_rss_total_mb=" << peak_rss.sum << std::endl;
     pcout << "[FSI_WORK_STATS_END]" << std::endl;
+
+    timer_tree.print_min_max_avg(pcout, "[FSI_TIMER]");
   }
 
   pcout << "_________________________________________________________________________________"

@@ -33,6 +33,15 @@
 #include <exadg/functions_and_boundary_conditions/interface_coupling.h>
 #include <exadg/utilities/timer_tree.h>
 
+// deal.II
+#include <deal.II/base/timer.h>
+
+// C/C++
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
 namespace ExaDG
 {
 namespace FSI
@@ -166,6 +175,13 @@ private:
   double
   compute_interface_velocity_jump_l2() const;
 
+  /*
+   * Cumulative solver work counters (name, value) in a fixed order. The
+   * difference of two calls gives the work of the steps in between.
+   */
+  std::vector<std::pair<std::string, double>>
+  collect_cumulative_work_counters() const;
+
   void
   assemble_interface_net_volume_vector(VectorType & c_gamma) const;
 
@@ -250,6 +266,12 @@ private:
   mutable double       max_end_step_port_trace_defect_pa    = 0.0;
   mutable double       sum_sq_end_step_port_trace_defect_pa = 0.0;
   mutable unsigned int n_diagnostic_steps                   = 0;
+
+  // Per-step work and wall time for the [FSI_STEP] lines and the list of
+  // steps (step, time, end-of-step coupled residual) that did not converge.
+  mutable dealii::Timer                                         step_timer;
+  mutable std::vector<std::pair<std::string, double>>           step_counters_begin;
+  mutable std::vector<std::tuple<unsigned int, double, double>> unconverged_step_list;
 
   // Per-step rank-1 scalar net-volume Robin filter state for partitioned coupling
   mutable VectorType         part_net_vol_c_gamma;

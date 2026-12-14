@@ -193,6 +193,40 @@ TimerTree::print_level(dealii::ConditionalOStream const & pcout, unsigned int co
   }
 }
 
+void
+TimerTree::print_min_max_avg(dealii::ConditionalOStream const & pcout,
+                             std::string const &                tag) const
+{
+  if(id.empty())
+  {
+    for(auto it = sub_trees.begin(); it != sub_trees.end(); ++it)
+      (*it)->do_print_min_max_avg(pcout, tag, "");
+  }
+  else
+  {
+    do_print_min_max_avg(pcout, tag, "");
+  }
+}
+
+void
+TimerTree::do_print_min_max_avg(dealii::ConditionalOStream const & pcout,
+                                std::string const &                tag,
+                                std::string const &                path) const
+{
+  std::string const own_path = path.empty() ? id : path + "/" + id;
+
+  if(data.get())
+  {
+    dealii::Utilities::MPI::MinMaxAvg const t =
+      dealii::Utilities::MPI::min_max_avg(data->wall_time, MPI_COMM_WORLD);
+    pcout << tag << " path=\"" << own_path << "\" min_s=" << std::scientific << std::setprecision(4)
+          << t.min << " avg_s=" << t.avg << " max_s=" << t.max << std::endl;
+  }
+
+  for(auto it = sub_trees.begin(); it != sub_trees.end(); ++it)
+    (*it)->do_print_min_max_avg(pcout, tag, own_path);
+}
+
 unsigned int
 TimerTree::get_max_level() const
 {

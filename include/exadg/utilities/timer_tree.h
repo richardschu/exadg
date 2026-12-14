@@ -89,6 +89,15 @@ public:
   print_level(dealii::ConditionalOStream const & pcout, unsigned int const level) const;
 
   /**
+   * Prints one machine-readable line per timed item, starting with the given
+   * tag, with the full path of the item and the minimum, average, and maximum
+   * wall time over all MPI processes. All processes must call this function
+   * with trees of identical structure.
+   */
+  void
+  print_min_max_avg(dealii::ConditionalOStream const & pcout, std::string const & tag) const;
+
+  /**
    * Returns the maximum number of levels of the timer tree.
    */
   unsigned int
@@ -140,6 +149,11 @@ private:
                  unsigned int const                 level,
                  unsigned int const                 offset,
                  unsigned int const                 length) const;
+
+  void
+  do_print_min_max_avg(dealii::ConditionalOStream const & pcout,
+                       std::string const &                tag,
+                       std::string const &                path) const;
 
   /**
    * This function print the name ID of the root element of the present tree. The
