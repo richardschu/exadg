@@ -185,177 +185,18 @@ private:
 } // namespace
 
 template<int dim, typename Number>
-SplittingMomentumOperator<dim, Number>::SplittingMomentumOperator()
-  : parent(nullptr), current_cell(0), mass_factor(0.0), velocity_factor(0.0)
-{
-}
-
-template<int dim, typename Number>
-void
-SplittingMomentumOperator<dim, Number>::initialize(
-  dealii::MatrixFree<dim, Number> const &          matrix_free_in,
-  dealii::AffineConstraints<Number> const &        constraints_in,
-  OperatorBaseData const &                         data_in,
-  OperatorConsistentSplitting<dim, Number> const * parent_in)
-{
-  parent = parent_in;
-  Base::reinit(matrix_free_in, constraints_in, data_in);
-
-  this->integrator_flags.cell_evaluate =
-    dealii::EvaluationFlags::values | dealii::EvaluationFlags::gradients;
-  this->integrator_flags.cell_integrate =
-    dealii::EvaluationFlags::values | dealii::EvaluationFlags::gradients;
-}
-
-template<int dim, typename Number>
-void
-SplittingMomentumOperator<dim, Number>::set_step_factors(double const mass_factor_in,
-                                                         double const velocity_factor_in)
-{
-  mass_factor     = mass_factor_in;
-  velocity_factor = velocity_factor_in;
-}
-
-template<int dim, typename Number>
-void
-SplittingMomentumOperator<dim, Number>::reinit_cell_derived(IntegratorCell &   integrator,
-                                                            unsigned int const cell) const
-{
-  (void)integrator;
-  current_cell = cell;
-}
-
-template<int dim, typename Number>
-void
-SplittingMomentumOperator<dim, Number>::do_cell_integral(IntegratorCell & integrator) const
-{
-  Parameters const & param    = parent->get_parameters();
-  bool const         impl_cof = (param.splitting_cofactor_treatment == CofactorTreatment::Implicit);
-  Number const       alpha_aug = static_cast<Number>(param.splitting_augmented_lagrangian_factor);
-  Number const       gamma_gd  = static_cast<Number>(param.splitting_grad_div_parameter);
-  Number const       m_fac     = static_cast<Number>(mass_factor);
-  Number const       v_fac     = static_cast<Number>(velocity_factor);
-
-  for(unsigned int q = 0; q < integrator.n_q_points; ++q)
-  {
-    vector const du  = integrator.get_value(q);
-    tensor const gdu = integrator.get_gradient(q);
-
-    scalar const mu   = parent->get_mu_cell(current_cell, q);
-    scalar const beta = alpha_aug * mu;
-
-    tensor dP = mu * gdu;
-
-    if(impl_cof or alpha_aug > static_cast<Number>(0.0))
-    {
-      tensor const & F_lin = parent->get_F_lin(current_cell, q);
-      tensor const   dH    = compute_cofactor_directional_derivative<dim, scalar>(F_lin, gdu);
-
-      if(impl_cof)
-      {
-        scalar const p_star = parent->get_p_star(current_cell, q);
-        dP -= p_star * dH;
-      }
-
-      if(alpha_aug > static_cast<Number>(0.0))
-      {
-        tensor const & H_lin = parent->get_H_lin(current_cell, q);
-        scalar const   J_lin = parent->get_J_lin(current_cell, q);
-        scalar const   H_gdu = scalar_product(H_lin, gdu);
-        dP += beta * (H_gdu * H_lin + (J_lin - static_cast<Number>(1.0)) * dH);
-      }
-    }
-
-    if(gamma_gd > static_cast<Number>(0.0))
-    {
-      tensor const & H_mom = parent->get_H_mom(current_cell, q);
-      scalar const   J_mom = parent->get_J_mom(current_cell, q);
-      scalar const   H_gdu = scalar_product(H_mom, gdu);
-      dP += (gamma_gd * v_fac / J_mom) * H_gdu * H_mom;
-    }
-
-    integrator.submit_value(m_fac * du, q);
-    integrator.submit_gradient(dP, q);
-  }
-}
-
-template<int dim, typename Number>
-SplittingPressurePoissonOperator<dim, Number>::SplittingPressurePoissonOperator()
-  : parent(nullptr), current_cell(0)
-{
-}
-
-template<int dim, typename Number>
-void
-SplittingPressurePoissonOperator<dim, Number>::initialize(
-  dealii::MatrixFree<dim, Number> const &          matrix_free_in,
-  dealii::AffineConstraints<Number> const &        constraints_in,
-  OperatorBaseData const &                         data_in,
-  OperatorConsistentSplitting<dim, Number> const * parent_in)
-{
-  parent = parent_in;
-  Base::reinit(matrix_free_in, constraints_in, data_in);
-
-  this->integrator_flags.cell_evaluate  = dealii::EvaluationFlags::gradients;
-  this->integrator_flags.cell_integrate = dealii::EvaluationFlags::gradients;
-}
-
-template<int dim, typename Number>
-void
-SplittingPressurePoissonOperator<dim, Number>::reinit_cell_derived(IntegratorCell &   integrator,
-                                                                   unsigned int const cell) const
-{
-  (void)integrator;
-  current_cell = cell;
-}
-
-template<int dim, typename Number>
-void
-SplittingPressurePoissonOperator<dim, Number>::do_cell_integral(IntegratorCell & integrator) const
-{
-  Number const inv_rho0 = static_cast<Number>(1.0 / parent->get_parameters().density);
-
-  for(unsigned int q = 0; q < integrator.n_q_points; ++q)
-  {
-    tensor const & H    = parent->get_H_ppe(current_cell, q);
-    vector const   Hg_p = H * integrator.get_gradient(q);
-    integrator.submit_gradient(inv_rho0 * (transpose(H) * Hg_p), q);
-  }
-}
-
-template<int dim, typename Number>
-void
-SplittingPressurePoissonOperator<dim, Number>::set_inhomogeneous_constrained_values(
-  VectorType & solution) const
-{
-  VectorType const &                 bp    = parent->get_projected_boundary_pressure();
-  std::vector<unsigned char> const & flags = parent->get_traction_boundary_dof_flags();
-
-  for(unsigned int i = 0; i < solution.locally_owned_size(); ++i)
-  {
-    if(flags[i] != 0)
-      solution.local_element(i) = bp.local_element(i);
-  }
-
-  unsigned int const                        dof_idx_inhom = this->get_dof_index_inhomogeneous();
-  dealii::AffineConstraints<Number> const & constraints =
-    this->matrix_free->get_affine_constraints(dof_idx_inhom);
-  solution.zero_out_ghost_values();
-  constraints.distribute(solution);
-  solution.update_ghost_values();
-}
-
-template<int dim, typename Number>
 OperatorConsistentSplitting<dim, Number>::OperatorConsistentSplitting(
-  std::shared_ptr<Grid<dim> const>               grid_in,
-  std::shared_ptr<dealii::Mapping<dim> const>    mapping_in,
-  std::shared_ptr<BoundaryDescriptor<dim> const> boundary_descriptor_in,
-  std::shared_ptr<FieldFunctions<dim> const>     field_functions_in,
-  std::shared_ptr<MaterialDescriptor const>      material_descriptor_in,
-  Parameters const &                             param_in,
-  MPI_Comm const &                               mpi_comm_in)
+  std::shared_ptr<Grid<dim> const>                grid_in,
+  std::shared_ptr<dealii::Mapping<dim> const>     mapping_in,
+  std::shared_ptr<BoundaryDescriptor<dim> const>  boundary_descriptor_in,
+  std::shared_ptr<FieldFunctions<dim> const>      field_functions_in,
+  std::shared_ptr<MaterialDescriptor const>       material_descriptor_in,
+  Parameters const &                              param_in,
+  MPI_Comm const &                                mpi_comm_in,
+  std::shared_ptr<MultigridMappings<dim, Number>> multigrid_mappings_in)
   : grid(grid_in),
     mapping(mapping_in),
+    multigrid_mappings(multigrid_mappings_in),
     boundary_descriptor(boundary_descriptor_in),
     field_functions(field_functions_in),
     material_descriptor(material_descriptor_in),
@@ -370,6 +211,8 @@ OperatorConsistentSplitting<dim, Number>::OperatorConsistentSplitting(
     dof_index_p(2),
     dof_index_p_inhom(3),
     quad_index(0),
+    quad_index_nodal_u(0),
+    quad_index_nodal_p(0),
     n_q_points_cell(0),
     n_q_points_face(0),
     active_u_star(nullptr),
@@ -380,6 +223,14 @@ OperatorConsistentSplitting<dim, Number>::OperatorConsistentSplitting(
     active_dt(1.0),
     active_time(0.0)
 {
+  if(multigrid_mappings == nullptr)
+  {
+    std::shared_ptr<dealii::Mapping<dim>> mapping_non_const =
+      std::const_pointer_cast<dealii::Mapping<dim>>(mapping);
+    multigrid_mappings =
+      std::make_shared<MultigridMappings<dim, Number>>(mapping_non_const, mapping_non_const);
+  }
+
   initialize_dofs_and_constraints();
 }
 
@@ -507,11 +358,26 @@ OperatorConsistentSplitting<dim, Number>::setup()
     create_quadrature<dim>(param.grid.element_type, param.degree + 2);
   matrix_free_data->insert_quadrature(*quad, "quad_split");
 
+  // Gauss-Lobatto points coincide with the support points of FE_Q and are
+  // used for nodal interpolation between the displacement and pressure spaces.
+  if(param.grid.element_type == ElementType::Hypercube)
+  {
+    unsigned int const deg_p = fe_p->degree;
+    matrix_free_data->insert_quadrature(dealii::QGaussLobatto<dim>(param.degree + 1),
+                                        "quad_nodal_u");
+    matrix_free_data->insert_quadrature(dealii::QGaussLobatto<dim>(deg_p + 1), "quad_nodal_p");
+  }
+
   dof_index_u       = matrix_free_data->get_dof_index("u_hom");
   dof_index_u_inhom = matrix_free_data->get_dof_index("u_inhom");
   dof_index_p       = matrix_free_data->get_dof_index("p_hom");
   dof_index_p_inhom = matrix_free_data->get_dof_index("p_inhom");
   quad_index        = matrix_free_data->get_quad_index("quad_split");
+  if(param.grid.element_type == ElementType::Hypercube)
+  {
+    quad_index_nodal_u = matrix_free_data->get_quad_index("quad_nodal_u");
+    quad_index_nodal_p = matrix_free_data->get_quad_index("quad_nodal_p");
+  }
 
   matrix_free = std::make_shared<dealii::MatrixFree<dim, Number>>();
   matrix_free->reinit(*mapping,
@@ -524,11 +390,6 @@ OperatorConsistentSplitting<dim, Number>::setup()
   n_q_points_face = matrix_free->get_n_q_points_face(quad_index);
 
   unsigned int const total_cell_q = matrix_free->n_cell_batches() * n_q_points_cell;
-  F_lin_q.resize(total_cell_q);
-  H_lin_q.resize(total_cell_q);
-  J_lin_q.resize(total_cell_q);
-  H_mom_q.resize(total_cell_q);
-  J_mom_q.resize(total_cell_q);
   p_star_q.resize(total_cell_q);
   H_ppe_q.resize(total_cell_q);
 
@@ -583,20 +444,39 @@ OperatorConsistentSplitting<dim, Number>::setup()
     }
   }
 
+  setup_preconditioners();
+}
+
+template<int dim, typename Number>
+void
+OperatorConsistentSplitting<dim, Number>::setup_preconditioners()
+{
+  SplittingOperatorData<dim> split_data;
+  split_data.bc                          = boundary_descriptor;
+  split_data.material_descriptor         = material_descriptor;
+  split_data.cofactor_treatment          = param.splitting_cofactor_treatment;
+  split_data.augmented_lagrangian_factor = param.splitting_augmented_lagrangian_factor;
+  split_data.grad_div_parameter          = param.splitting_grad_div_parameter;
+  split_data.density                     = param.density;
+  split_data.pull_back_traction          = param.pull_back_traction;
+  split_data.quad_index                  = quad_index;
+
   // Momentum operator, preconditioner, and Newton solver.
-  OperatorBaseData mom_data;
-  mom_data.dof_index               = dof_index_u;
-  mom_data.dof_index_inhomogeneous = dof_index_u_inhom;
-  mom_data.quad_index              = quad_index;
-  mom_data.operator_is_singular    = false;
-  momentum_operator.initialize(*matrix_free, affine_constraints_u, mom_data, this);
+  SplittingOperatorData<dim> mom_data = split_data;
+  mom_data.dof_index                  = dof_index_u;
+  mom_data.dof_index_inhomogeneous    = dof_index_u_inhom;
+  mom_data.dof_index_coefficients     = dof_index_u_inhom;
+  mom_data.operator_is_singular       = false;
+  momentum_operator.initialize(*matrix_free, affine_constraints_u, mom_data);
+
+  matrix_free->initialize_dof_vector(momentum_linearization, dof_index_u);
+  matrix_free->initialize_dof_vector(p_star_carrier, dof_index_u);
 
   if(param.preconditioner == Preconditioner::None)
   {
     momentum_preconditioner = std::make_shared<IdentityPreconditioner<Number>>();
   }
-  else if(param.preconditioner == Preconditioner::PointJacobi or
-          param.preconditioner == Preconditioner::Multigrid)
+  else if(param.preconditioner == Preconditioner::PointJacobi)
   {
     momentum_preconditioner =
       std::make_shared<JacobiPreconditioner<SplittingMomentumOperator<dim, Number>>>(
@@ -613,6 +493,31 @@ OperatorConsistentSplitting<dim, Number>::setup()
     momentum_preconditioner =
       std::make_shared<PreconditionerAMG<SplittingMomentumOperator<dim, Number>, Number>>(
         momentum_operator, false, param.multigrid_data.coarse_problem.amg_data);
+  }
+  else if(param.preconditioner == Preconditioner::Multigrid)
+  {
+    AssertThrow(param.grid.element_type == ElementType::Hypercube,
+                dealii::ExcMessage("Multigrid for the consistent splitting scheme requires "
+                                   "hypercube elements."));
+
+    std::map<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>> dirichlet_bc =
+      boundary_descriptor->dirichlet_bc;
+    for(auto const bid : boundary_descriptor->dirichlet_cached_bc)
+      dirichlet_bc.emplace(bid, std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim));
+
+    momentum_multigrid = std::make_shared<SplittingMomentumMultigrid<dim, Number>>(mpi_comm);
+    momentum_multigrid->initialize(param.multigrid_data,
+                                   grid,
+                                   multigrid_mappings,
+                                   *fe_u,
+                                   momentum_operator,
+                                   dirichlet_bc,
+                                   boundary_descriptor->dirichlet_bc_component_mask,
+                                   boundary_descriptor->dirichlet_normal_bc);
+    momentum_multigrid->set_coefficient_vectors(&momentum_linearization,
+                                                &momentum_linearization,
+                                                &p_star_carrier);
+    momentum_preconditioner = momentum_multigrid;
   }
   else
   {
@@ -645,19 +550,19 @@ OperatorConsistentSplitting<dim, Number>::setup()
                                                                      *momentum_linear_solver);
 
   // Pressure Poisson operator, preconditioner, and CG solver.
-  OperatorBaseData ppe_data;
-  ppe_data.dof_index               = dof_index_p;
-  ppe_data.dof_index_inhomogeneous = dof_index_p_inhom;
-  ppe_data.quad_index              = quad_index;
-  ppe_data.operator_is_singular    = not has_traction_boundary;
-  ppe_operator.initialize(*matrix_free, affine_constraints_p, ppe_data, this);
+  SplittingOperatorData<dim> ppe_data = split_data;
+  ppe_data.dof_index                  = dof_index_p;
+  ppe_data.dof_index_inhomogeneous    = dof_index_p_inhom;
+  ppe_data.dof_index_coefficients     = dof_index_p_inhom;
+  ppe_data.operator_is_singular       = not has_traction_boundary;
+  ppe_operator.initialize(*matrix_free, affine_constraints_p, ppe_data);
+  ppe_operator.set_boundary_pressure(&projected_boundary_pressure, &is_traction_boundary_dof);
 
   if(param.pressure_preconditioner == Preconditioner::None)
   {
     ppe_preconditioner = std::make_shared<IdentityPreconditioner<Number>>();
   }
-  else if(param.pressure_preconditioner == Preconditioner::PointJacobi or
-          param.pressure_preconditioner == Preconditioner::Multigrid)
+  else if(param.pressure_preconditioner == Preconditioner::PointJacobi)
   {
     ppe_preconditioner =
       std::make_shared<JacobiPreconditioner<SplittingPressurePoissonOperator<dim, Number>>>(
@@ -673,7 +578,31 @@ OperatorConsistentSplitting<dim, Number>::setup()
   {
     ppe_preconditioner =
       std::make_shared<PreconditionerAMG<SplittingPressurePoissonOperator<dim, Number>, Number>>(
-        ppe_operator, false, param.multigrid_data.coarse_problem.amg_data);
+        ppe_operator, false, param.pressure_multigrid_data.coarse_problem.amg_data);
+  }
+  else if(param.pressure_preconditioner == Preconditioner::Multigrid)
+  {
+    AssertThrow(param.grid.element_type == ElementType::Hypercube,
+                dealii::ExcMessage("Multigrid for the consistent splitting scheme requires "
+                                   "hypercube elements."));
+
+    std::map<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>> dirichlet_bc;
+    for(auto const bid : traction_boundary_ids)
+      dirichlet_bc.emplace(bid, std::make_shared<dealii::Functions::ZeroFunction<dim>>(1));
+
+    for(unsigned int d = 0; d < dim; ++d)
+      matrix_free->initialize_dof_vector(displacement_in_pressure_space[d], dof_index_p);
+
+    pressure_multigrid = std::make_shared<SplittingPressureMultigrid<dim, Number>>(mpi_comm);
+    pressure_multigrid->initialize(param.pressure_multigrid_data,
+                                   grid,
+                                   multigrid_mappings,
+                                   *fe_p,
+                                   ppe_operator,
+                                   not has_traction_boundary,
+                                   dirichlet_bc);
+    pressure_multigrid->set_coefficient_vectors(&displacement_in_pressure_space);
+    ppe_preconditioner = pressure_multigrid;
   }
   else
   {
@@ -694,6 +623,68 @@ OperatorConsistentSplitting<dim, Number>::setup()
                                                          Preconditioner::None,
                                                        false,
                                                        false);
+}
+
+template<int dim, typename Number>
+void
+OperatorConsistentSplitting<dim, Number>::interpolate_pressure_into_displacement_space(
+  VectorType &       dst,
+  VectorType const & p) const
+{
+  p.update_ghost_values();
+
+  CellIntegrator<dim, 1, Number>   int_p(*matrix_free, dof_index_p_inhom, quad_index_nodal_u);
+  CellIntegrator<dim, dim, Number> int_c(*matrix_free, dof_index_u_inhom, quad_index_nodal_u);
+
+  unsigned int const n_nodes = int_c.dofs_per_component;
+  AssertThrow(n_nodes == int_p.n_q_points,
+              dealii::ExcMessage("Nodal quadrature does not match the displacement space."));
+
+  for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
+  {
+    int_p.reinit(cell);
+    int_p.gather_evaluate(p, dealii::EvaluationFlags::values);
+    int_c.reinit(cell);
+    for(unsigned int i = 0; i < n_nodes; ++i)
+    {
+      int_c.begin_dof_values()[i] = int_p.get_value(i);
+      for(unsigned int d = 1; d < dim; ++d)
+        int_c.begin_dof_values()[d * n_nodes + i] = static_cast<Number>(0.0);
+    }
+    int_c.set_dof_values_plain(dst);
+  }
+  dst.zero_out_ghost_values();
+}
+
+template<int dim, typename Number>
+void
+OperatorConsistentSplitting<dim, Number>::interpolate_displacement_into_pressure_space(
+  std::array<VectorType, dim> & dst,
+  VectorType const &            u) const
+{
+  u.update_ghost_values();
+
+  CellIntegrator<dim, dim, Number> int_u(*matrix_free, dof_index_u_inhom, quad_index_nodal_p);
+  CellIntegrator<dim, 1, Number>   int_s(*matrix_free, dof_index_p_inhom, quad_index_nodal_p);
+
+  unsigned int const n_nodes = int_s.dofs_per_component;
+  AssertThrow(n_nodes == int_u.n_q_points,
+              dealii::ExcMessage("Nodal quadrature does not match the pressure space."));
+
+  for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
+  {
+    int_u.reinit(cell);
+    int_u.gather_evaluate(u, dealii::EvaluationFlags::values);
+    int_s.reinit(cell);
+    for(unsigned int d = 0; d < dim; ++d)
+    {
+      for(unsigned int i = 0; i < n_nodes; ++i)
+        int_s.begin_dof_values()[i] = int_u.get_value(i)[d];
+      int_s.set_dof_values_plain(dst[d]);
+    }
+  }
+  for(unsigned int d = 0; d < dim; ++d)
+    dst[d].zero_out_ghost_values();
 }
 
 template<int dim, typename Number>
@@ -916,53 +907,62 @@ template<int dim, typename Number>
 void
 OperatorConsistentSplitting<dim, Number>::set_momentum_linearization(VectorType const & u_lin)
 {
-  VectorType u_eval;
-  u_eval.reinit(u_lin, true);
-  u_eval.copy_locally_owned_data_from(u_lin);
-  u_eval.update_ghost_values();
+  momentum_linearization.copy_locally_owned_data_from(u_lin);
+  momentum_linearization.update_ghost_values();
 
-  bool const extrap_cof = (param.splitting_cofactor_treatment == CofactorTreatment::Extrapolated);
+  momentum_operator.set_linearization(momentum_linearization, *active_u_star);
+}
 
-  CellIntegrator<dim, dim, Number> int_u(*matrix_free, dof_index_u_inhom, quad_index);
-  CellIntegrator<dim, dim, Number> int_ustar(*matrix_free, dof_index_u_inhom, quad_index);
+template<int dim, typename Number>
+typename OperatorConsistentSplitting<dim, Number>::vector
+OperatorConsistentSplitting<dim, Number>::compute_reference_traction(
+  FaceIntegrator<dim, dim, Number> const & integrator,
+  unsigned int const                       q,
+  BoundaryType const                       boundary_type,
+  dealii::types::boundary_id const         boundary_id,
+  tensor const &                           F,
+  vector const &                           u,
+  vector const &                           v,
+  double const                             time,
+  bool const                               include_dashpot) const
+{
+  vector traction = calculate_neumann_value<dim, Number>(
+    q, integrator, boundary_type, boundary_id, boundary_descriptor, time);
 
-  for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
+  if(param.pull_back_traction)
   {
-    int_u.reinit(cell);
-    int_u.gather_evaluate(u_eval, dealii::EvaluationFlags::gradients);
+    tensor const H = compute_cofactor<dim, scalar>(F);
+    if(boundary_type == BoundaryType::RobinSpringDashpotPressure)
+      traction = H * traction; // -p N -> -p H N
+    else
+      traction *= (H * integrator.normal_vector(q)).norm();
+  }
 
-    if(extrap_cof)
+  auto const it = boundary_descriptor->robin_bc.find(boundary_id);
+  if(it != boundary_descriptor->robin_bc.end() and
+     (boundary_type == BoundaryType::NeumannCached or
+      boundary_type == BoundaryType::RobinSpringDashpotPressure))
+  {
+    RobinParameters const & robin = it->second;
+    Number const            k     = static_cast<Number>(robin.displacement_coefficient_k);
+    Number const            c     = static_cast<Number>(robin.velocity_coefficient_c);
+    vector const            N     = integrator.normal_vector(q);
+
+    if(robin.displacement_normal_projection)
+      traction -= N * (k * (N * u));
+    else
+      traction -= k * u;
+
+    if(include_dashpot)
     {
-      int_ustar.reinit(cell);
-      int_ustar.gather_evaluate(*active_u_star, dealii::EvaluationFlags::gradients);
-    }
-
-    for(unsigned int q = 0; q < n_q_points_cell; ++q)
-    {
-      unsigned int const idx = cell * n_q_points_cell + q;
-      tensor const       F   = compute_F<dim, Number>(int_u.get_gradient(q));
-      tensor const       H   = compute_cofactor<dim, scalar>(F);
-      scalar const       J   = determinant(F);
-
-      F_lin_q[idx] = F;
-      H_lin_q[idx] = H;
-      J_lin_q[idx] = J;
-
-      if(extrap_cof)
-      {
-        tensor const F_s = compute_F<dim, Number>(int_ustar.get_gradient(q));
-        H_mom_q[idx]     = compute_cofactor<dim, scalar>(F_s);
-        J_mom_q[idx] = std::max(dealii::make_vectorized_array<Number>(static_cast<Number>(1.e-3)),
-                                determinant(F_s));
-      }
+      if(robin.velocity_normal_projection)
+        traction -= N * (c * (N * v));
       else
-      {
-        H_mom_q[idx] = H;
-        J_mom_q[idx] =
-          std::max(dealii::make_vectorized_array<Number>(static_cast<Number>(1.e-3)), J);
-      }
+        traction -= c * v;
     }
   }
+
+  return traction;
 }
 
 template<int dim, typename Number>
@@ -1076,6 +1076,7 @@ OperatorConsistentSplitting<dim, Number>::evaluate_momentum_residual(
   if(n_bfaces > 0 and has_traction_boundary)
   {
     FaceIntegrator<dim, dim, Number> face_u_in(*matrix_free, true, dof_index_u_inhom, quad_index);
+    FaceIntegrator<dim, dim, Number> face_uhist(*matrix_free, true, dof_index_u_inhom, quad_index);
     FaceIntegrator<dim, dim, Number> face_u_out(*matrix_free, true, dof_index_u, quad_index);
 
     for(unsigned int b = 0; b < n_bfaces; ++b)
@@ -1088,23 +1089,21 @@ OperatorConsistentSplitting<dim, Number>::evaluate_momentum_residual(
          btype == BoundaryType::RobinSpringDashpotPressure)
       {
         face_u_out.reinit(face);
-        if(param.pull_back_traction)
-        {
-          face_u_in.reinit(face);
-          face_u_in.gather_evaluate(u_eval, dealii::EvaluationFlags::gradients);
-        }
+        face_u_in.reinit(face);
+        face_u_in.gather_evaluate(u_eval,
+                                  dealii::EvaluationFlags::values |
+                                    dealii::EvaluationFlags::gradients);
+        face_uhist.reinit(face);
+        face_uhist.gather_evaluate(*active_u_hist_vel, dealii::EvaluationFlags::values);
 
         for(unsigned int q = 0; q < n_q_points_face; ++q)
         {
-          vector tr = calculate_neumann_value<dim, Number>(
-            q, face_u_out, btype, bid, boundary_descriptor, active_time);
+          vector const u_q = face_u_in.get_value(q);
+          vector const v_q = g0_dt * u_q + face_uhist.get_value(q);
+          tensor const F_q = compute_F<dim, Number>(face_u_in.get_gradient(q));
 
-          if(param.pull_back_traction)
-          {
-            tensor const F_f = compute_F<dim, Number>(face_u_in.get_gradient(q));
-            vector const h_f = compute_cofactor<dim, scalar>(F_f) * face_u_out.normal_vector(q);
-            tr *= h_f.norm();
-          }
+          vector const tr = compute_reference_traction(
+            face_u_out, q, btype, bid, F_q, u_q, v_q, active_time, true /* include_dashpot */);
 
           face_u_out.submit_value(-tr, q);
         }
@@ -1158,6 +1157,16 @@ OperatorConsistentSplitting<dim, Number>::solve_momentum_step(VectorType &      
   if(param.weak_damping_active)
     mass_fac += param.density * param.weak_damping_coefficient * vel_fac;
   momentum_operator.set_step_factors(mass_fac, vel_fac);
+  momentum_operator.set_time(time);
+  momentum_operator.set_pressure(p_star, dof_index_p_inhom, 0 /* component */);
+
+  if(momentum_multigrid != nullptr)
+  {
+    interpolate_pressure_into_displacement_space(p_star_carrier, p_star);
+    momentum_multigrid->set_coefficient_vectors(&momentum_linearization,
+                                                active_u_star,
+                                                &p_star_carrier);
+  }
 
   set_displacement_inhomogeneous_bc(u_np, time);
 
@@ -1232,6 +1241,7 @@ template<int dim, typename Number>
 void
 OperatorConsistentSplitting<dim, Number>::compute_traction_boundary_pressure(
   VectorType const & u_np,
+  VectorType const & v_np,
   double const       time)
 {
   projected_boundary_pressure = static_cast<Number>(0.0);
@@ -1247,7 +1257,10 @@ OperatorConsistentSplitting<dim, Number>::compute_traction_boundary_pressure(
   unsigned int const n_bfaces = matrix_free->n_boundary_face_batches();
 
   FaceIntegrator<dim, dim, Number> face_u(*matrix_free, true, dof_index_u_inhom, quad_index);
+  FaceIntegrator<dim, dim, Number> face_v(*matrix_free, true, dof_index_u_inhom, quad_index);
   FaceIntegrator<dim, 1, Number>   face_p(*matrix_free, true, dof_index_p_inhom, quad_index);
+
+  v_np.update_ghost_values();
 
   for(unsigned int b = 0; b < n_bfaces; ++b)
   {
@@ -1259,7 +1272,10 @@ OperatorConsistentSplitting<dim, Number>::compute_traction_boundary_pressure(
     BoundaryType const btype = boundary_descriptor->get_boundary_type(bid);
 
     face_u.reinit(face);
-    face_u.gather_evaluate(u_np, dealii::EvaluationFlags::gradients);
+    face_u.gather_evaluate(u_np,
+                           dealii::EvaluationFlags::values | dealii::EvaluationFlags::gradients);
+    face_v.reinit(face);
+    face_v.gather_evaluate(v_np, dealii::EvaluationFlags::values);
     face_p.reinit(face);
 
     for(unsigned int q = 0; q < n_q_points_face; ++q)
@@ -1272,10 +1288,19 @@ OperatorConsistentSplitting<dim, Number>::compute_traction_boundary_pressure(
                                  h.norm_square());
       scalar const mu = mu_bface_q[b * n_q_points_face + q];
 
-      vector t0 =
-        calculate_neumann_value<dim, Number>(q, face_u, btype, bid, boundary_descriptor, time);
-      if(param.pull_back_traction)
-        t0 *= h.norm();
+      // The dashpot acts implicitly in the momentum step. Including it here
+      // would cancel against its extrapolated value in p^*, leaving the
+      // unstable second difference c (v^{n+1} - 2 v^n + v^{n-1}) in the normal
+      // traction balance of the next momentum step.
+      vector const t0 = compute_reference_traction(face_u,
+                                                   q,
+                                                   btype,
+                                                   bid,
+                                                   F,
+                                                   face_u.get_value(q),
+                                                   face_v.get_value(q),
+                                                   time,
+                                                   false /* include_dashpot */);
 
       scalar gp;
       if(param.splitting_isochoric_traction_bc)
@@ -1339,9 +1364,12 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
 
   // 1. Update H_ppe_q and C^0-projected elastic stress rows Pi_h^{(a)}.
   recover_projected_elastic_stress(u_np);
+  ppe_operator.set_configuration(u_np, dof_index_u_inhom);
+  if(pressure_multigrid != nullptr)
+    interpolate_displacement_into_pressure_space(displacement_in_pressure_space, u_np);
 
   // 2. Project consistent traction-boundary pressure trace onto Gamma_N.
-  compute_traction_boundary_pressure(u_np, time);
+  compute_traction_boundary_pressure(u_np, v_np, time);
 
   // 3. Assemble matrix-free weak PPE right-hand side.
   VectorType rhs_p;
@@ -1708,16 +1736,6 @@ OperatorConsistentSplitting<dim, Number>::compute_pressure_errors(
   linfty_error          = dealii::Utilities::MPI::max(local_linf, mpi_comm);
   boundary_linfty_error = dealii::Utilities::MPI::max(local_bdry_linf, mpi_comm);
 }
-
-template class SplittingMomentumOperator<2, float>;
-template class SplittingMomentumOperator<2, double>;
-template class SplittingMomentumOperator<3, float>;
-template class SplittingMomentumOperator<3, double>;
-
-template class SplittingPressurePoissonOperator<2, float>;
-template class SplittingPressurePoissonOperator<2, double>;
-template class SplittingPressurePoissonOperator<3, float>;
-template class SplittingPressurePoissonOperator<3, double>;
 
 template class OperatorConsistentSplitting<2, float>;
 template class OperatorConsistentSplitting<2, double>;

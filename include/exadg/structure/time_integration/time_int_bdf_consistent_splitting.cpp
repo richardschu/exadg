@@ -311,13 +311,10 @@ TimeIntBDFConsistentSplitting<dim, Number>::print_solver_info() const
 }
 
 template<int dim, typename Number>
-void
-TimeIntBDFConsistentSplitting<dim, Number>::print_iterations() const
+std::array<double, 3>
+TimeIntBDFConsistentSplitting<dim, Number>::get_average_iterations() const
 {
-  std::vector<std::string> names = {"Momentum (nonlinear)",
-                                    "Momentum (accumulated linear)",
-                                    "Pressure Poisson (linear)"};
-  std::vector<double>      averages(3, 0.0);
+  std::array<double, 3> averages = {{0.0, 0.0, 0.0}};
   if(iterations_momentum.first > 0)
   {
     averages[0] =
@@ -326,10 +323,21 @@ TimeIntBDFConsistentSplitting<dim, Number>::print_iterations() const
       static_cast<double>(std::get<1>(iterations_momentum.second)) / iterations_momentum.first;
   }
   if(iterations_pressure.first > 0)
-  {
     averages[2] = static_cast<double>(iterations_pressure.second) / iterations_pressure.first;
-  }
-  print_list_of_iterations(this->pcout, names, averages);
+  return averages;
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::print_iterations() const
+{
+  std::vector<std::string> const names    = {"Momentum (nonlinear)",
+                                          "Momentum (accumulated linear)",
+                                          "Pressure Poisson (linear)"};
+  std::array<double, 3> const    averages = get_average_iterations();
+  print_list_of_iterations(this->pcout,
+                           names,
+                           std::vector<double>(averages.begin(), averages.end()));
 }
 
 template<int dim, typename Number>

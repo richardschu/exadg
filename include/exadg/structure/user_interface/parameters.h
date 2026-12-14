@@ -321,6 +321,10 @@ public:
   // equation in BDFConsistentSplitting.
   SolverData     pressure_solver_data;
   Preconditioner pressure_preconditioner;
+
+  // Multigrid parameters of the pressure Poisson preconditioner (the momentum
+  // step uses multigrid_data).
+  MultigridData pressure_multigrid_data;
 };
 
 } // namespace Structure

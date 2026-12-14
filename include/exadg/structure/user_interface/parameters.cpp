@@ -111,7 +111,8 @@ Parameters::Parameters()
     multigrid_coarse_level_min_jacobian(0.0),
     multigrid_level_invalid_jacobian_treatment(MultigridLevelInvalidJacobianTreatment::SameAsFine),
     pressure_solver_data(SolverData(1e4, 1.e-12, 1.e-8, LinearSolver::CG, 100)),
-    pressure_preconditioner(Preconditioner::PointJacobi)
+    pressure_preconditioner(Preconditioner::PointJacobi),
+    pressure_multigrid_data(MultigridData())
 {
   // Reset the acceleration method since `DriverInverseAnalysis` fills the data
   // structure.
@@ -254,6 +255,10 @@ bool
 Parameters::involves_h_multigrid() const
 {
   if(preconditioner == Preconditioner::Multigrid and multigrid_data.involves_h_transfer())
+    return true;
+  else if(temporal_discretization == TemporalDiscretizationScheme::BDFConsistentSplitting and
+          pressure_preconditioner == Preconditioner::Multigrid and
+          pressure_multigrid_data.involves_h_transfer())
     return true;
   else
     return false;
@@ -452,6 +457,8 @@ Parameters::print_parameters_solver(dealii::ConditionalOStream const & pcout) co
     pcout << std::endl << "Pressure Poisson solver:" << std::endl;
     pressure_solver_data.print(pcout);
     print_parameter(pcout, "Pressure preconditioner", pressure_preconditioner);
+    if(pressure_preconditioner == Preconditioner::Multigrid)
+      pressure_multigrid_data.print(pcout);
   }
 }
 

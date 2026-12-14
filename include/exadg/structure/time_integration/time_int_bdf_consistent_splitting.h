@@ -23,6 +23,9 @@
 #define EXADG_STRUCTURE_TIME_INTEGRATION_TIME_INT_BDF_CONSISTENT_SPLITTING_H_
 
 // C/C++
+#include <array>
+
+// C/C++
 #include <memory>
 #include <tuple>
 #include <utility>
@@ -67,6 +70,11 @@ public:
 
   void
   print_iterations() const;
+
+  // Average Newton iterations, accumulated linear momentum iterations, and
+  // pressure Poisson iterations per time step.
+  std::array<double, 3>
+  get_average_iterations() const;
 
   VectorType const &
   get_displacement() const;
