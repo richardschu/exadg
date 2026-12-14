@@ -87,6 +87,8 @@ Parameters::Parameters()
     splitting_isochoric_traction_bc(true),
     splitting_leray_factor(0.75),
     splitting_volume_penalty_factor(0.25),
+    splitting_leray_factor_startup(-1.0),
+    splitting_volume_penalty_factor_startup(-1.0),
     splitting_augmented_lagrangian_factor(2.0),
     splitting_grad_div_parameter(0.0),
     use_matrix_based_operator(false),
@@ -370,6 +372,18 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
     print_parameter(pcout, "Isochoric traction pressure BC", splitting_isochoric_traction_bc);
     print_parameter(pcout, "Leray divergence factor c1", splitting_leray_factor);
     print_parameter(pcout, "Volume penalty factor c0", splitting_volume_penalty_factor);
+    if(bdf_order > 1 and bdf_start_with_low_order)
+    {
+      print_parameter(pcout,
+                      "Leray factor c1 (BDF1 startup)",
+                      splitting_leray_factor_startup >= 0.0 ? splitting_leray_factor_startup :
+                                                              splitting_leray_factor);
+      print_parameter(pcout,
+                      "Volume penalty c0 (BDF1 startup)",
+                      splitting_volume_penalty_factor_startup >= 0.0 ?
+                        splitting_volume_penalty_factor_startup :
+                        splitting_volume_penalty_factor);
+    }
     print_parameter(pcout, "Augmented Lagrangian factor", splitting_augmented_lagrangian_factor);
     print_parameter(pcout, "Grad-div parameter", splitting_grad_div_parameter);
   }

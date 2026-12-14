@@ -1329,8 +1329,9 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
                                                               VectorType const & bdf_boundary_acc,
                                                               double const       dt,
                                                               double const       time,
-                                                              bool const         include_stab,
-                                                              bool const         update_prec)
+                                                              double const       leray_factor,
+                                                              double const volume_penalty_factor,
+                                                              bool const   update_prec)
 {
   u_np.update_ghost_values();
   v_np.update_ghost_values();
@@ -1351,11 +1352,8 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
   Number const damp_rate = param.weak_damping_active ?
                              static_cast<Number>(param.weak_damping_coefficient) :
                              static_cast<Number>(0.0);
-  Number const c1_dt     = include_stab ? static_cast<Number>(param.splitting_leray_factor / dt) :
-                                          static_cast<Number>(0.0);
-  Number const c0_dt2    = include_stab ?
-                             static_cast<Number>(param.splitting_volume_penalty_factor / (dt * dt)) :
-                             static_cast<Number>(0.0);
+  Number const c1_dt     = static_cast<Number>(leray_factor / dt);
+  Number const c0_dt2    = static_cast<Number>(volume_penalty_factor / (dt * dt));
 
   CellIntegrator<dim, dim, Number> int_u(*matrix_free, dof_index_u_inhom, quad_index);
   CellIntegrator<dim, dim, Number> int_v(*matrix_free, dof_index_u_inhom, quad_index);
@@ -1418,10 +1416,7 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
         tensor const dH = compute_cofactor_directional_derivative<dim, scalar>(F, gV);
         vol_source += scalar_product(dH, gV);
       }
-      if(include_stab)
-      {
-        vol_source += c1_dt * scalar_product(H, gV) + c0_dt2 * (J - static_cast<Number>(1.0));
-      }
+      vol_source += c1_dt * scalar_product(H, gV) + c0_dt2 * (J - static_cast<Number>(1.0));
 
       int_p_out.submit_value(-vol_source, q);
       int_p_out.submit_gradient(transpose(H) * Ae, q);

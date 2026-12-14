@@ -108,6 +108,10 @@ private:
   bool
   print_solver_info() const final;
 
+  // Leray and Baumgarte factors (c1, c0) of the current step.
+  std::pair<double, double>
+  get_stabilization_factors() const;
+
   void
   read_restart_vectors() final;
 

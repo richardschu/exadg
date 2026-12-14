@@ -236,8 +236,13 @@ public:
   bool              splitting_isochoric_traction_bc;
   double            splitting_leray_factor;
   double            splitting_volume_penalty_factor;
-  double            splitting_augmented_lagrangian_factor;
-  double            splitting_grad_div_parameter;
+  // (c1, c0) used in the first-order startup steps of a higher-order BDF
+  // scheme; negative values select splitting_leray_factor and
+  // splitting_volume_penalty_factor
+  double splitting_leray_factor_startup;
+  double splitting_volume_penalty_factor_startup;
+  double splitting_augmented_lagrangian_factor;
+  double splitting_grad_div_parameter;
 
   // use a matrix-based implementation of linear(ized) operators
   // Note that this parameter only decides about the implementation of the operator in the Krylov

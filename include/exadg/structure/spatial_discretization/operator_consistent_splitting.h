@@ -286,7 +286,8 @@ public:
    * updated configuration u^{n+1} with C^0-recovered elastic stress divergence,
    * polynomial cofactor rate H_dot : Grad V^{n+1}, consistent displacement
    * Neumann data, isochorically projected traction Dirichlet data, and
-   * current-step Leray + Baumgarte volume-defect stabilization.
+   * current-step Leray (c1) + Baumgarte (c0) volume-defect stabilization;
+   * c1 = c0 = 0 disables the stabilization.
    */
   unsigned int
   solve_pressure_step(VectorType &       p_np,
@@ -295,7 +296,8 @@ public:
                       VectorType const & bdf_boundary_acc,
                       double const       dt,
                       double const       time,
-                      bool const         include_stabilization,
+                      double const       leray_factor,
+                      double const       volume_penalty_factor,
                       bool const         update_preconditioner);
 
   /*

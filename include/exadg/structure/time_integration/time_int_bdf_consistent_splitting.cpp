@@ -120,15 +120,39 @@ TimeIntBDFConsistentSplitting<dim, Number>::compute_consistent_initial_pressure_
     splitting_operator->initialize_dof_vector_displacement(zero_acc);
     zero_acc = static_cast<Number>(0.0);
 
-    splitting_operator->solve_pressure_step(pressure[0],
-                                            displacement[0],
-                                            velocity[0],
-                                            zero_acc,
-                                            get_time_step_size(),
-                                            get_time(),
-                                            false /* include_stabilization */,
-                                            true /* update_preconditioner */);
+    // All history slots enter the pressure extrapolation p^* in the first
+    // step if the scheme starts with full order.
+    unsigned int const n_slots = start_with_low_order ? 1 : order;
+    for(unsigned int i = 0; i < n_slots; ++i)
+    {
+      splitting_operator->solve_pressure_step(pressure[i],
+                                              displacement[i],
+                                              velocity[i],
+                                              zero_acc,
+                                              get_time_step_size(),
+                                              get_previous_time(i),
+                                              0.0 /* leray_factor */,
+                                              0.0 /* volume_penalty_factor */,
+                                              true /* update_preconditioner */);
+    }
   }
+}
+
+template<int dim, typename Number>
+std::pair<double, double>
+TimeIntBDFConsistentSplitting<dim, Number>::get_stabilization_factors() const
+{
+  if(get_current_order() < order)
+  {
+    double const c1 = param.splitting_leray_factor_startup >= 0.0 ?
+                        param.splitting_leray_factor_startup :
+                        param.splitting_leray_factor;
+    double const c0 = param.splitting_volume_penalty_factor_startup >= 0.0 ?
+                        param.splitting_volume_penalty_factor_startup :
+                        param.splitting_volume_penalty_factor;
+    return {c1, c0};
+  }
+  return {param.splitting_leray_factor, param.splitting_volume_penalty_factor};
 }
 
 template<int dim, typename Number>
@@ -207,7 +231,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
   bdf_acc_np.equ(static_cast<Number>(gamma0 / dt), velocity_np);
   bdf_acc_np.add(static_cast<Number>(1.0), v_hist_acc);
 
-  pressure_np = p_star;
+  pressure_np         = p_star;
+  auto const [c1, c0] = get_stabilization_factors();
   unsigned int const n_lin_ppe =
     splitting_operator->solve_pressure_step(pressure_np,
                                             displacement_np,
@@ -215,7 +240,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
                                             bdf_acc_np,
                                             dt,
                                             t_np,
-                                            true /* include_stabilization */,
+                                            c1,
+                                            c0,
                                             true /* update_preconditioner */);
 
   iterations_pressure.first += 1;
