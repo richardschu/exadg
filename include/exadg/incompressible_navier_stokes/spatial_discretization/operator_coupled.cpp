@@ -226,11 +226,18 @@ OperatorCoupled<dim, Number>::update_viscosity(VectorType const & velocity) cons
 {
   Base::update_viscosity(velocity);
 
-  if(this->param.grad_div_augmentation() and
-     this->param.grad_div_weighting == GradDivWeighting::Viscosity and
-     this->param.viscosity_is_variable())
+  if(this->param.viscosity_is_variable())
   {
-    inverse_mass_augmentation.update();
+    if(inverse_mass_preconditioner_schur_complement != nullptr)
+    {
+      inverse_mass_preconditioner_schur_complement->update();
+    }
+
+    if(this->param.grad_div_augmentation() and
+       this->param.grad_div_weighting == GradDivWeighting::Viscosity)
+    {
+      inverse_mass_augmentation.update();
+    }
   }
 }
 
@@ -274,6 +281,22 @@ OperatorCoupled<dim, Number>::solve_linear_problem(BlockVectorType &       dst,
   // identity rows, and src holds the Dirichlet data in these rows. Using these
   // values as initial guess, the Krylov solver does not change them.
   this->copy_velocity_dirichlet_normal_values(dst.block(0), src.block(0));
+
+  if(this->probe_mode_active and newton_solver.get() == nullptr)
+  {
+    SolverData   probe_data = linear_solver->get_solver_data();
+    double const rhs_floor  = 200.0 * static_cast<double>(std::numeric_limits<Number>::epsilon()) *
+                             static_cast<double>(src.l2_norm());
+    if(rhs_floor > probe_data.abs_tol)
+    {
+      SolverData adjusted = probe_data;
+      adjusted.abs_tol    = rhs_floor;
+      linear_solver->set_solver_data(adjusted);
+      unsigned int const n_iter = linear_solver->solve(dst, src);
+      linear_solver->set_solver_data(probe_data);
+      return n_iter;
+    }
+  }
 
   return linear_solver->solve(dst, src);
 }
@@ -984,21 +1007,13 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
   inverse_mass_operator_data.coefficient_is_variable = this->param.viscosity_is_variable();
   if(inverse_mass_operator_data.coefficient_is_variable)
   {
-    // The mass operator in the pressure space uses the inverse coefficient (q_h , p_h / nu).
-    // The viscous kernel manages the update of the variable coefficient.
+    // The mass operator in the pressure space uses the inverse coefficient
+    // (q_h, p_h / nu) evaluated at the viscous-kernel quadrature points.
     inverse_mass_operator_data.consider_inverse_coefficient = true;
     inverse_mass_operator_data.variable_coefficients =
       this->viscous_kernel->get_viscosity_coefficients();
-    if(this->param.grad_div_weighting == GradDivWeighting::Viscosity or
-       this->param.grid.element_type == ElementType::Simplex or
-       inverse_mass_operator_data.parameters.implementation_type !=
-         InverseMassType::MatrixfreeOperator)
-    {
-      // Match the viscous kernel quadrature rule and invert exact cell-wise
-      // weighted pressure mass blocks M_K(1/nu).
-      inverse_mass_operator_data.quad_index = this->get_quad_index_velocity_standard();
-      inverse_mass_operator_data.parameters.implementation_type = InverseMassType::BlockMatrices;
-    }
+    inverse_mass_operator_data.quad_index = this->get_quad_index_velocity_standard();
+    inverse_mass_operator_data.parameters.implementation_type = InverseMassType::BlockMatrices;
   }
 
   if(type == SchurComplementPreconditioner::InverseMassMatrix)
@@ -1172,6 +1187,16 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_schur_complement()
                                 this->param.ale_formulation,
                                 dirichlet_boundary_conditions,
                                 dirichlet_bc_component_mask);
+
+  if(this->reduced_order_port_operators.has_implicit_coupling() and
+     not this->param.iterative_solve_of_pressure_block)
+  {
+    laplace_operator = std::make_shared<Poisson::LaplaceOperator<dim, Number, 1>>();
+    laplace_operator->initialize(this->get_matrix_free(),
+                                 this->get_constraint_p(),
+                                 laplace_operator_data,
+                                 false /* assemble_matrix */);
+  }
 }
 
 template<int dim, typename Number>
@@ -1441,12 +1466,14 @@ OperatorCoupled<dim, Number>::update_block_preconditioner()
          type == SchurComplementPreconditioner::CahouetChabard or
          type == SchurComplementPreconditioner::PressureConvectionDiffusion)
       {
-        if(this->param.iterative_solve_of_pressure_block == true)
+        if(laplace_operator != nullptr)
         {
           laplace_operator->update_penalty_parameter();
         }
 
         multigrid_preconditioner_schur_complement->update();
+        schur_port_basis_dirty = true;
+        schur_port_core_dirty  = true;
       }
     }
   }
@@ -1943,6 +1970,68 @@ OperatorCoupled<dim, Number>::apply_inverse_negative_laplace_operator(VectorType
     // already been updated in the function update_block_preconditioner().
     solver_pressure_block->solve(dst, *pointer_to_src);
   }
+
+  if(this->reduced_order_port_operators.is_momentum_coupling_active() and
+     laplace_operator != nullptr and this->unsteady_problem_has_to_be_solved())
+  {
+    double const mass_scale =
+      static_cast<double>(this->momentum_operator.get_scaling_factor_mass_operator());
+    if(mass_scale > 0.0)
+    {
+      double const             dt_over_g0 = 1.0 / mass_scale;
+      unsigned long long const g_gen = this->reduced_order_port_operators.get_geometry_generation();
+      unsigned long long const i_gen =
+        this->reduced_order_port_operators.get_impedance_generation();
+      bool const geom_changed = (g_gen != schur_port_geom_gen);
+      if(geom_changed)
+      {
+        laplace_operator->update_penalty_parameter();
+        schur_port_basis_dirty = true;
+        schur_port_core_dirty  = true;
+        schur_port_geom_gen    = g_gen;
+      }
+      if(geom_changed or i_gen != schur_port_imp_gen or
+         std::abs(dt_over_g0 - schur_port_dt_over_g0) > 1.e-15)
+      {
+        this->reduced_order_port_operators.prepare_homogeneous_ppe_impedance(*laplace_operator,
+                                                                             dt_over_g0,
+                                                                             schur_port_m_wk_cache);
+        schur_port_core_dirty = true;
+        schur_port_imp_gen    = i_gen;
+        schur_port_dt_over_g0 = dt_over_g0;
+      }
+
+      auto apply_base_inv = [this](VectorType & out, VectorType const & rhs_in) {
+        if(not this->param.iterative_solve_of_pressure_block)
+        {
+          multigrid_preconditioner_schur_complement->vmult(out, rhs_in);
+        }
+        else
+        {
+          VectorType const * ptr = &rhs_in;
+          VectorType         zmean;
+          if(laplace_operator->operator_is_singular())
+          {
+            zmean = rhs_in;
+            dealii::VectorTools::subtract_mean_value(zmean);
+            ptr = &zmean;
+          }
+          out = 0.0;
+          solver_pressure_block->solve(out, *ptr);
+        }
+      };
+
+      this->reduced_order_port_operators.apply_approximate_ppe_woodbury_correction(
+        dst,
+        *laplace_operator,
+        apply_base_inv,
+        schur_port_m_wk_cache,
+        schur_port_psi_cache,
+        schur_port_woodbury_core,
+        schur_port_basis_dirty,
+        schur_port_core_dirty);
+    }
+  }
 }
 
 template<int dim, typename Number>
@@ -1956,23 +2045,31 @@ OperatorCoupled<dim, Number>::set_jfnk_probe_mode(bool const            active,
   bool const was_active = this->probe_mode_active;
   bool const has_newton = (newton_solver.get() != nullptr);
 
-  double const effective_newton_rel_tol =
-    allow_relaxation ?
-      (this->param.nonlinear_viscous_problem() ? std::max(probe_rel_tol, 1.e-4) :
-                                                 std::max(probe_rel_tol, 1.e-8)) :
-      probe_rel_tol;
+  bool const has_implicit_ports = this->reduced_order_port_operators.has_implicit_coupling();
+  bool const effective_relax    = allow_relaxation and not has_implicit_ports;
 
-  auto const combine_rel_tol = [allow_relaxation](double const saved_tol, double const target_tol) {
-    return allow_relaxation ? std::max(saved_tol, target_tol) : std::min(saved_tol, target_tol);
+  double const effective_newton_rel_tol =
+    effective_relax ? (this->param.nonlinear_viscous_problem() ? std::max(probe_rel_tol, 1.e-4) :
+                                                                 std::max(probe_rel_tol, 1.e-8)) :
+                      probe_rel_tol;
+
+  auto const combine_rel_tol = [effective_relax, has_implicit_ports](double const saved_tol,
+                                                                     double const target_tol) {
+    if(effective_relax)
+      return std::max(saved_tol, target_tol);
+    double const tight_target = has_implicit_ports ? std::min(target_tol, 1.e-7) : target_tol;
+    return std::min(saved_tol, tight_target);
   };
 
-  auto const combine_abs_tol = [allow_relaxation,
-                                probe_rel_tol_ref](double const saved_tol, double const target_tol) {
+  auto const combine_abs_tol = [effective_relax, probe_rel_tol_ref](double const saved_tol,
+                                                                    double const target_tol) {
     if(target_tol <= 0.0)
       return saved_tol;
-    if(allow_relaxation and probe_rel_tol_ref != RelTolReference::InitialResidual)
+    if(effective_relax and probe_rel_tol_ref != RelTolReference::InitialResidual)
       return std::max(saved_tol, target_tol);
-    return std::min(saved_tol, target_tol);
+    double const combined = std::min(saved_tol, target_tol);
+    return probe_rel_tol_ref == RelTolReference::InitialResidual ? std::max(combined, 1.e-15) :
+                                                                   combined;
   };
 
   if(linear_solver.get() != nullptr)
@@ -1992,8 +2089,7 @@ OperatorCoupled<dim, Number>::set_jfnk_probe_mode(bool const            active,
       }
       else
       {
-        probe.rel_tol           = combine_rel_tol(saved_coupled_linear_solver_data.rel_tol,
-                                        probe_rel_tol);
+        probe.rel_tol = combine_rel_tol(saved_coupled_linear_solver_data.rel_tol, probe_rel_tol);
         probe.rel_tol_reference = probe_rel_tol_ref;
       }
       linear_solver->set_solver_data(probe);

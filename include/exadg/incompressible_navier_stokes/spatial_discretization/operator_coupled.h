@@ -419,12 +419,11 @@ public:
   apply_block_preconditioner(BlockVectorType & dst, BlockVectorType const & src) const;
 
   void
-  set_jfnk_probe_mode(
-    bool const            active,
-    double const          probe_rel_tol,
-    double const          probe_abs_tol     = 1.e-13,
-    RelTolReference const probe_rel_tol_ref = RelTolReference::InitialResidual,
-    bool const            allow_relaxation  = false) const override;
+  set_jfnk_probe_mode(bool const            active,
+                      double const          probe_rel_tol,
+                      double const          probe_abs_tol     = 1.e-13,
+                      RelTolReference const probe_rel_tol_ref = RelTolReference::InitialResidual,
+                      bool const            allow_relaxation  = false) const override;
 
 private:
   void
@@ -517,9 +516,9 @@ private:
   Preconditioner                           block_preconditioner;
 
   // preconditioner velocity/momentum block
-  std::shared_ptr<PreconditionerBase<Number>>                     preconditioner_momentum;
-  std::shared_ptr<WoodburyMomentumPreconditioner<dim, Number>>    woodbury_preconditioner_momentum;
-  std::shared_ptr<PreconditionerBase<Number>>                     preconditioner_momentum_rows;
+  std::shared_ptr<PreconditionerBase<Number>>                  preconditioner_momentum;
+  std::shared_ptr<WoodburyMomentumPreconditioner<dim, Number>> woodbury_preconditioner_momentum;
+  std::shared_ptr<PreconditionerBase<Number>>                  preconditioner_momentum_rows;
 
   VelocityBlockOperatorCoupled<dim, Number> velocity_block_operator;
 
@@ -570,6 +569,17 @@ private:
   mutable bool               probe_mode_active = false;
   mutable SolverData         saved_coupled_linear_solver_data;
   mutable Newton::SolverData saved_coupled_newton_solver_data;
+
+  // Cached approximate harmonic lifts and Woodbury core for implicit port
+  // admittance inside the pressure Schur-complement preconditioner.
+  mutable std::vector<VectorType>    schur_port_psi_cache;
+  mutable dealii::FullMatrix<double> schur_port_woodbury_core;
+  mutable dealii::FullMatrix<double> schur_port_m_wk_cache;
+  mutable bool                       schur_port_basis_dirty = true;
+  mutable bool                       schur_port_core_dirty  = true;
+  mutable unsigned long long         schur_port_geom_gen    = 0;
+  mutable unsigned long long         schur_port_imp_gen     = 0;
+  mutable double                     schur_port_dt_over_g0  = -1.0;
 };
 
 } // namespace IncNS

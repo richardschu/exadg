@@ -214,6 +214,13 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
 
   // extrapolate old solutions to update the viscosity model or the penalty parameters based on
   // this extrapolated solution, and to obtain an initial guess for the solver (by default)
+  // Extrapolate previous time-step velocity for explicitly treated coefficients
+  // so the discrete time-step residual is independent of the coupling iterate.
+  VectorType velocity_extrapolated(solution[0].block(0));
+  velocity_extrapolated.equ(this->extra.get_beta(0), solution[0].block(0));
+  for(unsigned int i = 1; i < solution.size(); ++i)
+    velocity_extrapolated.add(this->extra.get_beta(i), solution[i].block(0));
+
   if(this->first_coupling_iteration)
   {
     solution_np.equ(this->extra.get_beta(0), solution[0]);
@@ -228,6 +235,7 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
   // HDIV: impose the Dirichlet data of the normal velocity at t_{n+1} on the
   // initial guess, which is also used as transport velocity
   pde_operator->set_velocity_dirichlet_normal_values(solution_np.block(0), this->get_next_time());
+  pde_operator->set_velocity_dirichlet_normal_values(velocity_extrapolated, this->get_next_time());
 
   // explicit viscosity update or initial guess for viscosity
   if(this->param.viscous_problem() and this->param.viscosity_is_variable())
@@ -235,7 +243,9 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
     dealii::Timer timer_viscosity_update;
     timer_viscosity_update.restart();
 
-    pde_operator->update_viscosity(solution_np.block(0));
+    VectorType const & visc_vel =
+      this->param.nonlinear_viscous_problem() ? solution_np.block(0) : velocity_extrapolated;
+    pde_operator->update_viscosity(visc_vel);
 
     if(this->print_solver_info() and not(this->is_test))
     {
@@ -248,13 +258,15 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
   // that these terms are added to the monolithic system of equations.
   if(this->param.apply_penalty_terms_in_postprocessing_step == false)
   {
+    VectorType const & pen_vel =
+      this->param.non_explicit_convective_problem() ? solution_np.block(0) : velocity_extrapolated;
     if(this->param.use_divergence_penalty == true)
     {
-      pde_operator->update_divergence_penalty_operator(solution_np.block(0));
+      pde_operator->update_divergence_penalty_operator(pen_vel);
     }
     if(this->param.use_continuity_penalty == true)
     {
-      pde_operator->update_continuity_penalty_operator(solution_np.block(0));
+      pde_operator->update_continuity_penalty_operator(pen_vel);
     }
   }
 
@@ -440,9 +452,9 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
         double norm_rel = norm_abs / (std::abs(norm_0) > 1e-16 ? norm_0 : 1.0e-16);
 
         picard_iterations += 1;
-        auto const [picard_rel_tol, picard_abs_tol] = this->get_effective_picard_tolerances(
-          this->param.newton_solver_data_coupled.rel_tol,
-          this->param.newton_solver_data_coupled.abs_tol);
+        auto const [picard_rel_tol, picard_abs_tol] =
+          this->get_effective_picard_tolerances(this->param.newton_solver_data_coupled.rel_tol,
+                                                this->param.newton_solver_data_coupled.abs_tol);
         if(norm_rel < picard_rel_tol or norm_abs < picard_abs_tol)
         {
           converged = true;
