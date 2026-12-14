@@ -1009,8 +1009,16 @@ SpatialOperatorBase<dim, Number>::set_jfnk_probe_mode(bool const            acti
                                                       RelTolReference const probe_rel_tol_ref,
                                                       bool const            allow_relaxation) const
 {
+  // Keep tight projection CG accuracy when implicit reduced-order ports are active
+  // so port fluxes Q = B_u^T P_proj^{-1} r inside JFNK probes never amplify coarse
+  // CG noise by large port impedances R_eff.
+  bool const relax_proj =
+    allow_relaxation and not this->reduced_order_port_operators.has_implicit_coupling();
+
   auto const configure_probe_solver =
-    [&](std::shared_ptr<Krylov::SolverBase<VectorType>> const & solver, SolverData & saved_data) {
+    [&](std::shared_ptr<Krylov::SolverBase<VectorType>> const & solver,
+        SolverData &                                            saved_data,
+        bool const                                              allow_solver_relaxation) {
       if(solver.get() == nullptr)
         return;
 
@@ -1021,11 +1029,12 @@ SpatialOperatorBase<dim, Number>::set_jfnk_probe_mode(bool const            acti
         SolverData probe = saved_data;
         if(probe_abs_tol > 0.0)
         {
-          probe.abs_tol = allow_relaxation ? std::max(saved_data.abs_tol, probe_abs_tol) :
-                                             std::min(saved_data.abs_tol, probe_abs_tol);
+          probe.abs_tol = allow_solver_relaxation ?
+                            std::max(saved_data.abs_tol, probe_abs_tol) :
+                            std::min(saved_data.abs_tol, probe_abs_tol);
         }
-        probe.rel_tol           = allow_relaxation ? std::max(saved_data.rel_tol, probe_rel_tol) :
-                                                     std::min(saved_data.rel_tol, probe_rel_tol);
+        probe.rel_tol = allow_solver_relaxation ? std::max(saved_data.rel_tol, probe_rel_tol) :
+                                                  std::min(saved_data.rel_tol, probe_rel_tol);
         probe.rel_tol_reference = probe_rel_tol_ref;
         solver->set_solver_data(probe);
       }
@@ -1035,8 +1044,8 @@ SpatialOperatorBase<dim, Number>::set_jfnk_probe_mode(bool const            acti
       }
     };
 
-  configure_probe_solver(projection_solver, saved_projection_solver_data);
-  configure_probe_solver(mass_solver_rows, saved_mass_rows_solver_data);
+  configure_probe_solver(projection_solver, saved_projection_solver_data, relax_proj);
+  configure_probe_solver(mass_solver_rows, saved_mass_rows_solver_data, relax_proj);
   jfnk_probe_mode_active = active;
 }
 

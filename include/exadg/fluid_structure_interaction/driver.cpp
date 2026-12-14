@@ -595,6 +595,154 @@ Driver<dim, Number>::compute_interface_velocity_jump_l2() const
 
 template<int dim, typename Number>
 void
+Driver<dim, Number>::assemble_interface_net_volume_vector(VectorType & c_gamma) const
+{
+  auto const & fluid_op     = *fluid->pde_operator;
+  auto const & matrix_free  = fluid_op.get_matrix_free();
+  auto         container    = fluid->pde_operator->get_container_interface_data();
+  unsigned int dof_index_u  = fluid_op.get_dof_index_velocity();
+  unsigned int quad_index_u = fluid_op.get_quad_index_velocity_standard();
+
+  std::vector<dealii::Tensor<1, dim, double>> normal_area_points(
+    container->get_array_q_points(quad_index_u).size(), dealii::Tensor<1, dim, double>());
+
+  FaceIntegrator<dim, dim, Number> integrator_u(matrix_free, true, dof_index_u, quad_index_u);
+
+  for(unsigned int face = matrix_free.n_inner_face_batches();
+      face < matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches();
+      ++face)
+  {
+    dealii::types::boundary_id const boundary_id = matrix_free.get_boundary_id(face);
+    IncNS::BoundaryTypeU const       boundary_type =
+      fluid_op.get_boundary_descriptor()->velocity->get_boundary_type(boundary_id);
+
+    if(boundary_type != IncNS::BoundaryTypeU::DirichletCached)
+      continue;
+
+    integrator_u.reinit(face);
+    unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
+
+    for(unsigned int q = 0; q < integrator_u.n_q_points; ++q)
+    {
+      auto const n_f = integrator_u.normal_vector(q);
+      auto const jxw = integrator_u.JxW(q);
+      for(unsigned int v = 0; v < n_filled_lanes; ++v)
+      {
+        dealii::types::global_dof_index const idx =
+          container->get_vector_index(quad_index_u, face, q, v);
+        double const w = static_cast<double>(jxw[v]);
+        for(unsigned int d = 0; d < dim; ++d)
+          normal_area_points[idx][d] = -w * static_cast<double>(n_f[d][v]);
+      }
+    }
+  }
+
+  structure->pde_operator->initialize_dof_vector(c_gamma);
+  structure_to_fluid->integrate_transposed(
+    c_gamma, quad_index_u, normal_area_points, structure->pde_operator->get_affine_constraints());
+  structure->pde_operator->get_affine_constraints().set_zero(c_gamma);
+}
+
+template<int dim, typename Number>
+double
+Driver<dim, Number>::compute_parallel_port_net_resistance_pa() const
+{
+  auto const & port_ops = fluid->pde_operator->get_reduced_order_port_operators();
+  if(not port_ops.has_implicit_coupling())
+    return 0.0;
+
+  auto const &       R_eff = port_ops.get_network()->get_effective_impedance_matrix();
+  unsigned int const m     = R_eff.m();
+  if(m == 0)
+    return 0.0;
+
+  double const rho_f = application->fluid->get_parameters().density;
+  if(m == 1)
+    return std::max(0.0, rho_f * R_eff(0, 0));
+
+  bool is_diagonal = true;
+  for(unsigned int i = 0; i < m; ++i)
+  {
+    if(R_eff(i, i) <= 1.e-30)
+      return 0.0; // Open zero-impedance port shunts net hydrostatic volume freely
+    for(unsigned int j = 0; j < m; ++j)
+      if(i != j and std::abs(R_eff(i, j)) > 1.e-30)
+        is_diagonal = false;
+  }
+
+  double conductance_sum = 0.0;
+  if(is_diagonal)
+  {
+    for(unsigned int k = 0; k < m; ++k)
+      conductance_sum += 1.0 / (rho_f * R_eff(k, k));
+  }
+  else
+  {
+    dealii::FullMatrix<double> R_phys(R_eff);
+    R_phys *= rho_f;
+    R_phys.gauss_jordan();
+    for(unsigned int i = 0; i < m; ++i)
+      for(unsigned int j = 0; j < m; ++j)
+        conductance_sum += R_phys(i, j);
+  }
+
+  return (conductance_sum > 1.e-30) ? (1.0 / conductance_sum) : 0.0;
+}
+
+template<int dim, typename Number>
+double
+Driver<dim, Number>::compute_fluid_interface_power_uh(
+  std::vector<dealii::Tensor<1, dim, double>> const & force_q) const
+{
+  auto const & fluid_op     = *fluid->pde_operator;
+  auto const & matrix_free  = fluid_op.get_matrix_free();
+  auto         container    = fluid->pde_operator->get_container_interface_data();
+  unsigned int dof_index_u  = fluid_op.get_dof_index_velocity();
+  unsigned int quad_index_u = fluid_op.get_quad_index_velocity_standard();
+
+  VectorType const & u_np        = fluid->time_integrator->get_velocity_np();
+  bool const         was_ghosted = u_np.has_ghost_elements();
+  u_np.update_ghost_values();
+
+  FaceIntegrator<dim, dim, Number> integrator_u(matrix_free, true, dof_index_u, quad_index_u);
+
+  double local_power = 0.0;
+  for(unsigned int face = matrix_free.n_inner_face_batches();
+      face < matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches();
+      ++face)
+  {
+    dealii::types::boundary_id const boundary_id = matrix_free.get_boundary_id(face);
+    IncNS::BoundaryTypeU const       boundary_type =
+      fluid_op.get_boundary_descriptor()->velocity->get_boundary_type(boundary_id);
+
+    if(boundary_type != IncNS::BoundaryTypeU::DirichletCached)
+      continue;
+
+    integrator_u.reinit(face);
+    integrator_u.gather_evaluate(u_np, dealii::EvaluationFlags::values);
+    unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
+
+    for(unsigned int q = 0; q < integrator_u.n_q_points; ++q)
+    {
+      auto const u_val = integrator_u.get_value(q);
+      for(unsigned int v = 0; v < n_filled_lanes; ++v)
+      {
+        dealii::types::global_dof_index const idx =
+          container->get_vector_index(quad_index_u, face, q, v);
+        for(unsigned int d = 0; d < dim; ++d)
+          local_power += static_cast<double>(u_val[d][v]) * force_q[idx][d];
+      }
+    }
+  }
+
+  if(not was_ghosted)
+    u_np.zero_out_ghost_values();
+
+  return dealii::Utilities::MPI::sum(local_power, mpi_comm);
+}
+
+template<int dim, typename Number>
+void
 Driver<dim, Number>::apply_dirichlet_robin_scheme(VectorType &       displacement_structure_tilde,
                                                   VectorType const & displacement_structure,
                                                   unsigned int const iteration) const
@@ -746,9 +894,100 @@ Driver<dim, Number>::apply_dirichlet_robin_scheme(VectorType &       displacemen
 
   structure->time_integrator->advance_one_timestep_partitioned_solve(
     iteration == 0 /* first_coupling_iteration */);
+  relax_guard.release();
 
   // update displacement iterate in partitioned scheme
   displacement_structure_tilde = structure->time_integrator->get_displacement_np();
+
+  if(parameters.include_net_volume_robin_correction and
+     fluid->pde_operator->get_reduced_order_port_operators().has_implicit_coupling())
+  {
+    if(iteration == 0)
+    {
+      double const r_net_pa = compute_parallel_port_net_resistance_pa();
+      double const dt       = structure->time_integrator->get_time_step_size();
+      double const beta     = structure->time_integrator->get_beta();
+      double const gamma    = structure->time_integrator->get_gamma();
+      part_net_vol_alpha    = (r_net_pa > 0.0) ? ((gamma / (beta * dt)) * r_net_pa) : 0.0;
+      part_net_vol_denom    = 1.0;
+
+      if(part_net_vol_alpha > 0.0)
+      {
+        assemble_interface_net_volume_vector(part_net_vol_c_gamma);
+        double const c_norm = part_net_vol_c_gamma.l2_norm();
+        if(c_norm > 1.e-20)
+        {
+          VectorType d_mid_lin;
+          structure->time_integrator->compute_mid_displacement_from_np(
+            d_mid_lin, displacement_structure_tilde);
+          double const mid_time = structure->time_integrator->get_step_mid_time();
+          double const scaling_acc =
+            structure->time_integrator->get_step_scaling_factor_acceleration();
+          double const scaling_vel =
+            structure->time_integrator->get_step_scaling_factor_velocity();
+          structure->pde_operator->resolve_step_constraints(d_mid_lin, mid_time);
+          structure->pde_operator->linearize_for_step(
+            d_mid_lin, scaling_acc, scaling_vel, mid_time, false /* update_preconditioner */);
+
+          struct StepTangentOp
+          {
+            Structure::Interface::Operator<Number> const & op;
+            void
+            vmult(VectorType & dst, VectorType const & src) const
+            {
+              op.apply_step_tangent(dst, src);
+            }
+          };
+          struct StepPrecondOp
+          {
+            Structure::Interface::Operator<Number> const & op;
+            void
+            vmult(VectorType & dst, VectorType const & src) const
+            {
+              op.apply_preconditioner(dst, src);
+            }
+          };
+
+          part_net_vol_z_gamma.reinit(part_net_vol_c_gamma);
+          dealii::ReductionControl     ctrl(50, std::max(1.e-20, 1.e-12 * c_norm), 1.e-3);
+          dealii::SolverCG<VectorType> cg(ctrl);
+          try
+          {
+            cg.solve(StepTangentOp{*structure->pde_operator},
+                     part_net_vol_z_gamma,
+                     part_net_vol_c_gamma,
+                     StepPrecondOp{*structure->pde_operator});
+          }
+          catch(dealii::SolverControl::NoConvergence const &)
+          {
+          }
+          structure->pde_operator->get_affine_constraints().set_zero(part_net_vol_z_gamma);
+          n_net_vol_robin_structure_vcycles += ctrl.last_step();
+
+          double const c_dot_z =
+            static_cast<double>(part_net_vol_c_gamma * part_net_vol_z_gamma);
+          if(c_dot_z > 0.0)
+            part_net_vol_denom = 1.0 + part_net_vol_alpha * c_dot_z;
+          else
+            part_net_vol_alpha = 0.0;
+        }
+        else
+        {
+          part_net_vol_alpha = 0.0;
+        }
+      }
+    }
+
+    if(part_net_vol_alpha > 0.0 and part_net_vol_denom > 1.0)
+    {
+      VectorType delta_d(displacement_structure_tilde);
+      delta_d -= displacement_structure;
+      double const c_dot_delta = static_cast<double>(part_net_vol_c_gamma * delta_d);
+      double const coeff       = (part_net_vol_alpha * c_dot_delta) / part_net_vol_denom;
+      displacement_structure_tilde.add(static_cast<Number>(-coeff), part_net_vol_z_gamma);
+      structure->time_integrator->set_displacement(displacement_structure_tilde);
+    }
+  }
 }
 
 template<int dim, typename Number>
@@ -918,9 +1157,12 @@ Driver<dim, Number>::solve() const
 
     if(parameters.print_detailed_work_stats)
     {
+      double const dt      = fluid->time_integrator->get_time_step_size();
+      double const alpha_f = structure->time_integrator->get_alpha_f();
+
       // Refresh traction on the structure from the converged (u_{n+1}, p_{n+1}) state
       // without swapping traction_fluid_n so all coupling schemes evaluate the identical
-      // end-of-step coupled force residual and kinematic jump.
+      // end-of-step coupled force residual, kinematic jump, and discrete interface work.
       if(parameters.traction_transfer == TractionTransfer::PointEvaluation)
       {
         VectorType stress_fluid;
@@ -929,7 +1171,6 @@ Driver<dim, Number>::solve() const
                                                    fluid->time_integrator->get_velocity_np(),
                                                    fluid->time_integrator->get_pressure_np());
         stress_fluid *= -1.0;
-        double const alpha_f = structure->time_integrator->get_alpha_f();
         stress_fluid.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
         fluid_to_structure->update_data(stress_fluid);
       }
@@ -942,16 +1183,31 @@ Driver<dim, Number>::solve() const
                                                      fluid->time_integrator->get_pressure_np(),
                                                      true /* velocity_part */,
                                                      true /* pressure_part */);
-        VectorType force_s;
-        structure->pde_operator->initialize_dof_vector(force_s);
+        unsigned int const q_idx_u = fluid->pde_operator->get_quad_index_velocity_standard();
+        VectorType         force_s_np;
+        structure->pde_operator->initialize_dof_vector(force_s_np);
         structure_to_fluid->integrate_transposed(
-          force_s,
-          fluid->pde_operator->get_quad_index_velocity_standard(),
-          f_tot,
-          structure->pde_operator->get_affine_constraints());
-        double const alpha_f = structure->time_integrator->get_alpha_f();
-        force_s.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
-        structure->pde_operator->set_fsi_interface_force(force_s);
+          force_s_np, q_idx_u, f_tot, structure->pde_operator->get_affine_constraints());
+
+        VectorType force_s_mid(force_s_np);
+        force_s_mid.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
+        structure->pde_operator->set_fsi_interface_force(force_s_mid);
+
+        VectorType v_s_mid(structure->time_integrator->get_velocity_np());
+        v_s_mid.sadd(1.0 - alpha_f, alpha_f, structure->time_integrator->get_velocity_n());
+
+        auto const & g_np_q =
+          fluid->pde_operator->get_container_interface_data()->get_array_solution(q_idx_u);
+        double local_power_trace = 0.0;
+        for(std::size_t q = 0; q < f_tot.size(); ++q)
+          local_power_trace += (g_np_q[q] * f_tot[q]);
+        double const power_trace = dealii::Utilities::MPI::sum(local_power_trace, mpi_comm);
+        double const power_uh    = compute_fluid_interface_power_uh(f_tot);
+        double const power_solid = static_cast<double>(v_s_mid * force_s_mid);
+
+        cum_interface_work_solid_genalpha += dt * power_solid;
+        cum_interface_work_fluid_trace_np += dt * power_trace;
+        cum_interface_work_fluid_uh_np += dt * power_uh;
       }
 
       double const active_robin =
@@ -962,10 +1218,44 @@ Driver<dim, Number>::solve() const
         structure->time_integrator->get_displacement_np(), active_robin);
       double const step_jump = compute_interface_velocity_jump_l2();
 
-      max_end_step_coupled_residual      = std::max(max_end_step_coupled_residual, step_res);
+      max_end_step_coupled_residual = std::max(max_end_step_coupled_residual, step_res);
       sum_sq_end_step_coupled_residual += step_res * step_res;
-      max_end_step_interface_vel_jump_l2 = std::max(max_end_step_interface_vel_jump_l2, step_jump);
+      max_end_step_interface_vel_jump_l2 =
+        std::max(max_end_step_interface_vel_jump_l2, step_jump);
       sum_sq_end_step_interface_vel_jump += step_jump * step_jump;
+
+      auto const & port_ops = fluid->pde_operator->get_reduced_order_port_operators();
+      if(port_ops.has_implicit_coupling())
+      {
+        double const       rho_f   = application->fluid->get_parameters().density;
+        unsigned int const m_ports = port_ops.n_ports();
+        std::vector<double> Q_np, p_mean_kin, port_areas;
+        port_ops.compute_flow_rates(fluid->time_integrator->get_velocity_np(), Q_np);
+        port_ops.compute_port_mean_pressures_and_areas(
+          fluid->time_integrator->get_pressure_np(), p_mean_kin, port_areas);
+
+        auto const & R_eff   = port_ops.get_network()->get_effective_impedance_matrix();
+        auto const & g_hist  = port_ops.get_network()->get_history_pressure_vector();
+        auto const & g_trial = port_ops.get_network()->get_trial_pressure_vector();
+
+        double step_bc_def    = 0.0;
+        double step_trace_def = 0.0;
+        for(unsigned int k = 0; k < m_ports; ++k)
+        {
+          double g_target = g_hist[k];
+          for(unsigned int j = 0; j < m_ports; ++j)
+            g_target += R_eff(k, j) * Q_np[j];
+
+          step_bc_def    = std::max(step_bc_def, rho_f * std::abs(g_trial[k] - g_target));
+          step_trace_def = std::max(step_trace_def, rho_f * std::abs(p_mean_kin[k] - g_target));
+        }
+        max_end_step_port_bc_defect_pa = std::max(max_end_step_port_bc_defect_pa, step_bc_def);
+        sum_sq_end_step_port_bc_defect_pa += step_bc_def * step_bc_def;
+        max_end_step_port_trace_defect_pa =
+          std::max(max_end_step_port_trace_defect_pa, step_trace_def);
+        sum_sq_end_step_port_trace_defect_pa += step_trace_def * step_trace_def;
+      }
+
       ++n_diagnostic_steps;
     }
 
@@ -1034,7 +1324,9 @@ Driver<dim, Number>::solve() const
       {
         pcout << "mode_" << (k + 1) << "_lambda=" << rep.generalized_eigenvalues_desc[k]
               << " e_struct_frac=" << rep.modal_struct_energy_fraction[k]
-              << " e_am_frac=" << rep.modal_added_mass_energy_fraction[k] << std::endl;
+              << " e_am_frac=" << rep.modal_added_mass_energy_fraction[k]
+              << " rhs_dual_frac=" << rep.modal_rhs_dual_energy_fraction[k]
+              << " rhs_am_frac=" << rep.modal_rhs_am_amplified_fraction[k] << std::endl;
       }
       pcout << "[FSI_OPERATOR_DIAGNOSTICS_END]" << std::endl;
 
@@ -1043,17 +1335,23 @@ Driver<dim, Number>::solve() const
       {
         std::ofstream out(parameters.operator_diagnostics_output_file);
         out << "mode_index,lambda,one_plus_lambda,struct_energy_frac,added_mass_energy_frac,"
-               "cum_struct_energy_frac,cum_added_mass_energy_frac\n";
+               "cum_struct_energy_frac,cum_added_mass_energy_frac,"
+               "rhs_dual_energy_frac,rhs_am_energy_frac,"
+               "cum_rhs_dual_energy_frac,cum_rhs_am_energy_frac\n";
         out << std::scientific << std::setprecision(10);
-        double cum_es = 0.0, cum_ea = 0.0;
+        double cum_es = 0.0, cum_ea = 0.0, cum_rs = 0.0, cum_ra = 0.0;
         for(std::size_t k = 0; k < rep.generalized_eigenvalues_desc.size(); ++k)
         {
           cum_es += rep.modal_struct_energy_fraction[k];
           cum_ea += rep.modal_added_mass_energy_fraction[k];
+          cum_rs += rep.modal_rhs_dual_energy_fraction[k];
+          cum_ra += rep.modal_rhs_am_amplified_fraction[k];
           out << (k + 1) << "," << rep.generalized_eigenvalues_desc[k] << ","
               << (1.0 + rep.generalized_eigenvalues_desc[k]) << ","
               << rep.modal_struct_energy_fraction[k] << ","
-              << rep.modal_added_mass_energy_fraction[k] << "," << cum_es << "," << cum_ea << "\n";
+              << rep.modal_added_mass_energy_fraction[k] << "," << cum_es << "," << cum_ea << ","
+              << rep.modal_rhs_dual_energy_fraction[k] << ","
+              << rep.modal_rhs_am_amplified_fraction[k] << "," << cum_rs << "," << cum_ra << "\n";
         }
       }
     }
@@ -1288,9 +1586,15 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
     pcout << "fluid_ppe_linear_iters=" << fl_stats.pressure_linear_iters << std::endl;
     pcout << "fluid_proj_or_pen_calls=" << fl_stats.projection_or_penalty_calls << std::endl;
     pcout << "fluid_proj_or_pen_iters=" << fl_stats.projection_or_penalty_iters << std::endl;
+    auto const st_eval_stats = structure->pde_operator->get_operator_eval_stats();
     pcout << "structure_calls=" << std::get<0>(st_stats) << std::endl;
     pcout << "structure_newton_iters=" << std::get<1>(st_stats) << std::endl;
-    pcout << "structure_linear_iters=" << std::get<2>(st_stats) << std::endl;
+    pcout << "structure_linear_iters="
+          << (std::get<2>(st_stats) + n_net_vol_robin_structure_vcycles) << std::endl;
+    pcout << "net_vol_robin_structure_vcycles=" << n_net_vol_robin_structure_vcycles << std::endl;
+    pcout << "structure_residual_evals=" << st_eval_stats.residual_evaluations << std::endl;
+    pcout << "structure_tangent_updates=" << st_eval_stats.tangent_linearizations << std::endl;
+    pcout << "structure_precond_updates=" << st_eval_stats.preconditioner_updates << std::endl;
     pcout << "ale_calls=" << std::get<0>(ale_stats) << std::endl;
     pcout << "ale_newton_iters=" << std::get<1>(ale_stats) << std::endl;
     pcout << "ale_linear_iters=" << std::get<2>(ale_stats) << std::endl;
@@ -1301,6 +1605,15 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
           << std::endl;
     pcout << "rms_end_step_interface_vel_jump_l2="
           << std::sqrt(sum_sq_end_step_interface_vel_jump / diag_d) << std::endl;
+    pcout << "cum_interface_work_solid_genalpha=" << cum_interface_work_solid_genalpha << std::endl;
+    pcout << "cum_interface_work_fluid_trace_np=" << cum_interface_work_fluid_trace_np << std::endl;
+    pcout << "cum_interface_work_fluid_uh_np=" << cum_interface_work_fluid_uh_np << std::endl;
+    pcout << "max_end_step_port_bc_defect_pa=" << max_end_step_port_bc_defect_pa << std::endl;
+    pcout << "rms_end_step_port_bc_defect_pa="
+          << std::sqrt(sum_sq_end_step_port_bc_defect_pa / diag_d) << std::endl;
+    pcout << "max_end_step_port_trace_defect_pa=" << max_end_step_port_trace_defect_pa << std::endl;
+    pcout << "rms_end_step_port_trace_defect_pa="
+          << std::sqrt(sum_sq_end_step_port_trace_defect_pa / diag_d) << std::endl;
     pcout << "[FSI_WORK_STATS_END]" << std::endl;
   }
 

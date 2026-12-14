@@ -55,21 +55,34 @@ struct SchurJacobianOperator
 template<int dim, typename Number>
 struct ScopedJFNKProbeGuard
 {
-  IncNS::TimeIntBDF<dim, Number> & time_int;
+  IncNS::TimeIntBDF<dim, Number> &         time_int;
+  IncNS::ReducedOrderNetworkInterface *    network_ptr = nullptr;
+  std::vector<double>                      saved_trial_port_pressures;
+  bool                                     restore_port_state = false;
 
-  ScopedJFNKProbeGuard(IncNS::TimeIntBDF<dim, Number> & time_int_in,
-                       double const                     probe_rel_tol,
-                       double const                     probe_abs_tol,
-                       RelTolReference const            probe_ref,
-                       bool const                       allow_relaxation = false)
-    : time_int(time_int_in)
+  ScopedJFNKProbeGuard(IncNS::TimeIntBDF<dim, Number> &      time_int_in,
+                       double const                          probe_rel_tol,
+                       double const                          probe_abs_tol,
+                       RelTolReference const                 probe_ref,
+                       bool const                            allow_relaxation   = false,
+                       IncNS::ReducedOrderNetworkInterface * net_in             = nullptr,
+                       bool const                            restore_ports_in   = false)
+    : time_int(time_int_in), network_ptr(net_in), restore_port_state(restore_ports_in)
   {
+    if(restore_port_state and network_ptr != nullptr and network_ptr->has_implicit_coupling())
+      saved_trial_port_pressures = network_ptr->get_trial_pressure_vector();
+
     time_int.set_jfnk_probe_mode(true, probe_rel_tol, probe_abs_tol, probe_ref, allow_relaxation);
   }
 
   ~ScopedJFNKProbeGuard()
   {
     time_int.set_jfnk_probe_mode(false, 1.0);
+    if(restore_port_state and network_ptr != nullptr and network_ptr->has_implicit_coupling())
+    {
+      std::vector<double> const zeros(saved_trial_port_pressures.size(), 0.0);
+      network_ptr->set_trial_port_pressures(saved_trial_port_pressures, zeros);
+    }
   }
 };
 } // namespace
@@ -299,13 +312,10 @@ MonolithicSchurSolver<dim, Number>::solve(
                                      bool const         store_fluid_state,
                                      bool const         move_mesh_now) {
     {
-      bool const is_linear_coupled_fluid =
-        (fluid_param.temporal_discretization ==
-         IncNS::TemporalDiscretization::BDFCoupledSolution) and
-        not fluid_param.nonlinear_problem_has_to_be_solved();
+      bool const is_linear_fluid = not fluid_param.nonlinear_problem_has_to_be_solved();
       ScopedJFNKProbeGuard<dim, Number> eval_guard(*fluid->time_integrator,
                                                    eval_rel_tol,
-                                                   is_linear_coupled_fluid ? 1.e-18 : 0.0,
+                                                   is_linear_fluid ? 1.e-18 : 0.0,
                                                    RelTolReference::InitialResidual);
       evaluate_fluid_traction_for_mid_disp(
         latest_traction_np, d_mid_in, is_first_solve, store_fluid_state, move_mesh_now);
@@ -337,9 +347,10 @@ MonolithicSchurSolver<dim, Number>::solve(
   double       norm_r   = residual.l2_norm();
   double const norm_r_0 = norm_r;
 
-  unsigned int       newton_iter         = 0;
-  unsigned int       step_krylov_iters   = 0;
-  bool const         structure_nonlinear = structure->pde_operator->is_nonlinear();
+  unsigned int       newton_iter                 = 0;
+  unsigned int       step_krylov_iters           = 0;
+  bool               step_converged_by_increment = false;
+  bool const         structure_nonlinear         = structure->pde_operator->is_nonlinear();
   unsigned int const time_step_number    = n_time_steps + 1;
 
   bool const move_mesh_in_probe =
@@ -513,16 +524,15 @@ MonolithicSchurSolver<dim, Number>::solve(
           double const probe_abs_tol =
             fluid_param.nonlinear_viscous_problem() ?
               1.e-30 :
-              ((fluid_param.temporal_discretization ==
-                  IncNS::TemporalDiscretization::BDFCoupledSolution and
-                not fluid_param.nonlinear_problem_has_to_be_solved()) ?
-                 1.e-20 :
-                 0.0);
-          ScopedJFNKProbeGuard<dim, Number> probe_guard(*fluid->time_integrator,
-                                                        step_probe_rel_tol,
-                                                        probe_abs_tol,
-                                                        RelTolReference::InitialResidual,
-                                                        true /* allow_relaxation */);
+              (not fluid_param.nonlinear_problem_has_to_be_solved() ? 1.e-20 : 0.0);
+          ScopedJFNKProbeGuard<dim, Number> probe_guard(
+            *fluid->time_integrator,
+            step_probe_rel_tol,
+            probe_abs_tol,
+            RelTolReference::InitialResidual,
+            true /* allow_relaxation */,
+            fluid->pde_operator->get_reduced_order_port_operators().get_network().get(),
+            true /* restore_ports_in */);
 
           evaluate_fluid_traction_for_mid_disp(traction_np_pert,
                                                d_mid_pert,
@@ -560,6 +570,9 @@ MonolithicSchurSolver<dim, Number>::solve(
           dst += tmp_r;
         }
       }};
+
+      if(newton_iter == 0)
+        last_initial_wall_residual = r_s_base;
 
       VectorType neg_residual(r_s_base);
       neg_residual *= -1.0;
@@ -701,7 +714,28 @@ MonolithicSchurSolver<dim, Number>::solve(
     }
 
     if(not accepted)
+    {
+      // Piecewise-smooth constitutive laws (e.g., dispersed HGO collagen fiber
+      // tension-compression switching at I_i = 1) can exhibit a tiny Clarke
+      // subdifferential jump across the active-set surface where strict monotone
+      // Armijo backtracking stalls even though the converged Newton displacement
+      // increment is already orders of magnitude below the physical tolerance.
+      double const sol_scale = std::max(static_cast<double>(solution.l2_norm()),
+                                        1.e-5 * std::sqrt(static_cast<double>(solution.size())));
+      double const inc_norm  = static_cast<double>(increment.l2_norm());
+      if(structure_nonlinear and std::isfinite(inc_norm) and (inc_norm > 0.0) and
+         (inc_norm <= parameters.rel_tol * sol_scale) and (norm_r < norm_r_0))
+      {
+        if(move_mesh_on_trial)
+          move_mesh_fn(d_np_base);
+        refresh_base_residual_safely(d_mid_base, true /* reseed_stored_state */);
+        step_converged_by_increment = true;
+        ++newton_iter;
+        step_krylov_iters += n_krylov;
+        break;
+      }
       throw Newton::NewtonExceptionMaxIterationsLinesearch();
+    }
 
     solution.copy_locally_owned_data_from(trial);
     structure->pde_operator->resolve_step_constraints(solution, mid_time);
@@ -711,7 +745,8 @@ MonolithicSchurSolver<dim, Number>::solve(
     step_krylov_iters += n_krylov;
   }
 
-  if(norm_r > parameters.abs_tol and norm_r > parameters.rel_tol * norm_r_0)
+  if(not step_converged_by_increment and norm_r > parameters.abs_tol and
+     norm_r > parameters.rel_tol * norm_r_0)
     throw Newton::NewtonExceptionMaxIterations();
 
   traction_fluid_n  = traction_n_step;

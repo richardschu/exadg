@@ -174,6 +174,9 @@ struct Parameters
       added_mass_update_every_time_steps(10),
       added_mass_low_rank(16),
       include_viscous_impedance(true),
+      include_outlet_impedance_in_preconditioner(true),
+      include_outlet_impedance_in_block_p00(true),
+      include_net_volume_robin_correction(false),
       jfnk_perturbation(1.e-7),
       use_interface_trace_probe_scaling(true),
       partitioned_convergence_criterion(PartitionedConvergenceCriterion::DisplacementIncrement),
@@ -340,6 +343,24 @@ struct Parameters
                         "Include local Nitsche viscous impedance in Schur preconditioner.",
                         dealii::Patterns::Bool(),
                         false);
+      prm.add_parameter("IncludeOutletImpedanceInPreconditioner",
+                        include_outlet_impedance_in_preconditioner,
+                        "Include implicit 0D/1D port-admittance Woodbury correction in the "
+                        "wall Schur preconditioner.",
+                        dealii::Patterns::Bool(),
+                        false);
+      prm.add_parameter("IncludeOutletImpedanceInBlockP00",
+                        include_outlet_impedance_in_block_p00,
+                        "Include implicit 0D/1D port-admittance Woodbury correction in the "
+                        "pressure block P_00 of Mode 1 PressureStructureMonolithicSolver.",
+                        dealii::Patterns::Bool(),
+                        false);
+      prm.add_parameter("IncludeNetVolumeRobinCorrection",
+                        include_net_volume_robin_correction,
+                        "Include rank-1 scalar net-volume outlet impedance filter in "
+                        "partitioned Dirichlet-Robin coupling iterations.",
+                        dealii::Patterns::Bool(),
+                        false);
       prm.add_parameter("JFNKPerturbation",
                         jfnk_perturbation,
                         "Relative finite-difference step for monolithic JFNK fluid probes.",
@@ -451,6 +472,9 @@ struct Parameters
   unsigned int             added_mass_update_every_time_steps;
   unsigned int             added_mass_low_rank;
   bool                     include_viscous_impedance;
+  bool                     include_outlet_impedance_in_preconditioner;
+  bool                     include_outlet_impedance_in_block_p00;
+  bool                     include_net_volume_robin_correction;
   double                   jfnk_perturbation;
   bool                     use_interface_trace_probe_scaling;
 

@@ -90,6 +90,12 @@ public:
     return solver_data;
   }
 
+  unsigned long long
+  get_total_preconditioner_updates() const
+  {
+    return total_preconditioner_updates;
+  }
+
   std::tuple<unsigned int /* Newton iter */, unsigned int /* accumulated linear iter */>
   solve(VectorType & solution, UpdateData const & update)
   {
@@ -112,8 +118,9 @@ public:
       std::cout << "  Newton iteration 0: residual " << norm_r_0 << std::endl;
     dealii::Timer timer;
 
-    bool const   cold_start_zero  = (solution.l2_norm() == 0.0);
-    unsigned int n_prec_updates   = 0;
+    bool const   cold_start_zero             = (solution.l2_norm() == 0.0);
+    bool         step_converged_by_increment = false;
+    unsigned int n_prec_updates              = 0;
     unsigned int ref_linear_iter  = 0;
     unsigned int prev_linear_iter = 0;
 
@@ -214,6 +221,20 @@ public:
 
       if(norm_r_damp >= (1.0 - tau * omega) * norm_r)
       {
+        if(solver_data.accept_small_increment_on_linesearch_stall)
+        {
+          double const sol_scale = std::max(static_cast<double>(solution.l2_norm()),
+                                            1.e-5 * std::sqrt(static_cast<double>(solution.size())));
+          double const inc_norm  = static_cast<double>(increment.l2_norm());
+          if(std::isfinite(inc_norm) and (inc_norm > 0.0) and
+             (inc_norm <= solver_data.rel_tol * sol_scale) and (norm_r <= norm_r_0))
+          {
+            step_converged_by_increment = true;
+            ++newton_iterations;
+            linear_iterations += n_iter_linear;
+            break;
+          }
+        }
         throw NewtonExceptionMaxIterationsLinesearch();
       }
 
@@ -226,7 +247,8 @@ public:
       linear_iterations += n_iter_linear;
     }
 
-    if(norm_r > this->solver_data.abs_tol and norm_r / norm_r_0 > solver_data.rel_tol)
+    if(not step_converged_by_increment and norm_r > this->solver_data.abs_tol and
+       norm_r / norm_r_0 > solver_data.rel_tol)
     {
       throw NewtonExceptionMaxIterations();
     }
@@ -237,7 +259,10 @@ public:
       linear_operator.set_solution_linearization(solution);
       // update preconditioner
       linear_solver.update_preconditioner(true);
+      ++n_prec_updates;
     }
+
+    total_preconditioner_updates += n_prec_updates;
 
     if(print)
       std::cout << "  Newton summary: " << newton_iterations << " iterations, " << n_prec_updates
@@ -252,6 +277,7 @@ private:
   NonlinearOperator & nonlinear_operator;
   LinearOperator &    linear_operator;
   LinearSolver &      linear_solver;
+  unsigned long long  total_preconditioner_updates = 0;
 };
 
 } // namespace Newton

@@ -154,7 +154,9 @@ public:
   apply_monolithic_pressure_poisson_operator(VectorType & dst, VectorType const & src) const;
 
   virtual void
-  apply_monolithic_pressure_poisson_preconditioner(VectorType & dst, VectorType const & src) const;
+  apply_monolithic_pressure_poisson_preconditioner(VectorType &       dst,
+                                                   VectorType const & src,
+                                                   bool const         include_ports = true) const;
 
   virtual void
   commit_monolithic_pressure_structure_step(VectorType const & ppe_unknown,

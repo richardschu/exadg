@@ -170,7 +170,8 @@ AddedMassDtNOperator<dim, Number>::update(unsigned int const time_step_number,
     last_rebuild_step = time_step_number;
   }
 
-  if(parameters.schur_preconditioner_type == SchurPreconditionerType::AddedMassDtN)
+  if(parameters.schur_preconditioner_type == SchurPreconditionerType::AddedMassDtN and
+     parameters.include_outlet_impedance_in_preconditioner)
   {
     auto const & port_ops = fluid->pde_operator->get_reduced_order_port_operators();
     if(port_ops.has_implicit_coupling())
@@ -339,11 +340,44 @@ AddedMassDtNOperator<dim, Number>::apply_inverse_pressure_laplace(VectorType &  
   apply_raw_inv_lp(dst_p, src_p);
 
   auto const & port_ops = fluid->pde_operator->get_reduced_order_port_operators();
-  if(port_ops.has_implicit_coupling())
+  if(parameters.include_outlet_impedance_in_preconditioner and port_ops.has_implicit_coupling())
   {
+    // Solve the cached harmonic port basis Psi = L_p^{-1} L_bc with tight CG once
+    // per DtN geometry rebuild (counting V-cycles in n_pressure_vcycles) so that
+    // I_M + M_WK * C_p^T Psi stays strictly positive without 1-V-cycle cancellation
+    // at high port impedance.
+    auto const solve_exact_port_lift = [&](VectorType & out_p, VectorType const & in_p) {
+      out_p.reinit(in_p);
+      VectorType rhs_k(in_p);
+      if(laplace_operator.operator_is_singular())
+        dealii::VectorTools::subtract_mean_value(rhs_k);
+
+      double const src_norm = rhs_k.l2_norm();
+      if(src_norm < 1.e-24)
+      {
+        out_p = 0.0;
+        return;
+      }
+
+      double const             abs_tol = std::max(1.e-22, 1.e-13 * src_norm);
+      dealii::ReductionControl solver_control(1000, abs_tol, 1.e-11);
+      dealii::SolverCG<VectorType> solver(solver_control);
+      try
+      {
+        solver.solve(laplace_operator, out_p, rhs_k, *multigrid_preconditioner);
+      }
+      catch(dealii::SolverControl::NoConvergence const &)
+      {
+      }
+      n_pressure_vcycles += solver_control.last_step();
+
+      if(laplace_operator.operator_is_singular())
+        dealii::VectorTools::subtract_mean_value(out_p);
+    };
+
     port_ops.apply_approximate_ppe_woodbury_correction(dst_p,
                                                        laplace_operator,
-                                                       apply_raw_inv_lp,
+                                                       solve_exact_port_lift,
                                                        M_WK_dtn,
                                                        psi_port_dtn,
                                                        port_woodbury_core_dtn,

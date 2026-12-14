@@ -116,7 +116,8 @@ public:
 
   void
   apply_monolithic_pressure_poisson_preconditioner(VectorType &       dst,
-                                                   VectorType const & src) const final;
+                                                   VectorType const & src,
+                                                   bool const         include_ports = true) const final;
 
   void
   commit_monolithic_pressure_structure_step(VectorType const & ppe_unknown,
@@ -222,6 +223,7 @@ private:
   VectorType velocity_momentum_last_iter;
   VectorType velocity_penalty_last_iter;
   VectorType monolithic_ppe_nbc_base;
+  VectorType monolithic_r_proj_base;
 
   // iteration counts
   std::pair<unsigned int /* calls */, unsigned long long /* iteration counts */>

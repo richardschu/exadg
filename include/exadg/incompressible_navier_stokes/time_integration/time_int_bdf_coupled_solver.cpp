@@ -525,7 +525,6 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
       timer.restart();
 
       penalty_step();
-      this->update_reduced_order_network_trial_velocity(solution_np.block(0));
 
       this->timer_tree->insert({"Timeloop", "Penalty step"}, timer.wall_time());
     }

@@ -190,7 +190,9 @@ public:
   apply_pressure_poisson_preconditioner(VectorType & dst, VectorType const & src) const;
 
   void
-  prepare_implicit_port_ppe_step(VectorType const & r_proj_base, double const dt_over_gamma0) const;
+  prepare_implicit_port_ppe_step(VectorType const & r_proj_base,
+                                 double const       dt_over_gamma0,
+                                 bool const         use_penalized_projection = false) const;
 
   unsigned int
   do_solve_pressure_with_implicit_ports(VectorType &       dst,
@@ -202,11 +204,17 @@ public:
   apply_monolithic_ppe_operator_with_ports(VectorType & dst, VectorType const & src) const;
 
   void
-  apply_monolithic_ppe_preconditioner_with_ports(VectorType & dst, VectorType const & src) const;
+  apply_monolithic_ppe_preconditioner_with_ports(VectorType &       dst,
+                                                 VectorType const & src,
+                                                 bool const         include_ports = true) const;
 
   void
   update_implicit_ports_from_ppe_solution(VectorType const & phi,
                                           double const       dt_over_gamma0) const;
+
+  void
+  apply_harmonic_port_pressure_shift(VectorType &                pressure,
+                                     std::vector<double> const & delta_gp) const;
 
   void
   set_jfnk_probe_mode(

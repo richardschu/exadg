@@ -110,6 +110,12 @@ public:
     return timer_tree;
   }
 
+  VectorType const &
+  get_last_initial_wall_residual() const
+  {
+    return last_initial_wall_residual;
+  }
+
 private:
   double
   compute_pressure_scaling_factor() const;
@@ -135,6 +141,7 @@ private:
   unsigned long long n_krylov_iterations      = 0;
   unsigned long long n_line_search_backtracks = 0;
   unsigned long long n_block_p00_vcycles      = 0;
+  VectorType         last_initial_wall_residual;
 };
 
 } // namespace FSI

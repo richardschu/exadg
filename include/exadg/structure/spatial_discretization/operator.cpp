@@ -1446,6 +1446,7 @@ Operator<dim, Number>::evaluate_nonlinear_residual(VectorType &       dst,
 {
   // elasticity operator: make sure that constrained degrees of freedom have been set correctly
   // before evaluating the elasticity operator.
+  ++n_residual_evaluations;
   update_elasticity_operator(factor, factor_boundary, time);
 
   elasticity_operator_nonlinear.evaluate_nonlinear(dst, src);
@@ -1482,6 +1483,7 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::set_solution_linearization(VectorType const & vector) const
 {
+  ++n_tangent_linearizations;
   elasticity_operator_nonlinear.set_solution_linearization(vector,
                                                            true /* update_cell_data */,
                                                            true /* update_mapping */,
@@ -1774,6 +1776,7 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::rhs(VectorType & dst, double const time) const
 {
+  ++n_residual_evaluations;
   dst = 0.0;
 
   // body force
@@ -1813,8 +1816,11 @@ Operator<dim, Number>::solve_linear(VectorType &       sol,
 
   // The scaling factors (time step size, Robin parameters) may have changed since the last solve,
   // so a matrix-based operator is re-assembled. This does nothing for a matrix-free implementation.
+  ++n_tangent_linearizations;
   elasticity_operator_linear.assemble_matrix_if_matrix_based();
 
+  if(preconditioner.get() != nullptr and (preconditioner->needs_update() or update_preconditioner))
+    ++n_preconditioner_updates;
   linear_solver->update_preconditioner(update_preconditioner);
 
   // solve linear system of equations
@@ -2051,6 +2057,7 @@ Operator<dim, Number>::evaluate_step_residual(VectorType &       dst,
   }
   else
   {
+    ++n_residual_evaluations;
     update_elasticity_operator(scaling_factor_mass, scaling_factor_velocity, time);
     elasticity_operator_linear.evaluate(dst, sol_resolved);
 
@@ -2099,11 +2106,13 @@ Operator<dim, Number>::linearize_for_step(VectorType const & sol_mid,
   }
   else
   {
+    ++n_tangent_linearizations;
     elasticity_operator_linear.assemble_matrix_if_matrix_based();
   }
 
   if(preconditioner.get() != nullptr and (preconditioner->needs_update() or update_preconditioner))
   {
+    ++n_preconditioner_updates;
     preconditioner->update();
   }
 }

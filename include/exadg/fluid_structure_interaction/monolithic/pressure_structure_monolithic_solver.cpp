@@ -256,11 +256,13 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
   };
 
   evaluate_residual(residual, solution);
+  last_initial_wall_residual = residual.block(1);
   double       norm_r   = residual.l2_norm();
   double const norm_r_0 = norm_r;
 
-  unsigned int newton_iter       = 0;
-  unsigned int step_krylov_iters = 0;
+  unsigned int newton_iter                 = 0;
+  unsigned int step_krylov_iters           = 0;
+  bool         step_converged_by_increment = false;
 
   bool const         structure_nonlinear = structure->pde_operator->is_nonlinear();
   unsigned int const time_step_number    = n_time_steps + 1;
@@ -358,7 +360,8 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
     };
 
     auto const apply_P00 = [&](VectorType & dst_0, VectorType const & src_0) {
-      fluid->time_integrator->apply_monolithic_pressure_poisson_preconditioner(dst_0, src_0);
+      fluid->time_integrator->apply_monolithic_pressure_poisson_preconditioner(
+        dst_0, src_0, parameters.include_outlet_impedance_in_block_p00);
       ++n_block_p00_vcycles;
     };
 
@@ -473,7 +476,23 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
     }
 
     if(not accepted)
+    {
+      double const sol_scale =
+        std::max(static_cast<double>(solution.block(1).l2_norm()),
+                 1.e-5 * std::sqrt(static_cast<double>(solution.block(1).size())));
+      double const inc_d_norm = static_cast<double>(increment.block(1).l2_norm());
+      if(structure_nonlinear and std::isfinite(inc_d_norm) and (inc_d_norm > 0.0) and
+         (inc_d_norm <= parameters.rel_tol * sol_scale) and (norm_r < norm_r_0))
+      {
+        evaluate_residual(residual, solution);
+        step_converged_by_increment = true;
+        n_line_search_backtracks += n_damp;
+        ++newton_iter;
+        step_krylov_iters += n_krylov;
+        break;
+      }
       throw Newton::NewtonExceptionMaxIterationsLinesearch();
+    }
 
     n_line_search_backtracks += n_damp;
     solution.copy_locally_owned_data_from(trial);
@@ -484,7 +503,8 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
     step_krylov_iters += n_krylov;
   }
 
-  if(norm_r > parameters.abs_tol and norm_r > parameters.rel_tol * norm_r_0)
+  if(not step_converged_by_increment and norm_r > parameters.abs_tol and
+     norm_r > parameters.rel_tol * norm_r_0)
     throw Newton::NewtonExceptionMaxIterations();
 
   traction_fluid_n  = traction_n_step;

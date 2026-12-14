@@ -182,6 +182,13 @@ public:
   set_trial_port_pressures(std::vector<double> const & pressures_kinematic_np,
                            std::vector<double> const & flow_rates_np) = 0;
 
+  virtual void
+  restore_trial_port_pressures(std::vector<double> const & pressures_kinematic_np)
+  {
+    std::vector<double> const dummy_q(n_ports(), 0.0);
+    set_trial_port_pressures(pressures_kinematic_np, dummy_q);
+  }
+
   /*
    * Commits the completed time step at t_{n+1}, advancing internal 0D/1D states.
    */
@@ -189,6 +196,24 @@ public:
   commit_time_step(std::vector<double> const &        flow_rates_np,
                    double const                       next_time,
                    BDFTimeIntegratorConstants const & bdf) = 0;
+
+  virtual double
+  get_fluid_density() const
+  {
+    return 1.0;
+  }
+
+  virtual double
+  get_max_committed_port_law_defect_pa() const
+  {
+    return 0.0;
+  }
+
+  virtual double
+  get_rms_committed_port_law_defect_pa() const
+  {
+    return 0.0;
+  }
 };
 
 } // namespace IncNS

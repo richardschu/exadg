@@ -81,6 +81,8 @@ struct OperatorVerificationReport
   std::vector<double> generalized_eigenvalues_desc;
   std::vector<double> modal_struct_energy_fraction;
   std::vector<double> modal_added_mass_energy_fraction;
+  std::vector<double> modal_rhs_dual_energy_fraction;
+  std::vector<double> modal_rhs_am_amplified_fraction;
 };
 
 namespace Internal
@@ -563,6 +565,8 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
       structure->pde_operator->initialize_dof_vector(f_s);
       structure_to_fluid->integrate_transposed(f_s, q_idx_u, fq, constraints_s);
       f_s *= static_cast<Number>(1.0 - alpha_f);
+      if(driver.get_traction_fluid_n().size() == f_s.size())
+        f_s.add(static_cast<Number>(alpha_f), driver.get_traction_fluid_n());
       structure->pde_operator->set_fsi_interface_force(f_s);
       structure->pde_operator->evaluate_step_residual(
         res_out, dm_res, structure_const_vec, scaling_acc, scaling_vel, mid_time);
@@ -730,6 +734,19 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
 
       if(n_free > 0)
       {
+        // Evaluate initial Newton residual / Krylov right-hand side r_0 at the
+        // start-of-step displacement prediction d_{init,n+1} of this time step.
+        // Use the actual initial Newton/Krylov wall residual r_0 captured during the
+        // physical time-step solve (before post_solve() shifts step history).
+        VectorType r0_step;
+        structure->pde_operator->initialize_dof_vector(r0_step);
+        if(VectorType const * r0_ptr = driver.get_last_initial_wall_residual();
+           r0_ptr != nullptr and r0_ptr->size() == r0_step.size())
+        {
+          r0_step = *r0_ptr;
+          constraints_s.set_zero(r0_step);
+        }
+
         dealii::FullMatrix<double> raw_MA(n_free, n_free);
         dealii::FullMatrix<double> raw_Ass(n_free, n_free);
 
@@ -739,12 +756,18 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
         structure->pde_operator->initialize_dof_vector(col_ma);
 
         std::vector<double> d_transient_free(n_free, 0.0);
+        std::vector<double> r0_free(n_free, 0.0);
         for(unsigned int k = 0; k < n_free; ++k)
         {
           double local_val = 0.0;
+          double local_r0  = 0.0;
           if(owned.is_element(free_dofs[k]))
+          {
             local_val = static_cast<double>(d_np_saved[free_dofs[k]]);
+            local_r0  = static_cast<double>(r0_step[free_dofs[k]]);
+          }
           d_transient_free[k] = dealii::Utilities::MPI::sum(local_val, mpi_comm);
+          r0_free[k]          = dealii::Utilities::MPI::sum(local_r0, mpi_comm);
         }
 
         for(unsigned int j = 0; j < n_free; ++j)
@@ -941,13 +964,20 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
             jacobi_sym(C, Q);
 
             // y_a = (S_half^T * d_act)_a so that A_ss-orthonormal mode amplitude is sqrt(scale_A) * (q_k . y).
+            // z_a = (B_mat^T * r0_act)_a so that A_ss-orthonormal Krylov RHS dual projection is (q_k . z) / sqrt(scale_A).
             std::vector<double> y_vec(n_spd, 0.0);
+            std::vector<double> z_vec(n_spd, 0.0);
             for(unsigned int a = 0; a < n_spd; ++a)
             {
-              double sum = 0.0;
+              double sum_y = 0.0;
+              double sum_z = 0.0;
               for(unsigned int r = 0; r < n_act; ++r)
-                sum += S_half(r, a) * d_transient_free[active[r]];
-              y_vec[a] = sum;
+              {
+                sum_y += S_half(r, a) * d_transient_free[active[r]];
+                sum_z += B_mat(r, a) * r0_free[active[r]];
+              }
+              y_vec[a] = sum_y;
+              z_vec[a] = sum_z;
             }
 
             struct ModeInfo
@@ -955,22 +985,34 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
               double lambda;
               double e_struct;
               double e_am;
+              double e_rhs_dual;
+              double e_rhs_am;
             };
             std::vector<ModeInfo> modes(n_spd);
-            double                total_e_struct = 0.0;
-            double                total_e_am     = 0.0;
+            double                total_e_struct   = 0.0;
+            double                total_e_am       = 0.0;
+            double                total_e_rhs_dual = 0.0;
+            double                total_e_rhs_am   = 0.0;
 
             for(unsigned int k = 0; k < n_spd; ++k)
             {
               double const lam = (std::isfinite(C(k, k)) and C(k, k) > 0.0) ? C(k, k) : 0.0;
               double       qy  = 0.0;
+              double       qz  = 0.0;
               for(unsigned int a = 0; a < n_spd; ++a)
+              {
                 qy += Q(a, k) * y_vec[a];
-              double const es = 0.5 * scale_A * qy * qy;
-              double const ea = lam * es;
-              modes[k]        = {lam, es, ea};
+                qz += Q(a, k) * z_vec[a];
+              }
+              double const es  = 0.5 * scale_A * qy * qy;
+              double const ea  = lam * es;
+              double const erd = 0.5 * (qz * qz) / scale_A;
+              double const era = lam * erd;
+              modes[k]         = {lam, es, ea, erd, era};
               total_e_struct += es;
               total_e_am += ea;
+              total_e_rhs_dual += erd;
+              total_e_rhs_am += era;
             }
 
             std::sort(modes.begin(), modes.end(), [](ModeInfo const & a, ModeInfo const & b) {
@@ -980,6 +1022,8 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
             report.generalized_eigenvalues_desc.resize(n_spd);
             report.modal_struct_energy_fraction.resize(n_spd);
             report.modal_added_mass_energy_fraction.resize(n_spd);
+            report.modal_rhs_dual_energy_fraction.resize(n_spd);
+            report.modal_rhs_am_amplified_fraction.resize(n_spd);
 
             for(unsigned int k = 0; k < n_spd; ++k)
             {
@@ -988,6 +1032,10 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
                 (total_e_struct > 1.e-30) ? (modes[k].e_struct / total_e_struct) : 0.0;
               report.modal_added_mass_energy_fraction[k] =
                 (total_e_am > 1.e-30) ? (modes[k].e_am / total_e_am) : 0.0;
+              report.modal_rhs_dual_energy_fraction[k] =
+                (total_e_rhs_dual > 1.e-30) ? (modes[k].e_rhs_dual / total_e_rhs_dual) : 0.0;
+              report.modal_rhs_am_amplified_fraction[k] =
+                (total_e_rhs_am > 1.e-30) ? (modes[k].e_rhs_am / total_e_rhs_am) : 0.0;
             }
           }
         }

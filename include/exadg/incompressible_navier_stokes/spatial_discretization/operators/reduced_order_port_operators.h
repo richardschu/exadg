@@ -206,6 +206,76 @@ public:
   }
 
   /*
+   * Computes area-averaged interior DG kinematic pressure traces
+   *   \bar{p}_{h,k} = (1 / |\Gamma_k|) \int_{\Gamma_k} p_h^- d\Gamma
+   * and deformed cross-sectional port areas |\Gamma_k| across all ports.
+   */
+  void
+  compute_port_mean_pressures_and_areas(VectorType const &    pressure,
+                                        std::vector<double> & mean_kinematic_pressures,
+                                        std::vector<double> & port_areas) const
+  {
+    unsigned int const m = n_ports();
+    mean_kinematic_pressures.assign(m, 0.0);
+    port_areas.assign(m, 0.0);
+    if(m == 0)
+      return;
+
+    bool const p_had_ghosts = pressure.has_ghost_elements();
+    if(not p_had_ghosts)
+      pressure.update_ghost_values();
+
+    std::vector<double> local_buf(2 * m, 0.0);
+
+    FaceIntegrator<dim, 1, Number> integrator_p(
+      *matrix_free, true, dof_index_p, quad_index_u_standard);
+
+    unsigned int const first_bface = matrix_free->n_inner_face_batches();
+    unsigned int const end_bface   = first_bface + matrix_free->n_boundary_face_batches();
+
+    for(unsigned int face = first_bface; face < end_bface; ++face)
+    {
+      dealii::types::boundary_id const bid = matrix_free->get_boundary_id(face);
+      auto const                       it  = port_index_map.find(bid);
+      if(it == port_index_map.end())
+        continue;
+
+      unsigned int const k = it->second;
+      integrator_p.reinit(face);
+      integrator_p.gather_evaluate(pressure, dealii::EvaluationFlags::values);
+      unsigned int const n_lanes = matrix_free->n_active_entries_per_face_batch(face);
+
+      double p_int = 0.0;
+      double a_int = 0.0;
+      for(unsigned int q = 0; q < integrator_p.n_q_points; ++q)
+      {
+        scalar const p_val = integrator_p.get_value(q);
+        scalar const jxw   = integrator_p.JxW(q);
+        for(unsigned int v = 0; v < n_lanes; ++v)
+        {
+          double const w = static_cast<double>(jxw[v]);
+          p_int += static_cast<double>(p_val[v]) * w;
+          a_int += w;
+        }
+      }
+      local_buf[k] += p_int;
+      local_buf[m + k] += a_int;
+    }
+
+    if(not p_had_ghosts)
+      pressure.zero_out_ghost_values();
+
+    std::vector<double> global_buf(2 * m, 0.0);
+    dealii::Utilities::MPI::sum(local_buf, mpi_comm, global_buf);
+    for(unsigned int k = 0; k < m; ++k)
+    {
+      port_areas[k] = global_buf[m + k];
+      mean_kinematic_pressures[k] =
+        (port_areas[k] > 1.e-30) ? (global_buf[k] / port_areas[k]) : 0.0;
+    }
+  }
+
+  /*
    * Activates or deactivates `+B_u * R_eff * B_u^T` in MomentumOperator and
    * OperatorCoupled (used by BDFCoupledSolution and BDFConsistentSplitting).
    */
@@ -308,22 +378,60 @@ public:
    *   M_WK    = (dt/gamma0) * W_loc * R_eff.
    */
   void
-  prepare_ppe_step(Poisson::LaplaceOperator<dim, Number, 1> const & laplace_op,
-                   VectorType const &                               r_proj_base,
-                   double const                                     dt_over_gamma0) const
+  prepare_ppe_step(
+    Poisson::LaplaceOperator<dim, Number, 1> const &                  laplace_op,
+    VectorType const &                                                r_proj_base,
+    double const                                                      dt_over_gamma0,
+    std::function<void(VectorType &, VectorType const &)> const & custom_inv_proj_u = nullptr) const
   {
     AssertThrow(has_implicit_coupling(),
                 dealii::ExcMessage("prepare_ppe_step requires active implicit port coupling."));
 
     ensure_ppe_geometry_vectors(laplace_op);
 
-    unsigned int const         m      = n_ports();
+    unsigned int const m = n_ports();
+    if(custom_inv_proj_u)
+    {
+      // Refresh port projection traces C_p = G_hom^T P_proj^{-1} B_u and local
+      // admittance D^{proj} = B_u^T P_proj^{-1} B_u with the active penalized
+      // projection operator P_proj = M_u + A_{div+conti} so the PPE port law
+      // matches BDFPressureCorrection::projection_step identically.
+      std::vector<VectorType> inv_proj_b(m);
+      for(unsigned int k = 0; k < m; ++k)
+      {
+        matrix_free->initialize_dof_vector(inv_proj_b[k], dof_index_u);
+        custom_inv_proj_u(inv_proj_b[k], flux_vectors_u[k]);
+        apply_gradient_homogeneous_transpose(cp_vectors_p[k], inv_proj_b[k]);
+      }
+      for(unsigned int k = 0; k < m; ++k)
+      {
+        std::vector<double> col(m, 0.0);
+        compute_flow_rates(inv_proj_b[k], col);
+        for(unsigned int j = 0; j < m; ++j)
+          D_mass_ports(j, k) = col[j];
+      }
+      if(not ppe_harmonic_dirty and psi_exact_p.size() == m)
+      {
+        Cp_T_Psi_exact.reinit(m, m);
+        for(unsigned int k = 0; k < m; ++k)
+        {
+          std::vector<double> col(m, 0.0);
+          compute_cp_dot(psi_exact_p[k], col);
+          for(unsigned int j = 0; j < m; ++j)
+            Cp_T_Psi_exact(j, k) = col[j];
+        }
+      }
+    }
+
     dealii::FullMatrix<double> R_eff  = network->get_effective_impedance_matrix();
     std::vector<double> const  g_hist = network->get_history_pressure_vector();
 
     VectorType u_proj_base;
     matrix_free->initialize_dof_vector(u_proj_base, dof_index_u);
-    inverse_mass_u->apply(u_proj_base, r_proj_base);
+    if(custom_inv_proj_u)
+      custom_inv_proj_u(u_proj_base, r_proj_base);
+    else
+      inverse_mass_u->apply(u_proj_base, r_proj_base);
 
     std::vector<double> Q_base(m, 0.0);
     compute_flow_rates(u_proj_base, Q_base);
@@ -374,6 +482,30 @@ public:
     return gp0_ppe;
   }
 
+  dealii::FullMatrix<double> const &
+  get_ppe_woodbury_matrix() const
+  {
+    return M_WK_ppe;
+  }
+
+  dealii::FullMatrix<double> const &
+  get_ppe_local_mass_matrix() const
+  {
+    return D_mass_ports;
+  }
+
+  std::vector<VectorType> const &
+  get_ppe_port_lift_vectors() const
+  {
+    return ell_vectors_p;
+  }
+
+  std::vector<VectorType> const &
+  get_ppe_port_trace_vectors() const
+  {
+    return cp_vectors_p;
+  }
+
   /*
    * Evaluates g_p^{n+1}(phi) = g_{p,0}^{n+1} - M_WK * (C_p^T phi) and
    * Q^{n+1}(phi) = Q_base - (dt/gamma0)*(C_p^T phi + D^{mass} g_p^{n+1}),
@@ -408,7 +540,7 @@ public:
    *
    * where L_p * psi_k = ell_k is solved once per geometry with tight CG.
    */
-  void
+  unsigned int
   apply_exact_ppe_woodbury_correction(
     VectorType &                                     phi,
     Poisson::LaplaceOperator<dim, Number, 1> const & laplace_op,
@@ -416,9 +548,9 @@ public:
   {
     unsigned int const m = n_ports();
     if(m == 0)
-      return;
+      return 0;
 
-    ensure_ppe_harmonic_basis(laplace_op, ppe_precond);
+    unsigned int const n_lift = ensure_ppe_harmonic_basis(laplace_op, ppe_precond);
 
     dealii::FullMatrix<double> schur(m, m);
     for(unsigned int i = 0; i < m; ++i)
@@ -454,6 +586,34 @@ public:
 
     if(laplace_op.operator_is_singular())
       dealii::VectorTools::subtract_mean_value(phi);
+
+    return n_lift;
+  }
+
+  /*
+   * Shifts a solved pressure field harmonically by `sum_k delta_gp[k] * psi_k`
+   * using the cached exact port lifts `L_p * psi_k = ell_k` (zero extra PPE solves).
+   */
+  void
+  apply_harmonic_port_pressure_shift(
+    VectorType &                                     pressure,
+    std::vector<double> const &                      delta_gp,
+    Poisson::LaplaceOperator<dim, Number, 1> const & laplace_op,
+    PreconditionerBase<Number> *                     ppe_precond) const
+  {
+    unsigned int const m = n_ports();
+    if(m == 0)
+      return;
+
+    AssertThrow(delta_gp.size() == m, dealii::ExcDimensionMismatch(delta_gp.size(), m));
+    ensure_ppe_harmonic_basis(laplace_op, ppe_precond);
+
+    for(unsigned int k = 0; k < m; ++k)
+      if(std::abs(delta_gp[k]) > 0.0)
+        pressure.add(static_cast<Number>(delta_gp[k]), psi_exact_p[k]);
+
+    if(laplace_op.operator_is_singular())
+      dealii::VectorTools::subtract_mean_value(pressure);
   }
 
   /*
@@ -557,20 +717,55 @@ public:
       dealii::VectorTools::subtract_mean_value(dst_after_inv_lp);
   }
 
-  void
+  unsigned int
   apply_monolithic_ppe_preconditioner_correction(
-    VectorType &                                                dst_after_vcycle,
-    Poisson::LaplaceOperator<dim, Number, 1> const &            laplace_op,
-    std::function<void(VectorType &, VectorType const &)> const apply_vcycle) const
+    VectorType &                                     dst_after_vcycle,
+    Poisson::LaplaceOperator<dim, Number, 1> const & laplace_op,
+    PreconditionerBase<Number> *                     ppe_precond) const
   {
-    apply_approximate_ppe_woodbury_correction(dst_after_vcycle,
-                                              laplace_op,
-                                              apply_vcycle,
-                                              M_WK_ppe,
-                                              psi_precond_p,
-                                              ppe_precond_woodbury_core,
-                                              ppe_precond_dirty,
-                                              ppe_precond_woodbury_dirty);
+    unsigned int const m = n_ports();
+    if(m == 0)
+      return 0;
+
+    // Use the exact cached harmonic port basis Psi = L_p^{-1} L_bc so that
+    // L_{p,WK} * \tilde{L}_{p,WK}^{-1} = L_p * \tilde{L}_p^{-1} identically for
+    // all port impedances and I_M + M_WK * C_p^T Psi stays strictly positive
+    // without 1-V-cycle cancellation at high R_eff.
+    unsigned int const n_lift = ensure_ppe_harmonic_basis(laplace_op, ppe_precond);
+
+    if(ppe_precond_woodbury_dirty or ppe_precond_woodbury_core.m() != m)
+    {
+      dealii::FullMatrix<double> schur(m, m);
+      for(unsigned int i = 0; i < m; ++i)
+      {
+        schur(i, i) = 1.0;
+        for(unsigned int j = 0; j < m; ++j)
+          for(unsigned int k = 0; k < m; ++k)
+            schur(i, k) += M_WK_ppe(i, j) * Cp_T_Psi_exact(j, k);
+      }
+      schur.gauss_jordan();
+
+      ppe_precond_woodbury_core.reinit(m, m);
+      schur.mmult(ppe_precond_woodbury_core, M_WK_ppe);
+      ppe_precond_woodbury_dirty = false;
+    }
+
+    std::vector<double> cp_z(m, 0.0);
+    compute_cp_dot(dst_after_vcycle, cp_z);
+
+    std::vector<double> coeff(m, 0.0);
+    for(unsigned int i = 0; i < m; ++i)
+      for(unsigned int j = 0; j < m; ++j)
+        coeff[i] += ppe_precond_woodbury_core(i, j) * cp_z[j];
+
+    for(unsigned int k = 0; k < m; ++k)
+      if(std::abs(coeff[k]) > 0.0)
+        dst_after_vcycle.add(static_cast<Number>(-coeff[k]), psi_exact_p[k]);
+
+    if(laplace_op.operator_is_singular())
+      dealii::VectorTools::subtract_mean_value(dst_after_vcycle);
+
+    return n_lift;
   }
 
   void
@@ -790,15 +985,16 @@ private:
     ppe_geometry_dirty = false;
   }
 
-  void
+  unsigned int
   ensure_ppe_harmonic_basis(Poisson::LaplaceOperator<dim, Number, 1> const & laplace_op,
                             PreconditionerBase<Number> *                     ppe_precond) const
   {
     ensure_ppe_geometry_vectors(laplace_op);
     if(not ppe_harmonic_dirty)
-      return;
+      return 0;
 
-    unsigned int const m = n_ports();
+    unsigned int const m          = n_ports();
+    unsigned int       total_iter = 0;
     if(psi_exact_p.size() != m)
     {
       psi_exact_p.resize(m);
@@ -838,6 +1034,7 @@ private:
       catch(dealii::SolverControl::NoConvergence const &)
       {
       }
+      total_iter += control.last_step();
 
       if(laplace_op.operator_is_singular())
         dealii::VectorTools::subtract_mean_value(psi_exact_p[k]);
@@ -852,7 +1049,9 @@ private:
         Cp_T_Psi_exact(j, k) = col[j];
     }
 
-    ppe_harmonic_dirty = false;
+    ppe_harmonic_dirty         = false;
+    ppe_precond_woodbury_dirty = true;
+    return total_iter;
   }
 
   void

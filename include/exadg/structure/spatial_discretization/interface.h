@@ -153,6 +153,19 @@ public:
     (void)rel_tol_override;
     (void)allow_tightening;
   }
+
+  struct OperatorEvalStats
+  {
+    unsigned long long residual_evaluations   = 0;
+    unsigned long long tangent_linearizations = 0;
+    unsigned long long preconditioner_updates = 0;
+  };
+
+  virtual OperatorEvalStats
+  get_operator_eval_stats() const
+  {
+    return OperatorEvalStats{};
+  }
 };
 
 } // namespace Interface

@@ -811,6 +811,24 @@ TimeIntBDFPressureCorrection<dim, Number>::pressure_step(VectorType & pressure_i
       }
     };
 
+    bool const use_penalized_proj =
+      (this->param.use_divergence_penalty == true or this->param.use_continuity_penalty == true);
+    if(use_penalized_proj)
+    {
+      VectorType velocity_extrapolated;
+      if(this->first_coupling_iteration)
+      {
+        velocity_extrapolated.reinit(velocity[0]);
+        for(unsigned int i = 0; i < velocity.size(); ++i)
+          velocity_extrapolated.add(this->extra.get_beta(i), velocity[i]);
+      }
+      else
+      {
+        velocity_extrapolated = velocity_projection_last_iter;
+      }
+      pde_operator->update_projection_operator(velocity_extrapolated, this->get_time_step_size());
+    }
+
     std::vector<double> const zeros(port_ops.n_ports(), 0.0);
     VectorType                zero_phi(pressure_np);
     zero_phi = 0.0;
@@ -826,9 +844,14 @@ TimeIntBDFPressureCorrection<dim, Number>::pressure_step(VectorType & pressure_i
         pde_operator->apply_mass_operator(delta_m, diff_u);
         r_proj_base += delta_m;
       }
+      if(use_penalized_proj and this->param.use_continuity_penalty and
+         this->param.continuity_penalty_use_boundary_data)
+      {
+        pde_operator->rhs_add_projection_operator(r_proj_base, this->get_next_time());
+      }
     }
 
-    pde_operator->prepare_implicit_port_ppe_step(r_proj_base, dt_over_g0);
+    pde_operator->prepare_implicit_port_ppe_step(r_proj_base, dt_over_g0, use_penalized_proj);
 
     ScopedOverrideGuard gp0_guard(*port_ops.get_network(), port_ops.get_ppe_base_port_pressures());
     rhs_pressure(rhs);
@@ -1184,6 +1207,19 @@ template<int dim, typename Number>
 void
 TimeIntBDFPressureCorrection<dim, Number>::prepare_vectors_for_next_timestep()
 {
+  // Record the exact Dirichlet boundary data with which `pressure_np` was solved
+  // before committing the end-of-step velocity to the reduced-order network so
+  // incremental pressure extrapolation always subtracts the exact boundary trace
+  // of `pressure[0]` (including at the end of step 1 when start_with_low_order
+  // transitions from order 0 to order 1 on step 2).
+  if(order_pressure_extrapolation > 0)
+  {
+    swap_back_one_step(pressure_dbc);
+
+    // no need to move the mesh here since we still have the mesh Omega_{n+1} at this point!
+    pde_operator->interpolate_pressure_dirichlet_bc(pressure_dbc[0], this->get_next_time());
+  }
+
   this->commit_reduced_order_network_step(velocity_np);
 
   Base::prepare_vectors_for_next_timestep();
@@ -1208,15 +1244,6 @@ TimeIntBDFPressureCorrection<dim, Number>::prepare_vectors_for_next_timestep()
   swap_back_one_step(pressure);
   pressure[0].swap(pressure_np);
   products_projection_pressure.swap_back_one_step();
-
-  // We also have to care about the history of pressure Dirichlet boundary conditions.
-  if(extra_pressure_gradient.get_order() > 0)
-  {
-    swap_back_one_step(pressure_dbc);
-
-    // no need to move the mesh here since we still have the mesh Omega_{n+1} at this point!
-    pde_operator->interpolate_pressure_dirichlet_bc(pressure_dbc[0], this->get_next_time());
-  }
 }
 
 template<int dim, typename Number>
@@ -1431,6 +1458,14 @@ TimeIntBDFPressureCorrection<dim, Number>::evaluate_monolithic_pressure_poisson_
       }
     };
 
+    bool const use_penalized_proj =
+      (this->param.use_divergence_penalty == true or this->param.use_continuity_penalty == true);
+    if(use_penalized_proj)
+    {
+      pde_operator->update_projection_operator(velocity_projection_last_iter,
+                                               this->get_time_step_size());
+    }
+
     double const              dt_over_g0 = this->get_time_step_size() / this->bdf.get_gamma0();
     std::vector<double> const zeros(port_ops.n_ports(), 0.0);
     VectorType                zero_phi(pressure_np);
@@ -1444,9 +1479,14 @@ TimeIntBDFPressureCorrection<dim, Number>::evaluate_monolithic_pressure_poisson_
       diff_u -= velocity_np;
       pde_operator->apply_mass_operator(delta_m, diff_u);
       r_proj_base += delta_m;
+      if(use_penalized_proj and this->param.use_continuity_penalty and
+         this->param.continuity_penalty_use_boundary_data)
+      {
+        pde_operator->rhs_add_projection_operator(r_proj_base, this->get_next_time());
+      }
     }
 
-    pde_operator->prepare_implicit_port_ppe_step(r_proj_base, dt_over_g0);
+    pde_operator->prepare_implicit_port_ppe_step(r_proj_base, dt_over_g0, use_penalized_proj);
     ScopedOverrideGuard gp0_guard(*port_ops.get_network(), port_ops.get_ppe_base_port_pressures());
     rhs_pressure(ppe_rhs);
   }
@@ -1514,9 +1554,10 @@ template<int dim, typename Number>
 void
 TimeIntBDFPressureCorrection<dim, Number>::apply_monolithic_pressure_poisson_preconditioner(
   VectorType &       dst,
-  VectorType const & src) const
+  VectorType const & src,
+  bool const         include_ports) const
 {
-  pde_operator->apply_monolithic_ppe_preconditioner_with_ports(dst, src);
+  pde_operator->apply_monolithic_ppe_preconditioner_with_ports(dst, src, include_ports);
 }
 
 template<int dim, typename Number>

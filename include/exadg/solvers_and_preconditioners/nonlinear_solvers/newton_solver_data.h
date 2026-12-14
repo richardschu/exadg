@@ -58,6 +58,12 @@ struct SolverData
   // print the residual, the linear iterations, the damping, and the wall times
   // of each Newton iteration (diagnostics, not printed by print())
   bool print_iterations = false;
+
+  // optional safeguard for piecewise-switched constitutive laws (e.g. dispersed HGO
+  // collagen active-set switching at I_i = 1) where Armijo halving can stall at tiny
+  // displacement increments; disabled by default so adaptive load-stepping solvers
+  // still receive NewtonExceptionMaxIterationsLinesearch
+  bool accept_small_increment_on_linesearch_stall = false;
 };
 
 struct UpdateData

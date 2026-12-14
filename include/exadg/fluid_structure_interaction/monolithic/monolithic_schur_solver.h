@@ -121,6 +121,12 @@ public:
     return timer_tree;
   }
 
+  VectorType const &
+  get_last_initial_wall_residual() const
+  {
+    return last_initial_wall_residual;
+  }
+
 private:
   void
   determine_fluid_update_flags(bool const is_first_solve,
@@ -156,6 +162,7 @@ private:
   unsigned long long n_fluid_residual_solves  = 0;
   unsigned long long n_jfnk_fluid_probes      = 0;
   unsigned long long n_jfnk_zero_trace_skips  = 0;
+  VectorType         last_initial_wall_residual;
 };
 
 } // namespace FSI

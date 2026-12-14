@@ -406,6 +406,30 @@ TimeIntBDF<dim, Number>::advance_one_timestep_partitioned_solve(bool const first
 
   if(update_velocity or update_pressure)
   {
+    struct ScopedProbePortTrialGuard
+    {
+      ReducedOrderNetworkInterface * net;
+      std::vector<double>            saved_trial;
+
+      ScopedProbePortTrialGuard(ReducedOrderNetworkInterface * net_in, bool const active)
+        : net(active ? net_in : nullptr)
+      {
+        if(net != nullptr)
+          saved_trial = net->get_trial_pressure_vector();
+      }
+
+      ~ScopedProbePortTrialGuard()
+      {
+        if(net != nullptr)
+          net->restore_trial_port_pressures(saved_trial);
+      }
+    };
+
+    auto const &              port_ops = this->operator_base->get_reduced_order_port_operators();
+    ScopedProbePortTrialGuard probe_port_guard(
+      port_ops.has_implicit_coupling() ? port_ops.get_network().get() : nullptr,
+      not store_solution_in);
+
     Base::advance_one_timestep_solve();
   }
 }
@@ -477,7 +501,8 @@ TimeIntBDF<dim, Number>::apply_monolithic_pressure_poisson_operator(VectorType &
 template<int dim, typename Number>
 void
 TimeIntBDF<dim, Number>::apply_monolithic_pressure_poisson_preconditioner(VectorType &,
-                                                                          VectorType const &) const
+                                                                          VectorType const &,
+                                                                          bool const) const
 {
   AssertThrow(false,
               dealii::ExcMessage("Monolithic pressure-structure coupling is not "

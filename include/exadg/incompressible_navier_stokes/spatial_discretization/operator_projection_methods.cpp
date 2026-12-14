@@ -926,10 +926,24 @@ template<int dim, typename Number>
 void
 OperatorProjectionMethods<dim, Number>::prepare_implicit_port_ppe_step(
   VectorType const & r_proj_base,
-  double const       dt_over_gamma0) const
+  double const       dt_over_gamma0,
+  bool const         use_penalized_projection) const
 {
-  this->reduced_order_port_operators.prepare_ppe_step(
-    this->laplace_operator, r_proj_base, dt_over_gamma0);
+  if(use_penalized_projection and
+     (this->param.use_divergence_penalty or this->param.use_continuity_penalty))
+  {
+    auto const apply_penalized_proj = [this](VectorType & dst, VectorType const & src) {
+      this->apply_inverse_mass_operator_dirichlet_normal(dst, src);
+      this->solve_projection(dst, src, this->param.update_preconditioner_projection);
+    };
+    this->reduced_order_port_operators.prepare_ppe_step(
+      this->laplace_operator, r_proj_base, dt_over_gamma0, apply_penalized_proj);
+  }
+  else
+  {
+    this->reduced_order_port_operators.prepare_ppe_step(
+      this->laplace_operator, r_proj_base, dt_over_gamma0);
+  }
 }
 
 template<int dim, typename Number>
@@ -940,10 +954,10 @@ OperatorProjectionMethods<dim, Number>::do_solve_pressure_with_implicit_ports(
   bool const         update_preconditioner,
   double const       dt_over_gamma0) const
 {
-  unsigned int const n_iter = this->do_solve_pressure(dst, src, update_preconditioner);
+  unsigned int n_iter = this->do_solve_pressure(dst, src, update_preconditioner);
   if(this->reduced_order_port_operators.has_implicit_coupling())
   {
-    this->reduced_order_port_operators.apply_exact_ppe_woodbury_correction(
+    n_iter += this->reduced_order_port_operators.apply_exact_ppe_woodbury_correction(
       dst, this->laplace_operator, preconditioner_pressure_poisson.get());
     this->reduced_order_port_operators.update_network_trial_from_ppe_solution(dst, dt_over_gamma0);
   }
@@ -965,17 +979,14 @@ template<int dim, typename Number>
 void
 OperatorProjectionMethods<dim, Number>::apply_monolithic_ppe_preconditioner_with_ports(
   VectorType &       dst,
-  VectorType const & src) const
+  VectorType const & src,
+  bool const         include_ports) const
 {
   this->apply_pressure_poisson_preconditioner(dst, src);
-  if(this->reduced_order_port_operators.has_implicit_coupling())
+  if(include_ports and this->reduced_order_port_operators.has_implicit_coupling())
   {
     this->reduced_order_port_operators.apply_monolithic_ppe_preconditioner_correction(
-      dst,
-      this->laplace_operator,
-      [this](VectorType & y, VectorType const & x) {
-        this->apply_pressure_poisson_preconditioner(y, x);
-      });
+      dst, this->laplace_operator, preconditioner_pressure_poisson.get());
   }
 }
 
@@ -987,6 +998,19 @@ OperatorProjectionMethods<dim, Number>::update_implicit_ports_from_ppe_solution(
 {
   if(this->reduced_order_port_operators.has_implicit_coupling())
     this->reduced_order_port_operators.update_network_trial_from_ppe_solution(phi, dt_over_gamma0);
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::apply_harmonic_port_pressure_shift(
+  VectorType &                pressure,
+  std::vector<double> const & delta_gp) const
+{
+  if(this->reduced_order_port_operators.has_implicit_coupling())
+  {
+    this->reduced_order_port_operators.apply_harmonic_port_pressure_shift(
+      pressure, delta_gp, this->laplace_operator, preconditioner_pressure_poisson.get());
+  }
 }
 
 template<int dim, typename Number>
@@ -1025,7 +1049,8 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
   auto const configure_probe_solver =
     [&](std::shared_ptr<Krylov::SolverBase<VectorType>> const & solver,
         SolverData &                                            saved_data,
-        bool const                                              is_inner_newton_linear) {
+        bool const                                              is_inner_newton_linear,
+        bool const                                              forbid_rel_relaxation = false) {
       if(solver.get() == nullptr)
         return;
 
@@ -1034,17 +1059,24 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
         if(not was_active)
           saved_data = solver->get_solver_data();
         SolverData probe = saved_data;
-        probe.abs_tol    = combine_abs_tol(saved_data.abs_tol, probe_abs_tol);
+        probe.abs_tol =
+          forbid_rel_relaxation ?
+            std::min(saved_data.abs_tol, probe_abs_tol > 0.0 ? probe_abs_tol : 1.e-20) :
+            combine_abs_tol(saved_data.abs_tol, probe_abs_tol);
         if(is_inner_newton_linear)
         {
-          double const target_lin_rel = allow_relaxation ?
+          double const target_lin_rel = (allow_relaxation and not forbid_rel_relaxation) ?
                                           std::max(1.e-4, 0.1 * effective_newton_rel_tol) :
                                           0.1 * effective_newton_rel_tol;
-          probe.rel_tol = combine_rel_tol(saved_data.rel_tol, target_lin_rel);
+          probe.rel_tol = (allow_relaxation and not forbid_rel_relaxation) ?
+                            std::max(saved_data.rel_tol, target_lin_rel) :
+                            std::min(saved_data.rel_tol, target_lin_rel);
         }
         else
         {
-          probe.rel_tol           = combine_rel_tol(saved_data.rel_tol, probe_rel_tol);
+          probe.rel_tol = (allow_relaxation and not forbid_rel_relaxation) ?
+                            std::max(saved_data.rel_tol, probe_rel_tol) :
+                            std::min(saved_data.rel_tol, probe_rel_tol);
           probe.rel_tol_reference = probe_rel_tol_ref;
         }
         solver->set_solver_data(probe);
@@ -1055,7 +1087,12 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
       }
     };
 
-  configure_probe_solver(pressure_poisson_solver, saved_ppe_solver_data, false);
+  // When implicit reduced-order ports are active, `apply_exact_ppe_woodbury_correction`
+  // subtracts the rank-M harmonic lift from `L_p^{-1} r_base` (which scales with
+  // `R_eff * Q_base`); keep full PPE CG accuracy during JFNK probes so Woodbury
+  // cancellation never amplifies coarse-tolerance CG noise.
+  bool const keep_tight_ppe = this->reduced_order_port_operators.has_implicit_coupling();
+  configure_probe_solver(pressure_poisson_solver, saved_ppe_solver_data, false, keep_tight_ppe);
   configure_probe_solver(momentum_linear_solver,
                          saved_momentum_linear_solver_data,
                          has_momentum_newton);

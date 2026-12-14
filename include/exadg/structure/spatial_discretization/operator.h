@@ -456,6 +456,18 @@ public:
                           double const rel_tol_override,
                           bool const   allow_tightening = false) const final;
 
+  typename Interface::Operator<Number>::OperatorEvalStats
+  get_operator_eval_stats() const final
+  {
+    typename Interface::Operator<Number>::OperatorEvalStats s;
+    s.residual_evaluations   = n_residual_evaluations;
+    s.tangent_linearizations = n_tangent_linearizations;
+    s.preconditioner_updates =
+      n_preconditioner_updates +
+      ((newton_solver.get() != nullptr) ? newton_solver->get_total_preconditioner_updates() : 0ull);
+    return s;
+  }
+
   /*
    * Setters and getters.
    */
@@ -816,6 +828,9 @@ private:
   mutable bool               inexact_solver_mode_active = false;
   mutable SolverData         saved_linear_solver_data;
   mutable Newton::SolverData saved_newton_solver_data;
+  mutable unsigned long long n_residual_evaluations   = 0;
+  mutable unsigned long long n_tangent_linearizations = 0;
+  mutable unsigned long long n_preconditioner_updates = 0;
 };
 
 } // namespace Structure

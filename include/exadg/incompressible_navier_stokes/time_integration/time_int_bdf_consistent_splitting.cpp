@@ -397,10 +397,18 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
   if(not this->param.apply_leray_projection)
     pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc_np, this->get_next_time());
 
+  auto const &        port_ops      = pde_operator->get_reduced_order_port_operators();
+  bool const          implicit_port = port_ops.has_implicit_coupling();
+  std::vector<double> gp_ppe;
+
   // In a partitioned scheme (FSI), a field that is not updated keeps its
   // solution of the previous coupling iteration in pressure_np or velocity_np.
   if(this->update_pressure)
+  {
     pressure_step();
+    if(implicit_port)
+      gp_ppe = port_ops.get_network()->get_trial_pressure_vector();
+  }
 
   if(this->update_velocity)
   {
@@ -410,6 +418,26 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
       penalty_step();
 
     this->update_reduced_order_network_trial_velocity(velocity_np);
+
+    // Reconcile the PPE-first pressure field with the final committed momentum/penalty
+    // port pressure `g_p(u_{n+1})` using the cached exact harmonic port lifts (0 extra solves).
+    if(implicit_port and this->update_pressure)
+    {
+      std::vector<double> const & gp_final = port_ops.get_network()->get_trial_pressure_vector();
+      std::vector<double>         delta_gp(gp_final.size(), 0.0);
+      double                      max_delta = 0.0;
+      for(std::size_t k = 0; k < gp_final.size(); ++k)
+      {
+        delta_gp[k] = gp_final[k] - (k < gp_ppe.size() ? gp_ppe[k] : 0.0);
+        max_delta   = std::max(max_delta, std::abs(delta_gp[k]));
+      }
+      if(max_delta > 0.0)
+      {
+        pde_operator->apply_harmonic_port_pressure_shift(pressure_np, delta_gp);
+        if(this->store_solution)
+          pressure_last_iter = pressure_np;
+      }
+    }
 
     // evaluate convective term once the final solution at time
     // t_{n+1} is known in the explicit case (Eulerian case only, see
@@ -457,9 +485,81 @@ TimeIntBDFConsistentSplitting<dim, Number>::pressure_step()
   }
 
   // compute right-hand-side vector
-  VectorType rhs;
+  VectorType   rhs;
   rhs.reinit(pressure_np, true);
-  rhs_pressure(rhs);
+  auto const & port_ops      = pde_operator->get_reduced_order_port_operators();
+  bool const   implicit_port = port_ops.has_implicit_coupling();
+  double const dt_over_g0    = this->get_time_step_size() / this->bdf.get_gamma0();
+
+  if(implicit_port)
+  {
+    struct ScopedOverrideGuard
+    {
+      ReducedOrderNetworkInterface & net;
+      explicit ScopedOverrideGuard(ReducedOrderNetworkInterface & n,
+                                   std::vector<double> const &    vals)
+        : net(n)
+      {
+        net.set_override_port_pressures(vals);
+      }
+      ~ScopedOverrideGuard()
+      {
+        net.clear_override_port_pressures();
+      }
+    };
+
+    if(this->param.ale_formulation and this->param.convective_problem() and
+       this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit)
+    {
+      for(unsigned int i = 0; i < this->vec_convective_term.size(); ++i)
+        pde_operator->evaluate_convective_term(
+          this->vec_convective_term[i], velocity[i], this->get_next_time());
+    }
+
+    VectorType r_proj_base(velocity_np);
+    r_proj_base = 0.0;
+    if(this->param.right_hand_side)
+      pde_operator->evaluate_add_body_force_term(r_proj_base, this->get_next_time());
+    if(this->param.convective_problem() and
+       this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit)
+    {
+      for(unsigned int i = 0; i < this->vec_convective_term.size(); ++i)
+        r_proj_base.add(-this->extra.get_beta(i), this->vec_convective_term[i]);
+    }
+    VectorType sum_alphai_ui(velocity[0]);
+    sum_alphai_ui.equ(this->bdf.get_alpha(0) / this->get_time_step_size(), velocity[0]);
+    for(unsigned int i = 1; i < velocity.size(); ++i)
+      sum_alphai_ui.add(this->bdf.get_alpha(i) / this->get_time_step_size(), velocity[i]);
+    pde_operator->apply_mass_operator_add(r_proj_base, sum_alphai_ui);
+    if(this->param.viscous_problem() and not this->param.implicit_nonlinear_convective_problem())
+    {
+      VectorType velocity_extra(velocity[0]);
+      velocity_extra.equ(this->extra.get_beta(0), velocity[0]);
+      for(unsigned int i = 1; i < velocity.size(); ++i)
+        velocity_extra.add(this->extra.get_beta(i), velocity[i]);
+      if(this->param.viscosity_is_variable())
+        pde_operator->update_viscosity(velocity_extra);
+      pde_operator->rhs_add_viscous_term(r_proj_base, this->get_next_time());
+      VectorType visc_u_extra(velocity_np);
+      pde_operator->apply_linear_momentum_operator(visc_u_extra,
+                                                   velocity_extra,
+                                                   velocity_extra,
+                                                   0.0 /* scaling_factor_mass */);
+      r_proj_base -= visc_u_extra;
+    }
+    r_proj_base *= dt_over_g0;
+    pde_operator->set_velocity_dirichlet_normal_values(r_proj_base, this->get_next_time());
+    if(this->store_solution)
+      monolithic_r_proj_base = r_proj_base;
+
+    pde_operator->prepare_implicit_port_ppe_step(r_proj_base, dt_over_g0);
+    ScopedOverrideGuard gp0_guard(*port_ops.get_network(), port_ops.get_ppe_base_port_pressures());
+    rhs_pressure(rhs);
+  }
+  else
+  {
+    rhs_pressure(rhs);
+  }
 
   // extrapolate old solution to get a good initial estimate for the solver
   if(this->first_coupling_iteration)
@@ -483,7 +583,10 @@ TimeIntBDFConsistentSplitting<dim, Number>::pressure_step()
      0);
 
   unsigned int const n_iter =
-    pde_operator->do_solve_pressure(pressure_np, rhs, update_preconditioner);
+    implicit_port ?
+      pde_operator->do_solve_pressure_with_implicit_ports(
+        pressure_np, rhs, update_preconditioner, dt_over_g0) :
+      pde_operator->do_solve_pressure(pressure_np, rhs, update_preconditioner);
 
   iterations_pressure.first += 1;
   iterations_pressure.second += n_iter;
@@ -1255,7 +1358,34 @@ TimeIntBDFConsistentSplitting<dim, Number>::evaluate_monolithic_pressure_poisson
   }
 
   ppe_rhs.reinit(pressure_np);
-  rhs_pressure(ppe_rhs);
+  auto const & port_ops = pde_operator->get_reduced_order_port_operators();
+  if(port_ops.has_implicit_coupling())
+  {
+    struct ScopedOverrideGuard
+    {
+      ReducedOrderNetworkInterface & net;
+      explicit ScopedOverrideGuard(ReducedOrderNetworkInterface & n,
+                                   std::vector<double> const &    vals)
+        : net(n)
+      {
+        net.set_override_port_pressures(vals);
+      }
+      ~ScopedOverrideGuard()
+      {
+        net.clear_override_port_pressures();
+      }
+    };
+
+    double const dt_over_g0 = this->get_time_step_size() / this->bdf.get_gamma0();
+    pde_operator->prepare_implicit_port_ppe_step(monolithic_r_proj_base, dt_over_g0);
+
+    ScopedOverrideGuard gp0_guard(*port_ops.get_network(), port_ops.get_ppe_base_port_pressures());
+    rhs_pressure(ppe_rhs);
+  }
+  else
+  {
+    rhs_pressure(ppe_rhs);
+  }
 }
 
 template<int dim, typename Number>
@@ -1296,6 +1426,8 @@ void
 TimeIntBDFConsistentSplitting<dim, Number>::set_monolithic_pressure_from_ppe_unknown(
   VectorType const & ppe_unknown)
 {
+  pde_operator->update_implicit_ports_from_ppe_solution(
+    ppe_unknown, this->get_time_step_size() / this->bdf.get_gamma0());
   pressure_np.copy_locally_owned_data_from(ppe_unknown);
 }
 
@@ -1305,16 +1437,17 @@ TimeIntBDFConsistentSplitting<dim, Number>::apply_monolithic_pressure_poisson_op
   VectorType &       dst,
   VectorType const & src) const
 {
-  pde_operator->apply_laplace_operator(dst, src);
+  pde_operator->apply_monolithic_ppe_operator_with_ports(dst, src);
 }
 
 template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::apply_monolithic_pressure_poisson_preconditioner(
   VectorType &       dst,
-  VectorType const & src) const
+  VectorType const & src,
+  bool const         include_ports) const
 {
-  pde_operator->apply_pressure_poisson_preconditioner(dst, src);
+  pde_operator->apply_monolithic_ppe_preconditioner_with_ports(dst, src, include_ports);
 }
 
 template<int dim, typename Number>
@@ -1323,6 +1456,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::commit_monolithic_pressure_structure
   VectorType const & ppe_unknown,
   unsigned int const krylov_iterations)
 {
+  pde_operator->update_implicit_ports_from_ppe_solution(
+    ppe_unknown, this->get_time_step_size() / this->bdf.get_gamma0());
   pressure_np.copy_locally_owned_data_from(ppe_unknown);
   pde_operator->adjust_pressure_level_if_undefined(pressure_np, this->get_next_time());
   pressure_last_iter = pressure_np;

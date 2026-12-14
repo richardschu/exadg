@@ -101,6 +101,22 @@ public:
     return last_operator_report;
   }
 
+  VectorType const &
+  get_traction_fluid_n() const
+  {
+    return traction_fluid_n;
+  }
+
+  VectorType const *
+  get_last_initial_wall_residual() const
+  {
+    if(pressure_structure_monolithic_solver.get() != nullptr)
+      return &pressure_structure_monolithic_solver->get_last_initial_wall_residual();
+    if(monolithic_schur_solver.get() != nullptr)
+      return &monolithic_schur_solver->get_last_initial_wall_residual();
+    return nullptr;
+  }
+
 private:
   void
   setup_interface_coupling();
@@ -149,6 +165,16 @@ private:
 
   double
   compute_interface_velocity_jump_l2() const;
+
+  void
+  assemble_interface_net_volume_vector(VectorType & c_gamma) const;
+
+  double
+  compute_parallel_port_net_resistance_pa() const;
+
+  double
+  compute_fluid_interface_power_uh(
+    std::vector<dealii::Tensor<1, dim, double>> const & force_q) const;
 
   // MPI communicator
   MPI_Comm const mpi_comm;
@@ -212,11 +238,25 @@ private:
   mutable bool   part_iter_used_inexact_solvers     = false;
 
   // End-of-step parity diagnostics accumulated when print_detailed_work_stats is enabled
-  mutable double max_end_step_coupled_residual      = 0.0;
-  mutable double sum_sq_end_step_coupled_residual   = 0.0;
-  mutable double max_end_step_interface_vel_jump_l2 = 0.0;
-  mutable double sum_sq_end_step_interface_vel_jump = 0.0;
-  mutable unsigned int n_diagnostic_steps           = 0;
+  mutable double       max_end_step_coupled_residual        = 0.0;
+  mutable double       sum_sq_end_step_coupled_residual     = 0.0;
+  mutable double       max_end_step_interface_vel_jump_l2   = 0.0;
+  mutable double       sum_sq_end_step_interface_vel_jump   = 0.0;
+  mutable double       cum_interface_work_solid_genalpha    = 0.0;
+  mutable double       cum_interface_work_fluid_trace_np    = 0.0;
+  mutable double       cum_interface_work_fluid_uh_np       = 0.0;
+  mutable double       max_end_step_port_bc_defect_pa       = 0.0;
+  mutable double       sum_sq_end_step_port_bc_defect_pa    = 0.0;
+  mutable double       max_end_step_port_trace_defect_pa    = 0.0;
+  mutable double       sum_sq_end_step_port_trace_defect_pa = 0.0;
+  mutable unsigned int n_diagnostic_steps                   = 0;
+
+  // Per-step rank-1 scalar net-volume Robin filter state for partitioned coupling
+  mutable VectorType         part_net_vol_c_gamma;
+  mutable VectorType         part_net_vol_z_gamma;
+  mutable double             part_net_vol_alpha                = 0.0;
+  mutable double             part_net_vol_denom                = 1.0;
+  mutable unsigned long long n_net_vol_robin_structure_vcycles = 0;
 
   mutable std::shared_ptr<OperatorVerificationReport> last_operator_report;
 };

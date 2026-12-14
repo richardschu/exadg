@@ -176,6 +176,13 @@ public:
   set_trial_kinematic_pressure(double const gp_kinematic_np1, double const Q_trial_np1);
 
   void
+  restore_trial_kinematic_pressure(double const gp_kinematic_np1)
+  {
+    if(is_implicit())
+      gp_trial_kinematic = gp_kinematic_np1;
+  }
+
+  void
   commit_time_step(double const                       Q_final_np1,
                    double const                       next_time,
                    BDFTimeIntegratorConstants const & bdf);
@@ -258,6 +265,21 @@ public:
 
   double
   get_time() const;
+
+  double
+  get_last_committed_port_law_defect_pa() const
+  {
+    return last_committed_port_law_defect_pa;
+  }
+
+  double
+  get_max_committed_port_law_defect_pa() const
+  {
+    return max_committed_port_law_defect_pa;
+  }
+
+  double
+  get_rms_committed_port_law_defect_pa() const;
 
   void
   serialize_multistep_extension(boost::archive::binary_oarchive & oa) const;
@@ -344,6 +366,11 @@ private:
   PortPressureEvaluationStage evaluation_stage            = PortPressureEvaluationStage::PredictorOrCurrent;
   bool                        has_override_pressure       = false;
   double                      override_kinematic_pressure = 0.0;
+
+  double             last_committed_port_law_defect_pa   = 0.0;
+  double             max_committed_port_law_defect_pa    = 0.0;
+  double             sum_sq_committed_port_law_defect_pa = 0.0;
+  unsigned long long n_committed_implicit_steps          = 0;
 };
 
 /*
@@ -463,9 +490,21 @@ public:
                            std::vector<double> const & flow_rates_np) override;
 
   void
+  restore_trial_port_pressures(std::vector<double> const & pressures_kinematic_np) override;
+
+  void
   commit_time_step(std::vector<double> const &        flow_rates_np,
                    double const                       next_time,
                    BDFTimeIntegratorConstants const & bdf) override;
+
+  double
+  get_fluid_density() const override;
+
+  double
+  get_max_committed_port_law_defect_pa() const override;
+
+  double
+  get_rms_committed_port_law_defect_pa() const override;
 
 private:
   std::vector<std::shared_ptr<WindkesselBoundary>> outlets;

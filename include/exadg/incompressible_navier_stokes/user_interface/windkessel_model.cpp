@@ -354,6 +354,17 @@ WindkesselBoundary::commit_time_step(double const                       Q_final_
   double const pc_phys_np1  = param.pe + pc_tilde_np1;
   double const gp_final_kin = R_eff_kinematic * Q_final_np1 + g_hist_kinematic;
 
+  if(is_implicit())
+  {
+    last_committed_port_law_defect_pa =
+      param.density * std::abs(gp_trial_kinematic - gp_final_kin);
+    max_committed_port_law_defect_pa =
+      std::max(max_committed_port_law_defect_pa, last_committed_port_law_defect_pa);
+    sum_sq_committed_port_law_defect_pa +=
+      last_committed_port_law_defect_pa * last_committed_port_law_defect_pa;
+    ++n_committed_implicit_steps;
+  }
+
   for(std::size_t i = pc_tilde_history.size() - 1; i > 0; --i)
   {
     pc_tilde_history[i] = pc_tilde_history[i - 1];
@@ -414,6 +425,15 @@ double
 WindkesselBoundary::get_time() const
 {
   return t_n;
+}
+
+double
+WindkesselBoundary::get_rms_committed_port_law_defect_pa() const
+{
+  if(n_committed_implicit_steps == 0)
+    return 0.0;
+  return std::sqrt(sum_sq_committed_port_law_defect_pa /
+                   static_cast<double>(n_committed_implicit_steps));
 }
 
 void
@@ -580,6 +600,20 @@ WindkesselNetwork::set_trial_port_pressures(std::vector<double> const & pressure
 }
 
 void
+WindkesselNetwork::restore_trial_port_pressures(std::vector<double> const & pressures_kinematic_np)
+{
+  AssertThrow(pressures_kinematic_np.size() == outlets.size(),
+              dealii::ExcMessage("Restore trial vector size mismatch in WindkesselNetwork."));
+
+  for(std::size_t k = 0; k < outlets.size(); ++k)
+  {
+    if(outlets[k]->is_implicit())
+      outlets[k]->restore_trial_kinematic_pressure(pressures_kinematic_np[k]);
+    g_trial_vec[k] = outlets[k]->get_trial_kinematic_pressure();
+  }
+}
+
+void
 WindkesselNetwork::commit_time_step(std::vector<double> const &        flow_rates_np,
                                     double const                       next_time,
                                     BDFTimeIntegratorConstants const & bdf)
@@ -592,6 +626,32 @@ WindkesselNetwork::commit_time_step(std::vector<double> const &        flow_rate
     outlets[k]->commit_time_step(flow_rates_np[k], next_time, bdf);
     g_trial_vec[k] = outlets[k]->get_trial_kinematic_pressure();
   }
+}
+
+double
+WindkesselNetwork::get_fluid_density() const
+{
+  if(outlets.empty())
+    return 1.0;
+  return outlets.front()->get_parameters().density;
+}
+
+double
+WindkesselNetwork::get_max_committed_port_law_defect_pa() const
+{
+  double max_def = 0.0;
+  for(auto const & wk : outlets)
+    max_def = std::max(max_def, wk->get_max_committed_port_law_defect_pa());
+  return max_def;
+}
+
+double
+WindkesselNetwork::get_rms_committed_port_law_defect_pa() const
+{
+  double max_rms = 0.0;
+  for(auto const & wk : outlets)
+    max_rms = std::max(max_rms, wk->get_rms_committed_port_law_defect_pa());
+  return max_rms;
 }
 
 template class WindkesselOutlet<2>;
