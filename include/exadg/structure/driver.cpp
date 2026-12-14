@@ -92,9 +92,34 @@ Driver<dim, Number>::setup()
     // initialize time integrator/driver
     if(application->get_parameters().problem_type == ProblemType::Unsteady)
     {
-      time_integrator = std::make_shared<TimeIntGenAlpha<dim, Number>>(
-        pde_operator, postprocessor, application->get_parameters(), mpi_comm, is_test);
-      time_integrator->setup(application->get_parameters().restarted_simulation);
+      if(application->get_parameters().temporal_discretization ==
+         TemporalDiscretizationScheme::BDFConsistentSplitting)
+      {
+        splitting_operator = std::make_shared<OperatorConsistentSplitting<dim, Number>>(
+          grid,
+          mapping,
+          application->get_boundary_descriptor(),
+          application->get_field_functions(),
+          application->get_material_descriptor(),
+          application->get_parameters(),
+          mpi_comm);
+        splitting_operator->setup();
+
+        time_integrator_splitting = std::make_shared<TimeIntBDFConsistentSplitting<dim, Number>>(
+          splitting_operator,
+          pde_operator,
+          postprocessor,
+          application->get_parameters(),
+          mpi_comm,
+          is_test);
+        time_integrator_splitting->setup(application->get_parameters().restarted_simulation);
+      }
+      else
+      {
+        time_integrator = std::make_shared<TimeIntGenAlpha<dim, Number>>(
+          pde_operator, postprocessor, application->get_parameters(), mpi_comm, is_test);
+        time_integrator->setup(application->get_parameters().restarted_simulation);
+      }
     }
     else if(application->get_parameters().problem_type == ProblemType::Steady)
     {
@@ -129,9 +154,18 @@ Driver<dim, Number>::solve() const
 {
   if(application->get_parameters().problem_type == ProblemType::Unsteady)
   {
-    time_integrator->compute_initial_acceleration(
-      application->get_parameters().restarted_simulation);
-    time_integrator->timeloop();
+    if(application->get_parameters().temporal_discretization ==
+       TemporalDiscretizationScheme::BDFConsistentSplitting)
+    {
+      time_integrator_splitting->compute_consistent_initial_pressure_if_needed();
+      time_integrator_splitting->timeloop();
+    }
+    else
+    {
+      time_integrator->compute_initial_acceleration(
+        application->get_parameters().restarted_simulation);
+      time_integrator->timeloop();
+    }
   }
   else if(application->get_parameters().problem_type == ProblemType::Steady)
   {
@@ -176,14 +210,30 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
   else if(application->get_parameters().problem_type == ProblemType::Unsteady)
   {
     pcout << std::endl << "Average number of iterations:" << std::endl;
-    time_integrator->print_iterations();
+    if(application->get_parameters().temporal_discretization ==
+       TemporalDiscretizationScheme::BDFConsistentSplitting)
+    {
+      time_integrator_splitting->print_iterations();
+    }
+    else
+    {
+      time_integrator->print_iterations();
+    }
   }
 
   timer_tree.insert({"Elasticity"}, total_time);
 
   if(application->get_parameters().problem_type == ProblemType::Unsteady)
   {
-    timer_tree.insert({"Elasticity"}, time_integrator->get_timings());
+    if(application->get_parameters().temporal_discretization ==
+       TemporalDiscretizationScheme::BDFConsistentSplitting)
+    {
+      timer_tree.insert({"Elasticity"}, time_integrator_splitting->get_timings());
+    }
+    else
+    {
+      timer_tree.insert({"Elasticity"}, time_integrator->get_timings());
+    }
   }
   else if(application->get_parameters().problem_type == ProblemType::Steady)
   {
@@ -209,7 +259,9 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
   timer_tree.print_level(pcout, 2);
 
   // Throughput in DoFs/s per time step per core
-  dealii::types::global_dof_index const DoFs = pde_operator->get_number_of_dofs();
+  dealii::types::global_dof_index const DoFs = (splitting_operator != nullptr) ?
+                                                 splitting_operator->get_number_of_dofs() :
+                                                 pde_operator->get_number_of_dofs();
   unsigned int const N_mpi_processes         = dealii::Utilities::MPI::n_mpi_processes(mpi_comm);
 
   dealii::Utilities::MPI::MinMaxAvg total_time_data =
@@ -218,7 +270,9 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
 
   if(application->get_parameters().problem_type == ProblemType::Unsteady)
   {
-    unsigned int const N_time_steps = time_integrator->get_number_of_time_steps();
+    unsigned int const N_time_steps = (time_integrator_splitting != nullptr) ?
+                                        time_integrator_splitting->get_number_of_time_steps() :
+                                        time_integrator->get_number_of_time_steps();
     print_throughput_unsteady(pcout, DoFs, total_time_avg, N_time_steps, N_mpi_processes);
   }
   else

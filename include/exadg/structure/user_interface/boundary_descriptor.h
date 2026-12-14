@@ -106,6 +106,12 @@ struct BoundaryDescriptor
   std::map<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>>
     dirichlet_bc_initial_acceleration;
 
+  // Optional analytical boundary acceleration d^2 g_D / dt^2 on Dirichlet
+  // boundaries for the consistent splitting PPE Neumann condition; if empty for
+  // a boundary ID, the BDF boundary acceleration is evaluated instead.
+  std::map<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>>
+    dirichlet_bc_acceleration;
+
   // ComponentMask
   // If a certain boundary ID is not inserted into this map, it is assumed that all components are
   // active, in analogy to the default constructor of dealii::ComponentMask.

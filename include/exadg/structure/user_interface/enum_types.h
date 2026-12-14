@@ -83,7 +83,30 @@ enum class MaterialType
 /*                                                                                    */
 /**************************************************************************************/
 
-// there are currently no enums for this section
+/*
+ *  Time integration and coupling architecture for unsteady elastodynamics:
+ *  .) GeneralizedAlpha: displacement-based generalized-alpha integrator.
+ *  .) BDFConsistentSplitting: two-step BDF consistent splitting scheme solving
+ *     an augmented momentum step followed by a physical-pressure Poisson
+ *     equation for truly incompressible finite-strain hyperelasticity (J = 1).
+ */
+enum class TemporalDiscretizationScheme
+{
+  GeneralizedAlpha,
+  BDFConsistentSplitting
+};
+
+/*
+ *  Treatment of the cofactor pressure force -p^* cof(F) in the consistent
+ *  splitting momentum step:
+ *  .) Implicit: evaluate -p^* cof(F^{n+1}) implicitly in the momentum residual.
+ *  .) Extrapolated: freeze -p^* cof(F^*) from extrapolated displacement.
+ */
+enum class CofactorTreatment
+{
+  Implicit,
+  Extrapolated
+};
 
 
 
@@ -92,6 +115,18 @@ enum class MaterialType
 /*                               SPATIAL DISCRETIZATION                               */
 /*                                                                                    */
 /**************************************************************************************/
+
+/*
+ *  Polynomial degree of the scalar H^1-conforming pressure space relative to
+ *  the displacement polynomial degree k_u in consistent splitting:
+ *  .) MixedOrder: k_p = max(1, k_u - 1).
+ *  .) EqualOrder: k_p = k_u.
+ */
+enum class PressureDegree
+{
+  MixedOrder,
+  EqualOrder
+};
 
 /*
  *  Treatment of inadmissible deformation states with J = det(F) <= tol (see

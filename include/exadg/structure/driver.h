@@ -30,9 +30,11 @@
 #include <exadg/grid/mapping_dof_vector.h>
 #include <exadg/matrix_free/matrix_free_data.h>
 #include <exadg/structure/spatial_discretization/operator.h>
+#include <exadg/structure/spatial_discretization/operator_consistent_splitting.h>
 #include <exadg/structure/time_integration/driver_inverse_analysis.h>
 #include <exadg/structure/time_integration/driver_quasi_static_problems.h>
 #include <exadg/structure/time_integration/driver_steady_problems.h>
+#include <exadg/structure/time_integration/time_int_bdf_consistent_splitting.h>
 #include <exadg/structure/time_integration/time_int_gen_alpha.h>
 #include <exadg/structure/user_interface/application_base.h>
 #include <exadg/utilities/print_general_infos.h>
@@ -99,7 +101,8 @@ private:
   std::shared_ptr<MultigridMappings<dim, Number>> multigrid_mappings;
 
   // operator
-  std::shared_ptr<Operator<dim, Number>> pde_operator;
+  std::shared_ptr<Operator<dim, Number>>                    pde_operator;
+  std::shared_ptr<OperatorConsistentSplitting<dim, Number>> splitting_operator;
 
   // postprocessor
   std::shared_ptr<PostProcessor<dim, Number>> postprocessor;
@@ -114,7 +117,8 @@ private:
   std::shared_ptr<DriverInverseAnalysis<dim, Number>> driver_inverse_analysis;
 
   // time integration scheme
-  std::shared_ptr<TimeIntGenAlpha<dim, Number>> time_integrator;
+  std::shared_ptr<TimeIntGenAlpha<dim, Number>>               time_integrator;
+  std::shared_ptr<TimeIntBDFConsistentSplitting<dim, Number>> time_integrator_splitting;
 
   // computation time
   mutable TimerTree timer_tree;

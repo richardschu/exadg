@@ -176,6 +176,13 @@ public:
   // number of refinements for temporal discretization
   unsigned int n_refine_time;
 
+  // time integration architecture for unsteady problems
+  TemporalDiscretizationScheme temporal_discretization;
+
+  // BDF order (1 or 2) and startup mode for BDFConsistentSplitting
+  unsigned int bdf_order;
+  bool         bdf_start_with_low_order;
+
   GenAlphaType gen_alpha_type;
 
   // spectral radius rho_infty for generalized alpha time integration scheme
@@ -219,6 +226,18 @@ public:
 
   // polynomial degree of shape functions
   unsigned int degree;
+
+  // pressure degree selection for BDFConsistentSplitting
+  PressureDegree pressure_degree;
+
+  // consistent splitting formulation and stabilization parameters
+  CofactorTreatment splitting_cofactor_treatment;
+  bool              splitting_include_geometric_rate;
+  bool              splitting_isochoric_traction_bc;
+  double            splitting_leray_factor;
+  double            splitting_volume_penalty_factor;
+  double            splitting_augmented_lagrangian_factor;
+  double            splitting_grad_div_parameter;
 
   // use a matrix-based implementation of linear(ized) operators
   // Note that this parameter only decides about the implementation of the operator in the Krylov
@@ -292,6 +311,11 @@ public:
   // integration points) on the multigrid preconditioner levels. Defaults to
   // MultigridLevelInvalidJacobianTreatment::SameAsFine.
   MultigridLevelInvalidJacobianTreatment multigrid_level_invalid_jacobian_treatment;
+
+  // Linear solver and preconditioner for the physical-pressure Poisson
+  // equation in BDFConsistentSplitting.
+  SolverData     pressure_solver_data;
+  Preconditioner pressure_preconditioner;
 };
 
 } // namespace Structure

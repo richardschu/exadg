@@ -1,0 +1,352 @@
+/*  ______________________________________________________________________
+ *
+ *  ExaDG - High-Order Discontinuous Galerkin for the Exa-Scale
+ *
+ *  Copyright (C) 2026 by the ExaDG authors
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *  ______________________________________________________________________
+ */
+
+// C/C++
+#include <cmath>
+
+// ExaDG
+#include <exadg/structure/time_integration/time_int_bdf_consistent_splitting.h>
+#include <exadg/time_integration/time_step_calculation.h>
+#include <exadg/time_integration/vector_handling.h>
+#include <exadg/utilities/print_solver_results.h>
+
+namespace ExaDG
+{
+namespace Structure
+{
+template<int dim, typename Number>
+TimeIntBDFConsistentSplitting<dim, Number>::TimeIntBDFConsistentSplitting(
+  std::shared_ptr<OperatorConsistentSplitting<dim, Number>> splitting_operator_in,
+  std::shared_ptr<Operator<dim, Number> const>              postprocessing_operator_in,
+  std::shared_ptr<PostProcessor<dim, Number>>               postprocessor_in,
+  Parameters const &                                        param_in,
+  MPI_Comm const &                                          mpi_comm_in,
+  bool const                                                is_test_in)
+  : TimeIntBDFBase(param_in.start_time,
+                   param_in.end_time,
+                   param_in.max_number_of_time_steps,
+                   param_in.bdf_order,
+                   param_in.bdf_start_with_low_order,
+                   false /* adaptive_time_stepping */,
+                   param_in.restart_data,
+                   mpi_comm_in,
+                   is_test_in),
+    splitting_operator(splitting_operator_in),
+    postprocessing_operator(postprocessing_operator_in),
+    postprocessor(postprocessor_in),
+    param(param_in),
+    refine_steps_time(param_in.n_refine_time),
+    displacement(param_in.bdf_order),
+    velocity(param_in.bdf_order),
+    pressure(param_in.bdf_order),
+    iterations_momentum({0, {0, 0}}),
+    iterations_pressure({0, 0})
+{
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::setup_derived()
+{
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::allocate_vectors()
+{
+  for(unsigned int i = 0; i < order; ++i)
+  {
+    splitting_operator->initialize_dof_vector_displacement(displacement[i]);
+    splitting_operator->initialize_dof_vector_displacement(velocity[i]);
+    splitting_operator->initialize_dof_vector_pressure(pressure[i]);
+  }
+
+  splitting_operator->initialize_dof_vector_displacement(displacement_np);
+  splitting_operator->initialize_dof_vector_displacement(velocity_np);
+  splitting_operator->initialize_dof_vector_pressure(pressure_np);
+
+  if(postprocessing_operator != nullptr)
+    postprocessing_operator->initialize_dof_vector(postprocessing_displacement);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::initialize_current_solution()
+{
+  splitting_operator->prescribe_initial_conditions(displacement[0],
+                                                   velocity[0],
+                                                   pressure[0],
+                                                   get_time());
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::initialize_former_multistep_dof_vectors()
+{
+  for(unsigned int i = 1; i < order; ++i)
+  {
+    splitting_operator->prescribe_initial_conditions(displacement[i],
+                                                     velocity[i],
+                                                     pressure[i],
+                                                     get_previous_time(i));
+  }
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::compute_consistent_initial_pressure_if_needed()
+{
+  if(not splitting_operator->has_initial_pressure_function())
+  {
+    VectorType zero_acc;
+    splitting_operator->initialize_dof_vector_displacement(zero_acc);
+    zero_acc = static_cast<Number>(0.0);
+
+    splitting_operator->solve_pressure_step(pressure[0],
+                                            displacement[0],
+                                            velocity[0],
+                                            zero_acc,
+                                            get_time_step_size(),
+                                            get_time(),
+                                            false /* include_stabilization */,
+                                            true /* update_preconditioner */);
+  }
+}
+
+template<int dim, typename Number>
+double
+TimeIntBDFConsistentSplitting<dim, Number>::calculate_time_step_size()
+{
+  return calculate_const_time_step(param.time_step_size, refine_steps_time);
+}
+
+template<int dim, typename Number>
+double
+TimeIntBDFConsistentSplitting<dim, Number>::recalculate_time_step_size() const
+{
+  return get_time_step_size();
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
+{
+  dealii::Timer timer_total;
+  timer_total.restart();
+
+  double const dt     = get_time_step_size();
+  double const t_np   = get_next_time();
+  double const gamma0 = bdf.get_gamma0();
+  bool const   upd_prec =
+    (this->time_step_number == 1) or
+    (param.update_preconditioner and
+     ((this->time_step_number - 1) % std::max(1u, param.update_preconditioner_every_time_steps) ==
+      0));
+
+  // Extrapolate displacement u^* and pressure p^* to t_{n+1}.
+  VectorType u_star, p_star, u_hist_vel, v_hist_acc;
+  splitting_operator->initialize_dof_vector_displacement(u_star);
+  splitting_operator->initialize_dof_vector_pressure(p_star);
+  splitting_operator->initialize_dof_vector_displacement(u_hist_vel);
+  splitting_operator->initialize_dof_vector_displacement(v_hist_acc);
+
+  u_star     = static_cast<Number>(0.0);
+  p_star     = static_cast<Number>(0.0);
+  u_hist_vel = static_cast<Number>(0.0);
+  v_hist_acc = static_cast<Number>(0.0);
+
+  for(unsigned int i = 0; i < order; ++i)
+  {
+    u_star.add(static_cast<Number>(extra.get_beta(i)), displacement[i]);
+    p_star.add(static_cast<Number>(extra.get_beta(i)), pressure[i]);
+    u_hist_vel.add(static_cast<Number>(-bdf.get_alpha(i) / dt), displacement[i]);
+    v_hist_acc.add(static_cast<Number>(-bdf.get_alpha(i) / dt), velocity[i]);
+  }
+
+  // Step 1: Momentum and kinematic update.
+  dealii::Timer timer_mom;
+  timer_mom.restart();
+  displacement_np = u_star;
+
+  auto const [n_newton, n_lin_mom] = splitting_operator->solve_momentum_step(
+    displacement_np, u_star, p_star, u_hist_vel, v_hist_acc, gamma0, dt, t_np, upd_prec);
+
+  velocity_np.equ(static_cast<Number>(gamma0 / dt), displacement_np);
+  velocity_np.add(static_cast<Number>(1.0), u_hist_vel);
+
+  iterations_momentum.first += 1;
+  std::get<0>(iterations_momentum.second) += n_newton;
+  std::get<1>(iterations_momentum.second) += n_lin_mom;
+  double const time_mom = timer_mom.wall_time();
+  timer_tree->insert({"Timeloop", "Momentum step"}, time_mom);
+
+  // Step 2: Physical-pressure Poisson equation on updated configuration.
+  dealii::Timer timer_ppe;
+  timer_ppe.restart();
+
+  VectorType bdf_acc_np;
+  splitting_operator->initialize_dof_vector_displacement(bdf_acc_np);
+  bdf_acc_np.equ(static_cast<Number>(gamma0 / dt), velocity_np);
+  bdf_acc_np.add(static_cast<Number>(1.0), v_hist_acc);
+
+  pressure_np = p_star;
+  unsigned int const n_lin_ppe =
+    splitting_operator->solve_pressure_step(pressure_np,
+                                            displacement_np,
+                                            velocity_np,
+                                            bdf_acc_np,
+                                            dt,
+                                            t_np,
+                                            true /* include_stabilization */,
+                                            true /* update_preconditioner */);
+
+  iterations_pressure.first += 1;
+  iterations_pressure.second += n_lin_ppe;
+  double const time_ppe = timer_ppe.wall_time();
+  timer_tree->insert({"Timeloop", "Pressure step"}, time_ppe);
+
+  if(print_solver_info() and not(this->is_test))
+  {
+    this->pcout << std::endl << "Solve momentum step:" << std::endl;
+    print_solver_info_nonlinear(this->pcout, n_newton, n_lin_mom, time_mom);
+    this->pcout << std::endl << "Solve pressure Poisson step:" << std::endl;
+    print_solver_info_linear(this->pcout, n_lin_ppe, time_ppe);
+  }
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::prepare_vectors_for_next_timestep()
+{
+  swap_back_one_step(displacement);
+  displacement[0].swap(displacement_np);
+
+  swap_back_one_step(velocity);
+  velocity[0].swap(velocity_np);
+
+  swap_back_one_step(pressure);
+  pressure[0].swap(pressure_np);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::postprocessing() const
+{
+  if(postprocessor == nullptr)
+    return;
+
+  dealii::Timer timer;
+  timer.restart();
+
+  if(postprocessing_operator != nullptr)
+  {
+    postprocessing_displacement.copy_locally_owned_data_from(displacement[0]);
+    postprocessor->do_postprocessing(postprocessing_displacement,
+                                     false /* errors_only */,
+                                     this->get_time(),
+                                     this->get_time_step_number());
+  }
+  else
+  {
+    postprocessor->do_postprocessing(displacement[0],
+                                     false /* errors_only */,
+                                     this->get_time(),
+                                     this->get_time_step_number());
+  }
+
+  timer_tree->insert({"Timeloop", "Postprocessing"}, timer.wall_time());
+}
+
+template<int dim, typename Number>
+bool
+TimeIntBDFConsistentSplitting<dim, Number>::print_solver_info() const
+{
+  return param.solver_info_data.write(this->global_timer.wall_time(),
+                                      this->time,
+                                      this->time_step_number);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::print_iterations() const
+{
+  std::vector<std::string> names = {"Momentum (nonlinear)",
+                                    "Momentum (accumulated linear)",
+                                    "Pressure Poisson (linear)"};
+  std::vector<double>      averages(3, 0.0);
+  if(iterations_momentum.first > 0)
+  {
+    averages[0] =
+      static_cast<double>(std::get<0>(iterations_momentum.second)) / iterations_momentum.first;
+    averages[1] =
+      static_cast<double>(std::get<1>(iterations_momentum.second)) / iterations_momentum.first;
+  }
+  if(iterations_pressure.first > 0)
+  {
+    averages[2] = static_cast<double>(iterations_pressure.second) / iterations_pressure.first;
+  }
+  print_list_of_iterations(this->pcout, names, averages);
+}
+
+template<int dim, typename Number>
+typename TimeIntBDFConsistentSplitting<dim, Number>::VectorType const &
+TimeIntBDFConsistentSplitting<dim, Number>::get_displacement() const
+{
+  return displacement[0];
+}
+
+template<int dim, typename Number>
+typename TimeIntBDFConsistentSplitting<dim, Number>::VectorType const &
+TimeIntBDFConsistentSplitting<dim, Number>::get_velocity() const
+{
+  return velocity[0];
+}
+
+template<int dim, typename Number>
+typename TimeIntBDFConsistentSplitting<dim, Number>::VectorType const &
+TimeIntBDFConsistentSplitting<dim, Number>::get_pressure() const
+{
+  return pressure[0];
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::read_restart_vectors()
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Restart not implemented for TimeIntBDFConsistentSplitting."));
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::write_restart_vectors() const
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Restart not implemented for TimeIntBDFConsistentSplitting."));
+}
+
+template class TimeIntBDFConsistentSplitting<2, float>;
+template class TimeIntBDFConsistentSplitting<2, double>;
+template class TimeIntBDFConsistentSplitting<3, float>;
+template class TimeIntBDFConsistentSplitting<3, double>;
+
+} // namespace Structure
+} // namespace ExaDG

@@ -58,6 +58,9 @@ Parameters::Parameters()
     time_step_size(1.0),
     max_number_of_time_steps(std::numeric_limits<unsigned int>::max()),
     n_refine_time(0),
+    temporal_discretization(TemporalDiscretizationScheme::GeneralizedAlpha),
+    bdf_order(2),
+    bdf_start_with_low_order(true),
     gen_alpha_type(GenAlphaType::GenAlpha),
     spectral_radius(1.0),
     solver_info_data(SolverInfoData()),
@@ -78,6 +81,14 @@ Parameters::Parameters()
     mapping_degree(1),
     mapping_degree_coarse_grids(1),
     degree(1),
+    pressure_degree(PressureDegree::MixedOrder),
+    splitting_cofactor_treatment(CofactorTreatment::Implicit),
+    splitting_include_geometric_rate(true),
+    splitting_isochoric_traction_bc(true),
+    splitting_leray_factor(0.75),
+    splitting_volume_penalty_factor(0.25),
+    splitting_augmented_lagrangian_factor(2.0),
+    splitting_grad_div_parameter(0.0),
     use_matrix_based_operator(false),
     sparse_matrix_type(SparseMatrixType::Undefined),
 
@@ -96,7 +107,9 @@ Parameters::Parameters()
     update_preconditioner_once_newton_converged(false),
     multigrid_data(MultigridData()),
     multigrid_coarse_level_min_jacobian(0.0),
-    multigrid_level_invalid_jacobian_treatment(MultigridLevelInvalidJacobianTreatment::SameAsFine)
+    multigrid_level_invalid_jacobian_treatment(MultigridLevelInvalidJacobianTreatment::SameAsFine),
+    pressure_solver_data(SolverData(1e4, 1.e-12, 1.e-8, LinearSolver::CG, 100)),
+    pressure_preconditioner(Preconditioner::PointJacobi)
 {
   // Reset the acceleration method since `DriverInverseAnalysis` fills the data
   // structure.
@@ -215,6 +228,24 @@ Parameters::check() const
   AssertThrow(multigrid_coarse_level_min_jacobian >= 0.0 and
                 multigrid_coarse_level_min_jacobian < 1.0,
               dealii::ExcMessage("multigrid_coarse_level_min_jacobian must lie in [0, 1)."));
+
+  if(temporal_discretization == TemporalDiscretizationScheme::BDFConsistentSplitting)
+  {
+    AssertThrow(problem_type == ProblemType::Unsteady,
+                dealii::ExcMessage("BDFConsistentSplitting requires ProblemType::Unsteady."));
+    AssertThrow(large_deformation,
+                dealii::ExcMessage("BDFConsistentSplitting requires large_deformation == true."));
+    AssertThrow(bdf_order == 1 or bdf_order == 2,
+                dealii::ExcMessage("bdf_order must be 1 or 2 for BDFConsistentSplitting."));
+    AssertThrow(splitting_leray_factor >= 0.0,
+                dealii::ExcMessage("splitting_leray_factor must be non-negative."));
+    AssertThrow(splitting_volume_penalty_factor >= 0.0,
+                dealii::ExcMessage("splitting_volume_penalty_factor must be non-negative."));
+    AssertThrow(splitting_augmented_lagrangian_factor >= 0.0,
+                dealii::ExcMessage("splitting_augmented_lagrangian_factor must be non-negative."));
+    AssertThrow(splitting_grad_div_parameter >= 0.0,
+                dealii::ExcMessage("splitting_grad_div_parameter must be non-negative."));
+  }
 }
 
 bool
@@ -300,8 +331,17 @@ Parameters::print_parameters_temporal_discretization(dealii::ConditionalOStream 
     print_parameter(pcout, "End time", end_time);
     print_parameter(pcout, "Max. number of time steps", max_number_of_time_steps);
     print_parameter(pcout, "Temporal refinements", n_refine_time);
-    print_parameter(pcout, "Time integration type", gen_alpha_type);
-    print_parameter(pcout, "Spectral radius", spectral_radius);
+    if(temporal_discretization == TemporalDiscretizationScheme::BDFConsistentSplitting)
+    {
+      print_parameter(pcout, "Temporal discretization", temporal_discretization);
+      print_parameter(pcout, "BDF order", bdf_order);
+      print_parameter(pcout, "Start with low order", bdf_start_with_low_order);
+    }
+    else
+    {
+      print_parameter(pcout, "Time integration type", gen_alpha_type);
+      print_parameter(pcout, "Spectral radius", spectral_radius);
+    }
     solver_info_data.print(pcout);
     if(restarted_simulation)
       restart_data.print(pcout);
@@ -321,6 +361,18 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
     print_parameter(pcout, "Mapping degree coarse grids", mapping_degree_coarse_grids);
 
   print_parameter(pcout, "Polynomial degree", degree);
+
+  if(temporal_discretization == TemporalDiscretizationScheme::BDFConsistentSplitting)
+  {
+    print_parameter(pcout, "Pressure degree", pressure_degree);
+    print_parameter(pcout, "Cofactor treatment", splitting_cofactor_treatment);
+    print_parameter(pcout, "Include geometric cofactor rate", splitting_include_geometric_rate);
+    print_parameter(pcout, "Isochoric traction pressure BC", splitting_isochoric_traction_bc);
+    print_parameter(pcout, "Leray divergence factor c1", splitting_leray_factor);
+    print_parameter(pcout, "Volume penalty factor c0", splitting_volume_penalty_factor);
+    print_parameter(pcout, "Augmented Lagrangian factor", splitting_augmented_lagrangian_factor);
+    print_parameter(pcout, "Grad-div parameter", splitting_grad_div_parameter);
+  }
 
   print_parameter(pcout, "Use matrix-based operator", use_matrix_based_operator);
 
@@ -380,6 +432,12 @@ Parameters::print_parameters_solver(dealii::ConditionalOStream const & pcout) co
                       "Invalid Jacobian treatment on MG levels",
                       multigrid_level_invalid_jacobian_treatment);
     }
+  }
+  if(temporal_discretization == TemporalDiscretizationScheme::BDFConsistentSplitting)
+  {
+    pcout << std::endl << "Pressure Poisson solver:" << std::endl;
+    pressure_solver_data.print(pcout);
+    print_parameter(pcout, "Pressure preconditioner", pressure_preconditioner);
   }
 }
 

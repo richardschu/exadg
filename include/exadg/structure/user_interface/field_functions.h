@@ -41,6 +41,10 @@ struct FieldFunctions
 
   // Initial acceleration as volume field:
   std::shared_ptr<dealii::Function<dim>> initial_acceleration;
+
+  // Optional initial physical pressure field for BDFConsistentSplitting; if
+  // left unset, the initial pressure is computed via an initial PPE solve.
+  std::shared_ptr<dealii::Function<dim>> initial_pressure;
 };
 
 } // namespace Structure

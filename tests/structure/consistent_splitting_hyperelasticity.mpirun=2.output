@@ -1,0 +1,14 @@
+1. Temporal convergence (2D isochoric stretch, mixed BCs):
+  BDF1 order >= 0.90 (u, p):                  OK
+  BDF2 implicit cofactor order >= 1.85:       OK
+  BDF2 extrapolated cofactor order >= 1.85:   OK
+2. Spatial convergence (2D MMS, equal-order CG):
+  Q1/Q1 order >= 1.90 (u, p):                 OK
+  Q2/Q2 order >= 2.80 (u, p):                 OK
+3. Free-boundary rotating disk:
+  Centripetal pressure source H_dot:Grad V:   OK
+4. 3D, singular-pressure, float, and Driver integration:
+  3D mixed-BC stretch accuracy & J=1:         OK
+  3D all-Dirichlet singular PPE accuracy:     OK
+  Single-precision float execution:           OK
+  Structure::Driver self-starting execution:  OK
