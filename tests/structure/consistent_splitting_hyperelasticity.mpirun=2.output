@@ -12,3 +12,8 @@
   3D all-Dirichlet singular PPE accuracy:     OK
   Single-precision float execution:           OK
   Structure::Driver self-starting execution:  OK
+5. Preconditioners (2D stretch, Q2/Q1, BDF2):
+  AMG and multigrid reproduce Jacobi:         OK
+  hp-multigrid iterations h-robust:           OK
+6. Robin spring-dashpot-pressure boundary (static limit):
+  Jacobi and multigrid match exact stretch:   OK

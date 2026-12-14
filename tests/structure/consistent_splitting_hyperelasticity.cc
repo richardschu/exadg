@@ -36,6 +36,7 @@
 
 // C/C++
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -339,6 +340,9 @@ private:
 
 struct SplitErrors
 {
+  // average Newton, linear momentum, and PPE iterations per time step
+  std::array<double, 3> iterations = {{0.0, 0.0, 0.0}};
+
   double err_u    = 0.0;
   double err_v    = 0.0;
   double err_p    = 0.0;
@@ -357,7 +361,9 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
                  double const                 dt,
                  double const                 t_end,
                  Structure::CofactorTreatment cof_mode,
-                 bool const                   all_dirichlet)
+                 bool const                   all_dirichlet,
+                 Structure::Preconditioner preconditioner = Structure::Preconditioner::PointJacobi,
+                 MultigridType             mg_type        = MultigridType::hpMG)
 {
   std::ostringstream sink;
   auto * const       old_buf = std::cout.rdbuf(sink.rdbuf());
@@ -403,8 +409,12 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
                  50);
     param.pressure_solver_data = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::CG, 50);
   }
-  param.preconditioner          = Structure::Preconditioner::PointJacobi;
-  param.pressure_preconditioner = Structure::Preconditioner::PointJacobi;
+  param.preconditioner               = preconditioner;
+  param.pressure_preconditioner      = preconditioner;
+  param.multigrid_data.type          = mg_type;
+  param.pressure_multigrid_data.type = mg_type;
+  param.update_preconditioner        = true;
+  param.mapping_degree_coarse_grids  = 1;
   param.check();
 
   auto grid        = std::make_shared<Grid<dim>>();
@@ -425,9 +435,13 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
   std::shared_ptr<dealii::Mapping<dim>>           mapping;
   std::shared_ptr<MultigridMappings<dim, Number>> mg_mappings;
   GridUtilities::create_triangulation_with_multigrid<dim>(
-    *grid, mpi_comm, param.grid, false, create_tria, {});
-  GridUtilities::create_mapping_with_multigrid(
-    mapping, mg_mappings, param.grid.element_type, param.mapping_degree, 1, false);
+    *grid, mpi_comm, param.grid, param.involves_h_multigrid(), create_tria, {});
+  GridUtilities::create_mapping_with_multigrid(mapping,
+                                               mg_mappings,
+                                               param.grid.element_type,
+                                               param.mapping_degree,
+                                               param.mapping_degree_coarse_grids,
+                                               param.involves_h_multigrid());
 
   auto make_u_fn = [exact]() {
     return std::make_shared<VectorLambdaFunction<
@@ -494,7 +508,7 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
                 Structure::Type2D::PlaneStrain));
 
   auto split_op = std::make_shared<Structure::OperatorConsistentSplitting<dim, Number>>(
-    grid, mapping, bc, ff, md, param, mpi_comm);
+    grid, mapping, bc, ff, md, param, mpi_comm, mg_mappings);
   split_op->setup();
 
   Structure::TimeIntBDFConsistentSplitting<dim, Number> ti(
@@ -503,7 +517,8 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
   ti.timeloop();
 
   SplitErrors out;
-  double      linf_J = 0.0, linf_p = 0.0;
+  out.iterations = ti.get_average_iterations();
+  double linf_J = 0.0, linf_p = 0.0;
   out.err_u = split_op->compute_displacement_l2_error(ti.get_displacement(), *u_fn, t_end);
   out.err_v = split_op->compute_velocity_l2_error(ti.get_velocity(), *v_fn, t_end);
   split_op->compute_pressure_errors(
@@ -921,6 +936,180 @@ private:
   }
 };
 
+/*
+ * Isochoric uniaxial stretch of the unit block with symmetry conditions on
+ * X_1 = 0 and X_2 = 0, a traction-free top, and a Robin normal spring k,
+ * normal dashpot c, and follower exterior pressure p_ext on X_1 = 1. The
+ * quasi-static equilibrium x = (lambda X_1, X_2 / lambda) satisfies
+ *   mu (lambda - lambda^{-3}) + k (lambda - 1) + p_ext / lambda = 0,
+ * with p = mu / lambda^2. The load is ramped and damped to the static limit.
+ */
+struct RobinBlockResult
+{
+  double      lambda = 1.0;
+  SplitErrors errors;
+};
+
+RobinBlockResult
+run_robin_block(MPI_Comm const & mpi_comm, Structure::Preconditioner const preconditioner)
+{
+  std::ostringstream sink;
+  auto * const       old_buf = std::cout.rdbuf(sink.rdbuf());
+
+  // Spring stiffness, dashpot coefficient, and follower exterior pressure.
+  double const k      = 2.0;
+  double const c      = 2.0;
+  double const p_ext  = -0.5;
+  double const mu     = 1.0;
+  double const rho0   = 1.0;
+  double const t_ramp = 1.0;
+  double const t_end  = 8.0;
+
+  // Newton iteration for the stretch lambda.
+  double lambda = 1.0;
+  for(unsigned int it = 0; it < 50; ++it)
+  {
+    double const f  = mu * (lambda - std::pow(lambda, -3)) + k * (lambda - 1.0) + p_ext / lambda;
+    double const df = mu * (1.0 + 3.0 * std::pow(lambda, -4)) + k - p_ext / (lambda * lambda);
+    lambda -= f / df;
+  }
+
+  Structure::Parameters param;
+  param.problem_type             = Structure::ProblemType::Unsteady;
+  param.large_deformation        = true;
+  param.body_force               = false;
+  param.pull_back_traction       = true;
+  param.density                  = rho0;
+  param.weak_damping_active      = true;
+  param.weak_damping_coefficient = 2.0;
+  param.start_time               = 0.0;
+  param.end_time                 = t_end;
+  param.time_step_size           = 0.05;
+  param.temporal_discretization  = Structure::TemporalDiscretizationScheme::BDFConsistentSplitting;
+  param.bdf_order                = 2;
+  param.bdf_start_with_low_order = true;
+  param.grid.triangulation_type  = TriangulationType::Distributed;
+  param.grid.element_type        = ElementType::Hypercube;
+  param.grid.n_refine_global     = 2;
+  param.degree                   = 2;
+  param.mapping_degree           = 1;
+  param.mapping_degree_coarse_grids             = 1;
+  param.pressure_degree                         = Structure::PressureDegree::MixedOrder;
+  param.splitting_leray_factor                  = 0.75;
+  param.splitting_volume_penalty_factor         = 0.25;
+  param.splitting_leray_factor_startup          = 1.0;
+  param.splitting_volume_penalty_factor_startup = 0.5;
+  param.splitting_augmented_lagrangian_factor   = 2.0;
+  param.newton_solver_data                      = Newton::SolverData(25, 1.e-11, 1.e-9);
+  param.solver_data                  = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::GMRES, 50);
+  param.pressure_solver_data         = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::CG, 50);
+  param.preconditioner               = preconditioner;
+  param.pressure_preconditioner      = preconditioner;
+  param.multigrid_data.type          = MultigridType::hpMG;
+  param.pressure_multigrid_data.type = MultigridType::hpMG;
+  param.check();
+
+  auto grid        = std::make_shared<Grid<2>>();
+  auto create_tria = [](dealii::Triangulation<2> &                             tria,
+                        std::vector<dealii::GridTools::PeriodicFacePair<
+                          typename dealii::Triangulation<2>::cell_iterator>> & periodic_faces,
+                        unsigned int const                                     global_ref,
+                        std::vector<unsigned int> const &                      local_ref) {
+    (void)periodic_faces;
+    (void)local_ref;
+    dealii::GridGenerator::hyper_cube(tria, 0.0, 1.0, true /* colorize */);
+    for(auto & cell : tria.active_cell_iterators())
+      cell->set_material_id(0);
+    if(global_ref > 0)
+      tria.refine_global(global_ref);
+  };
+
+  std::shared_ptr<dealii::Mapping<2>>           mapping;
+  std::shared_ptr<MultigridMappings<2, double>> mg_mappings;
+  GridUtilities::create_triangulation_with_multigrid<2>(
+    *grid, mpi_comm, param.grid, param.involves_h_multigrid(), create_tria, {});
+  GridUtilities::create_mapping_with_multigrid(mapping,
+                                               mg_mappings,
+                                               param.grid.element_type,
+                                               param.mapping_degree,
+                                               param.mapping_degree_coarse_grids,
+                                               param.involves_h_multigrid());
+
+  auto bc = std::make_shared<Structure::BoundaryDescriptor<2>>();
+  for(unsigned int const bid : {0u, 2u})
+  {
+    std::vector<bool> mask(2, false);
+    mask[bid / 2] = true;
+    bc->dirichlet_bc.emplace(bid, std::make_shared<dealii::Functions::ZeroFunction<2>>(2));
+    bc->dirichlet_bc_initial_acceleration.emplace(
+      bid, std::make_shared<dealii::Functions::ZeroFunction<2>>(2));
+    bc->dirichlet_bc_acceleration.emplace(bid,
+                                          std::make_shared<dealii::Functions::ZeroFunction<2>>(2));
+    bc->dirichlet_bc_component_mask.emplace(bid, dealii::ComponentMask(mask));
+  }
+  bc->robin_bc.emplace(1,
+                       Structure::RobinParameters(true /* velocity_normal_projection */,
+                                                  true /* displacement_normal_projection */,
+                                                  c,
+                                                  k,
+                                                  p_ext,
+                                                  t_ramp));
+  bc->neumann_bc.emplace(3, std::make_shared<dealii::Functions::ZeroFunction<2>>(2));
+
+  auto ff                  = std::make_shared<Structure::FieldFunctions<2>>();
+  ff->right_hand_side      = std::make_shared<dealii::Functions::ZeroFunction<2>>(2);
+  ff->initial_displacement = std::make_shared<dealii::Functions::ZeroFunction<2>>(2);
+  ff->initial_velocity     = std::make_shared<dealii::Functions::ZeroFunction<2>>(2);
+  ff->initial_pressure     = std::make_shared<dealii::Functions::ConstantFunction<2>>(mu);
+
+  auto md = std::make_shared<Structure::MaterialDescriptor>();
+  md->emplace(
+    0,
+    std::make_shared<Structure::IncompressibleNeoHookeanData<2>>(
+      Structure::MaterialType::IncompressibleNeoHookean, mu, 0.0, Structure::Type2D::PlaneStrain));
+
+  auto split_op = std::make_shared<Structure::OperatorConsistentSplitting<2, double>>(
+    grid, mapping, bc, ff, md, param, mpi_comm, mg_mappings);
+  split_op->setup();
+
+  Structure::TimeIntBDFConsistentSplitting<2, double> ti(
+    split_op, nullptr, nullptr, param, mpi_comm, true /* is_test */);
+  ti.setup(false);
+  try
+  {
+    ti.timeloop();
+  }
+  catch(...)
+  {
+    std::cout.rdbuf(old_buf);
+    throw;
+  }
+
+  auto u_fn = std::make_shared<
+    VectorLambdaFunction<2, std::function<dealii::Tensor<1, 2>(dealii::Point<2> const &, double)>>>(
+    [lambda](dealii::Point<2> const & X, double) {
+      dealii::Tensor<1, 2> r;
+      r[0] = (lambda - 1.0) * X[0];
+      r[1] = (1.0 / lambda - 1.0) * X[1];
+      return r;
+    });
+  auto p_fn = std::make_shared<
+    ScalarLambdaFunction<2, std::function<double(dealii::Point<2> const &, double)>>>(
+    [mu, lambda](dealii::Point<2> const &, double) { return mu / (lambda * lambda); });
+
+  RobinBlockResult out;
+  out.lambda            = lambda;
+  out.errors.iterations = ti.get_average_iterations();
+  double linf_J = 0.0, linf_p = 0.0;
+  out.errors.err_u = split_op->compute_displacement_l2_error(ti.get_displacement(), *u_fn, t_end);
+  split_op->compute_pressure_errors(
+    ti.get_pressure(), *p_fn, t_end, false, out.errors.err_p, linf_p, out.errors.err_p_b);
+  split_op->compute_volume_error_norms(ti.get_displacement(), out.errors.err_J, linf_J);
+
+  std::cout.rdbuf(old_buf);
+  return out;
+}
+
 void
 run_all_tests(MPI_Comm const & mpi_comm)
 {
@@ -1081,6 +1270,80 @@ run_all_tests(MPI_Comm const & mpi_comm)
   pcout << "  Single-precision float execution:           "
         << ((s2_flt.err_u < 5.e-4 and s2_flt.err_J < 5.e-4) ? "OK" : "FAIL") << "\n";
   pcout << "  Structure::Driver self-starting execution:  OK\n";
+
+  // 5. Preconditioners: AMG and hp-multigrid reproduce the Jacobi solution, and
+  // the multigrid iteration counts stay bounded under refinement.
+  auto run_prec =
+    [&](unsigned int const n_ref, Structure::Preconditioner prec, MultigridType mg_type) {
+      return run_stretch_case<2, double>(mpi_comm,
+                                         2,
+                                         Structure::PressureDegree::MixedOrder,
+                                         n_ref,
+                                         2,
+                                         0.02,
+                                         0.1,
+                                         Structure::CofactorTreatment::Implicit,
+                                         false,
+                                         prec,
+                                         mg_type);
+    };
+  auto const jac_c = run_prec(2, Structure::Preconditioner::PointJacobi, MultigridType::hpMG);
+  auto const jac_f = run_prec(4, Structure::Preconditioner::PointJacobi, MultigridType::hpMG);
+  auto const amg_f = run_prec(4, Structure::Preconditioner::AMG, MultigridType::hpMG);
+  auto const pmg_f = run_prec(4, Structure::Preconditioner::Multigrid, MultigridType::pMG);
+  auto const hpm_c = run_prec(2, Structure::Preconditioner::Multigrid, MultigridType::hpMG);
+  auto const hpm_f = run_prec(4, Structure::Preconditioner::Multigrid, MultigridType::hpMG);
+
+  auto const same_solution = [&](SplitErrors const & a) {
+    return std::abs(a.err_u - jac_f.err_u) <= 1.e-6 * jac_f.err_u + 1.e-12 and
+           std::abs(a.err_p - jac_f.err_p) <= 1.e-5 * jac_f.err_p + 1.e-10;
+  };
+
+  if(std::getenv("EXADG_SPLITTING_PRINT_ITERATIONS") != nullptr)
+  {
+    for(auto const & [name, r] :
+        std::vector<std::pair<std::string, SplitErrors>>{{"Jacobi n_ref=2", jac_c},
+                                                         {"Jacobi n_ref=4", jac_f},
+                                                         {"AMG    n_ref=4", amg_f},
+                                                         {"pMG    n_ref=4", pmg_f},
+                                                         {"hpMG   n_ref=2", hpm_c},
+                                                         {"hpMG   n_ref=4", hpm_f}})
+      pcout << "  " << name << ": newton " << r.iterations[0] << " lin_mom " << r.iterations[1]
+            << " ppe " << r.iterations[2] << " err_u " << r.err_u << " err_p " << r.err_p << "\n";
+  }
+
+  pcout << "5. Preconditioners (2D stretch, Q2/Q1, BDF2):\n";
+  pcout << "  AMG and multigrid reproduce Jacobi:         "
+        << ((same_solution(amg_f) and same_solution(pmg_f) and same_solution(hpm_f)) ? "OK" :
+                                                                                       "FAIL")
+        << "\n";
+  pcout << "  hp-multigrid iterations h-robust:           "
+        << ((hpm_f.iterations[2] <= 1.5 * hpm_c.iterations[2] + 1.0 and
+             hpm_f.iterations[1] <= 1.5 * hpm_c.iterations[1] + 1.0 and
+             hpm_f.iterations[2] < 0.5 * jac_f.iterations[2]) ?
+              "OK" :
+              "FAIL")
+        << "\n";
+
+  // 6. Robin spring, dashpot, and follower pressure in the static limit.
+  auto const robin_jac = run_robin_block(mpi_comm, Structure::Preconditioner::PointJacobi);
+  auto const robin_mg  = run_robin_block(mpi_comm, Structure::Preconditioner::Multigrid);
+  if(std::getenv("EXADG_SPLITTING_PRINT_ITERATIONS") != nullptr)
+  {
+    for(auto const & r : {robin_jac, robin_mg})
+      pcout << "  Robin: lambda " << r.lambda << " err_u " << r.errors.err_u << " err_p "
+            << r.errors.err_p << " err_p_b " << r.errors.err_p_b << " err_J " << r.errors.err_J
+            << " lin_mom " << r.errors.iterations[1] << " ppe " << r.errors.iterations[2] << "\n";
+  }
+  double const u_scale = robin_jac.lambda - 1.0;
+  pcout << "6. Robin spring-dashpot-pressure boundary (static limit):\n";
+  pcout << "  Jacobi and multigrid match exact stretch:   "
+        << ((robin_jac.errors.err_u < 1.e-3 * u_scale and
+             robin_mg.errors.err_u < 1.e-3 * u_scale and robin_jac.errors.err_p < 1.e-3 and
+             robin_mg.errors.err_p < 1.e-3) ?
+              "OK" :
+              "FAIL")
+        << "\n";
 }
 
 } // namespace
