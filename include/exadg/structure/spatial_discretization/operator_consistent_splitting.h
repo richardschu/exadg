@@ -317,6 +317,10 @@ private:
   unsigned int n_q_points_face;
 
   dealii::AlignedVector<scalar> mu_cell_q;
+  // Gradient of a spatially varying shear modulus at cell quadrature points,
+  // needed by the cellwise and distributional stress divergence Div(mu F).
+  bool                          has_variable_shear_modulus = false;
+  dealii::AlignedVector<vector> grad_mu_cell_q;
   dealii::AlignedVector<scalar> mu_bface_q;
   dealii::AlignedVector<scalar> mu_iface_m_q;
   dealii::AlignedVector<scalar> mu_iface_p_q;

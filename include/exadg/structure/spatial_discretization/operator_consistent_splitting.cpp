@@ -700,6 +700,7 @@ void
 OperatorConsistentSplitting<dim, Number>::initialize_material_coefficients()
 {
   mu_cell_q.resize(matrix_free->n_cell_batches() * n_q_points_cell);
+  grad_mu_cell_q.resize(matrix_free->n_cell_batches() * n_q_points_cell);
   CellIntegrator<dim, dim, Number> int_u(*matrix_free, dof_index_u, quad_index);
 
   for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
@@ -711,6 +712,7 @@ OperatorConsistentSplitting<dim, Number>::initialize_material_coefficients()
     {
       auto const Xq     = int_u.quadrature_point(q);
       scalar     mu_vec = dealii::make_vectorized_array<Number>(0.0);
+      vector     grad_mu_vec;
       for(unsigned int v = 0; v < n_lanes; ++v)
       {
         auto const cell_it = matrix_free->get_cell_iterator(cell, v, dof_index_u);
@@ -729,6 +731,21 @@ OperatorConsistentSplitting<dim, Number>::initialize_material_coefficients()
           for(unsigned int d = 0; d < dim; ++d)
             pt[d] = Xq[d][v];
           mu_vec[v] = static_cast<Number>(nh_data->shear_modulus_function->value(pt));
+
+          // Central differences, since user functions need not implement
+          // Function::gradient().
+          has_variable_shear_modulus = true;
+          for(unsigned int d = 0; d < dim; ++d)
+          {
+            double const       step = 1.e-6 * (1.0 + std::abs(pt[d]));
+            dealii::Point<dim> pp = pt, pm = pt;
+            pp[d] += step;
+            pm[d] -= step;
+            grad_mu_vec[d][v] = static_cast<Number>(
+              (nh_data->shear_modulus_function->value(pp) -
+               nh_data->shear_modulus_function->value(pm)) /
+              (2.0 * step));
+          }
         }
         else
         {
@@ -738,9 +755,14 @@ OperatorConsistentSplitting<dim, Number>::initialize_material_coefficients()
       if(n_lanes > 0)
       {
         for(unsigned int v = n_lanes; v < scalar::size(); ++v)
+        {
           mu_vec[v] = mu_vec[0];
+          for(unsigned int d = 0; d < dim; ++d)
+            grad_mu_vec[d][v] = grad_mu_vec[d][0];
+        }
       }
-      mu_cell_q[cell * n_q_points_cell + q] = mu_vec;
+      mu_cell_q[cell * n_q_points_cell + q]      = mu_vec;
+      grad_mu_cell_q[cell * n_q_points_cell + q] = grad_mu_vec;
     }
   }
 
@@ -1528,7 +1550,10 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
       }
       else
       {
+        // Div(mu F) = mu Laplace(u) + F Grad(mu).
         div_Pe = mu_cell_q[idx] * int_u.get_laplacian(q);
+        if(has_variable_shear_modulus)
+          div_Pe += F * grad_mu_cell_q[idx];
       }
 
       vector f_body;
