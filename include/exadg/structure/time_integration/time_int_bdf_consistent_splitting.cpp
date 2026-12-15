@@ -234,7 +234,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
 
   pressure_np         = p_star;
   auto const [c1, c0] = get_stabilization_factors();
-  unsigned int const n_lin_ppe =
+  unsigned int n_lin_ppe =
     splitting_operator->solve_pressure_step(pressure_np,
                                             displacement_np,
                                             velocity_np,
@@ -244,6 +244,36 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
                                             c1,
                                             c0,
                                             true /* update_preconditioner */);
+
+  // Optional fixed-point coupling of both substeps: re-solve the momentum
+  // step with the latest pressure in place of p^*, then the PPE again.
+  unsigned int n_newton_total  = n_newton;
+  unsigned int n_lin_mom_total = n_lin_mom;
+  for(unsigned int m = 1; m < param.splitting_subiterations; ++m)
+  {
+    VectorType p_iter(pressure_np);
+    auto const [n_newton_m, n_lin_mom_m] = splitting_operator->solve_momentum_step(
+      displacement_np, u_star, p_iter, u_hist_vel, v_hist_acc, gamma0, dt, t_np, false);
+    n_newton_total += n_newton_m;
+    n_lin_mom_total += n_lin_mom_m;
+
+    velocity_np.equ(static_cast<Number>(gamma0 / dt), displacement_np);
+    velocity_np.add(static_cast<Number>(1.0), u_hist_vel);
+    bdf_acc_np.equ(static_cast<Number>(gamma0 / dt), velocity_np);
+    bdf_acc_np.add(static_cast<Number>(1.0), v_hist_acc);
+
+    n_lin_ppe += splitting_operator->solve_pressure_step(pressure_np,
+                                                         displacement_np,
+                                                         velocity_np,
+                                                         bdf_acc_np,
+                                                         dt,
+                                                         t_np,
+                                                         c1,
+                                                         c0,
+                                                         false /* update_preconditioner */);
+  }
+  std::get<0>(iterations_momentum.second) += n_newton_total - n_newton;
+  std::get<1>(iterations_momentum.second) += n_lin_mom_total - n_lin_mom;
 
   iterations_pressure.first += 1;
   iterations_pressure.second += n_lin_ppe;
@@ -260,7 +290,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
     this->pcout << "[SPLIT_STEP] step=" << this->time_step_number << std::scientific
                 << std::setprecision(6) << " t=" << t_np << " dt=" << dt
                 << " order=" << this->get_current_order() << " c1=" << c1 << " c0=" << c0
-                << " newton=" << n_newton << " lin_mom=" << n_lin_mom << " ppe=" << n_lin_ppe
+                << " subit=" << param.splitting_subiterations << " newton=" << n_newton_total
+                << " lin_mom=" << n_lin_mom_total << " ppe=" << n_lin_ppe
                 << " update_prec=" << (upd_prec ? 1 : 0) << " wall_mom_s=" << time_mom
                 << " wall_ppe_s=" << time_ppe << " wall_step_max_s=" << wall_max
                 << " Jm1_l2=" << l2_Jm1 << " Jm1_linf=" << linf_Jm1 << " div_v_l2=" << div_v
@@ -270,7 +301,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
   if(print_solver_info() and not(this->is_test))
   {
     this->pcout << std::endl << "Solve momentum step:" << std::endl;
-    print_solver_info_nonlinear(this->pcout, n_newton, n_lin_mom, time_mom);
+    print_solver_info_nonlinear(this->pcout, n_newton_total, n_lin_mom_total, time_mom);
     this->pcout << std::endl << "Solve pressure Poisson step:" << std::endl;
     print_solver_info_linear(this->pcout, n_lin_ppe, time_ppe);
   }

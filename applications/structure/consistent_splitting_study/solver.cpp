@@ -817,6 +817,10 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
   double const       mu          = pt.get<double>("Mu", case_name == "robin_block" ? 1.0 : 4.0);
   double const       rho0        = pt.get<double>("Rho0", 1.0);
   double const       d0          = pt.get<double>("WeakDamping", 0.0);
+  // Optional zero-consistency augmented-Lagrangian stress alpha mu (J - 1) H,
+  // as in the splitting momentum step; 0 gives the plain Taylor-Hood reference.
+  double const       alpha_aug_mono =
+    pt.get<double>("MonolithicAugmentedLagrangianFactor", 0.0);
   double const       beam_load_y = pt.get<double>("BeamLoadY", -0.15);
   double const       beam_t_ramp = pt.get<double>("BeamRampTime", 0.5);
   double const       robin_k     = pt.get<double>("RobinSpring", 2.0);
@@ -1041,7 +1045,8 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
           F[1][1] += 1.0;
           dealii::Tensor<2, 2> const H = Structure::compute_cofactor<2, double>(F);
           double const               J = dealii::determinant(F);
-          dealii::Tensor<2, 2> const P = mu * F - p_q[q] * H;
+          dealii::Tensor<2, 2> const P =
+            mu * F - p_q[q] * H + (alpha_aug_mono * mu) * (J - 1.0) * H;
 
           for(unsigned int i = 0; i < dofs_per_cell; ++i)
           {
@@ -1061,8 +1066,10 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
 
               dealii::Tensor<2, 2> const dH =
                 Structure::compute_cofactor_directional_derivative<2, double>(F, gduj);
-              dealii::Tensor<2, 2> const dP = mu * gduj - p_q[q] * dH - dpj * H;
               double const               dJ = dealii::scalar_product(H, gduj);
+              dealii::Tensor<2, 2> const dP =
+                mu * gduj - p_q[q] * dH - dpj * H +
+                (alpha_aug_mono * mu) * (dJ * H + (J - 1.0) * dH);
 
               cell_mat(i, j) +=
                 (m_fac * (duj * wi) + dealii::scalar_product(dP, gwi) - qi * dJ) * JxW;
@@ -1251,6 +1258,7 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   bool const         leray_hist = pt.get<bool>("LerayUseBDFHistory", false);
   bool const         dash_trace = pt.get<bool>("DashpotInPressureTrace", false);
   bool const         print_diag = pt.get<bool>("PrintStepDiagnostics", false);
+  unsigned int const n_subit    = pt.get<unsigned int>("SubIterations", 1);
   bool const         all_dir    = pt.get<bool>("AllDirichlet", false);
   bool const         exact_p0   = pt.get<bool>("ExactInitialPressure", not low_start);
   std::string const  ts_csv     = pt.get<std::string>("TimeSeriesCSV", "");
@@ -1299,6 +1307,7 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   param.splitting_augmented_lagrangian_factor   = alpha_aug;
   param.splitting_grad_div_parameter            = gamma_gd;
   param.splitting_dashpot_in_pressure_trace     = dash_trace;
+  param.splitting_subiterations                 = n_subit;
   param.splitting_print_step_diagnostics        = print_diag;
 
   param.newton_solver_data   = Newton::SolverData(25, 1.e-11, 1.e-9);

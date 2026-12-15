@@ -89,11 +89,12 @@ Parameters::Parameters()
     splitting_leray_use_bdf_history(false),
     splitting_leray_factor(0.75),
     splitting_volume_penalty_factor(0.25),
-    splitting_leray_factor_startup(-1.0),
-    splitting_volume_penalty_factor_startup(-1.0),
+    splitting_leray_factor_startup(1.0),
+    splitting_volume_penalty_factor_startup(0.5),
     splitting_augmented_lagrangian_factor(2.0),
     splitting_grad_div_parameter(0.0),
     splitting_dashpot_in_pressure_trace(false),
+    splitting_subiterations(1),
     splitting_print_step_diagnostics(false),
     use_matrix_based_operator(false),
     sparse_matrix_type(SparseMatrixType::Undefined),
@@ -252,6 +253,8 @@ Parameters::check() const
                 dealii::ExcMessage("splitting_augmented_lagrangian_factor must be non-negative."));
     AssertThrow(splitting_grad_div_parameter >= 0.0,
                 dealii::ExcMessage("splitting_grad_div_parameter must be non-negative."));
+    AssertThrow(splitting_subiterations >= 1,
+                dealii::ExcMessage("splitting_subiterations must be at least 1."));
   }
 }
 
@@ -398,6 +401,7 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
     print_parameter(pcout, "Augmented Lagrangian factor", splitting_augmented_lagrangian_factor);
     print_parameter(pcout, "Grad-div parameter", splitting_grad_div_parameter);
     print_parameter(pcout, "Dashpot in pressure trace", splitting_dashpot_in_pressure_trace);
+    print_parameter(pcout, "Momentum/pressure subiterations", splitting_subiterations);
     print_parameter(pcout, "Print step diagnostics", splitting_print_step_diagnostics);
   }
 

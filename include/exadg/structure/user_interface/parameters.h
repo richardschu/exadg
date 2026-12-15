@@ -239,8 +239,8 @@ public:
   double                   splitting_leray_factor;
   double                   splitting_volume_penalty_factor;
   // (c1, c0) used in the first-order startup steps of a higher-order BDF
-  // scheme; negative values select splitting_leray_factor and
-  // splitting_volume_penalty_factor
+  // scheme (default (1.0, 0.5), stable for BDF1); negative values select
+  // splitting_leray_factor and splitting_volume_penalty_factor
   double splitting_leray_factor_startup;
   double splitting_volume_penalty_factor_startup;
   double splitting_augmented_lagrangian_factor;
@@ -249,6 +249,11 @@ public:
   // the pressure Poisson equation (consistent in transients, but unstable
   // for large dashpot coefficients relative to the mesh size)
   bool splitting_dashpot_in_pressure_trace;
+  // number of momentum/pressure solves per time step: 1 is the two-step
+  // splitting scheme; m > 1 re-solves the momentum step with the latest
+  // pressure p^{n+1,(m-1)} in place of the extrapolation p^* (fixed-point
+  // coupling of both substeps within the time step)
+  unsigned int splitting_subiterations;
   // print one machine-readable [SPLIT_STEP] line per time step with solver
   // work, wall times, and constraint violation norms
   bool splitting_print_step_diagnostics;
