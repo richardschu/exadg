@@ -132,6 +132,7 @@ ElasticityOperatorBase<dim, Number>::cell_loop_linear_unconstrained(
                             this->operator_data.quad_index);
   for(unsigned int cell = range.first; cell < range.second; ++cell)
   {
+    integrator.reinit(cell);
     this->reinit_cell_derived(integrator, cell);
     integrator.gather_evaluate(src_vec, this->integrator_flags.cell_evaluate);
     this->do_cell_integral(integrator);
