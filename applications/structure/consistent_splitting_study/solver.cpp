@@ -2331,7 +2331,9 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
                                   dt,
                                   t_final + dt,
                                   c1,
-                                  c0,
+                                  (c0_rate > 0.0 and c0 > 0.0) ?
+                                    std::min(c0, (c0_rate * dt) * (c0_rate * dt)) :
+                                    c0,
                                   modal_eps);
       }
     }
