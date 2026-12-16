@@ -524,6 +524,8 @@ struct StudySummary
   double             err_J_Linf      = 0.0;
   double             err_divV_L2     = 0.0;
   double             tip_uy          = 0.0;
+  double             ang_mom_drift   = 0.0; // |L(T) - L(0)| / |L(0)|, disk only
+  double             energy_drift    = 0.0; // (E(T) - E(0)) / E(0), disk only
   double             avg_newton_it   = 0.0;
   double             avg_mom_it      = 0.0;
   double             avg_ppe_it      = 0.0;
@@ -638,6 +640,140 @@ evaluate_point_uy_2d(dealii::Mapping<2> const &                                 
 
   (void)mapping;
   return 0.0;
+}
+
+/*
+ * Quadrature-point field export (2D, one MPI process) for direct comparisons
+ * between solvers on the same mesh and mapping. Columns:
+ * kind (0 = cell, 1 = face on boundary id face_bid), X, Y, weight, normal,
+ * displacement, deformation gradient, and pressure.
+ */
+template<typename VectorType>
+void
+write_field_export_2d(std::string const &           path,
+                      dealii::Mapping<2> const &    mapping,
+                      dealii::DoFHandler<2> const & dof_u,
+                      unsigned int const            u_first_component,
+                      VectorType const &            u,
+                      dealii::DoFHandler<2> const & dof_p,
+                      unsigned int const            p_component,
+                      VectorType const &            p,
+                      int const                     face_bid,
+                      unsigned int const            n_q_points_1d)
+{
+  std::filesystem::create_directories(std::filesystem::path(path).parent_path());
+  std::ofstream out(path);
+  out << "kind,X,Y,w,NX,NY,ux,uy,F00,F01,F10,F11,p\n";
+  out << std::scientific << std::setprecision(16);
+
+  dealii::FEValuesExtractors::Vector const disp(u_first_component);
+  dealii::FEValuesExtractors::Scalar const pres(p_component);
+  dealii::QGauss<2> const                  quad(n_q_points_1d);
+  dealii::QGauss<1> const                  fquad(n_q_points_1d);
+  dealii::UpdateFlags const                flags = dealii::update_values | dealii::update_gradients |
+                                    dealii::update_quadrature_points |
+                                    dealii::update_JxW_values;
+  dealii::FEValues<2>     fv_u(mapping, dof_u.get_fe(), quad, flags);
+  dealii::FEValues<2>     fv_p(mapping, dof_p.get_fe(), quad, flags);
+  dealii::FEFaceValues<2> ff_u(mapping, dof_u.get_fe(), fquad, flags | dealii::update_normal_vectors);
+  dealii::FEFaceValues<2> ff_p(mapping, dof_p.get_fe(), fquad, flags);
+
+  auto write_row = [&](int const                    kind,
+                       dealii::Point<2> const &     X,
+                       double const                 w,
+                       dealii::Tensor<1, 2> const & N,
+                       dealii::Tensor<1, 2> const & uq,
+                       dealii::Tensor<2, 2> const & gu,
+                       double const                 pq) {
+    out << kind << "," << X[0] << "," << X[1] << "," << w << "," << N[0] << "," << N[1] << ","
+        << uq[0] << "," << uq[1] << "," << 1.0 + gu[0][0] << "," << gu[0][1] << "," << gu[1][0]
+        << "," << 1.0 + gu[1][1] << "," << pq << "\n";
+  };
+
+  for(auto const & cell : dof_u.active_cell_iterators())
+  {
+    if(not cell->is_locally_owned())
+      continue;
+    auto const cell_p = cell->as_dof_handler_iterator(dof_p);
+    fv_u.reinit(cell);
+    fv_p.reinit(cell_p);
+    std::vector<dealii::Tensor<1, 2>> uq(quad.size());
+    std::vector<dealii::Tensor<2, 2>> gu(quad.size());
+    std::vector<double>               pq(quad.size());
+    fv_u[disp].get_function_values(u, uq);
+    fv_u[disp].get_function_gradients(u, gu);
+    fv_p[pres].get_function_values(p, pq);
+    for(unsigned int q = 0; q < quad.size(); ++q)
+      write_row(0, fv_u.quadrature_point(q), fv_u.JxW(q), dealii::Tensor<1, 2>(), uq[q], gu[q], pq[q]);
+
+    if(face_bid < 0)
+      continue;
+    for(auto const f : cell->face_indices())
+    {
+      if(not cell->face(f)->at_boundary() or
+         cell->face(f)->boundary_id() != static_cast<dealii::types::boundary_id>(face_bid))
+        continue;
+      ff_u.reinit(cell, f);
+      ff_p.reinit(cell_p, f);
+      std::vector<dealii::Tensor<1, 2>> fuq(fquad.size());
+      std::vector<dealii::Tensor<2, 2>> fgu(fquad.size());
+      std::vector<double>               fpq(fquad.size());
+      ff_u[disp].get_function_values(u, fuq);
+      ff_u[disp].get_function_gradients(u, fgu);
+      ff_p[pres].get_function_values(p, fpq);
+      for(unsigned int q = 0; q < fquad.size(); ++q)
+        write_row(1, ff_u.quadrature_point(q), ff_u.JxW(q), ff_u.normal_vector(q), fuq[q], fgu[q], fpq[q]);
+    }
+  }
+}
+
+/*
+ * Angular momentum L = int rho0 (x x v) dX (x = X + u) and total energy
+ * E = int 0.5 rho0 |v|^2 + 0.5 mu (|F|^2 - 2) dX of an incompressible
+ * Neo-Hookean body in 2D; u and v live on the same DoFHandler.
+ */
+template<typename VectorType>
+std::pair<double, double>
+compute_angular_momentum_and_energy_2d(dealii::Mapping<2> const &    mapping,
+                                       dealii::DoFHandler<2> const & dof_u,
+                                       unsigned int const            u_first_component,
+                                       VectorType const &            u,
+                                       VectorType const &            v,
+                                       double const                  rho0,
+                                       double const                  mu,
+                                       unsigned int const            n_q_points_1d,
+                                       MPI_Comm const &              mpi_comm)
+{
+  dealii::FEValuesExtractors::Vector const disp(u_first_component);
+  dealii::QGauss<2> const                  quad(n_q_points_1d);
+  dealii::FEValues<2>                      fv(mapping,
+                         dof_u.get_fe(),
+                         quad,
+                         dealii::update_values | dealii::update_gradients |
+                           dealii::update_quadrature_points | dealii::update_JxW_values);
+  double L = 0.0, E = 0.0;
+  for(auto const & cell : dof_u.active_cell_iterators())
+  {
+    if(not cell->is_locally_owned())
+      continue;
+    fv.reinit(cell);
+    std::vector<dealii::Tensor<1, 2>> uq(quad.size()), vq(quad.size());
+    std::vector<dealii::Tensor<2, 2>> gu(quad.size());
+    fv[disp].get_function_values(u, uq);
+    fv[disp].get_function_values(v, vq);
+    fv[disp].get_function_gradients(u, gu);
+    for(unsigned int q = 0; q < quad.size(); ++q)
+    {
+      dealii::Point<2> const X = fv.quadrature_point(q);
+      double const           x0 = X[0] + uq[q][0], x1 = X[1] + uq[q][1];
+      dealii::Tensor<2, 2>   F  = gu[q];
+      F[0][0] += 1.0;
+      F[1][1] += 1.0;
+      L += rho0 * (x0 * vq[q][1] - x1 * vq[q][0]) * fv.JxW(q);
+      E += (0.5 * rho0 * vq[q].norm_square() + 0.5 * mu * (F.norm_square() - 2.0)) * fv.JxW(q);
+    }
+  }
+  return {dealii::Utilities::MPI::sum(L, mpi_comm), dealii::Utilities::MPI::sum(E, mpi_comm)};
 }
 
 void
@@ -827,7 +963,26 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
   double const       robin_c     = pt.get<double>("RobinDashpot", 2.0);
   double const       robin_p_ext = pt.get<double>("RobinExteriorPressure", -0.5);
   double const       robin_ramp  = pt.get<double>("RobinRampTime", 1.0);
+  double const       omega       = pt.get<double>("Omega", 1.0);
   std::string const  ts_csv      = pt.get<std::string>("TimeSeriesCSV", "");
+  std::string const  field_csv   = pt.get<std::string>("FieldExportCSV", "");
+  double const       newton_abs  = pt.get<double>("NewtonAbsTol", 1.e-11);
+  double const       newton_rel  = pt.get<double>("NewtonRelTol", 1.e-9);
+
+  // Time integrator: "BDF" (BDFOrder, displacement constraint J - 1 = 0 at t_{n+1}) or
+  // first-order "GeneralizedAlpha" on (u, v, p) following Liu, Marsden & Tao (2019):
+  // u' = v, rho0 v' = Div P + b at t_{n+alpha_f}/t_{n+alpha_m}, with the velocity-form
+  // constraint H : Grad V = 0 at t_{n+alpha_f} ("Rate") or J(u_{n+1}) - 1 = 0 ("J").
+  std::string const integrator = pt.get<std::string>("MonolithicTimeIntegrator", "BDF");
+  bool const        gen_alpha  = (integrator == "GeneralizedAlpha");
+  AssertThrow(gen_alpha or integrator == "BDF",
+              dealii::ExcMessage("MonolithicTimeIntegrator must be BDF or GeneralizedAlpha."));
+  double const      rho_inf    = pt.get<double>("RhoInf", 0.5);
+  std::string const ga_constr  = pt.get<std::string>("GeneralizedAlphaConstraint", "Rate");
+  bool const        rate_form  = gen_alpha and (ga_constr == "Rate");
+  double const      alpha_m    = 0.5 * (3.0 - rho_inf) / (1.0 + rho_inf);
+  double const      alpha_f    = 1.0 / (1.0 + rho_inf);
+  double const      gamma_ga   = 0.5 + alpha_m - alpha_f;
 
   dealii::Timer timer_setup;
   timer_setup.restart();
@@ -842,14 +997,18 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
   {
     dealii::GridGenerator::hyper_cube(tria, 0.0, 1.0, true);
   }
+  else if(case_name == "disk")
+  {
+    dealii::GridGenerator::hyper_ball_balanced(tria, dealii::Point<2>(), 1.0);
+  }
   else
   {
-    AssertThrow(false, dealii::ExcMessage("Monolithic solver supports beam and robin_block."));
+    AssertThrow(false, dealii::ExcMessage("Monolithic solver supports beam, robin_block and disk."));
   }
   if(n_ref > 0)
     tria.refine_global(n_ref);
 
-  dealii::MappingQ<2>   mapping(1);
+  dealii::MappingQ<2>   mapping(pt.get<unsigned int>("MappingDegree", case_name == "disk" ? 2u : 1u));
   dealii::FESystem<2>   fe(dealii::FE_Q<2>(deg_u), 2, dealii::FE_Q<2>(deg_p), 1);
   dealii::DoFHandler<2> dof_handler(tria);
   dof_handler.distribute_dofs(fe);
@@ -867,7 +1026,7 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
                                                      zero_constraints,
                                                      fe.component_mask(disp));
   }
-  else
+  else if(case_name == "robin_block")
   {
     std::vector<bool> mask_x = {true, false, false};
     std::vector<bool> mask_y = {false, true, false};
@@ -892,17 +1051,56 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
   sparsity.copy_from(dsp);
 
   dealii::SparseMatrix<double> system_matrix(sparsity);
-  dealii::Vector<double>       sol_n(dof_handler.n_dofs()), sol_nm1(dof_handler.n_dofs());
-  dealii::Vector<double>       vel_n(dof_handler.n_dofs()), vel_nm1(dof_handler.n_dofs());
+  unsigned int const           n_dofs = dof_handler.n_dofs();
+  dealii::Vector<double>       sol_n(n_dofs), sol_nm1(n_dofs);
+  dealii::Vector<double>       vel_n(n_dofs), vel_nm1(n_dofs);
+  // Generalized-alpha state: u'_n (udot_n), v_n (vel_n) and v'_n (vdot_n).
+  dealii::Vector<double> udot_n(n_dofs), vdot_n(n_dofs);
 
-  // Initialize p^0 = mu at rest.
-  std::vector<bool> p_mask = {false, false, true};
-  dealii::VectorTools::interpolate(mapping,
-                                   dof_handler,
-                                   dealii::Functions::ConstantFunction<2>(mu, 3),
-                                   sol_n,
-                                   dealii::ComponentMask(p_mask));
-  sol_nm1 = sol_n;
+  // Exact rigid rotation of the unit disk (used for the initial state and errors).
+  auto const disk_u = [omega](dealii::Point<2> const & X, double const t) {
+    double const         c = std::cos(omega * t), s = std::sin(omega * t);
+    dealii::Tensor<1, 2> r;
+    r[0] = (c - 1.0) * X[0] - s * X[1];
+    r[1] = s * X[0] + (c - 1.0) * X[1];
+    return r;
+  };
+  auto const disk_v = [omega](dealii::Point<2> const & X, double const t) {
+    double const         c = std::cos(omega * t), s = std::sin(omega * t);
+    dealii::Tensor<1, 2> r;
+    r[0] = omega * (-s * X[0] - c * X[1]);
+    r[1] = omega * (c * X[0] - s * X[1]);
+    return r;
+  };
+  auto const disk_p = [mu, rho0, omega](dealii::Point<2> const & X) {
+    return mu - 0.5 * rho0 * omega * omega * (1.0 - X.norm_square());
+  };
+
+  // Initial state: rest with p = mu, or the exact disk rotation at t = 0 (nodal FE_Q values).
+  {
+    std::vector<dealii::Point<2>> support(n_dofs);
+    dealii::DoFTools::map_dofs_to_support_points(mapping, dof_handler, support);
+    std::vector<dealii::types::global_dof_index> idx(fe.n_dofs_per_cell());
+    for(auto const & cell : dof_handler.active_cell_iterators())
+    {
+      cell->get_dof_indices(idx);
+      for(unsigned int i = 0; i < fe.n_dofs_per_cell(); ++i)
+      {
+        unsigned int const     c = fe.system_to_component_index(i).first;
+        dealii::Point<2> const X = support[idx[i]];
+        if(c == 2)
+          sol_n[idx[i]] = (case_name == "disk") ? disk_p(X) : mu;
+        else if(case_name == "disk")
+        {
+          vel_n[idx[i]]  = disk_v(X, 0.0)[c];
+          udot_n[idx[i]] = disk_v(X, 0.0)[c];
+          vdot_n[idx[i]] = -omega * omega * X[c];
+        }
+      }
+    }
+    sol_nm1 = sol_n;
+    vel_nm1 = vel_n;
+  }
 
   // Locate tip DoF (4, 0.5) for beam, or static stretch lambda for robin_block.
   unsigned int tip_uy_dof = dealii::numbers::invalid_unsigned_int;
@@ -930,6 +1128,8 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
 
   StudySummary summary;
   summary.setup_wall_s = timer_setup.wall_time();
+  summary.n_dofs_u     = 2 * dealii::DoFTools::count_dofs_per_fe_component(dof_handler)[0];
+  summary.n_dofs_p     = dealii::DoFTools::count_dofs_per_fe_component(dof_handler)[2];
 
   std::ofstream ts_file;
   if(not ts_csv.empty())
@@ -953,6 +1153,15 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
                                   dealii::update_values | dealii::update_gradients |
                                     dealii::update_normal_vectors | dealii::update_JxW_values);
 
+  double L0 = 0.0, E0 = 0.0;
+  if(case_name == "disk")
+  {
+    auto const le = compute_angular_momentum_and_energy_2d(
+      mapping, dof_handler, 0, sol_n, vel_n, rho0, mu, deg_u + 2, mpi_comm);
+    L0 = le.first;
+    E0 = le.second;
+  }
+
   dealii::Timer timer_solve;
   timer_solve.restart();
   unsigned int const n_steps      = static_cast<unsigned int>(std::llround(t_end / dt));
@@ -960,22 +1169,56 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
 
   for(unsigned int step = 1; step <= n_steps; ++step)
   {
-    double const       t_np      = step * dt;
-    unsigned int const cur_order = (bdf_order == 1 or (step == 1 and low_start)) ? 1u : 2u;
-    double const       gamma0    = (cur_order == 1u) ? 1.0 : 1.5;
-    double const       alpha0    = (cur_order == 1u) ? 1.0 : 2.0;
-    double const       alpha1    = (cur_order == 1u) ? 0.0 : -0.5;
-    double const       g0_dt     = gamma0 / dt;
-    double const       m_fac     = rho0 * (g0_dt * g0_dt + d0 * g0_dt);
+    double const t_np = step * dt;
 
-    dealii::Vector<double> u_hist(dof_handler.n_dofs()), v_hist(dof_handler.n_dofs());
-    u_hist.equ(-alpha0 / dt, sol_n);
-    u_hist.add(-alpha1 / dt, sol_nm1);
-    v_hist.equ(-alpha0 / dt, vel_n);
-    v_hist.add(-alpha1 / dt, vel_nm1);
+    // Evaluation-state maps, affine in the unknown U = (u_{n+1}, p_{n+1}):
+    // u_e = cu U + u_off, v_e = cv U + v_off, a_e = ca U + a_off, p_e = cp U + p_off.
+    double                 cu = 1.0, cv = 0.0, ca = 0.0, cp = 1.0, t_eval = t_np;
+    dealii::Vector<double> u_off(n_dofs), v_off(n_dofs), a_off(n_dofs), p_off(n_dofs);
+    dealii::Vector<double> u_hist(n_dofs);
+    double const           a_c = 1.0 / (gamma_ga * dt);
+    if(not gen_alpha)
+    {
+      unsigned int const cur_order = (bdf_order == 1 or (step == 1 and low_start)) ? 1u : 2u;
+      double const       gamma0    = (cur_order == 1u) ? 1.0 : 1.5;
+      double const       alpha0    = (cur_order == 1u) ? 1.0 : 2.0;
+      double const       alpha1    = (cur_order == 1u) ? 0.0 : -0.5;
+      double const       g0_dt     = gamma0 / dt;
+      dealii::Vector<double> v_hist(n_dofs);
+      u_hist.equ(-alpha0 / dt, sol_n);
+      u_hist.add(-alpha1 / dt, sol_nm1);
+      v_hist.equ(-alpha0 / dt, vel_n);
+      v_hist.add(-alpha1 / dt, vel_nm1);
+      cv    = g0_dt;
+      v_off = u_hist;
+      ca    = g0_dt * g0_dt;
+      a_off.equ(g0_dt, u_hist);
+      a_off.add(1.0, v_hist);
+    }
+    else
+    {
+      double const g_fac = (1.0 - gamma_ga) / gamma_ga;
+      cu                 = alpha_f;
+      u_off.equ(1.0 - alpha_f, sol_n);
+      cv = alpha_m * a_c;
+      v_off.equ(1.0 - alpha_m - alpha_m * g_fac, udot_n);
+      v_off.add(-alpha_m * a_c, sol_n);
+      ca = alpha_m * a_c / alpha_f * cv;
+      // v_{n+1} - v_n at U = 0, then vdot_{n+alpha_m} offset.
+      dealii::Vector<double> dv0(n_dofs);
+      dv0.equ(1.0 / alpha_f, v_off);
+      dv0.add(-(1.0 - alpha_f) / alpha_f - 1.0, vel_n);
+      a_off.equ(1.0 - alpha_m - alpha_m * g_fac, vdot_n);
+      a_off.add(alpha_m * a_c, dv0);
+      cp = alpha_f;
+      p_off.equ(1.0 - alpha_f, sol_n);
+      t_eval = t_np - (1.0 - alpha_f) * dt;
+    }
 
     dealii::Vector<double> sol_np(sol_n);
-    if(cur_order == 2u)
+    if(gen_alpha)
+      sol_np.add(dt, udot_n);
+    else if(not(bdf_order == 1 or (step == 1 and low_start)))
     {
       sol_np.equ(2.0, sol_n);
       sol_np.add(-1.0, sol_nm1);
@@ -985,21 +1228,15 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
     double b_y = 0.0;
     if(case_name == "beam")
     {
-      double const s = std::sin(0.5 * dealii::numbers::PI * std::min(1.0, t_np / beam_t_ramp));
+      double const s = std::sin(0.5 * dealii::numbers::PI * std::min(1.0, t_eval / beam_t_ramp));
       b_y            = beam_load_y * s * s;
     }
     double p_ext_t = 0.0;
     if(case_name == "robin_block")
     {
-      double const r = (robin_ramp > 0.0) ? std::min(1.0, t_np / robin_ramp) : 1.0;
-      double const s = std::sin(0.5 * dealii::numbers::PI * r);
-      p_ext_t        = robin_p_ext * s * s;
-    }
-    // Match ExaDG get_robin_exterior_pressure ramp convention when robin_block is active.
-    if(case_name == "robin_block")
-    {
+      // Match ExaDG get_robin_exterior_pressure ramp convention.
       Structure::RobinParameters rp(true, true, robin_c, robin_k, robin_p_ext, robin_ramp);
-      p_ext_t = Structure::get_robin_exterior_pressure(rp, t_np);
+      p_ext_t = Structure::get_robin_exterior_pressure(rp, t_eval);
     }
 
     bool         conv  = false;
@@ -1009,7 +1246,16 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
     for(; n_it < maxit; ++n_it)
     {
       system_matrix = 0.0;
-      dealii::Vector<double> residual(dof_handler.n_dofs());
+      dealii::Vector<double> residual(n_dofs);
+      dealii::Vector<double> ue(n_dofs), ve(n_dofs), ae(n_dofs), pe(n_dofs);
+      ue.equ(cu, sol_np);
+      ue.add(1.0, u_off);
+      ve.equ(cv, sol_np);
+      ve.add(1.0, v_off);
+      ae.equ(ca, sol_np);
+      ae.add(1.0, a_off);
+      pe.equ(cp, sol_np);
+      pe.add(1.0, p_off);
 
       unsigned int const                           dofs_per_cell = fe.n_dofs_per_cell();
       dealii::FullMatrix<double>                   cell_mat(dofs_per_cell, dofs_per_cell);
@@ -1023,21 +1269,20 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
         cell_res = 0.0;
         cell->get_dof_indices(local_dof_indices);
 
-        std::vector<dealii::Tensor<1, 2>> u_q(quad.size()), uh_q(quad.size()), vh_q(quad.size());
-        std::vector<dealii::Tensor<2, 2>> gu_q(quad.size());
+        std::vector<dealii::Tensor<1, 2>> v_q(quad.size()), a_q(quad.size());
+        std::vector<dealii::Tensor<2, 2>> gu_q(quad.size()), gv_q(quad.size()), gU_q(quad.size());
         std::vector<double>               p_q(quad.size());
-        fe_values[disp].get_function_values(sol_np, u_q);
-        fe_values[disp].get_function_values(u_hist, uh_q);
-        fe_values[disp].get_function_values(v_hist, vh_q);
-        fe_values[disp].get_function_gradients(sol_np, gu_q);
-        fe_values[pres].get_function_values(sol_np, p_q);
+        fe_values[disp].get_function_values(ve, v_q);
+        fe_values[disp].get_function_values(ae, a_q);
+        fe_values[disp].get_function_gradients(ue, gu_q);
+        fe_values[disp].get_function_gradients(ve, gv_q);
+        fe_values[disp].get_function_gradients(sol_np, gU_q);
+        fe_values[pres].get_function_values(pe, p_q);
 
         for(unsigned int q = 0; q < quad.size(); ++q)
         {
-          double const               JxW   = fe_values.JxW(q);
-          dealii::Tensor<1, 2> const v_val = g0_dt * u_q[q] + uh_q[q];
-          dealii::Tensor<1, 2> const a_val = g0_dt * v_val + vh_q[q];
-          dealii::Tensor<1, 2>       f_b;
+          double const         JxW = fe_values.JxW(q);
+          dealii::Tensor<1, 2> f_b;
           f_b[1] = rho0 * b_y;
 
           dealii::Tensor<2, 2> F = gu_q[q];
@@ -1048,14 +1293,22 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
           dealii::Tensor<2, 2> const P =
             mu * F - p_q[q] * H + (alpha_aug_mono * mu) * (J - 1.0) * H;
 
+          // Constraint at the end state (J form) or velocity form at t_{n+alpha_f}.
+          dealii::Tensor<2, 2> FU = gU_q[q];
+          FU[0][0] += 1.0;
+          FU[1][1] += 1.0;
+          dealii::Tensor<2, 2> const HU = Structure::compute_cofactor<2, double>(FU);
+          double const constr = rate_form ? dealii::scalar_product(H, gv_q[q]) :
+                                            dealii::determinant(FU) - 1.0;
+
           for(unsigned int i = 0; i < dofs_per_cell; ++i)
           {
             dealii::Tensor<1, 2> const wi  = fe_values[disp].value(i, q);
             dealii::Tensor<2, 2> const gwi = fe_values[disp].gradient(i, q);
             double const               qi  = fe_values[pres].value(i, q);
 
-            cell_res(i) += ((rho0 * (a_val + d0 * v_val) - f_b) * wi +
-                            dealii::scalar_product(P, gwi) - qi * (J - 1.0)) *
+            cell_res(i) += ((rho0 * (a_q[q] + d0 * v_q[q]) - f_b) * wi +
+                            dealii::scalar_product(P, gwi) - qi * constr) *
                            JxW;
 
             for(unsigned int j = 0; j < dofs_per_cell; ++j)
@@ -1068,11 +1321,15 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
                 Structure::compute_cofactor_directional_derivative<2, double>(F, gduj);
               double const               dJ = dealii::scalar_product(H, gduj);
               dealii::Tensor<2, 2> const dP =
-                mu * gduj - p_q[q] * dH - dpj * H +
-                (alpha_aug_mono * mu) * (dJ * H + (J - 1.0) * dH);
+                cu * (mu * gduj - p_q[q] * dH + (alpha_aug_mono * mu) * (dJ * H + (J - 1.0) * dH)) -
+                cp * dpj * H;
+              double const dconstr = rate_form ? cu * dealii::scalar_product(dH, gv_q[q]) +
+                                                   cv * dealii::scalar_product(H, gduj) :
+                                                 dealii::scalar_product(HU, gduj);
 
-              cell_mat(i, j) +=
-                (m_fac * (duj * wi) + dealii::scalar_product(dP, gwi) - qi * dJ) * JxW;
+              cell_mat(i, j) += (rho0 * (ca + d0 * cv) * (duj * wi) +
+                                 dealii::scalar_product(dP, gwi) - qi * dconstr) *
+                                JxW;
             }
           }
         }
@@ -1084,25 +1341,24 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
             if(cell->face(f)->at_boundary() and cell->face(f)->boundary_id() == 1)
             {
               fe_face.reinit(cell, f);
-              std::vector<dealii::Tensor<1, 2>> fu_q(fquad.size()), fuh_q(fquad.size());
+              std::vector<dealii::Tensor<1, 2>> fu_q(fquad.size()), fv_q(fquad.size());
               std::vector<dealii::Tensor<2, 2>> fgu_q(fquad.size());
-              fe_face[disp].get_function_values(sol_np, fu_q);
-              fe_face[disp].get_function_values(u_hist, fuh_q);
-              fe_face[disp].get_function_gradients(sol_np, fgu_q);
+              fe_face[disp].get_function_values(ue, fu_q);
+              fe_face[disp].get_function_values(ve, fv_q);
+              fe_face[disp].get_function_gradients(ue, fgu_q);
 
               for(unsigned int q = 0; q < fquad.size(); ++q)
               {
                 double const               JxW = fe_face.JxW(q);
                 dealii::Tensor<1, 2> const N   = fe_face.normal_vector(q);
-                dealii::Tensor<1, 2> const fv  = g0_dt * fu_q[q] + fuh_q[q];
                 dealii::Tensor<2, 2>       F   = fgu_q[q];
                 F[0][0] += 1.0;
                 F[1][1] += 1.0;
                 dealii::Tensor<2, 2> const H = Structure::compute_cofactor<2, double>(F);
 
                 dealii::Tensor<1, 2> const tr =
-                  -robin_k * (N * fu_q[q]) * N - robin_c * (N * fv) * N - p_ext_t * (H * N);
-                double const kc_fac = robin_k + robin_c * g0_dt;
+                  -robin_k * (N * fu_q[q]) * N - robin_c * (N * fv_q[q]) * N - p_ext_t * (H * N);
+                double const kc_fac = robin_k * cu + robin_c * cv;
 
                 for(unsigned int i = 0; i < dofs_per_cell; ++i)
                 {
@@ -1116,7 +1372,7 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
                     dealii::Tensor<2, 2> const dH =
                       Structure::compute_cofactor_directional_derivative<2, double>(F, gduj);
                     cell_mat(i, j) +=
-                      (kc_fac * (N * duj) * (N * wi) + p_ext_t * ((dH * N) * wi)) * JxW;
+                      (kc_fac * (N * duj) * (N * wi) + cu * p_ext_t * ((dH * N) * wi)) * JxW;
                   }
                 }
               }
@@ -1131,7 +1387,7 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
       double const res_norm = residual.l2_norm();
       if(n_it == 0)
         res0 = res_norm;
-      if(res_norm <= 1.e-11 or (n_it > 0 and res_norm <= 1.e-9 * res0))
+      if(res_norm <= newton_abs or (n_it > 0 and res_norm <= newton_rel * res0))
       {
         conv = true;
         break;
@@ -1139,7 +1395,7 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
 
       dealii::SparseDirectUMFPACK direct;
       direct.initialize(system_matrix);
-      dealii::Vector<double> delta(dof_handler.n_dofs());
+      dealii::Vector<double> delta(n_dofs);
       residual *= -1.0;
       direct.vmult(delta, residual);
       zero_constraints.distribute(delta);
@@ -1153,31 +1409,55 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
     }
 
     total_newton += n_it;
-    if(not conv)
+    if(not conv or not std::isfinite(sol_np.l2_norm()))
     {
       summary.status = "BLOWUP@" + std::to_string(step);
       break;
     }
 
-    dealii::Vector<double> vel_np(dof_handler.n_dofs());
-    vel_np.equ(g0_dt, sol_np);
-    vel_np.add(1.0, u_hist);
+    if(not gen_alpha)
+    {
+      dealii::Vector<double> vel_np(n_dofs);
+      vel_np.equ(cv, sol_np);
+      vel_np.add(1.0, u_hist);
+      sol_nm1 = sol_n;
+      sol_n   = sol_np;
+      vel_nm1 = vel_n;
+      vel_n   = vel_np;
+    }
+    else
+    {
+      double const           g_fac = (1.0 - gamma_ga) / gamma_ga;
+      dealii::Vector<double> udot_np(n_dofs), v_af(n_dofs), v_np(n_dofs), vdot_np(n_dofs);
+      udot_np.equ(a_c, sol_np);
+      udot_np.add(-a_c, sol_n);
+      udot_np.add(-g_fac, udot_n);
+      v_af.equ(1.0 - alpha_m, udot_n);
+      v_af.add(alpha_m, udot_np);
+      v_np.equ(1.0 / alpha_f, v_af);
+      v_np.add(-(1.0 - alpha_f) / alpha_f, vel_n);
+      vdot_np.equ(a_c, v_np);
+      vdot_np.add(-a_c, vel_n);
+      vdot_np.add(-g_fac, vdot_n);
+      sol_nm1 = sol_n;
+      sol_n   = sol_np;
+      udot_n  = udot_np;
+      vel_nm1 = vel_n;
+      vel_n   = v_np;
+      vdot_n  = vdot_np;
+    }
 
-    sol_nm1 = sol_n;
-    sol_n   = sol_np;
-    vel_nm1 = vel_n;
-    vel_n   = vel_np;
-
-    // Evaluate step diagnostics (err_u, err_p, err_J, tip_uy).
-    double l2_u_sq = 0.0, l2_p_sq = 0.0, l2_J_sq = 0.0, linf_J = 0.0;
+    // Step diagnostics (err_u, err_v, err_p, err_J, tip_uy) at t_{n+1}.
+    double l2_u_sq = 0.0, l2_v_sq = 0.0, l2_p_sq = 0.0, l2_J_sq = 0.0, linf_J = 0.0;
     double p_eq_val = mu / (lambda_eq * lambda_eq);
     for(auto const & cell : dof_handler.active_cell_iterators())
     {
       fe_values.reinit(cell);
-      std::vector<dealii::Tensor<1, 2>> u_q(quad.size());
+      std::vector<dealii::Tensor<1, 2>> u_q(quad.size()), v_q(quad.size());
       std::vector<dealii::Tensor<2, 2>> gu_q(quad.size());
       std::vector<double>               p_q(quad.size());
       fe_values[disp].get_function_values(sol_n, u_q);
+      fe_values[disp].get_function_values(vel_n, v_q);
       fe_values[disp].get_function_gradients(sol_n, gu_q);
       fe_values[pres].get_function_values(sol_n, p_q);
 
@@ -1191,20 +1471,28 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
         l2_J_sq += eJ * eJ * JxW;
         linf_J = std::max(linf_J, eJ);
 
+        dealii::Point<2> const X = fe_values.quadrature_point(q);
         if(case_name == "robin_block")
         {
-          dealii::Point<2> const X = fe_values.quadrature_point(q);
-          dealii::Tensor<1, 2>   u_ex;
+          dealii::Tensor<1, 2> u_ex;
           u_ex[0] = (lambda_eq - 1.0) * X[0];
           u_ex[1] = (1.0 / lambda_eq - 1.0) * X[1];
           l2_u_sq += (u_q[q] - u_ex).norm_square() * JxW;
           double const ep = p_q[q] - p_eq_val;
           l2_p_sq += ep * ep * JxW;
         }
+        else if(case_name == "disk")
+        {
+          l2_u_sq += (u_q[q] - disk_u(X, t_np)).norm_square() * JxW;
+          l2_v_sq += (v_q[q] - disk_v(X, t_np)).norm_square() * JxW;
+          double const ep = p_q[q] - disk_p(X);
+          l2_p_sq += ep * ep * JxW;
+        }
       }
     }
 
     summary.err_u_L2   = std::sqrt(l2_u_sq);
+    summary.err_v_L2   = std::sqrt(l2_v_sq);
     summary.err_p_L2   = std::sqrt(l2_p_sq);
     summary.err_J_L2   = std::sqrt(l2_J_sq);
     summary.err_J_Linf = linf_J;
@@ -1221,6 +1509,25 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
   summary.solve_wall_s  = timer_solve.wall_time();
   summary.avg_newton_it = static_cast<double>(total_newton) / std::max(1u, n_steps);
   summary.peak_rss_mb   = get_peak_rss_mb();
+
+  if(summary.status == "OK" and case_name == "disk")
+  {
+    auto const le = compute_angular_momentum_and_energy_2d(
+      mapping, dof_handler, 0, sol_n, vel_n, rho0, mu, deg_u + 2, mpi_comm);
+    summary.ang_mom_drift = std::abs(le.first - L0) / std::abs(L0);
+    summary.energy_drift  = (le.second - E0) / E0;
+  }
+  if(summary.status == "OK" and not field_csv.empty())
+    write_field_export_2d(field_csv,
+                          mapping,
+                          dof_handler,
+                          0,
+                          sol_n,
+                          dof_handler,
+                          2,
+                          sol_n,
+                          case_name == "robin_block" ? 1 : -1,
+                          deg_u + 2);
   return summary;
 }
 
@@ -1265,6 +1572,7 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   std::string const  vtu_dir    = pt.get<std::string>("VtuDirectory", "");
   unsigned int const vtu_every  = pt.get<unsigned int>("VtuEverySteps", 1);
   std::string const  modal_csv  = pt.get<std::string>("ModalMatrixOutputCSV", "");
+  std::string const  field_csv  = pt.get<std::string>("FieldExportCSV", "");
   double const       modal_eps  = pt.get<double>("ModalPerturbation", 1.e-7);
 
   dealii::Timer timer_setup;
@@ -1310,9 +1618,13 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   param.splitting_subiterations                 = n_subit;
   param.splitting_print_step_diagnostics        = print_diag;
 
-  param.newton_solver_data   = Newton::SolverData(25, 1.e-11, 1.e-9);
-  param.solver_data          = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::GMRES, 50);
-  param.pressure_solver_data = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::CG, 50);
+  double const newton_abs = pt.get<double>("NewtonAbsTol", 1.e-11);
+  double const newton_rel = pt.get<double>("NewtonRelTol", 1.e-9);
+  double const lin_abs    = pt.get<double>("LinearAbsTol", 1.e-12);
+  double const lin_rel    = pt.get<double>("LinearRelTol", 1.e-9);
+  param.newton_solver_data   = Newton::SolverData(25, newton_abs, newton_rel);
+  param.solver_data          = SolverData(1000, lin_abs, lin_rel, LinearSolver::GMRES, 50);
+  param.pressure_solver_data = SolverData(1000, lin_abs, lin_rel, LinearSolver::CG, 50);
   param.preconditioner = parse_preconditioner(pt.get<std::string>("Preconditioner", "PointJacobi"));
   param.pressure_preconditioner =
     parse_preconditioner(pt.get<std::string>("PressurePreconditioner", "PointJacobi"));
@@ -1817,6 +2129,25 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   p_prev  = ti.get_pressure();
   p_prev2 = p_prev;
 
+  double L0 = 0.0, E0 = 0.0;
+  if constexpr(dim == 2)
+  {
+    if(case_name == "disk")
+    {
+      auto const le = compute_angular_momentum_and_energy_2d(*mapping,
+                                                             split_op->get_dof_handler_displacement(),
+                                                             0,
+                                                             ti.get_displacement(),
+                                                             ti.get_velocity(),
+                                                             rho0,
+                                                             mu,
+                                                             deg_u + 2,
+                                                             mpi_comm);
+      L0            = le.first;
+      E0            = le.second;
+    }
+  }
+
   dealii::Timer timer_solve;
   timer_solve.restart();
   unsigned int step = 0;
@@ -1953,6 +2284,39 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
                                               mpi_comm);
       }
 
+      if(case_name == "disk")
+      {
+        auto const le = compute_angular_momentum_and_energy_2d(*mapping,
+                                                               split_op->get_dof_handler_displacement(),
+                                                               0,
+                                                               ti.get_displacement(),
+                                                               ti.get_velocity(),
+                                                               rho0,
+                                                               mu,
+                                                               deg_u + 2,
+                                                               mpi_comm);
+        summary.ang_mom_drift = std::abs(le.first - L0) / std::abs(L0);
+        summary.energy_drift  = (le.second - E0) / E0;
+      }
+
+      if(not field_csv.empty())
+      {
+        AssertThrow(dealii::Utilities::MPI::n_mpi_processes(mpi_comm) == 1,
+                    dealii::ExcMessage("FieldExportCSV requires 1 MPI process."));
+        ti.get_displacement().update_ghost_values();
+        ti.get_pressure().update_ghost_values();
+        write_field_export_2d(field_csv,
+                              *mapping,
+                              split_op->get_dof_handler_displacement(),
+                              0,
+                              ti.get_displacement(),
+                              split_op->get_dof_handler_pressure(),
+                              0,
+                              ti.get_pressure(),
+                              case_name == "robin_block" ? 1 : -1,
+                              deg_u + 2);
+      }
+
       if(case_name == "robin_block" and not modal_csv.empty())
       {
         AssertThrow(dealii::Utilities::MPI::n_mpi_processes(mpi_comm) == 1,
@@ -2006,7 +2370,9 @@ print_summary_and_csv(PTree const & pt, StudySummary const & s, MPI_Comm const &
             << " err_p_L2=" << s.err_p_L2 << " err_p_Linf=" << s.err_p_Linf
             << " err_p_bdry_Linf=" << s.err_p_bdry_Linf << " err_tr_L2=" << s.err_tr_L2
             << " err_J_L2=" << s.err_J_L2 << " err_J_Linf=" << s.err_J_Linf
-            << " err_divV_L2=" << s.err_divV_L2 << " tip_uy=" << s.tip_uy << std::endl;
+            << " err_divV_L2=" << s.err_divV_L2 << " tip_uy=" << s.tip_uy
+            << " ang_mom_drift=" << s.ang_mom_drift << " energy_drift=" << s.energy_drift
+            << std::endl;
 
   std::string const summary_json = pt.get<std::string>("SummaryJSON", "");
   if(not summary_json.empty())
@@ -2046,7 +2412,9 @@ print_summary_and_csv(PTree const & pt, StudySummary const & s, MPI_Comm const &
        << "  \"err_J_L2\": " << s.err_J_L2 << ",\n"
        << "  \"err_J_Linf\": " << s.err_J_Linf << ",\n"
        << "  \"err_divV_L2\": " << s.err_divV_L2 << ",\n"
-       << "  \"tip_uy\": " << s.tip_uy << "\n"
+       << "  \"tip_uy\": " << s.tip_uy << ",\n"
+       << "  \"ang_mom_drift\": " << s.ang_mom_drift << ",\n"
+       << "  \"energy_drift\": " << s.energy_drift << "\n"
        << "}\n";
   }
 }
