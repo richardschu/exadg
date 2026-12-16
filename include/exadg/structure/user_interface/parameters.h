@@ -238,16 +238,30 @@ public:
   bool                     splitting_leray_use_bdf_history;
   double                   splitting_leray_factor;
   double                   splitting_volume_penalty_factor;
+  // Baumgarte rate omega (in 1/time units of the problem): if positive, the
+  // volume penalty factors (main and startup) are scaled by
+  // min(1, (omega dt)^2 / splitting_volume_penalty_factor), i.e. the PPE
+  // relaxation coefficient c0/dt^2 is capped at omega^2. This keeps the
+  // penalty bounded as dt -> 0 on a fixed mesh, so that the scheme converges
+  // in time, while splitting_volume_penalty_factor remains the upper bound
+  // (and the value used for dt >= sqrt(c0)/omega). Zero disables the scaling
+  // (fixed c0).
+  double                   splitting_volume_penalty_rate;
   // (c1, c0) used in the first-order startup steps of a higher-order BDF
   // scheme (default (1.0, 0.5), stable for BDF1); negative values select
   // splitting_leray_factor and splitting_volume_penalty_factor
   double splitting_leray_factor_startup;
   double splitting_volume_penalty_factor_startup;
+  // augmentation beta_aug = factor * mu in the momentum step (default 10,
+  // i.e. nu_eff = 0.45; 2 restores the complementing condition, but is
+  // unstable with the dashpot in the pressure trace on fine meshes)
   double splitting_augmented_lagrangian_factor;
   double splitting_grad_div_parameter;
   // include the Robin dashpot traction in the isochoric traction trace of
-  // the pressure Poisson equation (consistent in transients, but unstable
-  // for large dashpot coefficients relative to the mesh size)
+  // the pressure Poisson equation (required for consistency in transients;
+  // use together with splitting_augmented_lagrangian_factor of about 10,
+  // since it is unstable for large dashpot coefficients relative to the mesh
+  // size with weak augmentation)
   bool splitting_dashpot_in_pressure_trace;
   // number of momentum/pressure solves per time step: 1 is the two-step
   // splitting scheme; m > 1 re-solves the momentum step with the latest

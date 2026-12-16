@@ -20,6 +20,7 @@
  */
 
 // C/C++
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 
@@ -143,6 +144,16 @@ template<int dim, typename Number>
 std::pair<double, double>
 TimeIntBDFConsistentSplitting<dim, Number>::get_stabilization_factors() const
 {
+  // Cap the Baumgarte coefficient c0/dt^2 at omega^2 (see
+  // Parameters::splitting_volume_penalty_rate); the startup value is scaled
+  // by the same factor.
+  double scale = 1.0;
+  if(param.splitting_volume_penalty_rate > 0.0 and param.splitting_volume_penalty_factor > 0.0)
+  {
+    double const omega_dt = param.splitting_volume_penalty_rate * get_time_step_size();
+    scale = std::min(1.0, omega_dt * omega_dt / param.splitting_volume_penalty_factor);
+  }
+
   if(get_current_order() < order)
   {
     double const c1 = param.splitting_leray_factor_startup >= 0.0 ?
@@ -151,9 +162,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::get_stabilization_factors() const
     double const c0 = param.splitting_volume_penalty_factor_startup >= 0.0 ?
                         param.splitting_volume_penalty_factor_startup :
                         param.splitting_volume_penalty_factor;
-    return {c1, c0};
+    return {c1, scale * c0};
   }
-  return {param.splitting_leray_factor, param.splitting_volume_penalty_factor};
+  return {param.splitting_leray_factor, scale * param.splitting_volume_penalty_factor};
 }
 
 template<int dim, typename Number>

@@ -391,6 +391,10 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
   param.splitting_cofactor_treatment          = cof_mode;
   param.splitting_leray_factor                = (bdf_order == 1) ? 1.0 : 0.75;
   param.splitting_volume_penalty_factor       = (bdf_order == 1) ? 0.5 : 0.25;
+  // The first-order check uses a fixed c0: with the dt-scaled default
+  // (c0 = min(c0, (omega dt)^2)) BDF1 is pre-asymptotic on dt = 0.02, 0.01.
+  if(bdf_order == 1)
+    param.splitting_volume_penalty_rate = 0.0;
   param.splitting_augmented_lagrangian_factor = 2.0;
   if constexpr(std::is_same_v<Number, float>)
   {
@@ -1000,7 +1004,7 @@ run_robin_block(MPI_Comm const & mpi_comm, Structure::Preconditioner const preco
   param.splitting_volume_penalty_factor         = 0.25;
   param.splitting_leray_factor_startup          = 1.0;
   param.splitting_volume_penalty_factor_startup = 0.5;
-  param.splitting_augmented_lagrangian_factor   = 2.0;
+  param.splitting_augmented_lagrangian_factor   = 10.0;
   param.splitting_print_step_diagnostics        = true;
   param.newton_solver_data                      = Newton::SolverData(25, 1.e-11, 1.e-9);
   param.solver_data                  = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::GMRES, 50);
@@ -1195,7 +1199,7 @@ run_pressurized_tube(MPI_Comm const &                mpi_comm,
   param.splitting_volume_penalty_factor         = 0.25;
   param.splitting_leray_factor_startup          = 1.0;
   param.splitting_volume_penalty_factor_startup = 0.5;
-  param.splitting_augmented_lagrangian_factor   = 2.0;
+  param.splitting_augmented_lagrangian_factor   = 10.0;
   param.newton_solver_data                      = Newton::SolverData(25, 1.e-11, 1.e-9);
   param.solver_data                  = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::GMRES, 50);
   param.pressure_solver_data         = SolverData(1000, 1.e-12, 1.e-9, LinearSolver::CG, 50);

@@ -1555,7 +1555,8 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   double const      c0        = pt.get<double>("VolumePenaltyFactor", bdf_order == 1 ? 0.5 : 0.25);
   double const      c1_start  = pt.get<double>("LerayFactorStartup", 1.0);
   double const      c0_start  = pt.get<double>("VolumePenaltyFactorStartup", 0.5);
-  double const      alpha_aug = pt.get<double>("AugmentedLagrangianFactor", 2.0);
+  double const      c0_rate   = pt.get<double>("VolumePenaltyRate", 25.0);
+  double const      alpha_aug = pt.get<double>("AugmentedLagrangianFactor", 10.0);
   double const      gamma_gd  = pt.get<double>("GradDivParameter", 0.0);
   std::string const cof_str   = pt.get<std::string>("CofactorTreatment", "Implicit");
   auto const        divpe_rec =
@@ -1563,7 +1564,7 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   bool const         iso_bc     = pt.get<bool>("IsochoricTractionBC", true);
   bool const         inc_hdot   = pt.get<bool>("IncludeGeometricRate", true);
   bool const         leray_hist = pt.get<bool>("LerayUseBDFHistory", false);
-  bool const         dash_trace = pt.get<bool>("DashpotInPressureTrace", false);
+  bool const         dash_trace = pt.get<bool>("DashpotInPressureTrace", true);
   bool const         print_diag = pt.get<bool>("PrintStepDiagnostics", false);
   unsigned int const n_subit    = pt.get<unsigned int>("SubIterations", 1);
   bool const         all_dir    = pt.get<bool>("AllDirichlet", false);
@@ -1612,6 +1613,7 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   param.splitting_volume_penalty_factor         = c0;
   param.splitting_leray_factor_startup          = c1_start;
   param.splitting_volume_penalty_factor_startup = c0_start;
+  param.splitting_volume_penalty_rate           = c0_rate;
   param.splitting_augmented_lagrangian_factor   = alpha_aug;
   param.splitting_grad_div_parameter            = gamma_gd;
   param.splitting_dashpot_in_pressure_trace     = dash_trace;
@@ -2351,7 +2353,7 @@ print_summary_and_csv(PTree const & pt, StudySummary const & s, MPI_Comm const &
   unsigned int const bdf       = pt.get<unsigned int>("BDFOrder", 2);
   double const       dt        = pt.get<double>("TimeStepSize", 0.01);
   double const       mu        = pt.get<double>("Mu", 4.0);
-  double const       alpha_aug = pt.get<double>("AugmentedLagrangianFactor", 2.0);
+  double const       alpha_aug = pt.get<double>("AugmentedLagrangianFactor", 10.0);
   double const       c1        = pt.get<double>("LerayFactor", bdf == 1 ? 1.0 : 0.75);
   double const       c0        = pt.get<double>("VolumePenaltyFactor", bdf == 1 ? 0.5 : 0.25);
   double const       gd        = pt.get<double>("GradDivParameter", 0.0);

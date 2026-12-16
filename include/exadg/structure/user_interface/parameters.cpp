@@ -89,11 +89,12 @@ Parameters::Parameters()
     splitting_leray_use_bdf_history(false),
     splitting_leray_factor(0.75),
     splitting_volume_penalty_factor(0.25),
+    splitting_volume_penalty_rate(25.0),
     splitting_leray_factor_startup(1.0),
     splitting_volume_penalty_factor_startup(0.5),
-    splitting_augmented_lagrangian_factor(2.0),
+    splitting_augmented_lagrangian_factor(10.0),
     splitting_grad_div_parameter(0.0),
-    splitting_dashpot_in_pressure_trace(false),
+    splitting_dashpot_in_pressure_trace(true),
     splitting_subiterations(1),
     splitting_print_step_diagnostics(false),
     use_matrix_based_operator(false),
@@ -249,6 +250,8 @@ Parameters::check() const
                 dealii::ExcMessage("splitting_leray_factor must be non-negative."));
     AssertThrow(splitting_volume_penalty_factor >= 0.0,
                 dealii::ExcMessage("splitting_volume_penalty_factor must be non-negative."));
+    AssertThrow(splitting_volume_penalty_rate >= 0.0,
+                dealii::ExcMessage("splitting_volume_penalty_rate must be non-negative."));
     AssertThrow(splitting_augmented_lagrangian_factor >= 0.0,
                 dealii::ExcMessage("splitting_augmented_lagrangian_factor must be non-negative."));
     AssertThrow(splitting_grad_div_parameter >= 0.0,
@@ -386,6 +389,7 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
     print_parameter(pcout, "Leray uses BDF velocity history", splitting_leray_use_bdf_history);
     print_parameter(pcout, "Leray divergence factor c1", splitting_leray_factor);
     print_parameter(pcout, "Volume penalty factor c0", splitting_volume_penalty_factor);
+    print_parameter(pcout, "Volume penalty rate omega", splitting_volume_penalty_rate);
     if(bdf_order > 1 and bdf_start_with_low_order)
     {
       print_parameter(pcout,
