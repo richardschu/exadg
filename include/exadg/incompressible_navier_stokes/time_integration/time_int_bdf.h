@@ -162,6 +162,19 @@ public:
   commit_monolithic_pressure_structure_step(VectorType const & ppe_unknown,
                                             unsigned int const krylov_iterations);
 
+  /*
+   * Whether the port pressures of the PPE port model, see
+   * set_monolithic_pressure_from_ppe_unknown(), equal those of the velocity
+   * update that follows the PPE. This is the case for a projection of the
+   * velocity with the PPE solution, but not if a momentum step follows the
+   * PPE.
+   */
+  virtual bool
+  monolithic_ppe_port_model_is_exact() const
+  {
+    return true;
+  }
+
   virtual void
   print_iterations() const = 0;
 
@@ -332,10 +345,10 @@ protected:
   VectorType              convective_term_np;
 
   // required for strongly-coupled partitioned iteration
-  bool first_coupling_iteration;
-  bool store_solution;
-  bool update_velocity;
-  bool update_pressure;
+  bool   first_coupling_iteration;
+  bool   store_solution;
+  bool   update_velocity;
+  bool   update_pressure;
   bool   jfnk_probe_active           = false;
   double jfnk_probe_rel_tol          = 1.0;
   double jfnk_probe_abs_tol          = 0.0;

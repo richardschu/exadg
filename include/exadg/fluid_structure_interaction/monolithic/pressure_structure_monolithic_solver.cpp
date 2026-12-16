@@ -198,6 +198,10 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
 
   unsigned int const quad_index_u = fluid->pde_operator->get_quad_index_velocity_standard();
 
+  bool const update_velocity_in_residual =
+    fluid->pde_operator->get_reduced_order_port_operators().has_implicit_coupling() and
+    not fluid->time_integrator->monolithic_ppe_port_model_is_exact();
+
   auto const evaluate_residual = [&](BlockVectorType & res, BlockVectorType const & state) {
     VectorType phi_unscaled(state.block(0));
     phi_unscaled *= static_cast<Number>(inv_s_phi);
@@ -216,6 +220,26 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
     res.block(0) *= static_cast<Number>(s_phi);
 
     fluid->time_integrator->set_monolithic_pressure_from_ppe_unknown(phi_unscaled);
+
+    // If the port pressures of the PPE port model differ from those of the
+    // velocity update, the velocity update reconciles the pressure with the
+    // port pressures of the updated velocity. Update the velocity here, such
+    // that the structure is loaded with the reconciled pressure and with the
+    // viscous traction of the updated velocity. Otherwise, the pressure the
+    // structure is coupled to differs by O(dt) from the final pressure.
+    if(update_velocity_in_residual)
+    {
+      fluid->time_integrator->advance_one_timestep_partitioned_solve(
+        false /* first_coupling_iteration */,
+        true /* update_velocity */,
+        false /* update_pressure */);
+      if(parameters.traction_transfer == TractionTransfer::Residual)
+        fluid->pde_operator->compute_interface_force(force_fluid_velocity,
+                                                     fluid->time_integrator->get_velocity_np(),
+                                                     fluid->time_integrator->get_pressure_np(),
+                                                     true /* velocity_part */,
+                                                     false /* pressure_part */);
+    }
 
     if(parameters.traction_transfer == TractionTransfer::Residual)
     {

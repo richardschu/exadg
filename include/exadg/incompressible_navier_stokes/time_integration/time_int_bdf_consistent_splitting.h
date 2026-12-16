@@ -117,11 +117,19 @@ public:
   void
   apply_monolithic_pressure_poisson_preconditioner(VectorType &       dst,
                                                    VectorType const & src,
-                                                   bool const         include_ports = true) const final;
+                                                   bool const include_ports = true) const final;
 
   void
   commit_monolithic_pressure_structure_step(VectorType const & ppe_unknown,
                                             unsigned int const krylov_iterations) final;
+
+  // The PPE port model approximates the response of the momentum and
+  // penalty steps that follow the PPE.
+  bool
+  monolithic_ppe_port_model_is_exact() const final
+  {
+    return false;
+  }
 
 private:
   void
