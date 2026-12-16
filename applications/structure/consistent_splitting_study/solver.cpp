@@ -604,6 +604,61 @@ compute_boundary_traction_l2_error(
   return std::sqrt(dealii::Utilities::MPI::sum(local_sq, mpi_comm));
 }
 
+/*
+ * Means of u_x, V_x and p over the Robin face (boundary id) of the 2D block,
+ * per reference length: support displacement, velocity and pressure histories.
+ */
+template<typename VecU, typename VecP>
+std::array<double, 3>
+robin_face_means_2d(dealii::Mapping<2> const &      mapping,
+                    dealii::DoFHandler<2> const &   dof_u,
+                    VecU const &                    u,
+                    VecU const &                    v,
+                    unsigned int const              u_comp,
+                    dealii::DoFHandler<2> const &   dof_p,
+                    VecP const &                    p,
+                    unsigned int const              p_comp,
+                    dealii::types::boundary_id const bid,
+                    MPI_Comm const &                mpi_comm)
+{
+  dealii::QGauss<1>       fquad(dof_u.get_fe().degree + 2);
+  dealii::FEFaceValues<2> fv_u(mapping, dof_u.get_fe(), fquad, dealii::update_values | dealii::update_JxW_values);
+  dealii::FEFaceValues<2> fv_p(mapping, dof_p.get_fe(), fquad, dealii::update_values);
+  dealii::FEValuesExtractors::Scalar const ex_u(u_comp), ex_p(p_comp);
+  std::vector<double> uq(fquad.size()), vq(fquad.size()), pq(fquad.size());
+  double loc[4] = {0.0, 0.0, 0.0, 0.0};
+  auto cell_p = dof_p.begin_active();
+  for(auto const & cell : dof_u.active_cell_iterators())
+  {
+    if(cell->is_locally_owned())
+    {
+      for(auto const f : cell->face_indices())
+      {
+        if(not cell->face(f)->at_boundary() or cell->face(f)->boundary_id() != bid)
+          continue;
+        fv_u.reinit(cell, f);
+        fv_p.reinit(cell_p, f);
+        fv_u[ex_u].get_function_values(u, uq);
+        fv_u[ex_u].get_function_values(v, vq);
+        fv_p[ex_p].get_function_values(p, pq);
+        for(unsigned int q = 0; q < fquad.size(); ++q)
+        {
+          loc[0] += uq[q] * fv_u.JxW(q);
+          loc[1] += vq[q] * fv_u.JxW(q);
+          loc[2] += pq[q] * fv_u.JxW(q);
+          loc[3] += fv_u.JxW(q);
+        }
+      }
+    }
+    ++cell_p;
+  }
+  double glob[4];
+  dealii::Utilities::MPI::sum(dealii::ArrayView<double const>(loc, 4), mpi_comm, dealii::ArrayView<double>(glob, 4));
+  if(glob[3] <= 0.0)
+    return {0.0, 0.0, 0.0};
+  return {glob[0] / glob[3], glob[1] / glob[3], glob[2] / glob[3]};
+}
+
 double
 evaluate_point_uy_2d(dealii::Mapping<2> const &                                 mapping,
                      dealii::DoFHandler<2> const &                              dof_u,
@@ -1206,7 +1261,7 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
   {
     std::filesystem::create_directories(std::filesystem::path(ts_csv).parent_path());
     ts_file.open(ts_csv);
-    ts_file << "t,err_u_L2,err_p_L2,err_J_L2,tip_uy\n";
+    ts_file << "t,err_u_L2,err_p_L2,err_J_L2,tip_uy,robin_ux,robin_vx,robin_p\n";
     ts_file << std::scientific << std::setprecision(6);
   }
 
@@ -1571,8 +1626,12 @@ run_monolithic_mixed_2d(PTree const & pt, MPI_Comm const & mpi_comm)
 
     if(ts_file.is_open())
     {
+      std::array<double, 3> rm = {0.0, 0.0, 0.0};
+      if(case_name == "robin_block")
+        rm = robin_face_means_2d(mapping, dof_handler, sol_n, vel_n, 0, dof_handler, sol_n, 2, 1, mpi_comm);
       ts_file << t_np << "," << summary.err_u_L2 << "," << summary.err_p_L2 << ","
-              << summary.err_J_L2 << "," << summary.tip_uy << "\n";
+              << summary.err_J_L2 << "," << summary.tip_uy << "," << rm[0] << "," << rm[1] << ","
+              << rm[2] << "\n";
     }
   }
 
@@ -2193,7 +2252,7 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   {
     std::filesystem::create_directories(std::filesystem::path(ts_csv).parent_path());
     ts_file.open(ts_csv);
-    ts_file << "t,err_u_L2,err_p_L2,err_J_L2,tip_uy\n";
+    ts_file << "t,err_u_L2,err_p_L2,err_J_L2,tip_uy,robin_ux,robin_vx,robin_p\n";
     ts_file << std::scientific << std::setprecision(6);
   }
 
@@ -2294,8 +2353,29 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
                                      dealii::Point<2>(4.0, 0.5),
                                      mpi_comm);
       }
+      std::array<double, 3> rm = {0.0, 0.0, 0.0};
+      if constexpr(dim == 2)
+      {
+        if(case_name == "robin_block")
+        {
+          ti.get_displacement().update_ghost_values();
+          ti.get_velocity().update_ghost_values();
+          ti.get_pressure().update_ghost_values();
+          rm = robin_face_means_2d(*mapping,
+                                   split_op->get_dof_handler_displacement(),
+                                   ti.get_displacement(),
+                                   ti.get_velocity(),
+                                   0,
+                                   split_op->get_dof_handler_pressure(),
+                                   ti.get_pressure(),
+                                   0,
+                                   1,
+                                   mpi_comm);
+        }
+      }
       if(is_rank0 and ts_file.is_open())
-        ts_file << t_cur << "," << eu << "," << ep << "," << l2_J << "," << tip << "\n";
+        ts_file << t_cur << "," << eu << "," << ep << "," << l2_J << "," << tip << "," << rm[0]
+                << "," << rm[1] << "," << rm[2] << "\n";
     }
   }
 
