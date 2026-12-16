@@ -403,12 +403,14 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
 
   // In a partitioned scheme (FSI), a field that is not updated keeps its
   // solution of the previous coupling iteration in pressure_np or velocity_np.
+  // gp_ppe holds the port pressures that the outlet traces of pressure_np
+  // correspond to: those of this pressure step, or, if the pressure is not
+  // updated, the current trial port pressures, which were set together with
+  // pressure_np (e.g. by commit_monolithic_pressure_structure_step()).
   if(this->update_pressure)
-  {
     pressure_step();
-    if(implicit_port)
-      gp_ppe = port_ops.get_network()->get_trial_pressure_vector();
-  }
+  if(implicit_port)
+    gp_ppe = port_ops.get_network()->get_trial_pressure_vector();
 
   if(this->update_velocity)
   {
@@ -421,7 +423,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
 
     // Reconcile the PPE-first pressure field with the final committed momentum/penalty
     // port pressure `g_p(u_{n+1})` using the cached exact harmonic port lifts (0 extra solves).
-    if(implicit_port and this->update_pressure)
+    // This also applies to a velocity-only update, e.g. the end-of-step velocity
+    // pass of `UpdateMethod::ImplicitPressureStructure`.
+    if(implicit_port)
     {
       std::vector<double> const & gp_final = port_ops.get_network()->get_trial_pressure_vector();
       std::vector<double>         delta_gp(gp_final.size(), 0.0);
@@ -485,7 +489,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::pressure_step()
   }
 
   // compute right-hand-side vector
-  VectorType   rhs;
+  VectorType rhs;
   rhs.reinit(pressure_np, true);
   auto const & port_ops      = pde_operator->get_reduced_order_port_operators();
   bool const   implicit_port = port_ops.has_implicit_coupling();
@@ -512,8 +516,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::pressure_step()
        this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit)
     {
       for(unsigned int i = 0; i < this->vec_convective_term.size(); ++i)
-        pde_operator->evaluate_convective_term(
-          this->vec_convective_term[i], velocity[i], this->get_next_time());
+        pde_operator->evaluate_convective_term(this->vec_convective_term[i],
+                                               velocity[i],
+                                               this->get_next_time());
     }
 
     VectorType r_proj_base(velocity_np);
@@ -583,10 +588,11 @@ TimeIntBDFConsistentSplitting<dim, Number>::pressure_step()
      0);
 
   unsigned int const n_iter =
-    implicit_port ?
-      pde_operator->do_solve_pressure_with_implicit_ports(
-        pressure_np, rhs, update_preconditioner, dt_over_g0) :
-      pde_operator->do_solve_pressure(pressure_np, rhs, update_preconditioner);
+    implicit_port ? pde_operator->do_solve_pressure_with_implicit_ports(pressure_np,
+                                                                        rhs,
+                                                                        update_preconditioner,
+                                                                        dt_over_g0) :
+                    pde_operator->do_solve_pressure(pressure_np, rhs, update_preconditioner);
 
   iterations_pressure.first += 1;
   iterations_pressure.second += n_iter;
@@ -916,9 +922,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
           double norm_rel = norm_abs / (std::abs(norm_0) > 1e-16 ? norm_0 : 1.0e-16);
 
           picard_iterations += 1;
-          auto const [picard_rel_tol, picard_abs_tol] = this->get_effective_picard_tolerances(
-            this->param.newton_solver_data_momentum.rel_tol,
-            this->param.newton_solver_data_momentum.abs_tol);
+          auto const [picard_rel_tol, picard_abs_tol] =
+            this->get_effective_picard_tolerances(this->param.newton_solver_data_momentum.rel_tol,
+                                                  this->param.newton_solver_data_momentum.abs_tol);
           if(norm_rel < picard_rel_tol or norm_abs < picard_abs_tol)
           {
             converged = true;
@@ -1426,8 +1432,9 @@ void
 TimeIntBDFConsistentSplitting<dim, Number>::set_monolithic_pressure_from_ppe_unknown(
   VectorType const & ppe_unknown)
 {
-  pde_operator->update_implicit_ports_from_ppe_solution(
-    ppe_unknown, this->get_time_step_size() / this->bdf.get_gamma0());
+  pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown,
+                                                        this->get_time_step_size() /
+                                                          this->bdf.get_gamma0());
   pressure_np.copy_locally_owned_data_from(ppe_unknown);
 }
 
@@ -1456,8 +1463,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::commit_monolithic_pressure_structure
   VectorType const & ppe_unknown,
   unsigned int const krylov_iterations)
 {
-  pde_operator->update_implicit_ports_from_ppe_solution(
-    ppe_unknown, this->get_time_step_size() / this->bdf.get_gamma0());
+  pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown,
+                                                        this->get_time_step_size() /
+                                                          this->bdf.get_gamma0());
   pressure_np.copy_locally_owned_data_from(ppe_unknown);
   pde_operator->adjust_pressure_level_if_undefined(pressure_np, this->get_next_time());
   pressure_last_iter = pressure_np;
