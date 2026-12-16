@@ -106,12 +106,11 @@ public:
     momentum_coupling_active = false;
     ppe_geometry_dirty       = true;
     ppe_harmonic_dirty       = true;
-    ppe_precond_dirty        = true;
 
     if(network == nullptr or network->n_ports() == 0)
       return;
 
-    port_ids           = network->get_port_boundary_ids();
+    port_ids             = network->get_port_boundary_ids();
     unsigned int const m = static_cast<unsigned int>(port_ids.size());
     for(unsigned int k = 0; k < m; ++k)
       port_index_map[port_ids[k]] = k;
@@ -163,7 +162,6 @@ public:
     assemble_velocity_flux_vectors();
     ppe_geometry_dirty = true;
     ppe_harmonic_dirty = true;
-    ppe_precond_dirty  = true;
     ++geometry_generation;
   }
 
@@ -227,8 +225,10 @@ public:
 
     std::vector<double> local_buf(2 * m, 0.0);
 
-    FaceIntegrator<dim, 1, Number> integrator_p(
-      *matrix_free, true, dof_index_p, quad_index_u_standard);
+    FaceIntegrator<dim, 1, Number> integrator_p(*matrix_free,
+                                                true,
+                                                dof_index_p,
+                                                quad_index_u_standard);
 
     unsigned int const first_bface = matrix_free->n_inner_face_batches();
     unsigned int const end_bface   = first_bface + matrix_free->n_boundary_face_batches();
@@ -355,8 +355,8 @@ public:
         if(bj == 0.0)
           continue;
         for(unsigned int k = 0; k < m; ++k)
-          diag_add += bj * R_eff_current(j, k) *
-                      static_cast<double>(flux_vectors_u[k].local_element(i));
+          diag_add +=
+            bj * R_eff_current(j, k) * static_cast<double>(flux_vectors_u[k].local_element(i));
       }
       diagonal.local_element(i) += static_cast<Number>(diag_add);
     }
@@ -379,9 +379,9 @@ public:
    */
   void
   prepare_ppe_step(
-    Poisson::LaplaceOperator<dim, Number, 1> const &                  laplace_op,
-    VectorType const &                                                r_proj_base,
-    double const                                                      dt_over_gamma0,
+    Poisson::LaplaceOperator<dim, Number, 1> const &              laplace_op,
+    VectorType const &                                            r_proj_base,
+    double const                                                  dt_over_gamma0,
     std::function<void(VectorType &, VectorType const &)> const & custom_inv_proj_u = nullptr) const
   {
     AssertThrow(has_implicit_coupling(),
@@ -468,12 +468,15 @@ public:
                                     dealii::FullMatrix<double> &                     M_WK_out) const
   {
     AssertThrow(has_implicit_coupling(),
-                dealii::ExcMessage("prepare_homogeneous_ppe_impedance requires implicit coupling."));
+                dealii::ExcMessage(
+                  "prepare_homogeneous_ppe_impedance requires implicit coupling."));
 
     ensure_ppe_geometry_vectors(laplace_op);
     dealii::FullMatrix<double> W_loc_tmp;
-    compute_local_port_matrices(
-      network->get_effective_impedance_matrix(), dt_over_gamma0, W_loc_tmp, M_WK_out);
+    compute_local_port_matrices(network->get_effective_impedance_matrix(),
+                                dt_over_gamma0,
+                                W_loc_tmp,
+                                M_WK_out);
   }
 
   std::vector<double> const &
@@ -507,12 +510,13 @@ public:
   }
 
   /*
-   * Evaluates g_p^{n+1}(phi) = g_{p,0}^{n+1} - M_WK * (C_p^T phi) and
-   * Q^{n+1}(phi) = Q_base - (dt/gamma0)*(C_p^T phi + D^{mass} g_p^{n+1}),
-   * updating the network's trial port state.
+   * Evaluates g_p^{n+1}(phi) = g_{p,0}^{n+1} - M_WK * (C_p^T phi) and sets it
+   * as the network's trial port pressure. The port flow rates are not needed
+   * here: commit_time_step() evaluates Q^{n+1} = B_u^T u^{n+1} from the final
+   * velocity.
    */
   void
-  update_network_trial_from_ppe_solution(VectorType const & phi, double const dt_over_gamma0) const
+  update_network_trial_from_ppe_solution(VectorType const & phi) const
   {
     unsigned int const  m = n_ports();
     std::vector<double> cp_dot_phi(m, 0.0);
@@ -523,13 +527,7 @@ public:
       for(unsigned int k = 0; k < m; ++k)
         gp_np1[j] -= M_WK_ppe(j, k) * cp_dot_phi[k];
 
-    // Recover implied flow rate Q_np1 from Q_base_implied: for diagonal/general
-    // networks we also provide C_p^T phi + D^{mass} gp_np1 shift cleanly.
-    std::vector<double> Q_np1(m, 0.0);
-    // Note: commit_time_step always recomputes Q_np1 = B_u^T u^{n+1} directly
-    // from the final velocity vector; here we store consistent trial values.
-    (void)dt_over_gamma0;
-    network->set_trial_port_pressures(gp_np1, Q_np1);
+    network->set_trial_port_pressures(gp_np1);
   }
 
   /*
@@ -541,10 +539,9 @@ public:
    * where L_p * psi_k = ell_k is solved once per geometry with tight CG.
    */
   unsigned int
-  apply_exact_ppe_woodbury_correction(
-    VectorType &                                     phi,
-    Poisson::LaplaceOperator<dim, Number, 1> const & laplace_op,
-    PreconditionerBase<Number> *                     ppe_precond) const
+  apply_exact_ppe_woodbury_correction(VectorType &                                     phi,
+                                      Poisson::LaplaceOperator<dim, Number, 1> const & laplace_op,
+                                      PreconditionerBase<Number> * ppe_precond) const
   {
     unsigned int const m = n_ports();
     if(m == 0)
@@ -595,11 +592,10 @@ public:
    * using the cached exact port lifts `L_p * psi_k = ell_k` (zero extra PPE solves).
    */
   void
-  apply_harmonic_port_pressure_shift(
-    VectorType &                                     pressure,
-    std::vector<double> const &                      delta_gp,
-    Poisson::LaplaceOperator<dim, Number, 1> const & laplace_op,
-    PreconditionerBase<Number> *                     ppe_precond) const
+  apply_harmonic_port_pressure_shift(VectorType &                                     pressure,
+                                     std::vector<double> const &                      delta_gp,
+                                     Poisson::LaplaceOperator<dim, Number, 1> const & laplace_op,
+                                     PreconditionerBase<Number> * ppe_precond) const
   {
     unsigned int const m = n_ports();
     if(m == 0)
@@ -771,7 +767,6 @@ public:
   void
   invalidate_ppe_preconditioner_cache() const
   {
-    ppe_precond_dirty          = true;
     ppe_precond_woodbury_dirty = true;
   }
 
@@ -783,8 +778,10 @@ private:
     for(unsigned int k = 0; k < m; ++k)
       flux_vectors_u[k] = 0.0;
 
-    FaceIntegrator<dim, dim, Number> integrator_u(
-      *matrix_free, true, dof_index_u, quad_index_u_standard);
+    FaceIntegrator<dim, dim, Number> integrator_u(*matrix_free,
+                                                  true,
+                                                  dof_index_u,
+                                                  quad_index_u_standard);
 
     unsigned int const first_bface = matrix_free->n_inner_face_batches();
     unsigned int const end_bface   = first_bface + matrix_free->n_boundary_face_batches();
@@ -825,10 +822,8 @@ private:
       src_u.update_ghost_values();
 
     // 1. Cell integrals
-    CellIntegrator<dim, dim, Number> cell_u(
-      *matrix_free, dof_index_u, gradient_data.quad_index);
-    CellIntegrator<dim, 1, Number> cell_p(
-      *matrix_free, dof_index_p, gradient_data.quad_index);
+    CellIntegrator<dim, dim, Number> cell_u(*matrix_free, dof_index_u, gradient_data.quad_index);
+    CellIntegrator<dim, 1, Number>   cell_p(*matrix_free, dof_index_p, gradient_data.quad_index);
 
     for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
     {
@@ -855,14 +850,22 @@ private:
     if(gradient_data.integration_by_parts)
     {
       // 2. Interior face integrals
-      FaceIntegrator<dim, dim, Number> face_u_m(
-        *matrix_free, true, dof_index_u, gradient_data.quad_index);
-      FaceIntegrator<dim, dim, Number> face_u_p(
-        *matrix_free, false, dof_index_u, gradient_data.quad_index);
-      FaceIntegrator<dim, 1, Number> face_p_m(
-        *matrix_free, true, dof_index_p, gradient_data.quad_index);
-      FaceIntegrator<dim, 1, Number> face_p_p(
-        *matrix_free, false, dof_index_p, gradient_data.quad_index);
+      FaceIntegrator<dim, dim, Number> face_u_m(*matrix_free,
+                                                true,
+                                                dof_index_u,
+                                                gradient_data.quad_index);
+      FaceIntegrator<dim, dim, Number> face_u_p(*matrix_free,
+                                                false,
+                                                dof_index_u,
+                                                gradient_data.quad_index);
+      FaceIntegrator<dim, 1, Number>   face_p_m(*matrix_free,
+                                              true,
+                                              dof_index_p,
+                                              gradient_data.quad_index);
+      FaceIntegrator<dim, 1, Number>   face_p_p(*matrix_free,
+                                              false,
+                                              dof_index_p,
+                                              gradient_data.quad_index);
 
       for(unsigned int face = 0; face < matrix_free->n_inner_face_batches(); ++face)
       {
@@ -962,14 +965,13 @@ private:
       ell_vectors_p[k] = 0.0;
 
       dealii::types::boundary_id const target_bid = port_ids[k];
-      auto const                       face_fn =
-        [&](unsigned int const                                      face,
-            dealii::AlignedVector<dealii::Tensor<0, dim, scalar>> & values) {
-          bool const   is_port = (matrix_free->get_boundary_id(face) == target_bid);
-          scalar const val     = dealii::make_vectorized_array<Number>(is_port ? 1.0 : 0.0);
-          for(unsigned int q = 0; q < values.size(); ++q)
-            values[q] = val;
-        };
+      auto const                       face_fn = [&](unsigned int const                                      face,
+                               dealii::AlignedVector<dealii::Tensor<0, dim, scalar>> & values) {
+        bool const   is_port = (matrix_free->get_boundary_id(face) == target_bid);
+        scalar const val = dealii::make_vectorized_array<Number>(is_port ? 1.0 : 0.0);
+        for(unsigned int q = 0; q < values.size(); ++q)
+          values[q] = val;
+      };
       laplace_op.rhs_add_dirichlet_bc_from_face_values(ell_vectors_p[k], face_fn);
       constraint_p->set_zero(ell_vectors_p[k]);
     }
@@ -1021,8 +1023,8 @@ private:
         continue;
       }
 
-      double const             abs_tol = std::max(1.e-22, 1.e-13 * rhs_norm);
-      dealii::ReductionControl control(1000, abs_tol, 1.e-11);
+      double const                 abs_tol = std::max(1.e-22, 1.e-13 * rhs_norm);
+      dealii::ReductionControl     control(1000, abs_tol, 1.e-11);
       dealii::SolverCG<VectorType> cg(control);
       try
       {
@@ -1109,23 +1111,21 @@ private:
   std::shared_ptr<ReducedOrderNetworkInterface> network;
   MPI_Comm                                      mpi_comm = MPI_COMM_SELF;
 
-  std::vector<dealii::types::boundary_id>              port_ids;
-  std::map<dealii::types::boundary_id, unsigned int>   port_index_map;
-  std::vector<VectorType>                              flux_vectors_u;
-  bool                                                 momentum_coupling_active = false;
-  dealii::FullMatrix<double>                           R_eff_current;
-  unsigned long long                                   geometry_generation  = 1;
-  unsigned long long                                   impedance_generation = 1;
+  std::vector<dealii::types::boundary_id>            port_ids;
+  std::map<dealii::types::boundary_id, unsigned int> port_index_map;
+  std::vector<VectorType>                            flux_vectors_u;
+  bool                                               momentum_coupling_active = false;
+  dealii::FullMatrix<double>                         R_eff_current;
+  unsigned long long                                 geometry_generation  = 1;
+  unsigned long long                                 impedance_generation = 1;
 
   // Lazy pressure-space port data
-  mutable bool                       ppe_geometry_dirty          = true;
-  mutable bool                       ppe_harmonic_dirty          = true;
-  mutable bool                       ppe_precond_dirty           = true;
-  mutable bool                       ppe_precond_woodbury_dirty  = true;
+  mutable bool                       ppe_geometry_dirty         = true;
+  mutable bool                       ppe_harmonic_dirty         = true;
+  mutable bool                       ppe_precond_woodbury_dirty = true;
   mutable std::vector<VectorType>    ell_vectors_p;
   mutable std::vector<VectorType>    cp_vectors_p;
   mutable std::vector<VectorType>    psi_exact_p;
-  mutable std::vector<VectorType>    psi_precond_p;
   mutable dealii::FullMatrix<double> D_mass_ports;
   mutable dealii::FullMatrix<double> Cp_T_Psi_exact;
   mutable dealii::FullMatrix<double> W_loc_ppe;
@@ -1139,7 +1139,8 @@ private:
  *   A_WK = A_0 + B_u * R_eff * B_u^T,
  *
  *   \tilde{A}_WK^{-1} = \tilde{A}_0^{-1}
- *                       - \tilde{Z} (I_M + R_eff * B_u^T \tilde{Z})^{-1} R_eff (B_u^T \tilde{A}_0^{-1}),
+ *                       - \tilde{Z} (I_M + R_eff * B_u^T \tilde{Z})^{-1} R_eff (B_u^T
+ * \tilde{A}_0^{-1}),
  *
  * where \tilde{Z} = \tilde{A}_0^{-1} B_u is refreshed only when `update()` runs
  * or the mesh moves, while the tiny M x M Woodbury core refreshes at zero
@@ -1152,7 +1153,7 @@ public:
   using VectorType = typename PreconditionerBase<Number>::VectorType;
 
   WoodburyMomentumPreconditioner(
-    std::shared_ptr<PreconditionerBase<Number>> inner_preconditioner_in,
+    std::shared_ptr<PreconditionerBase<Number>>    inner_preconditioner_in,
     ReducedOrderPortOperators<dim, Number> const & port_operators_in,
     std::function<double()>                        inner_scale_getter_in = nullptr)
     : inner_preconditioner(std::move(inner_preconditioner_in)),
@@ -1317,4 +1318,5 @@ private:
 } // namespace IncNS
 } // namespace ExaDG
 
-#endif /* EXADG_INCOMPRESSIBLE_NAVIER_STOKES_SPATIAL_DISCRETIZATION_OPERATORS_REDUCED_ORDER_PORT_OPERATORS_H_ */
+#endif /* EXADG_INCOMPRESSIBLE_NAVIER_STOKES_SPATIAL_DISCRETIZATION_OPERATORS_REDUCED_ORDER_PORT_OPERATORS_H_ \
+        */

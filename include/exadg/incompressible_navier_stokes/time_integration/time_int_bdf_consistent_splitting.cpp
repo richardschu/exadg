@@ -588,11 +588,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::pressure_step()
      0);
 
   unsigned int const n_iter =
-    implicit_port ? pde_operator->do_solve_pressure_with_implicit_ports(pressure_np,
-                                                                        rhs,
-                                                                        update_preconditioner,
-                                                                        dt_over_g0) :
-                    pde_operator->do_solve_pressure(pressure_np, rhs, update_preconditioner);
+    implicit_port ?
+      pde_operator->do_solve_pressure_with_implicit_ports(pressure_np, rhs, update_preconditioner) :
+      pde_operator->do_solve_pressure(pressure_np, rhs, update_preconditioner);
 
   iterations_pressure.first += 1;
   iterations_pressure.second += n_iter;
@@ -1432,9 +1430,7 @@ void
 TimeIntBDFConsistentSplitting<dim, Number>::set_monolithic_pressure_from_ppe_unknown(
   VectorType const & ppe_unknown)
 {
-  pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown,
-                                                        this->get_time_step_size() /
-                                                          this->bdf.get_gamma0());
+  pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown);
   pressure_np.copy_locally_owned_data_from(ppe_unknown);
 }
 
@@ -1463,9 +1459,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::commit_monolithic_pressure_structure
   VectorType const & ppe_unknown,
   unsigned int const krylov_iterations)
 {
-  pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown,
-                                                        this->get_time_step_size() /
-                                                          this->bdf.get_gamma0());
+  pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown);
   pressure_np.copy_locally_owned_data_from(ppe_unknown);
   pde_operator->adjust_pressure_level_if_undefined(pressure_np, this->get_next_time());
   pressure_last_iter = pressure_np;

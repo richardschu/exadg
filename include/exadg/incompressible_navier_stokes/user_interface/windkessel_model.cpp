@@ -239,13 +239,12 @@ WindkesselBoundary::prepare_time_step(double const                       current
 
   double const dt = next_time - current_time;
   AssertThrow(dt > 0.0,
-              dealii::ExcMessage("WindkesselBoundary::prepare_time_step requires next_time > current_time."));
+              dealii::ExcMessage(
+                "WindkesselBoundary::prepare_time_step requires next_time > current_time."));
 
   ensure_history_initialized(std::max(bdf.get_order(), extra.get_order()));
 
-  step_current_time = current_time;
-  step_next_time    = next_time;
-  step_dt           = dt;
+  step_dt = dt;
 
   double Q_extrap = 0.0;
   for(unsigned int i = 0; i < extra.get_order() and i < Q_history.size(); ++i)
@@ -276,10 +275,9 @@ WindkesselBoundary::prepare_time_step(double const                       current
       double const c_over_dt = param.C / dt;
       double const denom     = c_over_dt + 0.5 * Gd;
       pc_coeff_Q             = 0.5 / denom;
-      pc_tilde_hist_const =
-        ((c_over_dt - 0.5 * Gd) * pc_tilde_history[0] + 0.5 * Q_history[0] +
-         0.5 * Gd * (pd_tilde_n + pd_tilde_np1)) /
-        denom;
+      pc_tilde_hist_const    = ((c_over_dt - 0.5 * Gd) * pc_tilde_history[0] + 0.5 * Q_history[0] +
+                             0.5 * Gd * (pd_tilde_n + pd_tilde_np1)) /
+                            denom;
     }
   }
   else
@@ -313,10 +311,7 @@ WindkesselBoundary::prepare_time_step(double const                       current
   }
 
   if(reset_trial_to_prediction)
-  {
-    Q_trial_current    = Q_extrap;
     gp_trial_kinematic = gp_pred_kinematic;
-  }
 }
 
 void
@@ -325,19 +320,7 @@ WindkesselBoundary::update_trial_flow_rate(double const Q_trial_np1)
   if(not is_implicit())
     return;
 
-  Q_trial_current    = Q_trial_np1;
   gp_trial_kinematic = R_eff_kinematic * Q_trial_np1 + g_hist_kinematic;
-}
-
-void
-WindkesselBoundary::set_trial_kinematic_pressure(double const gp_kinematic_np1,
-                                                 double const Q_trial_np1)
-{
-  if(not is_implicit())
-    return;
-
-  Q_trial_current    = Q_trial_np1;
-  gp_trial_kinematic = gp_kinematic_np1;
 }
 
 void
@@ -356,8 +339,7 @@ WindkesselBoundary::commit_time_step(double const                       Q_final_
 
   if(is_implicit())
   {
-    last_committed_port_law_defect_pa =
-      param.density * std::abs(gp_trial_kinematic - gp_final_kin);
+    last_committed_port_law_defect_pa = param.density * std::abs(gp_trial_kinematic - gp_final_kin);
     max_committed_port_law_defect_pa =
       std::max(max_committed_port_law_defect_pa, last_committed_port_law_defect_pa);
     sum_sq_committed_port_law_defect_pa +=
@@ -378,12 +360,12 @@ WindkesselBoundary::commit_time_step(double const                       Q_final_
   t_n    = next_time;
   dt_n   = step_dt;
 
-  Q_nm1   = Q_n;
-  Q_n     = Q_final_np1;
-  Q_np1   = Q_final_np1;
-  pp_n    = pc_phys_np1;
-  pp_np1  = pc_phys_np1;
-  pc_np1  = gp_final_kin * param.density;
+  Q_nm1  = Q_n;
+  Q_n    = Q_final_np1;
+  Q_np1  = Q_final_np1;
+  pp_n   = pc_phys_np1;
+  pp_np1 = pc_phys_np1;
+  pc_np1 = gp_final_kin * param.density;
   n_flow_rate_updates += 1;
 
   committed_kinematic_pressure = gp_final_kin;
@@ -522,8 +504,7 @@ WindkesselNetwork::prepare_time_step(double const                       current_
 
   for(unsigned int k = 0; k < m; ++k)
   {
-    outlets[k]->prepare_time_step(
-      current_time, next_time, bdf, extra, reset_trial_to_prediction);
+    outlets[k]->prepare_time_step(current_time, next_time, bdf, extra, reset_trial_to_prediction);
 
     if(outlets[k]->is_implicit())
     {
@@ -584,31 +565,14 @@ WindkesselNetwork::clear_override_port_pressures()
 }
 
 void
-WindkesselNetwork::set_trial_port_pressures(std::vector<double> const & pressures_kinematic_np,
-                                            std::vector<double> const & flow_rates_np)
+WindkesselNetwork::set_trial_port_pressures(std::vector<double> const & pressures_kinematic_np)
 {
-  AssertThrow(pressures_kinematic_np.size() == outlets.size() and
-                flow_rates_np.size() == outlets.size(),
+  AssertThrow(pressures_kinematic_np.size() == outlets.size(),
               dealii::ExcMessage("Trial vector size mismatch in WindkesselNetwork."));
 
   for(std::size_t k = 0; k < outlets.size(); ++k)
   {
-    if(outlets[k]->is_implicit())
-      outlets[k]->set_trial_kinematic_pressure(pressures_kinematic_np[k], flow_rates_np[k]);
-    g_trial_vec[k] = outlets[k]->get_trial_kinematic_pressure();
-  }
-}
-
-void
-WindkesselNetwork::restore_trial_port_pressures(std::vector<double> const & pressures_kinematic_np)
-{
-  AssertThrow(pressures_kinematic_np.size() == outlets.size(),
-              dealii::ExcMessage("Restore trial vector size mismatch in WindkesselNetwork."));
-
-  for(std::size_t k = 0; k < outlets.size(); ++k)
-  {
-    if(outlets[k]->is_implicit())
-      outlets[k]->restore_trial_kinematic_pressure(pressures_kinematic_np[k]);
+    outlets[k]->set_trial_kinematic_pressure(pressures_kinematic_np[k]);
     g_trial_vec[k] = outlets[k]->get_trial_kinematic_pressure();
   }
 }

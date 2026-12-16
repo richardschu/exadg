@@ -79,10 +79,7 @@ struct ScopedJFNKProbeGuard
   {
     time_int.set_jfnk_probe_mode(false, 1.0);
     if(restore_port_state and network_ptr != nullptr and network_ptr->has_implicit_coupling())
-    {
-      std::vector<double> const zeros(saved_trial_port_pressures.size(), 0.0);
-      network_ptr->set_trial_port_pressures(saved_trial_port_pressures, zeros);
-    }
+      network_ptr->set_trial_port_pressures(saved_trial_port_pressures);
   }
 };
 } // namespace

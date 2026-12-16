@@ -595,9 +595,9 @@ TimeIntBDFPressureCorrection<dim, Number>::momentum_step()
           double norm_rel = norm_abs / (std::abs(norm_0) > 1e-16 ? norm_0 : 1.0e-16);
 
           picard_iterations += 1;
-          auto const [picard_rel_tol, picard_abs_tol] = this->get_effective_picard_tolerances(
-            this->param.newton_solver_data_momentum.rel_tol,
-            this->param.newton_solver_data_momentum.abs_tol);
+          auto const [picard_rel_tol, picard_abs_tol] =
+            this->get_effective_picard_tolerances(this->param.newton_solver_data_momentum.rel_tol,
+                                                  this->param.newton_solver_data_momentum.abs_tol);
           if(norm_rel < picard_rel_tol or norm_abs < picard_abs_tol)
           {
             converged = true;
@@ -919,10 +919,10 @@ TimeIntBDFPressureCorrection<dim, Number>::pressure_step(VectorType & pressure_i
      0);
 
   unsigned int const n_iter =
-    implicit_port ?
-      pde_operator->do_solve_pressure_with_implicit_ports(
-        pressure_increment, rhs, update_preconditioner, dt_over_g0) :
-      pde_operator->solve_pressure(pressure_increment, rhs, update_preconditioner);
+    implicit_port ? pde_operator->do_solve_pressure_with_implicit_ports(pressure_increment,
+                                                                        rhs,
+                                                                        update_preconditioner) :
+                    pde_operator->solve_pressure(pressure_increment, rhs, update_preconditioner);
 
   iterations_pressure.first += 1;
   iterations_pressure.second += n_iter;
@@ -1536,8 +1536,7 @@ TimeIntBDFPressureCorrection<dim, Number>::set_monolithic_pressure_from_ppe_unkn
   VectorType const & ppe_unknown)
 {
   this->update_velocity = false;
-  pde_operator->update_implicit_ports_from_ppe_solution(
-    ppe_unknown, this->get_time_step_size() / this->bdf.get_gamma0());
+  pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown);
   pressure_update(ppe_unknown);
 }
 
@@ -1567,8 +1566,7 @@ TimeIntBDFPressureCorrection<dim, Number>::commit_monolithic_pressure_structure_
   unsigned int const krylov_iterations)
 {
   this->update_velocity = false;
-  pde_operator->update_implicit_ports_from_ppe_solution(
-    ppe_unknown, this->get_time_step_size() / this->bdf.get_gamma0());
+  pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown);
   pressure_increment_last_iter = ppe_unknown;
   pressure_update(pressure_increment_last_iter);
   pde_operator->adjust_pressure_level_if_undefined(pressure_np, this->get_next_time());

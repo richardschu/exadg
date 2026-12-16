@@ -421,14 +421,15 @@ TimeIntBDF<dim, Number>::advance_one_timestep_partitioned_solve(bool const first
       ~ScopedProbePortTrialGuard()
       {
         if(net != nullptr)
-          net->restore_trial_port_pressures(saved_trial);
+          net->set_trial_port_pressures(saved_trial);
       }
     };
 
     auto const &              port_ops = this->operator_base->get_reduced_order_port_operators();
-    ScopedProbePortTrialGuard probe_port_guard(
-      port_ops.has_implicit_coupling() ? port_ops.get_network().get() : nullptr,
-      not store_solution_in);
+    ScopedProbePortTrialGuard probe_port_guard(port_ops.has_implicit_coupling() ?
+                                                 port_ops.get_network().get() :
+                                                 nullptr,
+                                               not store_solution_in);
 
     Base::advance_one_timestep_solve();
   }

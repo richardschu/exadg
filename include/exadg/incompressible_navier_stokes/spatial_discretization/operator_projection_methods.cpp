@@ -936,13 +936,16 @@ OperatorProjectionMethods<dim, Number>::prepare_implicit_port_ppe_step(
       this->apply_inverse_mass_operator_dirichlet_normal(dst, src);
       this->solve_projection(dst, src, this->param.update_preconditioner_projection);
     };
-    this->reduced_order_port_operators.prepare_ppe_step(
-      this->laplace_operator, r_proj_base, dt_over_gamma0, apply_penalized_proj);
+    this->reduced_order_port_operators.prepare_ppe_step(this->laplace_operator,
+                                                        r_proj_base,
+                                                        dt_over_gamma0,
+                                                        apply_penalized_proj);
   }
   else
   {
-    this->reduced_order_port_operators.prepare_ppe_step(
-      this->laplace_operator, r_proj_base, dt_over_gamma0);
+    this->reduced_order_port_operators.prepare_ppe_step(this->laplace_operator,
+                                                        r_proj_base,
+                                                        dt_over_gamma0);
   }
 }
 
@@ -951,15 +954,14 @@ unsigned int
 OperatorProjectionMethods<dim, Number>::do_solve_pressure_with_implicit_ports(
   VectorType &       dst,
   VectorType const & src,
-  bool const         update_preconditioner,
-  double const       dt_over_gamma0) const
+  bool const         update_preconditioner) const
 {
   unsigned int n_iter = this->do_solve_pressure(dst, src, update_preconditioner);
   if(this->reduced_order_port_operators.has_implicit_coupling())
   {
     n_iter += this->reduced_order_port_operators.apply_exact_ppe_woodbury_correction(
       dst, this->laplace_operator, preconditioner_pressure_poisson.get());
-    this->reduced_order_port_operators.update_network_trial_from_ppe_solution(dst, dt_over_gamma0);
+    this->reduced_order_port_operators.update_network_trial_from_ppe_solution(dst);
   }
   return n_iter;
 }
@@ -993,11 +995,10 @@ OperatorProjectionMethods<dim, Number>::apply_monolithic_ppe_preconditioner_with
 template<int dim, typename Number>
 void
 OperatorProjectionMethods<dim, Number>::update_implicit_ports_from_ppe_solution(
-  VectorType const & phi,
-  double const       dt_over_gamma0) const
+  VectorType const & phi) const
 {
   if(this->reduced_order_port_operators.has_implicit_coupling())
-    this->reduced_order_port_operators.update_network_trial_from_ppe_solution(phi, dt_over_gamma0);
+    this->reduced_order_port_operators.update_network_trial_from_ppe_solution(phi);
 }
 
 template<int dim, typename Number>
@@ -1015,28 +1016,26 @@ OperatorProjectionMethods<dim, Number>::apply_harmonic_port_pressure_shift(
 
 template<int dim, typename Number>
 void
-OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
-  bool const            active,
-  double const          probe_rel_tol,
-  double const          probe_abs_tol,
-  RelTolReference const probe_rel_tol_ref,
-  bool const            allow_relaxation) const
+OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(bool const            active,
+                                                            double const          probe_rel_tol,
+                                                            double const          probe_abs_tol,
+                                                            RelTolReference const probe_rel_tol_ref,
+                                                            bool const allow_relaxation) const
 {
   bool const was_active          = this->probe_mode_active;
   bool const has_momentum_newton = (momentum_newton_solver.get() != nullptr);
 
   double const effective_newton_rel_tol =
-    allow_relaxation ?
-      (this->param.nonlinear_viscous_problem() ? std::max(probe_rel_tol, 1.e-4) :
-                                                 std::max(probe_rel_tol, 1.e-8)) :
-      probe_rel_tol;
+    allow_relaxation ? (this->param.nonlinear_viscous_problem() ? std::max(probe_rel_tol, 1.e-4) :
+                                                                  std::max(probe_rel_tol, 1.e-8)) :
+                       probe_rel_tol;
 
   auto const combine_rel_tol = [allow_relaxation](double const saved_tol, double const target_tol) {
     return allow_relaxation ? std::max(saved_tol, target_tol) : std::min(saved_tol, target_tol);
   };
 
-  auto const combine_abs_tol = [allow_relaxation,
-                                probe_rel_tol_ref](double const saved_tol, double const target_tol) {
+  auto const combine_abs_tol = [allow_relaxation, probe_rel_tol_ref](double const saved_tol,
+                                                                     double const target_tol) {
     if(target_tol <= 0.0)
       return saved_tol;
     if(allow_relaxation)
@@ -1068,15 +1067,15 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
           double const target_lin_rel = (allow_relaxation and not forbid_rel_relaxation) ?
                                           std::max(1.e-4, 0.1 * effective_newton_rel_tol) :
                                           0.1 * effective_newton_rel_tol;
-          probe.rel_tol = (allow_relaxation and not forbid_rel_relaxation) ?
-                            std::max(saved_data.rel_tol, target_lin_rel) :
-                            std::min(saved_data.rel_tol, target_lin_rel);
+          probe.rel_tol               = (allow_relaxation and not forbid_rel_relaxation) ?
+                                          std::max(saved_data.rel_tol, target_lin_rel) :
+                                          std::min(saved_data.rel_tol, target_lin_rel);
         }
         else
         {
-          probe.rel_tol = (allow_relaxation and not forbid_rel_relaxation) ?
-                            std::max(saved_data.rel_tol, probe_rel_tol) :
-                            std::min(saved_data.rel_tol, probe_rel_tol);
+          probe.rel_tol           = (allow_relaxation and not forbid_rel_relaxation) ?
+                                      std::max(saved_data.rel_tol, probe_rel_tol) :
+                                      std::min(saved_data.rel_tol, probe_rel_tol);
           probe.rel_tol_reference = probe_rel_tol_ref;
         }
         solver->set_solver_data(probe);
@@ -1104,8 +1103,7 @@ OperatorProjectionMethods<dim, Number>::set_jfnk_probe_mode(
       if(not was_active)
         saved_momentum_newton_solver_data = momentum_newton_solver->get_solver_data();
       Newton::SolverData probe = saved_momentum_newton_solver_data;
-      probe.abs_tol            = combine_abs_tol(saved_momentum_newton_solver_data.abs_tol,
-                                      probe_abs_tol);
+      probe.abs_tol = combine_abs_tol(saved_momentum_newton_solver_data.abs_tol, probe_abs_tol);
       probe.rel_tol =
         combine_rel_tol(saved_momentum_newton_solver_data.rel_tol, effective_newton_rel_tol);
       momentum_newton_solver->set_solver_data(probe);

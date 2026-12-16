@@ -114,8 +114,7 @@ public:
   explicit WindkesselBoundary(WindkesselParameters const & param_in);
 
   void
-  update_windkessel_parameters(double const & inlet_reference_radius,
-                               double const & inlet_radius);
+  update_windkessel_parameters(double const & inlet_reference_radius, double const & inlet_radius);
 
   dealii::types::boundary_id
   get_boundary_id() const;
@@ -173,10 +172,7 @@ public:
   update_trial_flow_rate(double const Q_trial_np1);
 
   void
-  set_trial_kinematic_pressure(double const gp_kinematic_np1, double const Q_trial_np1);
-
-  void
-  restore_trial_kinematic_pressure(double const gp_kinematic_np1)
+  set_trial_kinematic_pressure(double const gp_kinematic_np1)
   {
     if(is_implicit())
       gp_trial_kinematic = gp_kinematic_np1;
@@ -352,8 +348,6 @@ private:
   double              committed_kinematic_pressure = 0.0;
 
   // Step coefficients for [t_n, t_{n+1}]
-  double step_current_time   = 0.0;
-  double step_next_time      = 0.0;
   double step_dt             = 0.0;
   double R_eff_kinematic     = 0.0;
   double g_hist_kinematic    = 0.0;
@@ -361,9 +355,8 @@ private:
   double pc_tilde_hist_const = 0.0;
   double gp_pred_kinematic   = 0.0;
   double gp_trial_kinematic  = 0.0;
-  double Q_trial_current     = 0.0;
 
-  PortPressureEvaluationStage evaluation_stage            = PortPressureEvaluationStage::PredictorOrCurrent;
+  PortPressureEvaluationStage evaluation_stage = PortPressureEvaluationStage::PredictorOrCurrent;
   bool                        has_override_pressure       = false;
   double                      override_kinematic_pressure = 0.0;
 
@@ -404,8 +397,7 @@ private:
 class WindkesselNetwork : public ReducedOrderNetworkInterface
 {
 public:
-  explicit WindkesselNetwork(
-    std::vector<std::shared_ptr<WindkesselBoundary>> const & outlets_in);
+  explicit WindkesselNetwork(std::vector<std::shared_ptr<WindkesselBoundary>> const & outlets_in);
 
   std::vector<dealii::types::boundary_id> const &
   get_port_boundary_ids() const override
@@ -486,11 +478,7 @@ public:
   clear_override_port_pressures() override;
 
   void
-  set_trial_port_pressures(std::vector<double> const & pressures_kinematic_np,
-                           std::vector<double> const & flow_rates_np) override;
-
-  void
-  restore_trial_port_pressures(std::vector<double> const & pressures_kinematic_np) override;
+  set_trial_port_pressures(std::vector<double> const & pressures_kinematic_np) override;
 
   void
   commit_time_step(std::vector<double> const &        flow_rates_np,
@@ -511,8 +499,7 @@ private:
   std::vector<dealii::types::boundary_id>          port_ids;
   bool                                             any_implicit                = false;
   bool                                             any_time_integrator_managed = false;
-  PortPressureEvaluationStage                      current_stage =
-    PortPressureEvaluationStage::PredictorOrCurrent;
+  PortPressureEvaluationStage current_stage = PortPressureEvaluationStage::PredictorOrCurrent;
 
   dealii::FullMatrix<double> R_eff_matrix;
   std::vector<double>        g_hist_vec;

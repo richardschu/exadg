@@ -175,19 +175,12 @@ public:
   clear_override_port_pressures() = 0;
 
   /*
-   * Updates volatile trial port pressures directly (e.g. from the converged
-   * Woodbury PPE solve in BDFPressureCorrection / BDFDualSplitting / Mode 1).
+   * Sets the volatile trial port pressures directly, e.g. from the converged
+   * Woodbury PPE solve in BDFPressureCorrection / BDFDualSplitting / Mode 1,
+   * or to restore a saved state after a probe solve.
    */
   virtual void
-  set_trial_port_pressures(std::vector<double> const & pressures_kinematic_np,
-                           std::vector<double> const & flow_rates_np) = 0;
-
-  virtual void
-  restore_trial_port_pressures(std::vector<double> const & pressures_kinematic_np)
-  {
-    std::vector<double> const dummy_q(n_ports(), 0.0);
-    set_trial_port_pressures(pressures_kinematic_np, dummy_q);
-  }
+  set_trial_port_pressures(std::vector<double> const & pressures_kinematic_np) = 0;
 
   /*
    * Commits the completed time step at t_{n+1}, advancing internal 0D/1D states.

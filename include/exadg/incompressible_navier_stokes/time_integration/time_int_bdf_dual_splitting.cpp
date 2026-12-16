@@ -600,8 +600,7 @@ TimeIntBDFDualSplitting<dim, Number>::pressure_step()
 
   unsigned int const n_iter =
     implicit_port ?
-      pde_operator->do_solve_pressure_with_implicit_ports(
-        pressure_np, rhs, update_preconditioner, dt_over_g0) :
+      pde_operator->do_solve_pressure_with_implicit_ports(pressure_np, rhs, update_preconditioner) :
       pde_operator->solve_pressure(pressure_np, rhs, update_preconditioner);
   iterations_pressure.first += 1;
   iterations_pressure.second += n_iter;
@@ -1066,9 +1065,9 @@ TimeIntBDFDualSplitting<dim, Number>::viscous_step()
           double norm_rel = norm_abs / (std::abs(norm_0) > 1e-16 ? norm_0 : 1.0e-16);
 
           picard_iterations += 1;
-          auto const [picard_rel_tol, picard_abs_tol] = this->get_effective_picard_tolerances(
-            this->param.newton_solver_data_momentum.rel_tol,
-            this->param.newton_solver_data_momentum.abs_tol);
+          auto const [picard_rel_tol, picard_abs_tol] =
+            this->get_effective_picard_tolerances(this->param.newton_solver_data_momentum.rel_tol,
+                                                  this->param.newton_solver_data_momentum.abs_tol);
           if(norm_rel < picard_rel_tol or norm_abs < picard_abs_tol)
           {
             converged = true;
@@ -1543,8 +1542,7 @@ void
 TimeIntBDFDualSplitting<dim, Number>::set_monolithic_pressure_from_ppe_unknown(
   VectorType const & ppe_unknown)
 {
-  pde_operator->update_implicit_ports_from_ppe_solution(
-    ppe_unknown, this->get_time_step_size() / this->bdf.get_gamma0());
+  pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown);
   pressure_np.copy_locally_owned_data_from(ppe_unknown);
 }
 
@@ -1573,8 +1571,7 @@ TimeIntBDFDualSplitting<dim, Number>::commit_monolithic_pressure_structure_step(
   VectorType const & ppe_unknown,
   unsigned int const krylov_iterations)
 {
-  pde_operator->update_implicit_ports_from_ppe_solution(
-    ppe_unknown, this->get_time_step_size() / this->bdf.get_gamma0());
+  pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown);
   pressure_np.copy_locally_owned_data_from(ppe_unknown);
   pde_operator->adjust_pressure_level_if_undefined(pressure_np, this->get_next_time());
   pressure_last_iter = pressure_np;

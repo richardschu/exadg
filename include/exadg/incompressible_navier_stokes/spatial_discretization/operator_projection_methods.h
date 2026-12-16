@@ -197,8 +197,7 @@ public:
   unsigned int
   do_solve_pressure_with_implicit_ports(VectorType &       dst,
                                         VectorType const & src,
-                                        bool const         update_preconditioner,
-                                        double const       dt_over_gamma0) const;
+                                        bool const         update_preconditioner) const;
 
   void
   apply_monolithic_ppe_operator_with_ports(VectorType & dst, VectorType const & src) const;
@@ -209,8 +208,7 @@ public:
                                                  bool const         include_ports = true) const;
 
   void
-  update_implicit_ports_from_ppe_solution(VectorType const & phi,
-                                          double const       dt_over_gamma0) const;
+  update_implicit_ports_from_ppe_solution(VectorType const & phi) const;
 
   void
   apply_harmonic_port_pressure_shift(VectorType &                pressure,
