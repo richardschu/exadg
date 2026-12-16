@@ -144,14 +144,14 @@ template<int dim, typename Number>
 std::pair<double, double>
 TimeIntBDFConsistentSplitting<dim, Number>::get_stabilization_factors() const
 {
-  // Cap the Baumgarte coefficient c0/dt^2 at omega^2 (see
-  // Parameters::splitting_volume_penalty_rate); the startup value is scaled
-  // by the same factor.
+  // Cap the Baumgarte coefficient: c0(dt) = c0 min(1, (dt/dt_*)^2) for the main
+  // and the startup factor alike (see
+  // Parameters::splitting_volume_penalty_crossover_time_step).
   double scale = 1.0;
-  if(param.splitting_volume_penalty_rate > 0.0 and param.splitting_volume_penalty_factor > 0.0)
+  if(param.splitting_volume_penalty_crossover_time_step > 0.0)
   {
-    double const omega_dt = param.splitting_volume_penalty_rate * get_time_step_size();
-    scale = std::min(1.0, omega_dt * omega_dt / param.splitting_volume_penalty_factor);
+    double const r = get_time_step_size() / param.splitting_volume_penalty_crossover_time_step;
+    scale          = std::min(1.0, r * r);
   }
 
   if(get_current_order() < order)
@@ -256,13 +256,31 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
                                             c0,
                                             true /* update_preconditioner */);
 
+  // Diagnostic eta_Gamma: change of the Robin pressure load between the
+  // pressure used in the momentum step and the PPE result, per pass.
+  bool const diag = param.splitting_print_step_diagnostics;
+  double     eta_first = 0.0, eta_last = 0.0, area_R = 0.0;
+  VectorType p_used(p_star);
+  auto const robin_load_change = [&]() {
+    VectorType dp(pressure_np);
+    dp.add(static_cast<Number>(-1.0), p_used);
+    auto const [nrm, area] = splitting_operator->compute_robin_pressure_load_change(displacement_np, dp);
+    area_R                 = area;
+    return area > 0.0 ? nrm / std::sqrt(area) : 0.0;
+  };
+  if(diag)
+    eta_first = eta_last = robin_load_change();
+
   // Optional fixed-point coupling of both substeps: re-solve the momentum
-  // step with the latest pressure in place of p^*, then the PPE again.
+  // step with the latest pressure in place of p^*, then the PPE again. The
+  // BDF histories (and u^*) stay fixed; the history advances once per step.
   unsigned int n_newton_total  = n_newton;
   unsigned int n_lin_mom_total = n_lin_mom;
   for(unsigned int m = 1; m < param.splitting_subiterations; ++m)
   {
     VectorType p_iter(pressure_np);
+    if(diag)
+      p_used = pressure_np;
     auto const [n_newton_m, n_lin_mom_m] = splitting_operator->solve_momentum_step(
       displacement_np, u_star, p_iter, u_hist_vel, v_hist_acc, gamma0, dt, t_np, false);
     n_newton_total += n_newton_m;
@@ -282,6 +300,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
                                                          c1,
                                                          c0,
                                                          false /* update_preconditioner */);
+    if(diag)
+      eta_last = robin_load_change();
   }
   std::get<0>(iterations_momentum.second) += n_newton_total - n_newton;
   std::get<1>(iterations_momentum.second) += n_lin_mom_total - n_lin_mom;
@@ -297,6 +317,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
     splitting_operator->compute_volume_error_norms(displacement_np, l2_Jm1, linf_Jm1);
     double const div_v =
       splitting_operator->compute_velocity_divergence_l2_norm(displacement_np, velocity_np);
+    // Baumgarte load seen by the PPE: c0/dt^2 times the lumped-L2 projection
+    // of J - 1 onto the pressure space.
+    double const Jm1_proj = splitting_operator->compute_projected_volume_defect(displacement_np);
     double const wall_max = dealii::Utilities::MPI::max(timer_total.wall_time(), this->mpi_comm);
     this->pcout << "[SPLIT_STEP] step=" << this->time_step_number << std::scientific
                 << std::setprecision(6) << " t=" << t_np << " dt=" << dt
@@ -306,7 +329,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
                 << " update_prec=" << (upd_prec ? 1 : 0) << " wall_mom_s=" << time_mom
                 << " wall_ppe_s=" << time_ppe << " wall_step_max_s=" << wall_max
                 << " Jm1_l2=" << l2_Jm1 << " Jm1_linf=" << linf_Jm1 << " div_v_l2=" << div_v
-                << std::endl;
+                << " Jm1_proj=" << Jm1_proj << " baumgarte_load=" << c0 / (dt * dt) * Jm1_proj
+                << " etaR_first=" << eta_first << " etaR_last=" << eta_last
+                << " area_R=" << area_R << std::endl;
   }
 
   if(print_solver_info() and not(this->is_test))

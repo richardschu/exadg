@@ -1771,6 +1771,103 @@ OperatorConsistentSplitting<dim, Number>::compute_velocity_divergence_l2_norm(
 }
 
 template<int dim, typename Number>
+std::pair<double, double>
+OperatorConsistentSplitting<dim, Number>::compute_robin_pressure_load_change(
+  VectorType const & u,
+  VectorType const & dp) const
+{
+  u.update_ghost_values();
+  dp.update_ghost_values();
+
+  double local_sq = 0.0, local_area = 0.0;
+
+  unsigned int const n_inner  = matrix_free->n_inner_face_batches();
+  unsigned int const n_bfaces = matrix_free->n_boundary_face_batches();
+  if(n_bfaces > 0)
+  {
+    FaceIntegrator<dim, dim, Number> face_u(*matrix_free, true, dof_index_u_inhom, quad_index);
+    FaceIntegrator<dim, 1, Number>   face_p(*matrix_free, true, dof_index_p_inhom, quad_index);
+
+    for(unsigned int b = 0; b < n_bfaces; ++b)
+    {
+      unsigned int const               face = n_inner + b;
+      dealii::types::boundary_id const bid  = matrix_free->get_boundary_id(face);
+      if(boundary_descriptor->get_boundary_type(bid) != BoundaryType::RobinSpringDashpotPressure)
+        continue;
+
+      face_u.reinit(face);
+      face_u.gather_evaluate(u, dealii::EvaluationFlags::gradients);
+      face_p.reinit(face);
+      face_p.gather_evaluate(dp, dealii::EvaluationFlags::values);
+      unsigned int const n_lanes = matrix_free->n_active_entries_per_face_batch(face);
+
+      for(unsigned int q = 0; q < n_q_points_face; ++q)
+      {
+        tensor const H   = compute_cofactor<dim, scalar>(compute_F<dim, Number>(face_u.get_gradient(q)));
+        vector const HN  = H * face_u.normal_vector(q);
+        scalar const dp2 = face_p.get_value(q) * face_p.get_value(q) * (HN * HN);
+        scalar const JxW = face_u.JxW(q);
+        for(unsigned int v = 0; v < n_lanes; ++v)
+        {
+          local_sq += static_cast<double>(dp2[v]) * static_cast<double>(JxW[v]);
+          local_area += static_cast<double>(JxW[v]);
+        }
+      }
+    }
+  }
+
+  return {std::sqrt(dealii::Utilities::MPI::sum(local_sq, mpi_comm)),
+          dealii::Utilities::MPI::sum(local_area, mpi_comm)};
+}
+
+template<int dim, typename Number>
+double
+OperatorConsistentSplitting<dim, Number>::compute_projected_volume_defect(VectorType const & u) const
+{
+  u.update_ghost_values();
+
+  VectorType b, m;
+  initialize_dof_vector_pressure(b);
+  initialize_dof_vector_pressure(m);
+  b = static_cast<Number>(0.0);
+  m = static_cast<Number>(0.0);
+
+  CellIntegrator<dim, dim, Number> int_u(*matrix_free, dof_index_u_inhom, quad_index);
+  CellIntegrator<dim, 1, Number>   int_b(*matrix_free, dof_index_p, quad_index);
+  CellIntegrator<dim, 1, Number>   int_m(*matrix_free, dof_index_p, quad_index);
+
+  for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
+  {
+    int_u.reinit(cell);
+    int_u.gather_evaluate(u, dealii::EvaluationFlags::gradients);
+    int_b.reinit(cell);
+    int_m.reinit(cell);
+    for(unsigned int q = 0; q < n_q_points_cell; ++q)
+    {
+      scalar const J = determinant(compute_F<dim, Number>(int_u.get_gradient(q)));
+      int_b.submit_value(J - static_cast<Number>(1.0), q);
+      int_m.submit_value(dealii::make_vectorized_array<Number>(1.0), q);
+    }
+    int_b.integrate_scatter(dealii::EvaluationFlags::values, b);
+    int_m.integrate_scatter(dealii::EvaluationFlags::values, m);
+  }
+  b.compress(dealii::VectorOperation::add);
+  m.compress(dealii::VectorOperation::add);
+
+  double local_sq = 0.0;
+  for(unsigned int i = 0; i < b.locally_owned_size(); ++i)
+  {
+    double const mi = static_cast<double>(m.local_element(i));
+    if(mi > 0.0)
+    {
+      double const bi = static_cast<double>(b.local_element(i));
+      local_sq += bi * bi / mi;
+    }
+  }
+  return std::sqrt(dealii::Utilities::MPI::sum(local_sq, mpi_comm));
+}
+
+template<int dim, typename Number>
 double
 OperatorConsistentSplitting<dim, Number>::compute_displacement_l2_error(
   VectorType const &      u,

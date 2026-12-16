@@ -162,6 +162,25 @@ public:
   double
   compute_velocity_divergence_l2_norm(VectorType const & u, VectorType const & v) const;
 
+  /*
+   * Change of the normal pressure load on the Robin boundaries,
+   * ||dp H N||_{L2(Gamma_R)} with H = cof F(u), together with the reference
+   * area |Gamma_R| (both zero without Robin boundaries). With dp = p^{(1)} - p^*
+   * this measures how much the pressure load would change if the momentum
+   * step were solved again.
+   */
+  std::pair<double, double>
+  compute_robin_pressure_load_change(VectorType const & u, VectorType const & dp) const;
+
+  /*
+   * Lumped-L2 projection of J - 1 onto the (homogeneously constrained) pressure
+   * space, sqrt(sum_i b_i^2 / m_i) with b_i = (J - 1, q_i), m_i = (1, q_i): the
+   * part of the volume defect that the Baumgarte load c0/dt^2 (J - 1, q_h) of
+   * the PPE actually sees.
+   */
+  double
+  compute_projected_volume_defect(VectorType const & u) const;
+
   double
   compute_displacement_l2_error(VectorType const &      u,
                                 dealii::Function<dim> & exact_u,

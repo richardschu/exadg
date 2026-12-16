@@ -364,7 +364,8 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
                  Structure::CofactorTreatment cof_mode,
                  bool const                   all_dirichlet,
                  Structure::Preconditioner preconditioner = Structure::Preconditioner::PointJacobi,
-                 MultigridType             mg_type        = MultigridType::hpMG)
+                 MultigridType             mg_type        = MultigridType::hpMG,
+                 bool                      fixed_c0_bdf1  = true)
 {
   std::ostringstream sink;
   auto * const       old_buf = std::cout.rdbuf(sink.rdbuf());
@@ -391,10 +392,11 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
   param.splitting_cofactor_treatment          = cof_mode;
   param.splitting_leray_factor                = (bdf_order == 1) ? 1.0 : 0.75;
   param.splitting_volume_penalty_factor       = (bdf_order == 1) ? 0.5 : 0.25;
-  // The first-order check uses a fixed c0: with the dt-scaled default
-  // (c0 = min(c0, (omega dt)^2)) BDF1 is pre-asymptotic on dt = 0.02, 0.01.
-  if(bdf_order == 1)
-    param.splitting_volume_penalty_rate = 0.0;
+  // The first-order check uses a fixed c0: with the capped default
+  // (c0 min(1, (dt/dt_*)^2)) BDF1 p is pre-asymptotic on dt = 0.02, 0.01; the
+  // shipped capped configuration is checked separately.
+  if(bdf_order == 1 and fixed_c0_bdf1)
+    param.splitting_volume_penalty_crossover_time_step = 0.0;
   param.splitting_augmented_lagrangian_factor = 2.0;
   if constexpr(std::is_same_v<Number, float>)
   {
@@ -1379,6 +1381,35 @@ run_all_tests(MPI_Comm const & mpi_comm)
   double const eoc_b1_u = std::log2(b1_c.err_u / b1_f.err_u);
   double const eoc_b1_p = std::log2(b1_c.err_p / b1_f.err_p);
 
+  // Shipped default: Baumgarte cap active (dt_* = 0.02, so c0 is reduced on dt = 0.01).
+  auto const   b1d_c     = run_stretch_case<2>(mpi_comm,
+                                         3,
+                                         Structure::PressureDegree::MixedOrder,
+                                         2,
+                                         1,
+                                         0.02,
+                                         0.2,
+                                         Structure::CofactorTreatment::Implicit,
+                                         false,
+                                         Structure::Preconditioner::PointJacobi,
+                                         MultigridType::hpMG,
+                                         false);
+  auto const   b1d_f     = run_stretch_case<2>(mpi_comm,
+                                         3,
+                                         Structure::PressureDegree::MixedOrder,
+                                         2,
+                                         1,
+                                         0.01,
+                                         0.2,
+                                         Structure::CofactorTreatment::Implicit,
+                                         false,
+                                         Structure::Preconditioner::PointJacobi,
+                                         MultigridType::hpMG,
+                                         false);
+  double const eoc_b1d_u = std::log2(b1d_c.err_u / b1d_f.err_u);
+  double const eoc_b1d_p = std::log2(b1d_c.err_p / b1d_f.err_p);
+  double const eoc_b1d_J = std::log2(b1d_c.err_J / b1d_f.err_J);
+
   auto const   b2_c      = run_stretch_case<2>(mpi_comm,
                                         3,
                                         Structure::PressureDegree::EqualOrder,
@@ -1426,6 +1457,9 @@ run_all_tests(MPI_Comm const & mpi_comm)
   pcout << "1. Temporal convergence (2D isochoric stretch, mixed BCs):\n";
   pcout << "  BDF1 order >= 0.90 (u, p):                  "
         << ((eoc_b1_u >= 0.90 and eoc_b1_p >= 0.90) ? "OK" : "FAIL") << "\n";
+  pcout << "  BDF1 capped c0 (default) converges:        "
+        << ((eoc_b1d_u >= 0.80 and eoc_b1d_p >= 0.75 and eoc_b1d_J >= 0.50) ? "OK" : "FAIL")
+        << "\n";
   pcout << "  BDF2 implicit cofactor order >= 1.85:       "
         << ((eoc_b2_u >= 1.95 and eoc_b2_p >= 1.85 and eoc_b2_pb >= 1.65 and eoc_b2_J >= 1.90) ?
               "OK" :

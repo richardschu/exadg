@@ -44,6 +44,7 @@
 #include <boost/property_tree/ptree.hpp>
 
 // deal.II
+#include <cstdint>
 #include <deal.II/base/conditional_ostream.h>
 #include <deal.II/base/function.h>
 #include <deal.II/base/mpi.h>
@@ -832,7 +833,8 @@ export_robin_modal_matrix(std::string const &                                   
                           double const                                               t_eval,
                           double const                                               c1,
                           double const                                               c0,
-                          double const                                               eps_fd)
+                          double const                                               eps_fd,
+                          unsigned int const                                         n_passes)
 {
   using Vec = dealii::LinearAlgebra::distributed::Vector<double>;
 
@@ -902,6 +904,21 @@ export_robin_modal_matrix(std::string const &                                   
     Vec p_np(p_star);
     split_op.solve_pressure_step(p_np, u_np, v_np, acc_np, dt, t_eval, c1, c0, true);
 
+    // Further momentum-PPE passes at the same time level (as in
+    // TimeIntBDFConsistentSplitting with splitting_subiterations > 1): the BDF
+    // histories stay fixed and only p^* <- p^{n+1,(m)} changes. This is the
+    // one-step map of the multi-pass scheme, not a power of the one-pass map.
+    for(unsigned int m = 1; m < n_passes; ++m)
+    {
+      Vec p_it(p_np);
+      split_op.solve_momentum_step(u_np, u_star, p_it, u_hist, v_hist, gamma0, dt, t_eval, false);
+      v_np.equ(gamma0 / dt, u_np);
+      v_np.add(1.0, u_hist);
+      acc_np.equ(gamma0 / dt, v_np);
+      acc_np.add(1.0, v_hist);
+      split_op.solve_pressure_step(p_np, u_np, v_np, acc_np, dt, t_eval, c1, c0, false);
+    }
+
     return pack_state(u_np, u0, v_np, v0, p_np, p0);
   };
 
@@ -919,9 +936,62 @@ export_robin_modal_matrix(std::string const &                                   
   }
 
   std::filesystem::create_directories(std::filesystem::path(csv_path).parent_path());
+
+  // Companion file with the support point (and component) of every displacement
+  // and pressure unknown, to locate eigenvectors (e.g. the pressure along the
+  // Robin face).
+  {
+    std::ofstream                 out_dofs(csv_path + ".dofs.csv");
+    dealii::MappingQ<2>           mapping_q1(1);
+    auto const &                  dof_u = split_op.get_dof_handler_displacement();
+    auto const &                  dof_p = split_op.get_dof_handler_pressure();
+    std::vector<dealii::Point<2>> pts_u(dof_u.n_dofs()), pts_p(dof_p.n_dofs());
+    std::vector<int>              comp_u(dof_u.n_dofs(), -1);
+    {
+      auto const m_u = dealii::DoFTools::map_dofs_to_support_points(mapping_q1, dof_u);
+      for(auto const & [i, pt] : m_u)
+        pts_u[i] = pt;
+      auto const m_p = dealii::DoFTools::map_dofs_to_support_points(mapping_q1, dof_p);
+      for(auto const & [i, pt] : m_p)
+        pts_p[i] = pt;
+      std::vector<dealii::types::global_dof_index> idx(dof_u.get_fe().n_dofs_per_cell());
+      for(auto const & cell : dof_u.active_cell_iterators())
+      {
+        cell->get_dof_indices(idx);
+        for(unsigned int i = 0; i < idx.size(); ++i)
+          comp_u[idx[i]] = dof_u.get_fe().system_to_component_index(i).first;
+      }
+    }
+    out_dofs << "field,index,component,x,y\n";
+    for(unsigned int i = 0; i < nu; ++i)
+      out_dofs << "u," << i << "," << comp_u[i] << "," << pts_u[i][0] << "," << pts_u[i][1] << "\n";
+    for(unsigned int i = 0; i < np; ++i)
+      out_dofs << "p," << i << ",0," << pts_p[i][0] << "," << pts_p[i][1] << "\n";
+  }
+
+  // Binary NumPy output for large matrices (path ending in .npy).
+  if(csv_path.size() > 4 and csv_path.substr(csv_path.size() - 4) == ".npy")
+  {
+    std::ofstream bin(csv_path, std::ios::binary);
+    std::string   header = "{'descr': '<f8', 'fortran_order': False, 'shape': (" +
+                         std::to_string(N) + ", " + std::to_string(N) + "), }";
+    std::size_t const total = 10 + header.size() + 1;
+    header += std::string((64 - total % 64) % 64, ' ') + "\n";
+    std::uint16_t const hlen = static_cast<std::uint16_t>(header.size());
+    bin.write("\x93NUMPY\x01\x00", 8);
+    char const hl[2] = {static_cast<char>(hlen & 0xff), static_cast<char>(hlen >> 8)};
+    bin.write(hl, 2);
+    bin.write(header.data(), header.size());
+    for(unsigned int i = 0; i < N; ++i)
+      bin.write(reinterpret_cast<char const *>(Phi[i].data()), N * sizeof(double));
+    std::ofstream info(csv_path + ".info");
+    info << "nu=" << nu << " np=" << np << " N=" << N << " passes=" << n_passes << "\n";
+    return;
+  }
+
   std::ofstream out(csv_path);
   out << std::scientific << std::setprecision(10);
-  out << "# nu=" << nu << " np=" << np << " N=" << N << "\n";
+  out << "# nu=" << nu << " np=" << np << " N=" << N << " passes=" << n_passes << "\n";
   for(unsigned int i = 0; i < N; ++i)
   {
     for(unsigned int j = 0; j < N; ++j)
@@ -1555,7 +1625,8 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   double const      c0        = pt.get<double>("VolumePenaltyFactor", bdf_order == 1 ? 0.5 : 0.25);
   double const      c1_start  = pt.get<double>("LerayFactorStartup", 1.0);
   double const      c0_start  = pt.get<double>("VolumePenaltyFactorStartup", 0.5);
-  double const      c0_rate   = pt.get<double>("VolumePenaltyRate", 25.0);
+  // Baumgarte cap c0(dt) = c0 min(1, (dt/dt_*)^2); 0 = fixed c0.
+  double const      c0_dtstar = pt.get<double>("VolumePenaltyCrossoverTimeStep", 0.02);
   double const      alpha_aug = pt.get<double>("AugmentedLagrangianFactor", 10.0);
   double const      gamma_gd  = pt.get<double>("GradDivParameter", 0.0);
   std::string const cof_str   = pt.get<std::string>("CofactorTreatment", "Implicit");
@@ -1575,6 +1646,8 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   std::string const  modal_csv  = pt.get<std::string>("ModalMatrixOutputCSV", "");
   std::string const  field_csv  = pt.get<std::string>("FieldExportCSV", "");
   double const       modal_eps  = pt.get<double>("ModalPerturbation", 1.e-7);
+  // Momentum-PPE passes in the exported one-step map (default: SubIterations).
+  unsigned int const modal_passes = pt.get<unsigned int>("ModalMatrixPasses", n_subit);
 
   dealii::Timer timer_setup;
   timer_setup.restart();
@@ -1613,7 +1686,7 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   param.splitting_volume_penalty_factor         = c0;
   param.splitting_leray_factor_startup          = c1_start;
   param.splitting_volume_penalty_factor_startup = c0_start;
-  param.splitting_volume_penalty_rate           = c0_rate;
+  param.splitting_volume_penalty_crossover_time_step = c0_dtstar;
   param.splitting_augmented_lagrangian_factor   = alpha_aug;
   param.splitting_grad_div_parameter            = gamma_gd;
   param.splitting_dashpot_in_pressure_trace     = dash_trace;
@@ -2331,10 +2404,11 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
                                   dt,
                                   t_final + dt,
                                   c1,
-                                  (c0_rate > 0.0 and c0 > 0.0) ?
-                                    std::min(c0, (c0_rate * dt) * (c0_rate * dt)) :
+                                  c0_dtstar > 0.0 ?
+                                    c0 * std::min(1.0, (dt / c0_dtstar) * (dt / c0_dtstar)) :
                                     c0,
-                                  modal_eps);
+                                  modal_eps,
+                                  modal_passes);
       }
     }
   }

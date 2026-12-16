@@ -238,15 +238,17 @@ public:
   bool                     splitting_leray_use_bdf_history;
   double                   splitting_leray_factor;
   double                   splitting_volume_penalty_factor;
-  // Baumgarte rate omega (in 1/time units of the problem): if positive, the
-  // volume penalty factors (main and startup) are scaled by
-  // min(1, (omega dt)^2 / splitting_volume_penalty_factor), i.e. the PPE
-  // relaxation coefficient c0/dt^2 is capped at omega^2. This keeps the
-  // penalty bounded as dt -> 0 on a fixed mesh, so that the scheme converges
-  // in time, while splitting_volume_penalty_factor remains the upper bound
-  // (and the value used for dt >= sqrt(c0)/omega). Zero disables the scaling
-  // (fixed c0).
-  double                   splitting_volume_penalty_rate;
+  // Crossover time step dt_* of the Baumgarte cap (in the time units of the
+  // problem): if positive, the volume penalty factors (main and startup) are
+  // scaled by min(1, (dt / dt_*)^2), i.e. c0(dt) = c0 min(1, (dt/dt_*)^2) and
+  // the PPE relaxation coefficient c0/dt^2 is capped at omega^2 = c0 / dt_*^2.
+  // The scheme is unchanged for dt >= dt_*; for smaller steps the penalty
+  // stays bounded as dt -> 0 on a fixed mesh, so that the scheme converges in
+  // time. Main and startup factors share the same crossover. Zero disables
+  // the cap (fixed c0). The default 0.02 corresponds to omega = 25 for the
+  // BDF2 factor c0 = 0.25; problems with other time scales should set dt_*
+  // relative to their own time scale (e.g. a fraction of the slowest period).
+  double                   splitting_volume_penalty_crossover_time_step;
   // (c1, c0) used in the first-order startup steps of a higher-order BDF
   // scheme (default (1.0, 0.5), stable for BDF1); negative values select
   // splitting_leray_factor and splitting_volume_penalty_factor

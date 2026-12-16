@@ -1,5 +1,6 @@
 1. Temporal convergence (2D isochoric stretch, mixed BCs):
   BDF1 order >= 0.90 (u, p):                  OK
+  BDF1 capped c0 (default) converges:        OK
   BDF2 implicit cofactor order >= 1.85:       OK
   BDF2 extrapolated cofactor order >= 1.85:   OK
 2. Spatial convergence (2D MMS, equal-order CG):
