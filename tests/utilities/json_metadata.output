@@ -1,0 +1,10 @@
+Doubles bitwise identical: yes
+invalid unsigned: 1
+unsigned: 42
+integer: -7
+bool: 1
+enum: 1
+child value: 2.5
+description: Test of the JSON metadata.
+Error for a missing entry.
+Error for a malformed number.

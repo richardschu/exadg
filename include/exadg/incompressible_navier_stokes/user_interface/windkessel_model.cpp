@@ -419,23 +419,59 @@ WindkesselBoundary::get_rms_committed_port_law_defect_pa() const
 }
 
 void
-WindkesselBoundary::serialize_multistep_extension(boost::archive::binary_oarchive & oa) const
+WindkesselBoundary::write_restart_state(JsonMetadata & state) const
 {
-  oa & multistep_initialized;
-  oa & pc_tilde_history;
-  oa & Q_history;
-  oa & committed_kinematic_pressure;
+  state.put("boundary_id", static_cast<unsigned int>(get_boundary_id()));
+
+  // Legacy 12 state variables.
+  state.put("pc_np1", pc_np1);
+  state.put("pp_np1", pp_np1);
+  state.put("pp_n", pp_n);
+  state.put("Q_np1", Q_np1);
+  state.put("Q_n", Q_n);
+  state.put("Q_ref_n", Q_ref_n);
+  state.put("Q_nm1", Q_nm1);
+  state.put("t_n", t_n);
+  state.put("dt_n", dt_n);
+  state.put("t_nm1", t_nm1);
+  state.put("dt_nm1", dt_nm1);
+  state.put("n_flow_rate_updates", n_flow_rate_updates);
+
+  // Multistep state.
+  state.put("multistep_initialized", multistep_initialized);
+  state.put("pc_tilde_history", pc_tilde_history);
+  state.put("Q_history", Q_history);
+  state.put("committed_kinematic_pressure", committed_kinematic_pressure);
 }
 
 void
-WindkesselBoundary::deserialize_multistep_extension(boost::archive::binary_iarchive & ia)
+WindkesselBoundary::read_restart_state(JsonMetadata const & state)
 {
-  ia & multistep_initialized;
-  ia & pc_tilde_history;
-  ia & Q_history;
-  ia & committed_kinematic_pressure;
-  gp_pred_kinematic  = committed_kinematic_pressure;
-  gp_trial_kinematic = committed_kinematic_pressure;
+  unsigned int const boundary_id = state.get_integer<unsigned int>("boundary_id");
+  AssertThrow(boundary_id == static_cast<unsigned int>(get_boundary_id()),
+              dealii::ExcMessage("The restart state of Windkessel boundary " +
+                                 std::to_string(boundary_id) + " is read by boundary " +
+                                 std::to_string(get_boundary_id()) + "."));
+
+  pc_np1              = state.get_double("pc_np1");
+  pp_np1              = state.get_double("pp_np1");
+  pp_n                = state.get_double("pp_n");
+  Q_np1               = state.get_double("Q_np1");
+  Q_n                 = state.get_double("Q_n");
+  Q_ref_n             = state.get_double("Q_ref_n");
+  Q_nm1               = state.get_double("Q_nm1");
+  t_n                 = state.get_double("t_n");
+  dt_n                = state.get_double("dt_n");
+  t_nm1               = state.get_double("t_nm1");
+  dt_nm1              = state.get_double("dt_nm1");
+  n_flow_rate_updates = state.get_integer<unsigned int>("n_flow_rate_updates");
+
+  multistep_initialized        = state.get_bool("multistep_initialized");
+  pc_tilde_history             = state.get_double_vector("pc_tilde_history");
+  Q_history                    = state.get_double_vector("Q_history");
+  committed_kinematic_pressure = state.get_double("committed_kinematic_pressure");
+  gp_pred_kinematic            = committed_kinematic_pressure;
+  gp_trial_kinematic           = committed_kinematic_pressure;
 }
 
 template<int dim>

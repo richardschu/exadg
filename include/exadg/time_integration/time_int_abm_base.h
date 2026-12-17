@@ -38,9 +38,7 @@ namespace ExaDG
 template<typename Operator, typename VectorType>
 class TimeIntAdamsBashforthMoultonBase : public TimeIntMultistepBase
 {
-  using Number                 = typename VectorType::value_type;
-  using BoostInputArchiveType  = TimeIntBase::BoostInputArchiveType;
-  using BoostOutputArchiveType = TimeIntBase::BoostOutputArchiveType;
+  using Number = typename VectorType::value_type;
 
 public:
   TimeIntAdamsBashforthMoultonBase(std::shared_ptr<Operator> pde_operator_in,

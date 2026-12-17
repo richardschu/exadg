@@ -113,7 +113,6 @@ class OutputGenerator
 {
 public:
   typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
-  typedef boost::archive::binary_oarchive                    BoostOutputArchiveType;
 
   OutputGenerator(MPI_Comm const & comm);
 

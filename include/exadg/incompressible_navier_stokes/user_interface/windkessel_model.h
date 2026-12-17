@@ -27,12 +27,6 @@
 #include <memory>
 #include <vector>
 
-// Boost
-#include <boost/archive/binary_iarchive.hpp>
-#include <boost/archive/binary_oarchive.hpp>
-#include <boost/serialization/access.hpp>
-#include <boost/serialization/vector.hpp>
-
 // deal.II
 #include <deal.II/base/exceptions.h>
 #include <deal.II/base/function.h>
@@ -44,6 +38,7 @@
 
 // ExaDG
 #include <exadg/incompressible_navier_stokes/user_interface/reduced_order_network.h>
+#include <exadg/time_integration/json_metadata.h>
 
 namespace ExaDG
 {
@@ -101,8 +96,7 @@ struct WindkesselParameters
 /*
  * Single-port 3- or 4-element Windkessel model supporting:
  *  1. Legacy postprocessor-driven Explicit Trapezoidal mode (reproducing
- *     exadg-bio's WindkesselBoundary bit-for-bit, including its 12-field Boost
- *     binary restart archive).
+ *     exadg-bio's WindkesselBoundary bit-for-bit).
  *  2. Time-integrator-driven Explicit BDF-J mode (order-J flow-rate
  *     extrapolation Q_pred^{n+1} = sum_i beta_i Q^{n-i} + BDF-J state commit).
  *  3. Operator-coupled Implicit Trapezoidal and Implicit BDF-J modes
@@ -277,37 +271,18 @@ public:
   double
   get_rms_committed_port_law_defect_pa() const;
 
+  /*
+   * Write/read the state needed for a restart: the legacy 12 state variables and the multistep
+   * history. Doubles are stored with full precision, such that a restart reproduces the
+   * continuous simulation.
+   */
   void
-  serialize_multistep_extension(boost::archive::binary_oarchive & oa) const;
+  write_restart_state(JsonMetadata & state) const;
 
   void
-  deserialize_multistep_extension(boost::archive::binary_iarchive & ia);
+  read_restart_state(JsonMetadata const & state);
 
 private:
-  friend class boost::serialization::access;
-
-  /*
-   * Exact 12-field legacy binary serialization matching exadg-bio's
-   * PostProcessorCardiovascular restart archives byte-for-byte.
-   */
-  template<class Archive>
-  void
-  serialize(Archive & ar, unsigned int const /* version */)
-  {
-    ar & pc_np1;
-    ar & pp_np1;
-    ar & pp_n;
-    ar & Q_np1;
-    ar & Q_n;
-    ar & Q_ref_n;
-    ar & Q_nm1;
-    ar & t_n;
-    ar & dt_n;
-    ar & t_nm1;
-    ar & dt_nm1;
-    ar & n_flow_rate_updates;
-  }
-
   double
   get_distal_pressure(double const time) const;
 

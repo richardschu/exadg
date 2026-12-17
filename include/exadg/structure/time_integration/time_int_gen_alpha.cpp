@@ -442,15 +442,13 @@ TimeIntGenAlpha<dim, Number>::do_write_restart(std::string const & filename) con
 
   if(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0)
   {
-    std::ostringstream                           oss;
-    typename TimeIntBase::BoostOutputArchiveType oa(oss);
+    JsonMetadata header(restart_header_description());
+    header.put("time_integrator", "generalized-alpha (structure)");
+    header.put("time", this->time);
+    header.put("time_step_size", this->get_time_step_size());
+    this->write_restart_header_extension(header);
 
-    oa & this->time;
-    double const dt = this->get_time_step_size();
-    oa &         dt;
-    this->write_restart_header_extension(oa);
-
-    write_restart_file(oss, filename);
+    write_restart_file(header, filename);
   }
 
   std::vector<VectorType const *> vectors = {&displacement_n, &velocity_n, &acceleration_n};
@@ -462,22 +460,11 @@ TimeIntGenAlpha<dim, Number>::do_write_restart(std::string const & filename) con
 
 template<int dim, typename Number>
 void
-TimeIntGenAlpha<dim, Number>::do_read_restart(std::ifstream & in)
+TimeIntGenAlpha<dim, Number>::do_read_restart(JsonMetadata const & header)
 {
-  double dt = 0.0;
-  if(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0)
-  {
-    typename TimeIntBase::BoostInputArchiveType ia(in);
-
-    ia & this->time;
-    ia & dt;
-    this->read_restart_header_extension(ia);
-  }
-
-  this->time = dealii::Utilities::MPI::broadcast(mpi_comm, this->time, 0);
-  dt         = dealii::Utilities::MPI::broadcast(mpi_comm, dt, 0);
-  this->set_current_time_step_size(dt);
-  this->broadcast_restart_header_extension();
+  this->time = header.get_double("time");
+  this->set_current_time_step_size(header.get_double("time_step_size"));
+  this->read_restart_header_extension(header);
 
   this->start_time = this->time;
 

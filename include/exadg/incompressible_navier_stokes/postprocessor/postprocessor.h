@@ -28,10 +28,6 @@
 #include <string>
 #include <vector>
 
-// boost
-#include <boost/archive/binary_iarchive.hpp>
-#include <boost/archive/binary_oarchive.hpp>
-
 // ExaDG
 #include <exadg/incompressible_navier_stokes/postprocessor/divergence_and_mass_error.h>
 #include <exadg/incompressible_navier_stokes/postprocessor/flow_rate_calculator.h>
@@ -47,6 +43,7 @@
 #include <exadg/postprocessor/lift_and_drag_calculation.h>
 #include <exadg/postprocessor/particle_calculation.h>
 #include <exadg/postprocessor/pressure_difference_calculation.h>
+#include <exadg/time_integration/json_metadata.h>
 
 namespace ExaDG
 {
@@ -117,21 +114,17 @@ protected:
     return windkessel_flow_rates;
   }
 
+  /*
+   * Write/read the restart state of all Windkessel boundaries into/from `state`.
+   */
   void
-  serialize_windkessel_restart(boost::archive::binary_oarchive & oa) const;
+  write_windkessel_restart_state(JsonMetadata & state) const;
 
   void
-  deserialize_windkessel_restart(boost::archive::binary_iarchive & ia);
+  read_windkessel_restart_state(JsonMetadata const & state);
 
   void
-  serialize_windkessel_multistep_extension(boost::archive::binary_oarchive & oa) const;
-
-  void
-  deserialize_windkessel_multistep_extension(boost::archive::binary_iarchive & ia);
-
-  void
-  log_windkessel_restart_state(std::string const & action,
-                               std::string const & caller_name) const;
+  log_windkessel_restart_state(std::string const & action, std::string const & caller_name) const;
 
   MPI_Comm const mpi_comm;
 
@@ -194,10 +187,10 @@ private:
   ParticleCalculator<dim, Number> particle_calculator;
 
   // native Windkessel 0D boundary models discovered from BoundaryDescriptorP
-  std::vector<std::shared_ptr<WindkesselBoundary>>      windkessel_boundaries;
-  FlowRateCalculatorData<dim>                           windkessel_flow_rate_data;
-  std::unique_ptr<FlowRateCalculator<dim, Number>>      windkessel_flow_rate_calculator;
-  std::map<dealii::types::boundary_id, Number>          windkessel_flow_rates;
+  std::vector<std::shared_ptr<WindkesselBoundary>> windkessel_boundaries;
+  FlowRateCalculatorData<dim>                      windkessel_flow_rate_data;
+  std::unique_ptr<FlowRateCalculator<dim, Number>> windkessel_flow_rate_calculator;
+  std::map<dealii::types::boundary_id, Number>     windkessel_flow_rates;
 };
 
 } // namespace IncNS

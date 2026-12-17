@@ -30,9 +30,6 @@ namespace ExaDG
 class TimeIntMultistepBase : public TimeIntBase
 {
 public:
-  using BoostInputArchiveType  = TimeIntBase::BoostInputArchiveType;
-  using BoostOutputArchiveType = TimeIntBase::BoostOutputArchiveType;
-
   /*
    * Constructor.
    */
@@ -213,7 +210,7 @@ private:
    * Restart: read solution vectors (has to be implemented in derived classes).
    */
   void
-  do_read_restart(std::ifstream & in) final;
+  do_read_restart(JsonMetadata const & header) final;
 
   virtual void
   read_restart_vectors() = 0;

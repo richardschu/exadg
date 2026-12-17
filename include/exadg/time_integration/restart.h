@@ -23,10 +23,6 @@
 #define EXADG_TIME_INTEGRATION_RESTART_H_
 
 // C/C++
-#include <boost/archive/binary_iarchive.hpp>
-#include <boost/archive/binary_oarchive.hpp>
-#include <boost/archive/text_iarchive.hpp>
-#include <boost/archive/text_oarchive.hpp>
 #include <fstream>
 
 // deal.II
@@ -41,6 +37,7 @@
 // ExaDG
 #include <exadg/grid/grid_utilities.h>
 #include <exadg/grid/mapping_dof_vector.h>
+#include <exadg/time_integration/json_metadata.h>
 #include <exadg/time_integration/restart_data.h>
 #include <exadg/utilities/create_directories.h>
 
@@ -49,8 +46,9 @@ namespace ExaDG
 inline std::string
 generate_restart_filename(std::string const & name)
 {
-  // Filename does not incorporate rank information, files in-/output with single rank only.
-  std::string const filename = name + ".restart";
+  // Filename does not incorporate rank information, files in-/output with single rank only. The
+  // restart header is a human-readable JSON file.
+  std::string const filename = name + ".restart.json";
 
   return filename;
 }
@@ -76,12 +74,52 @@ rename_old_restart_files(std::string const & filename, unsigned int const n_snap
   }
 }
 
-inline void
-write_restart_file(std::ostringstream & oss, std::string const & filename)
+/**
+ * Description written into the header of the restart files of time integrators.
+ */
+inline std::string
+restart_header_description()
 {
-  std::ofstream stream(filename.c_str());
+  return "ExaDG restart header: state of the time integrator at the time the restart was "
+         "written. The solution vectors are stored in binary form together with the "
+         "triangulation in the files <filename>.triangulation*, the discretization they were "
+         "written with in <filename>.deserialization_parameters.json.";
+}
 
-  stream << oss.str() << std::endl;
+/**
+ * Write a JSON metadata file. Call with a single process only.
+ */
+inline void
+write_restart_file(JsonMetadata const & metadata, std::string const & filename)
+{
+  metadata.write(filename);
+}
+
+/**
+ * Read a JSON metadata file with process 0 and broadcast it to all processes.
+ */
+inline JsonMetadata
+read_json_metadata(MPI_Comm const & mpi_comm, std::string const & filename)
+{
+  std::string content;
+  if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
+    content = JsonMetadata::read(filename).to_string();
+
+  content = dealii::Utilities::MPI::broadcast(mpi_comm, content, 0);
+
+  return JsonMetadata::from_string(content);
+}
+
+/**
+ * Read the time a restart was written at from the restart header of a time integrator.
+ */
+inline double
+read_restart_time(MPI_Comm const & mpi_comm, RestartData const & restart_data)
+{
+  std::string const filename =
+    restart_data.directory + generate_restart_filename(restart_data.filename);
+
+  return read_json_metadata(mpi_comm, filename).get_double("time");
 }
 
 template<typename VectorType>
@@ -189,8 +227,17 @@ set_ghost_state(std::vector<VectorType *> const & vectors,
 }
 
 /**
+ * Filename of the deserialization parameters, see `write_deserialization_parameters()`.
+ */
+inline std::string
+generate_deserialization_parameters_filename(RestartData const & restart_data)
+{
+  return restart_data.directory + restart_data.filename + ".deserialization_parameters.json";
+}
+
+/**
  * Utility function to write the parameters a discretization is serialized with. This is to recover
- * the parameters when deserializing.
+ * the parameters when deserializing. The file is human-readable JSON.
  */
 inline void
 write_deserialization_parameters(MPI_Comm const &                  mpi_comm,
@@ -200,9 +247,7 @@ write_deserialization_parameters(MPI_Comm const &                  mpi_comm,
   // Create folder if not existent.
   create_directories(restart_data.directory, mpi_comm);
 
-  // Filename for deserialization parameters has to match `read_deserialization_parameters()`.
-  std::string const filename =
-    restart_data.directory + restart_data.filename + ".deserialization_parameters";
+  std::string const filename = generate_deserialization_parameters_filename(restart_data);
 
   // Write the parameters with a single processor.
   if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
@@ -210,24 +255,20 @@ write_deserialization_parameters(MPI_Comm const &                  mpi_comm,
     // Serialization only creates a single file, move with one process only.
     rename_old_restart_files(filename, restart_data.n_snapshots_keep);
 
-    // Write deserialization parameters.
-    std::ofstream stream(filename);
-    AssertThrow(stream, dealii::ExcMessage("Could not write deserialization parameters to file."));
-
-    // Text archive type for debugging purposes.
-    // boost::archive::text_oarchive output_archive(stream);
-    boost::archive::binary_oarchive output_archive(stream);
-
-    // Sequence has to match `read_deserialization_parameters()`.
-    output_archive & parameters.degree;
-    output_archive & parameters.degree_u;
-    output_archive & parameters.degree_p;
-    output_archive & parameters.mapping_degree;
-    output_archive & parameters.consider_mapping_write;
-    output_archive & parameters.triangulation_type;
-    output_archive & parameters.spatial_discretization;
-    output_archive & parameters.n_vectors_u;
-    output_archive & parameters.n_vectors_p;
+    JsonMetadata metadata(
+      "ExaDG deserialization parameters: discretization the vectors in "
+      "<filename>.triangulation* were serialized with. Degrees and vector counts that do not "
+      "apply to the solver are 'invalid'.");
+    metadata.put("degree", parameters.degree);
+    metadata.put("degree_u", parameters.degree_u);
+    metadata.put("degree_p", parameters.degree_p);
+    metadata.put("mapping_degree", parameters.mapping_degree);
+    metadata.put("consider_mapping_write", parameters.consider_mapping_write);
+    metadata.put("triangulation_type", parameters.triangulation_type);
+    metadata.put("spatial_discretization", parameters.spatial_discretization);
+    metadata.put("n_vectors_u", parameters.n_vectors_u);
+    metadata.put("n_vectors_p", parameters.n_vectors_p);
+    metadata.write(filename);
   }
 }
 
@@ -238,46 +279,20 @@ write_deserialization_parameters(MPI_Comm const &                  mpi_comm,
 inline DeserializationParameters
 read_deserialization_parameters(MPI_Comm const & mpi_comm, RestartData const & restart_data)
 {
+  JsonMetadata const metadata =
+    read_json_metadata(mpi_comm, generate_deserialization_parameters_filename(restart_data));
+
   DeserializationParameters parameters;
-
-  // Filename for deserialization parameters has to match `write_deserialization_parameters()`.
-  std::string const filename =
-    restart_data.directory + restart_data.filename + ".deserialization_parameters";
-
-  // Read the parameters with a single processor.
-  if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
-  {
-    // Read deserialization parameters.
-    std::ifstream stream(filename);
-    AssertThrow(stream, dealii::ExcMessage("Could not read deserialization parameters from file."));
-
-    // Text archive type for debugging purposes.
-    // boost::archive::text_iarchive input_archive(stream);
-    boost::archive::binary_iarchive input_archive(stream);
-
-    // Sequence has to match `write_deserialization_parameters()`.
-    input_archive & parameters.degree;
-    input_archive & parameters.degree_u;
-    input_archive & parameters.degree_p;
-    input_archive & parameters.mapping_degree;
-    input_archive & parameters.consider_mapping_write;
-    input_archive & parameters.triangulation_type;
-    input_archive & parameters.spatial_discretization;
-    try
-    {
-      input_archive & parameters.n_vectors_u;
-      input_archive & parameters.n_vectors_p;
-    }
-    catch(boost::archive::archive_exception const &)
-    {
-      // Restart files written before these entries were added.
-      parameters.n_vectors_u = dealii::numbers::invalid_unsigned_int;
-      parameters.n_vectors_p = dealii::numbers::invalid_unsigned_int;
-    }
-  }
-
-  // Broadcast parameters to all processes.
-  parameters = dealii::Utilities::MPI::broadcast(mpi_comm, parameters, 0);
+  parameters.degree                 = metadata.get_integer<unsigned int>("degree");
+  parameters.degree_u               = metadata.get_integer<unsigned int>("degree_u");
+  parameters.degree_p               = metadata.get_integer<unsigned int>("degree_p");
+  parameters.mapping_degree         = metadata.get_integer<unsigned int>("mapping_degree");
+  parameters.consider_mapping_write = metadata.get_bool("consider_mapping_write");
+  parameters.triangulation_type     = metadata.get_enum<TriangulationType>("triangulation_type");
+  parameters.spatial_discretization =
+    metadata.get_enum<IncNS::SpatialDiscretization>("spatial_discretization");
+  parameters.n_vectors_u = metadata.get_integer<unsigned int>("n_vectors_u");
+  parameters.n_vectors_p = metadata.get_integer<unsigned int>("n_vectors_p");
 
   return parameters;
 }

@@ -25,7 +25,6 @@
 #include <sstream>
 
 // boost
-#include <boost/archive/archive_exception.hpp>
 
 // ExaDG
 #include <exadg/incompressible_navier_stokes/postprocessor/postprocessor.h>
@@ -358,54 +357,27 @@ PostProcessor<dim, Number>::do_postprocessing(VectorType const &     velocity,
 
 template<int dim, typename Number>
 void
-PostProcessor<dim, Number>::serialize_windkessel_restart(
-  boost::archive::binary_oarchive & oa) const
+PostProcessor<dim, Number>::write_windkessel_restart_state(JsonMetadata & state) const
 {
-  unsigned int const n_wk = static_cast<unsigned int>(windkessel_boundaries.size());
-  oa &               n_wk;
-  for(auto const & wk : windkessel_boundaries)
-    oa & *wk;
+  state.put("n_windkessel_boundaries", static_cast<unsigned int>(windkessel_boundaries.size()));
+  for(unsigned int i = 0; i < windkessel_boundaries.size(); ++i)
+  {
+    JsonMetadata state_i;
+    windkessel_boundaries[i]->write_restart_state(state_i);
+    state.put("windkessel_" + std::to_string(i), state_i);
+  }
 }
 
 template<int dim, typename Number>
 void
-PostProcessor<dim, Number>::deserialize_windkessel_restart(boost::archive::binary_iarchive & ia)
+PostProcessor<dim, Number>::read_windkessel_restart_state(JsonMetadata const & state)
 {
-  unsigned int n_wk = 0;
-  ia &         n_wk;
+  unsigned int const n_wk = state.get_integer<unsigned int>("n_windkessel_boundaries");
   AssertThrow(n_wk == windkessel_boundaries.size(),
               dealii::ExcMessage("The number of Windkessel boundaries changed at restart."));
-  for(auto & wk : windkessel_boundaries)
-    ia & *wk;
-}
-
-template<int dim, typename Number>
-void
-PostProcessor<dim, Number>::serialize_windkessel_multistep_extension(
-  boost::archive::binary_oarchive & oa) const
-{
-  for(auto const & wk : windkessel_boundaries)
-    wk->serialize_multistep_extension(oa);
-}
-
-template<int dim, typename Number>
-void
-PostProcessor<dim, Number>::deserialize_windkessel_multistep_extension(
-  boost::archive::binary_iarchive & ia)
-{
-  if(windkessel_boundaries.empty())
-    return;
-
-  try
-  {
-    for(auto & wk : windkessel_boundaries)
-      wk->deserialize_multistep_extension(ia);
-  }
-  catch(boost::archive::archive_exception const &)
-  {
-    // Restart archive was written before multistep extension existed;
-    // WindkesselBoundary reconstructs history from legacy 12 fields on first step.
-  }
+  for(unsigned int i = 0; i < windkessel_boundaries.size(); ++i)
+    windkessel_boundaries[i]->read_restart_state(
+      state.get_child("windkessel_" + std::to_string(i)));
 }
 
 template<int dim, typename Number>
@@ -432,12 +404,10 @@ PostProcessor<dim, Number>::get_restart_state() const
   if(windkessel_boundaries.empty())
     return std::string();
 
-  std::ostringstream              oss;
-  boost::archive::binary_oarchive oa(oss);
-  serialize_windkessel_restart(oa);
-  serialize_windkessel_multistep_extension(oa);
+  JsonMetadata state("State of the Windkessel boundaries.");
+  write_windkessel_restart_state(state);
   log_windkessel_restart_state("written", "PostProcessor");
-  return oss.str();
+  return state.to_string();
 }
 
 template<int dim, typename Number>
@@ -447,10 +417,7 @@ PostProcessor<dim, Number>::set_restart_state(std::string const & state)
   if(windkessel_boundaries.empty() or state.empty())
     return;
 
-  std::istringstream              iss(state);
-  boost::archive::binary_iarchive ia(iss);
-  deserialize_windkessel_restart(ia);
-  deserialize_windkessel_multistep_extension(ia);
+  read_windkessel_restart_state(JsonMetadata::from_string(state));
   log_windkessel_restart_state("read", "PostProcessor");
 }
 

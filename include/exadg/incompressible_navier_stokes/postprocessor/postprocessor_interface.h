@@ -86,7 +86,8 @@ public:
 
   /*
    * Additional state that is identical on all processes, e.g., scalars, stored in the restart
-   * header. `set_restart_state()` is called on all processes with the string returned by
+   * header. The string is a JSON object (see `JsonMetadata`) or empty if there is no state.
+   * `set_restart_state()` is called on all processes with the string returned by
    * `get_restart_state()` on process 0, or with an empty string for restart files without it.
    */
   virtual std::string

@@ -37,9 +37,6 @@ template<int dim, typename Number>
 class TimeIntBDFDualSplitting : public TimeIntBDF<dim, Number>
 {
 private:
-  using BoostInputArchiveType  = TimeIntBase::BoostInputArchiveType;
-  using BoostOutputArchiveType = TimeIntBase::BoostOutputArchiveType;
-
   typedef TimeIntBDF<dim, Number> Base;
 
   typedef typename Base::VectorType VectorType;
@@ -118,7 +115,7 @@ public:
   void
   apply_monolithic_pressure_poisson_preconditioner(VectorType &       dst,
                                                    VectorType const & src,
-                                                   bool const         include_ports = true) const final;
+                                                   bool const include_ports = true) const final;
 
   void
   commit_monolithic_pressure_structure_step(VectorType const & ppe_unknown,

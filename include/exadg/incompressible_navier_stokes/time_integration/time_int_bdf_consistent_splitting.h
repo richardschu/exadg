@@ -36,9 +36,6 @@ template<int dim, typename Number>
 class TimeIntBDFConsistentSplitting : public TimeIntBDF<dim, Number>
 {
 private:
-  using BoostInputArchiveType  = TimeIntBase::BoostInputArchiveType;
-  using BoostOutputArchiveType = TimeIntBase::BoostOutputArchiveType;
-
   typedef TimeIntBDF<dim, Number> Base;
 
   typedef typename Base::VectorType VectorType;

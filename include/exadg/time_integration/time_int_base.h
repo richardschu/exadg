@@ -23,11 +23,6 @@
 #define EXADG_TIME_INTEGRATION_TIME_INT_BASE_H_
 
 // C/C++
-#include <boost/archive/binary_iarchive.hpp>
-#include <boost/archive/binary_oarchive.hpp>
-#include <boost/archive/text_iarchive.hpp>
-#include <boost/archive/text_oarchive.hpp>
-
 #include <fstream>
 #include <sstream>
 
@@ -36,6 +31,7 @@
 #include <deal.II/base/timer.h>
 
 // ExaDG
+#include <exadg/time_integration/json_metadata.h>
 #include <exadg/time_integration/restart.h>
 #include <exadg/time_integration/restart_data.h>
 #include <exadg/utilities/numbers.h>
@@ -47,13 +43,6 @@ namespace ExaDG
 class TimeIntBase
 {
 public:
-  // Archive type used for serialization. Binary type for reduced file size.
-  typedef boost::archive::binary_iarchive BoostInputArchiveType;
-  typedef boost::archive::binary_oarchive BoostOutputArchiveType;
-  // Alternative human-readable type for debugging.
-  // typedef boost::archive::text_iarchive BoostInputArchiveType;
-  // typedef boost::archive::text_oarchive BoostOutputArchiveType;
-
   TimeIntBase(double const &      start_time_,
               double const &      end_time_,
               unsigned int const  max_number_of_time_steps_,
@@ -275,32 +264,25 @@ protected:
 
   /*
    * Entries of the restart header shared by all time integrators, written/read after the ones
-   * specific to the time integrator: `n_time_steps_before_restart` and the postprocessor's restart
-   * state. Reading is done by process 0 only and falls back to zero and an empty state for restart
-   * files written before these entries were added. `broadcast_restart_header_extension()` has to
-   * be called by all processes afterwards.
+   * specific to the time integrator: the number of time steps done so far and the postprocessor's
+   * restart state. The header is available on all processes when reading.
    */
   void
-  write_restart_header_extension(BoostOutputArchiveType & oa) const;
+  write_restart_header_extension(JsonMetadata & header) const;
 
   void
-  read_restart_header_extension(BoostInputArchiveType & ia);
-
-  void
-  broadcast_restart_header_extension();
+  read_restart_header_extension(JsonMetadata const & header);
 
   /*
-   * Restart state of the postprocessor, see `IncNS::PostProcessorInterface::get_restart_state()`.
-   * Overwrite in derived classes with a postprocessor supporting restarts.
+   * Restart state of the postprocessor as JSON text, see
+   * `IncNS::PostProcessorInterface::get_restart_state()`. Overwrite in derived classes with a
+   * postprocessor supporting restarts.
    */
   virtual std::string
   get_postprocessor_restart_state() const;
 
   virtual void
   set_postprocessor_restart_state(std::string const & state);
-
-  // Postprocessor restart state read by process 0 until it is broadcast.
-  std::string postprocessor_restart_state;
 
   /*
    * Maximum number of time steps.
@@ -335,7 +317,7 @@ private:
    * Read restart data.
    */
   virtual void
-  do_read_restart(std::ifstream & in) = 0;
+  do_read_restart(JsonMetadata const & header) = 0;
 };
 
 } // namespace ExaDG

@@ -163,7 +163,7 @@ private:
   do_write_restart(std::string const & filename) const final;
 
   void
-  do_read_restart(std::ifstream & in) final;
+  do_read_restart(JsonMetadata const & header) final;
 
   void
   postprocessing() const final;

@@ -49,9 +49,7 @@ template<int dim, typename Number>
 class TimeIntBDF : public TimeIntBDFBase
 {
 public:
-  using VectorType             = dealii::LinearAlgebra::distributed::Vector<Number>;
-  using BoostInputArchiveType  = TimeIntBase::BoostInputArchiveType;
-  using BoostOutputArchiveType = TimeIntBase::BoostOutputArchiveType;
+  using VectorType = dealii::LinearAlgebra::distributed::Vector<Number>;
 
   TimeIntBDF(std::shared_ptr<Operator<dim, Number>>          operator_in,
              std::shared_ptr<HelpersALE<dim, Number> const>  helpers_ale_in,

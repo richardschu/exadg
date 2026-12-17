@@ -207,16 +207,17 @@ OutputGenerator<dim, Number>::evaluate(
         rename_old_restart_files(filename, restart_data.n_snapshots_keep);
       }
 
-      // The restart header archive file is written using a single thread only.
+      // The restart header file is written using a single process only.
       if(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0)
       {
-        std::ostringstream     oss;
-        BoostOutputArchiveType oa(oss);
+        JsonMetadata header(
+          "ExaDG structure output snapshot: the displacement (and optionally stress quantities) "
+          "stored in binary form together with the triangulation in the files "
+          "<filename>.triangulation*, the discretization in "
+          "<filename>.deserialization_parameters.json.");
+        header.put("time", time);
 
-        // 1. time
-        oa & time;
-
-        write_restart_file(oss, filename);
+        write_restart_file(header, filename);
       }
 
       // Write deserialization parameters. These do not change during the simulation, but the data

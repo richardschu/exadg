@@ -22,7 +22,6 @@
 #include <exadg/time_integration/time_int_base.h>
 #include <iostream>
 
-#include <boost/archive/archive_exception.hpp>
 #include <boost/serialization/string.hpp>
 
 namespace ExaDG
@@ -214,43 +213,27 @@ TimeIntBase::get_total_time_step_number() const
 }
 
 void
-TimeIntBase::write_restart_header_extension(BoostOutputArchiveType & oa) const
+TimeIntBase::write_restart_header_extension(JsonMetadata & header) const
 {
   // The restart is written after `time_step_number` has been incremented, and the restarted
   // simulation continues with `time_step_number = 1` at the restart time.
   types::time_step const n_time_steps = n_time_steps_before_restart + time_step_number - 1;
-  oa &                   n_time_steps;
+  header.put("n_time_steps", n_time_steps);
 
   std::string const state = get_postprocessor_restart_state();
-  oa &              state;
+  if(not state.empty())
+    header.put("postprocessor_state", JsonMetadata::from_string(state));
 }
 
 void
-TimeIntBase::read_restart_header_extension(BoostInputArchiveType & ia)
+TimeIntBase::read_restart_header_extension(JsonMetadata const & header)
 {
-  try
-  {
-    ia & n_time_steps_before_restart;
-    ia & postprocessor_restart_state;
-  }
-  catch(boost::archive::archive_exception const &)
-  {
-    // Restart file written before these entries were added.
-    n_time_steps_before_restart = 0;
-    postprocessor_restart_state.clear();
-  }
-}
+  n_time_steps_before_restart = header.get_integer<types::time_step>("n_time_steps");
 
-void
-TimeIntBase::broadcast_restart_header_extension()
-{
-  n_time_steps_before_restart =
-    dealii::Utilities::MPI::broadcast(mpi_comm, n_time_steps_before_restart, 0);
-  postprocessor_restart_state =
-    dealii::Utilities::MPI::broadcast(mpi_comm, postprocessor_restart_state, 0);
-
-  set_postprocessor_restart_state(postprocessor_restart_state);
-  postprocessor_restart_state.clear();
+  if(header.has("postprocessor_state"))
+    set_postprocessor_restart_state(header.get_child("postprocessor_state").to_string());
+  else
+    set_postprocessor_restart_state(std::string());
 }
 
 std::string
@@ -299,10 +282,7 @@ TimeIntBase::read_restart()
 
   std::string filename = restart_data.directory + generate_restart_filename(restart_data.filename);
 
-  std::ifstream in(filename);
-  AssertThrow(in, dealii::ExcMessage("File " + filename + " does not exist."));
-
-  do_read_restart(in);
+  do_read_restart(read_json_metadata(mpi_comm, filename));
 
   pcout << std::endl
         << " ... done!" << std::endl

@@ -132,25 +132,16 @@ template<typename Number>
 void
 TimeIntExplRKBase<Number>::do_write_restart(std::string const & filename) const
 {
-  std::ostringstream oss;
-
-  // The restart header file is wrtten using a single thread only.
+  // The restart header file is written using a single process only.
   if(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0)
   {
-    BoostOutputArchiveType oa(oss);
+    JsonMetadata header(restart_header_description());
+    header.put("time_integrator", "explicit Runge-Kutta");
+    header.put("time", time);
+    header.put("time_step_size", time_step);
+    write_restart_header_extension(header);
 
-    // Note that the operations done here must be in sync with `do_read_restart()`.
-
-    // 1. time
-    oa & time;
-
-    // 2. time step size
-    oa & time_step;
-
-    // 3. entries shared by all time integrators
-    write_restart_header_extension(oa);
-
-    write_restart_file(oss, filename);
+    write_restart_file(header, filename);
   }
 
   // Write solution vectors, independent of the restart header file.
@@ -160,29 +151,12 @@ TimeIntExplRKBase<Number>::do_write_restart(std::string const & filename) const
 
 template<typename Number>
 void
-TimeIntExplRKBase<Number>::do_read_restart(std::ifstream & in)
+TimeIntExplRKBase<Number>::do_read_restart(JsonMetadata const & header)
 {
-  // The restart header file is read using a single thread only.
-  if(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0)
-  {
-    BoostInputArchiveType ia(in);
-
-    // Note that the operations done here must be in sync with `do_write_restart()`.
-
-    // 1. time
-    ia & time;
-
-    // 2. time step size
-    ia & time_step;
-
-    // 3. entries shared by all time integrators
-    read_restart_header_extension(ia);
-  }
-
-  // Broadcast data.
-  time      = dealii::Utilities::MPI::broadcast(mpi_comm, time, 0);
-  time_step = dealii::Utilities::MPI::broadcast(mpi_comm, time_step, 0);
-  broadcast_restart_header_extension();
+  // Note that the entries read here must be in sync with `do_write_restart()`.
+  time      = header.get_double("time");
+  time_step = header.get_double("time_step_size");
+  read_restart_header_extension(header);
 
   // Note that `start_time` has to be set to the new start_time, since param.start_time might still
   // be the original start time.

@@ -241,27 +241,18 @@ TimeIntMultistepBase::do_timestep_post_solve()
 void
 TimeIntMultistepBase::do_write_restart(std::string const & filename) const
 {
-  // The restart header archive file is wrtten using a single thread only.
+  // The restart header file is written using a single process only.
   if(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0)
   {
-    std::ostringstream oss;
+    JsonMetadata header(restart_header_description());
+    header.put("time_integrator", "multistep (BDF)");
+    header.put("time", time);
+    header.put("order", order);
+    std::vector<double> const time_step_sizes(time_steps.begin(), time_steps.begin() + order);
+    header.put("time_step_sizes", time_step_sizes);
+    write_restart_header_extension(header);
 
-    BoostOutputArchiveType oa(oss);
-
-    // 1. time
-    oa & time;
-
-    // 2. order
-    oa & order;
-
-    // 3. time step sizes
-    for(unsigned int i = 0; i < order; i++)
-      oa & time_steps[i];
-
-    // 4. entries shared by all time integrators
-    write_restart_header_extension(oa);
-
-    write_restart_file(oss, filename);
+    write_restart_file(header, filename);
   }
 
   // Write solution vectors, independent of the restart header file.
@@ -269,37 +260,21 @@ TimeIntMultistepBase::do_write_restart(std::string const & filename) const
 }
 
 void
-TimeIntMultistepBase::do_read_restart(std::ifstream & in)
+TimeIntMultistepBase::do_read_restart(JsonMetadata const & header)
 {
-  // The restart header archive file is read using a single thread only.
-  if(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0)
-  {
-    BoostInputArchiveType ia(in);
+  // Note that the entries read here must be in sync with `do_write_restart()`.
+  time = header.get_double("time");
 
-    // Note that the operations done here must be in sync with `do_write_restart()`.
+  unsigned int const old_order = header.get_integer<unsigned int>("order");
+  AssertThrow(old_order == order, dealii::ExcMessage("Order of time integrator may not change."));
 
-    // 1. time
-    ia & time;
-
-    // 2. order
-    unsigned int old_order;
-    ia &         old_order;
-
-    AssertThrow(old_order == order, dealii::ExcMessage("Order of time integrator may not change."));
-
-    // 3. time step sizes
-    for(unsigned int i = 0; i < order; i++)
-      ia & time_steps[i];
-
-    // 4. entries shared by all time integrators
-    read_restart_header_extension(ia);
-  }
-
-  // Synchronize read data.
-  time = dealii::Utilities::MPI::broadcast(mpi_comm, time, 0);
+  std::vector<double> const time_step_sizes = header.get_double_vector("time_step_sizes");
+  AssertThrow(time_step_sizes.size() == order,
+              dealii::ExcMessage("Number of time step sizes does not match the order."));
   for(unsigned int i = 0; i < order; i++)
-    time_steps[i] = dealii::Utilities::MPI::broadcast(mpi_comm, time_steps[i], 0);
-  broadcast_restart_header_extension();
+    time_steps[i] = time_step_sizes[i];
+
+  read_restart_header_extension(header);
 
   // Note that start_time has to be set to the new start_time (since param.start_time might still be
   // the original start time).
