@@ -290,13 +290,6 @@ TimeIntGenAlpha<dim, Number>::get_velocity_np()
 }
 
 template<int dim, typename Number>
-typename TimeIntGenAlpha<dim, Number>::VectorType const &
-TimeIntGenAlpha<dim, Number>::get_acceleration_n() const
-{
-  return acceleration_n;
-}
-
-template<int dim, typename Number>
 void
 TimeIntGenAlpha<dim, Number>::set_displacement(VectorType const & displacement)
 {

@@ -180,11 +180,21 @@ private:
   /*
    * In `PrestressMode::Compute`, the structure solves the inverse problem for
    * the stress-free reference configuration instead of the time-dependent
-   * problem.
+   * problem. In `PrestressMode::Read`, it starts at the time of the stored
+   * fluid state, if there is one.
    */
   void
   apply_prestress_parameters()
   {
+    // `PrestressMode::Read`: the structure starts at the time of the stored
+    // fluid state, from which the fluid restarts.
+    if(prestress_data.mode == FSI::PrestressMode::Read and not param.restarted_simulation)
+    {
+      JsonMetadata const info = prestress_data.read_info(mpi_comm);
+      if(info.get_bool("fluid_state_stored"))
+        param.start_time = info.get_double("time");
+    }
+
     if(prestress_data.mode != FSI::PrestressMode::Compute)
       return;
 
@@ -197,6 +207,8 @@ private:
     param.spatial_integration            = false;
     param.load_increment                 = prestress_data.load_increment;
     param.use_extrapolation_continuation = false;
+    param.weak_damping_active            = false;
+    param.temporal_discretization = Structure::TemporalDiscretizationScheme::GeneralizedAlpha;
 
     param.inverse_analysis_use_separate_ramp_solver = true;
     param.inverse_analysis_acceleration_method_ramp =
@@ -505,7 +517,11 @@ private:
       if(info.get_bool("fluid_state_stored"))
       {
         FSI::copy_restart_files(prestress_data.restart_data("fluid"), param.restart_data, mpi_comm);
-        param.restarted_simulation                  = true;
+        param.restarted_simulation = true;
+        param.start_with_low_order = false;
+        // Same start time as the structure, such that both write restart
+        // files at the same times.
+        param.start_time                            = info.get_double("time");
         param.restart_data.discretization_identical = true;
         pcout << std::endl
               << "Prestressed start: the fluid starts from the state stored in "

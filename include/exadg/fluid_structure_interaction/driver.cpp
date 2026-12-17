@@ -98,11 +98,12 @@ Driver<dim, Number>::setup()
 
     VectorType * structure_traction_restart =
       (parameters.traction_transfer == TractionTransfer::Residual) ? &traction_fluid_np : nullptr;
-    structure->setup(application->structure,
-                     mpi_comm,
-                     is_test,
-                     compute_robin_parameter(),
-                     structure_traction_restart);
+    // The inverse problem of `PrestressMode::Compute` is solved without the
+    // Robin term of the coupling.
+    double const robin_parameter =
+      parameters.prestress.mode == PrestressMode::Compute ? 0.0 : compute_robin_parameter();
+    structure->setup(
+      application->structure, mpi_comm, is_test, robin_parameter, structure_traction_restart);
 
     timer_tree.insert({"FSI", "Setup", "Structure"}, timer_local.wall_time());
   }
@@ -1843,13 +1844,20 @@ template<int dim, typename Number>
 void
 Driver<dim, Number>::print_prestress_equilibrium() const
 {
-  // The initial acceleration a_0 solves M a_0 = f(t_0) - f_int(u_dia), with
-  // the fluid force f(t_0) at the start. It vanishes if the start is in
-  // equilibrium, i.e., if f(t_0) is the force of the prestress state.
-  VectorType inertia;
-  structure->pde_operator->initialize_dof_vector(inertia);
-  structure->pde_operator->evaluate_mass_operator(inertia,
-                                                  structure->time_integrator->get_acceleration_n());
+  // Residual of the balance of momentum of the structure at the start without
+  // inertia, i.e., f_int(u_dia) - f(t_0) with the fluid force f(t_0) at the
+  // start. It vanishes up to the tolerance of the inverse problem if f(t_0) is
+  // the force of the prestress state.
+  VectorType residual, zero;
+  structure->pde_operator->initialize_dof_vector(residual);
+  structure->pde_operator->initialize_dof_vector(zero);
+  structure->pde_operator->evaluate_nonlinear_residual(
+    residual,
+    structure->time_integrator->get_displacement_n(),
+    zero,
+    0.0 /* no mass term */,
+    0.0 /* no boundary mass term */,
+    structure->time_integrator->get_time());
 
   double const force_norm =
     std::max(static_cast<double>(structure->prestress_force.l2_norm()), 1.0e-300);
@@ -1860,8 +1868,9 @@ Driver<dim, Number>::print_prestress_equilibrium() const
   pcout << std::endl
         << "Prestressed start at t = " << std::scientific << std::setprecision(6)
         << structure->time_integrator->get_time() << ":" << std::endl
-        << "  ||M a_0||_2 / ||f||_2         = " << inertia.l2_norm() / force_norm << std::endl
-        << "  ||f(t_0) - f||_2 / ||f||_2    = " << force_difference.l2_norm() / force_norm
+        << "  ||f_int(u_dia) - f(t_0)||_2 / ||f||_2 = " << residual.l2_norm() / force_norm
+        << std::endl
+        << "  ||f(t_0) - f||_2 / ||f||_2             = " << force_difference.l2_norm() / force_norm
         << std::endl;
 }
 

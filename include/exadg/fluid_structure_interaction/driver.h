@@ -163,7 +163,8 @@ private:
 
   /*
    * Print the equilibrium of the prestressed start at the start time, i.e.,
-   * the relative size of the inertia force M a_0 required at the start.
+   * the residual of the structure without inertia relative to the force of
+   * the prestress state.
    */
   void
   print_prestress_equilibrium() const;
