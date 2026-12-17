@@ -178,25 +178,36 @@ DriverInverseAnalysis<dim, Number>::do_solve()
     pde_operator->initialize_dof_vector(vector);
   };
 
-  auto const lambda_get_iterate = [&](VectorType & vector, unsigned int const iteration_counter) {
-    (void)iteration_counter;
+  // Predictor in the ramp phase: the iterates set at the load factors
+  // `load_factor_current` and `load_factor_previous` are extrapolated linearly
+  // to the load factor of the next evaluation. The reference configuration is
+  // moved with the extrapolated iterate, such that the residual of the next
+  // evaluation measures the error of the predicted iterate. An iterate set
+  // after a rejected step replaces the current one and keeps its load factor.
+  VectorType iterate_current, iterate_previous;
+  pde_operator->initialize_dof_vector(iterate_current);
+  pde_operator->initialize_dof_vector(iterate_previous);
+  iterate_current = solution;
 
-    // We use extrapolation as long as the load is not fully applied, then we
-    // switch to using the initial guess provided by the acceleration scheme.
-    if(param.use_extrapolation_continuation and
-       load_factor + load_increment < 1.0 - eps_load_factor)
+  double load_factor_current   = 0.0;
+  double load_factor_previous  = 0.0;
+  bool   has_previous_iterate  = false;
+  double load_factor_evaluated = 0.0;
+  bool   last_step_rejected    = false;
+
+  auto const extrapolation_factor = [&]() {
+    double const load_factor_next = load_factor + load_increment;
+    if(param.use_extrapolation_continuation and has_previous_iterate and not(last_step_rejected) and
+       load_factor_current - load_factor_previous > eps_load_factor and
+       load_factor_next > load_factor_current + eps_load_factor)
     {
-      // extrapolate solution
-      solution.add(load_increment / last_load_increment, displacement_increment);
-      vector = solution;
+      return (load_factor_next - load_factor_current) /
+             (load_factor_current - load_factor_previous);
     }
-    else
-    {
-      vector = solution;
-    }
+    return 0.0;
   };
 
-  auto const lambda_set_iterate = [&](VectorType const & vector) {
+  auto const move_reference_configuration = [&](VectorType const & vector) {
     // set linearization vector
     solution = vector;
 
@@ -210,6 +221,49 @@ DriverInverseAnalysis<dim, Number>::do_solve()
     // directions are given.
     update_fiber_directions(solution);
   };
+
+  auto const lambda_get_iterate = [&](VectorType & vector, unsigned int const iteration_counter) {
+    (void)iteration_counter;
+
+    double const factor = extrapolation_factor();
+    last_step_rejected  = false;
+    if(factor > 0.0)
+    {
+      vector = iterate_current;
+      vector.add(factor, iterate_current, -factor, iterate_previous);
+      move_reference_configuration(vector);
+    }
+    else
+    {
+      vector = solution;
+    }
+  };
+
+  auto const lambda_notify_rejection = [&](bool const rejected) { last_step_rejected = rejected; };
+
+  auto const lambda_set_iterate = [&](VectorType const & vector) {
+    if(not(last_step_rejected))
+    {
+      iterate_previous     = iterate_current;
+      load_factor_previous = load_factor_current;
+      load_factor_current  = load_factor_evaluated;
+      has_previous_iterate = true;
+    }
+    iterate_current = vector;
+
+    // The reference configuration is moved in `lambda_get_iterate()` if the
+    // iterate is extrapolated. The iterate set after a rejected step is not
+    // extrapolated, since the extrapolation might have caused the rejection.
+    if(extrapolation_factor() > 0.0)
+      solution = vector;
+    else
+      move_reference_configuration(vector);
+  };
+
+  // The residual grows with the load in the ramp phase, hence the Aitken
+  // update and the Armijo criterion use the residual divided by the load
+  // factor of the evaluation.
+  auto const lambda_residual_scaling = [&]() { return load_factor_evaluated; };
 
   auto const lambda_fixed_point_iteration = [&](VectorType &       dst,
                                                 VectorType const & src,
@@ -228,8 +282,9 @@ DriverInverseAnalysis<dim, Number>::do_solve()
 
     // compute displacement for current load factor, catch non-converging load
     // step
-    bool         success       = false;
-    unsigned int retry_counter = 0;
+    bool         success                = false;
+    unsigned int retry_counter          = 0;
+    double const load_increment_initial = load_increment;
     while(not(success) and retry_counter <= param.inverse_analysis_max_retries_per_step)
     {
       try
@@ -248,6 +303,11 @@ DriverInverseAnalysis<dim, Number>::do_solve()
         solution = src;
         ++retry_counter;
 
+        // A retry with the same load would fail again, hence stop if the load
+        // is fully applied already.
+        if(load_increment < eps_load_factor)
+          break;
+
         // reduce load increment in factors of 2 until the current step can be
         // solved successfully
         load_increment *= 0.5;
@@ -263,14 +323,20 @@ DriverInverseAnalysis<dim, Number>::do_solve()
       }
     }
 
+    // The caller might retry with a different iterate and the same load.
+    if(not(success))
+      load_increment = load_increment_initial;
+
     AssertThrow(success,
                 dealii::ExcMessage(
                   std::string("Could not solve load step in inverse problem within ") +
-                  std::to_string(param.inverse_analysis_max_retries_per_step + 1) +
-                  std::string(" tries.")));
+                  std::to_string(retry_counter) + std::string(" tries.")));
 
     // copy solution vector to output
     dst = solution;
+
+    // load factor of this evaluation
+    load_factor_evaluated = std::min(load_factor + load_increment, 1.0);
 
     // The solution was adapted in the call to `solve_step()`, so the domain
     // position is out of sync. However, we do not solve the problem before
@@ -333,14 +399,12 @@ DriverInverseAnalysis<dim, Number>::do_solve()
   };
 
   auto const lambda_check_load_applied = [&](VectorType const & residual) {
-    // Check if the load will be *fully applied in next call* as the second
-    // fixed point solver starts with cleared history and does a relaxation step
-    // first; this does *not* check the residual!
+    // Check if the load was fully applied in the last evaluation, such that
+    // the ramp phase includes the first evaluation with the full load; this
+    // does *not* check the residual!
     (void)residual;
 
-    bool const load_fully_applied = (load_factor + load_increment >= 1.0 - eps_load_factor);
-
-    return load_fully_applied;
+    return load_factor_evaluated >= 1.0 - eps_load_factor;
   };
 
   // Set up and execute fixed-point solver. Since we call `do_solve()` only
@@ -361,7 +425,9 @@ DriverInverseAnalysis<dim, Number>::do_solve()
                              lambda_set_iterate,
                              lambda_fixed_point_iteration,
                              lambda_check_load_applied,
-                             true /* force_relaxation */);
+                             true /* force_relaxation */,
+                             lambda_residual_scaling,
+                             lambda_notify_rejection);
   }
 
   // Execute final phase with constant loading.
@@ -378,7 +444,9 @@ DriverInverseAnalysis<dim, Number>::do_solve()
                              lambda_set_iterate,
                              lambda_fixed_point_iteration,
                              lambda_check_convergence,
-                             false /* force_relaxation */);
+                             false /* force_relaxation */,
+                             lambda_residual_scaling,
+                             lambda_notify_rejection);
   }
 
   pcout << std::endl << "... done!" << std::endl;
