@@ -304,15 +304,37 @@ OperatorConsistentSplitting<dim, Number>::initialize_dofs_and_constraints()
   }
   has_traction_boundary = (dealii::Utilities::MPI::max(local_has_traction, mpi_comm) > 0);
 
+  // Robin boundaries with a spring or (traced) dashpot get a weak impedance
+  // condition in the PPE instead of the strong trace, if requested.
+  pressure_dirichlet_ids = traction_boundary_ids;
+  robin_weak_pressure_ids.clear();
+  if(param.splitting_robin_pressure_impedance_factor > 0.0)
+  {
+    for(auto const & kv : boundary_descriptor->robin_bc)
+    {
+      double const c_eff =
+        param.splitting_dashpot_in_pressure_trace ? kv.second.velocity_coefficient_c : 0.0;
+      double const theta_k = param.splitting_robin_pressure_impedance_spring_factor < 0.0 ?
+                               param.splitting_robin_pressure_impedance_factor :
+                               param.splitting_robin_pressure_impedance_spring_factor;
+      if(theta_k * kv.second.displacement_coefficient_k > 0.0 or c_eff > 0.0)
+      {
+        robin_weak_pressure_ids.insert(kv.first);
+        pressure_dirichlet_ids.erase(kv.first);
+      }
+    }
+  }
+  has_pressure_dirichlet_boundary = has_traction_boundary and not pressure_dirichlet_ids.empty();
+
   // Pressure constraints: homogeneous Dirichlet on Gamma_N.
   affine_constraints_p_inhom.clear();
   add_hanging_node_and_periodicity_constraints(affine_constraints_p_inhom, *grid, dof_handler_p);
   affine_constraints_p.copy_from(affine_constraints_p_inhom);
 
-  if(has_traction_boundary)
+  if(has_pressure_dirichlet_boundary)
   {
     std::map<dealii::types::boundary_id, dealii::ComponentMask> p_dir_map;
-    fill_map_bid_to_mask_with_default_mask(p_dir_map, traction_boundary_ids);
+    fill_map_bid_to_mask_with_default_mask(p_dir_map, pressure_dirichlet_ids);
     add_homogeneous_dirichlet_constraints(affine_constraints_p, dof_handler_p, p_dir_map);
   }
 
@@ -420,12 +442,16 @@ OperatorConsistentSplitting<dim, Number>::setup()
   // Traction-boundary pressure L^2 projection setup.
   matrix_free->initialize_dof_vector(projected_boundary_pressure, dof_index_p_inhom);
   is_traction_boundary_dof.assign(projected_boundary_pressure.locally_owned_size(), 0);
+  is_robin_trace_dof.assign(projected_boundary_pressure.locally_owned_size(), 0);
+  robin_alpha_face_q.resize_fast(matrix_free->n_boundary_face_batches() * n_q_points_face);
+  for(unsigned int i = 0; i < robin_alpha_face_q.size(); ++i)
+    robin_alpha_face_q[i] = dealii::make_vectorized_array<Number>(static_cast<Number>(0.0));
 
-  if(has_traction_boundary)
+  if(has_pressure_dirichlet_boundary)
   {
     dealii::IndexSet const bset = dealii::DoFTools::extract_boundary_dofs(dof_handler_p,
                                                                           dealii::ComponentMask(),
-                                                                          traction_boundary_ids);
+                                                                          pressure_dirichlet_ids);
     auto const &           part = projected_boundary_pressure.get_partitioner();
     for(auto const global_idx : bset)
     {
@@ -439,7 +465,7 @@ OperatorConsistentSplitting<dim, Number>::setup()
     ones = static_cast<Number>(1.0);
     ones.update_ghost_values();
     evaluate_scalar_traction_boundary_mass<dim, Number>(
-      row_sum, ones, *matrix_free, dof_index_p_inhom, quad_index, traction_boundary_ids);
+      row_sum, ones, *matrix_free, dof_index_p_inhom, quad_index, pressure_dirichlet_ids);
 
     matrix_free->initialize_dof_vector(boundary_mass_p_inv_diag, dof_index_p_inhom);
     for(unsigned int i = 0; i < boundary_mass_p_inv_diag.locally_owned_size(); ++i)
@@ -449,6 +475,21 @@ OperatorConsistentSplitting<dim, Number>::setup()
         boundary_mass_p_inv_diag.local_element(i) = static_cast<Number>(1.0) / val;
       else
         boundary_mass_p_inv_diag.local_element(i) = static_cast<Number>(1.0);
+    }
+
+    std::set<dealii::types::boundary_id> robin_trace_ids;
+    for(auto const & kv : boundary_descriptor->robin_bc)
+      if(pressure_dirichlet_ids.count(kv.first) > 0)
+        robin_trace_ids.insert(kv.first);
+    if(not robin_trace_ids.empty())
+    {
+      dealii::IndexSet const rset = dealii::DoFTools::extract_boundary_dofs(
+        dof_handler_p, dealii::ComponentMask(), robin_trace_ids);
+      for(auto const global_idx : rset)
+      {
+        if(part->in_local_range(global_idx))
+          is_robin_trace_dof[part->global_to_local(global_idx)] = 1;
+      }
     }
   }
 
@@ -476,6 +517,15 @@ OperatorConsistentSplitting<dim, Number>::setup_preconditioners()
   mom_data.dof_index_coefficients     = dof_index_u_inhom;
   mom_data.operator_is_singular       = false;
   momentum_operator.initialize(*matrix_free, affine_constraints_u, mom_data);
+
+  if(param.splitting_pressure_increment_correction > 0.0)
+  {
+    correction_operator.initialize(*matrix_free, affine_constraints_u, mom_data);
+    correction_operator.set_mass_and_support_only(true);
+    correction_preconditioner =
+      std::make_shared<JacobiPreconditioner<SplittingMomentumOperator<dim, Number>>>(
+        correction_operator, false);
+  }
 
   matrix_free->initialize_dof_vector(momentum_linearization, dof_index_u);
   matrix_free->initialize_dof_vector(p_star_carrier, dof_index_u);
@@ -565,6 +615,7 @@ OperatorConsistentSplitting<dim, Number>::setup_preconditioners()
   ppe_data.operator_is_singular       = not has_traction_boundary;
   ppe_operator.initialize(*matrix_free, affine_constraints_p, ppe_data);
   ppe_operator.set_boundary_pressure(&projected_boundary_pressure, &is_traction_boundary_dof);
+  ppe_operator.set_robin_boundary(robin_weak_pressure_ids, &robin_alpha_face_q);
 
   if(param.pressure_preconditioner == Preconditioner::None)
   {
@@ -594,8 +645,11 @@ OperatorConsistentSplitting<dim, Number>::setup_preconditioners()
                 dealii::ExcMessage("Multigrid for the consistent splitting scheme requires "
                                    "hypercube elements."));
 
+    AssertThrow(robin_weak_pressure_ids.empty(),
+                dealii::ExcMessage("The Robin pressure impedance condition is not yet "
+                                   "available on the multigrid levels."));
     std::map<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>> dirichlet_bc;
-    for(auto const bid : traction_boundary_ids)
+    for(auto const bid : pressure_dirichlet_ids)
       dirichlet_bc.emplace(bid, std::make_shared<dealii::Functions::ZeroFunction<dim>>(1));
 
     for(unsigned int d = 0; d < dim; ++d)
@@ -1280,6 +1334,68 @@ OperatorConsistentSplitting<dim, Number>::solve_momentum_step(VectorType &      
 
 template<int dim, typename Number>
 void
+OperatorConsistentSplitting<dim, Number>::apply_pressure_increment_correction(
+  VectorType &       u_np,
+  VectorType const & p_np,
+  VectorType const & p_used,
+  double const       gamma0,
+  double const       dt,
+  double const       time)
+{
+  double const theta = param.splitting_pressure_increment_correction;
+  if(theta <= 0.0)
+    return;
+
+  VectorType dp(p_np);
+  dp.add(static_cast<Number>(-1.0), p_used);
+  dp.update_ghost_values();
+  u_np.update_ghost_values();
+
+  VectorType rhs, du;
+  matrix_free->initialize_dof_vector(rhs, dof_index_u);
+  matrix_free->initialize_dof_vector(du, dof_index_u);
+
+  CellIntegrator<dim, dim, Number> int_u(*matrix_free, dof_index_u_inhom, quad_index);
+  CellIntegrator<dim, 1, Number>   int_dp(*matrix_free, dof_index_p_inhom, quad_index);
+  CellIntegrator<dim, dim, Number> int_out(*matrix_free, dof_index_u, quad_index);
+  for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
+  {
+    int_u.reinit(cell);
+    int_u.gather_evaluate(u_np, dealii::EvaluationFlags::gradients);
+    int_dp.reinit(cell);
+    int_dp.gather_evaluate(dp, dealii::EvaluationFlags::values);
+    int_out.reinit(cell);
+    for(unsigned int q = 0; q < n_q_points_cell; ++q)
+    {
+      tensor const H = compute_cofactor<dim, scalar>(compute_F<dim, Number>(int_u.get_gradient(q)));
+      int_out.submit_gradient(int_dp.get_value(q) * H, q);
+    }
+    int_out.integrate_scatter(dealii::EvaluationFlags::gradients, rhs);
+  }
+  rhs.compress(dealii::VectorOperation::add);
+  correction_operator.set_constrained_dofs_to_zero(rhs);
+
+  double const vel_fac  = gamma0 / dt;
+  double       mass_fac = param.density * vel_fac * vel_fac;
+  if(param.weak_damping_active)
+    mass_fac += param.density * param.weak_damping_coefficient * vel_fac;
+  correction_operator.set_step_factors(mass_fac, vel_fac);
+  correction_operator.set_time(time);
+  correction_preconditioner->update();
+
+  double const rhs_norm = rhs.l2_norm();
+  if(rhs_norm > 0.0)
+  {
+    dealii::SolverControl        sc(1000, std::max(1.e-14, 1.e-12 * rhs_norm));
+    dealii::SolverCG<VectorType> cg(sc);
+    cg.solve(correction_operator, du, rhs, *correction_preconditioner);
+  }
+  u_np.zero_out_ghost_values();
+  u_np.add(static_cast<Number>(theta), du);
+}
+
+template<int dim, typename Number>
+void
 OperatorConsistentSplitting<dim, Number>::recover_projected_elastic_stress(VectorType const & u_np)
 {
   u_np.update_ghost_values();
@@ -1342,7 +1458,7 @@ OperatorConsistentSplitting<dim, Number>::compute_traction_boundary_pressure(
   double const       time)
 {
   projected_boundary_pressure = static_cast<Number>(0.0);
-  if(not has_traction_boundary)
+  if(not has_pressure_dirichlet_boundary)
     return;
 
   u_np.update_ghost_values();
@@ -1363,7 +1479,7 @@ OperatorConsistentSplitting<dim, Number>::compute_traction_boundary_pressure(
   {
     unsigned int const               face = n_inner + b;
     dealii::types::boundary_id const bid  = matrix_free->get_boundary_id(face);
-    if(traction_boundary_ids.find(bid) == traction_boundary_ids.end())
+    if(pressure_dirichlet_ids.find(bid) == pressure_dirichlet_ids.end())
       continue;
 
     BoundaryType const btype = boundary_descriptor->get_boundary_type(bid);
@@ -1427,7 +1543,7 @@ OperatorConsistentSplitting<dim, Number>::compute_traction_boundary_pressure(
   BoundaryMassProjectionMatrixFree<dim, Number> bproj_op(*matrix_free,
                                                          dof_index_p_inhom,
                                                          quad_index,
-                                                         traction_boundary_ids,
+                                                         pressure_dirichlet_ids,
                                                          is_traction_boundary_dof,
                                                          affine_constraints_p_inhom);
   VectorDiagonalPreconditioner<Number>          bproj_prec(boundary_mass_p_inv_diag);
@@ -1469,8 +1585,34 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
   if(pressure_multigrid != nullptr)
     interpolate_displacement_into_pressure_space(displacement_in_pressure_space, u_np);
 
+  // Pressure of the momentum step, for the impedance condition.
+  VectorType p_used_robin;
+  if(not robin_weak_pressure_ids.empty())
+  {
+    p_used_robin = p_np;
+    p_used_robin.update_ghost_values();
+  }
+
   // 2. Project consistent traction-boundary pressure trace onto Gamma_N.
   compute_traction_boundary_pressure(u_np, v_np, time);
+
+  // Optional relaxation of the strong trace on Robin boundaries towards the
+  // pressure p_used of the momentum step (p_np on entry).
+  double const theta_relax = param.splitting_robin_trace_relaxation;
+  if(theta_relax != 1.0 and has_pressure_dirichlet_boundary)
+  {
+    Number const th = static_cast<Number>(theta_relax);
+    for(unsigned int i = 0; i < projected_boundary_pressure.locally_owned_size(); ++i)
+    {
+      if(is_robin_trace_dof[i] != 0)
+      {
+        Number const p_used = p_np.local_element(i);
+        projected_boundary_pressure.local_element(i) =
+          p_used + th * (projected_boundary_pressure.local_element(i) - p_used);
+      }
+    }
+    projected_boundary_pressure.update_ghost_values();
+  }
 
   // 3. Assemble matrix-free weak PPE right-hand side.
   VectorType rhs_p;
@@ -1632,8 +1774,16 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
   if(n_bfaces > 0)
   {
     FaceIntegrator<dim, dim, Number> face_u(*matrix_free, true, dof_index_u_inhom, quad_index);
+    FaceIntegrator<dim, dim, Number> face_v(*matrix_free, true, dof_index_u_inhom, quad_index);
     FaceIntegrator<dim, dim, Number> face_acc(*matrix_free, true, dof_index_u_inhom, quad_index);
     FaceIntegrator<dim, 1, Number>   face_p_out(*matrix_free, true, dof_index_p, quad_index);
+    FaceIntegrator<dim, 1, Number>   face_pstar(*matrix_free, true, dof_index_p_inhom, quad_index);
+    std::array<std::unique_ptr<FaceIntegrator<dim, dim, Number>>, dim> face_pi;
+    for(unsigned int a = 0; a < dim; ++a)
+      face_pi[a] = std::make_unique<FaceIntegrator<dim, dim, Number>>(*matrix_free,
+                                                                     true,
+                                                                     dof_index_u_inhom,
+                                                                     quad_index);
 
     for(unsigned int b = 0; b < n_bfaces; ++b)
     {
@@ -1641,8 +1791,97 @@ OperatorConsistentSplitting<dim, Number>::solve_pressure_step(VectorType &      
       dealii::types::boundary_id const bid   = matrix_free->get_boundary_id(face);
       BoundaryType const               btype = boundary_descriptor->get_boundary_type(bid);
 
-      if(btype == BoundaryType::Dirichlet or btype == BoundaryType::DirichletCached or
-         btype == BoundaryType::DirichletNormal)
+      if(robin_weak_pressure_ids.count(bid) > 0)
+      {
+        // Impedance condition p + beta N.K Grad(p - p^*) = g in increment
+        // form, imposed weakly through the natural boundary term
+        //   (q, N.(K Grad p - H^T A_e))
+        //   = (q, alpha (g - p) + N.K Grad p^* - h.A_e),  alpha = 1/beta,
+        // with p^* the pressure of the momentum step (p_np on entry). The
+        // term alpha (p, q) is part of the PPE operator.
+        AssertThrow(use_proj,
+                    dealii::ExcMessage("The Robin pressure impedance condition requires "
+                                       "ProjectedC0 stress recovery."));
+        RobinParameters const & robin = boundary_descriptor->robin_bc.find(bid)->second;
+        double const            c_eff =
+          param.splitting_dashpot_in_pressure_trace ? robin.velocity_coefficient_c : 0.0;
+        double const g0      = active_gamma0;
+        double const theta_c = param.splitting_robin_pressure_impedance_factor;
+        double const theta_k = param.splitting_robin_pressure_impedance_spring_factor < 0.0 ?
+                                 theta_c :
+                                 param.splitting_robin_pressure_impedance_spring_factor;
+        double const beta_s  = theta_c * c_eff * dt / g0 +
+                              theta_k * robin.displacement_coefficient_k * dt * dt / (g0 * g0);
+        double const theta_cap = param.splitting_robin_pressure_impedance_cap;
+
+        face_u.reinit(face);
+        face_u.gather_evaluate(u_np,
+                               dealii::EvaluationFlags::values | dealii::EvaluationFlags::gradients);
+        face_v.reinit(face);
+        face_v.gather_evaluate(v_np, dealii::EvaluationFlags::values);
+        face_pstar.reinit(face);
+        face_pstar.gather_evaluate(p_used_robin, dealii::EvaluationFlags::gradients);
+        for(unsigned int a = 0; a < dim; ++a)
+        {
+          face_pi[a]->reinit(face);
+          face_pi[a]->gather_evaluate(projected_stress_rows[a], dealii::EvaluationFlags::gradients);
+        }
+        face_p_out.reinit(face);
+
+        for(unsigned int q = 0; q < n_q_points_face; ++q)
+        {
+          tensor const F  = compute_F<dim, Number>(face_u.get_gradient(q));
+          tensor const H  = compute_cofactor<dim, scalar>(F);
+          vector const N  = face_u.normal_vector(q);
+          vector const h  = H * N;
+          scalar const h2 = std::max(dealii::make_vectorized_array<Number>(
+                                       static_cast<Number>(1.e-12)),
+                                     h.norm_square());
+          scalar const mu = mu_bface_q[b * n_q_points_face + q];
+
+          vector const t0 = compute_reference_traction(face_u,
+                                                       q,
+                                                       btype,
+                                                       bid,
+                                                       F,
+                                                       face_u.get_value(q),
+                                                       face_v.get_value(q),
+                                                       time,
+                                                       param.splitting_dashpot_in_pressure_trace);
+          scalar const g  = param.splitting_isochoric_traction_bc ?
+                              (mu - t0 * h) / h2 :
+                              ((mu * (F * N) - t0) * h) / h2;
+
+          scalar beta = dealii::make_vectorized_array<Number>(static_cast<Number>(beta_s));
+          if(theta_cap > 0.0)
+            beta = std::min(beta,
+                            static_cast<Number>(theta_cap * dt) *
+                              std::sqrt(static_cast<Number>(param.density) * mu));
+          scalar const alpha = h2 / beta;
+          robin_alpha_face_q[b * n_q_points_face + q] = alpha;
+
+          vector div_Pe;
+          for(unsigned int a = 0; a < dim; ++a)
+            div_Pe[a] = face_pi[a]->get_divergence(q);
+          vector f_body;
+          if(param.body_force and field_functions->right_hand_side != nullptr)
+          {
+            f_body = FunctionEvaluator<1, dim, Number>::value(*(field_functions->right_hand_side),
+                                                              face_u.quadrature_point(q),
+                                                              time);
+            if(param.pull_back_body_force)
+              f_body *= determinant(F);
+          }
+          vector const Ae = inv_rho0 * (div_Pe + f_body) - damp_rate * face_v.get_value(q);
+          scalar const nKgp_star = inv_rho0 * (h * (H * face_pstar.get_gradient(q)));
+
+          face_p_out.submit_value(alpha * g + nKgp_star - h * Ae, q);
+        }
+
+        face_p_out.integrate_scatter(dealii::EvaluationFlags::values, rhs_p);
+      }
+      else if(btype == BoundaryType::Dirichlet or btype == BoundaryType::DirichletCached or
+              btype == BoundaryType::DirichletNormal)
       {
         face_u.reinit(face);
         face_u.gather_evaluate(u_np, dealii::EvaluationFlags::gradients);

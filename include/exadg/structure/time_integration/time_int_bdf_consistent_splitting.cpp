@@ -276,9 +276,11 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
   // BDF histories (and u^*) stay fixed; the history advances once per step.
   unsigned int n_newton_total  = n_newton;
   unsigned int n_lin_mom_total = n_lin_mom;
+  VectorType   p_used_last(p_star);
   for(unsigned int m = 1; m < param.splitting_subiterations; ++m)
   {
     VectorType p_iter(pressure_np);
+    p_used_last = pressure_np;
     if(diag)
       p_used = pressure_np;
     auto const [n_newton_m, n_lin_mom_m] = splitting_operator->solve_momentum_step(
@@ -303,6 +305,15 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
     if(diag)
       eta_last = robin_load_change();
   }
+  // Optional pressure-increment correction of the accepted kinematics.
+  if(param.splitting_pressure_increment_correction > 0.0)
+  {
+    splitting_operator->apply_pressure_increment_correction(
+      displacement_np, pressure_np, p_used_last, gamma0, dt, t_np);
+    velocity_np.equ(static_cast<Number>(gamma0 / dt), displacement_np);
+    velocity_np.add(static_cast<Number>(1.0), u_hist_vel);
+  }
+
   std::get<0>(iterations_momentum.second) += n_newton_total - n_newton;
   std::get<1>(iterations_momentum.second) += n_lin_mom_total - n_lin_mom;
 

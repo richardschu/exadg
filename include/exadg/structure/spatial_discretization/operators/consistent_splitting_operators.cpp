@@ -204,6 +204,13 @@ SplittingMomentumOperator<dim, Number>::get_velocity_factor() const
 }
 
 template<int dim, typename Number>
+void
+SplittingMomentumOperator<dim, Number>::set_mass_and_support_only(bool const flag)
+{
+  mass_and_support_only = flag;
+}
+
+template<int dim, typename Number>
 bool
 SplittingMomentumOperator<dim, Number>::has_robin_boundary() const
 {
@@ -363,6 +370,16 @@ SplittingMomentumOperator<dim, Number>::do_cell_integral(IntegratorCell & integr
   Number const m_fac     = static_cast<Number>(mass_factor);
   Number const v_fac     = static_cast<Number>(velocity_factor);
 
+  if(mass_and_support_only)
+  {
+    for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+    {
+      integrator.submit_value(m_fac * integrator.get_value(q), q);
+      integrator.submit_gradient(tensor(), q);
+    }
+    return;
+  }
+
   for(unsigned int q = 0; q < integrator.n_q_points; ++q)
   {
     unsigned int const idx = current_cell * n_q_points_cell + q;
@@ -453,7 +470,8 @@ SplittingMomentumOperator<dim, Number>::do_boundary_integral_continuous(
   Number const c_dt  = static_cast<Number>(robin.velocity_coefficient_c * velocity_factor);
   Number const p_ext = static_cast<Number>(get_robin_exterior_pressure(robin, this->time));
 
-  bool const follower = operator_data.pull_back_traction and p_ext != static_cast<Number>(0.0);
+  bool const follower = operator_data.pull_back_traction and p_ext != static_cast<Number>(0.0) and
+                        not mass_and_support_only;
 
   unsigned int const b = face - this->matrix_free->n_inner_face_batches();
 
@@ -610,6 +628,47 @@ SplittingPressurePoissonOperator<dim, Number>::do_cell_integral(IntegratorCell &
     vector const   Hg_p = H * integrator.get_gradient(q);
     integrator.submit_gradient(inv_rho0 * (transpose(H) * Hg_p), q);
   }
+}
+
+template<int dim, typename Number>
+void
+SplittingPressurePoissonOperator<dim, Number>::set_robin_boundary(
+  std::set<dealii::types::boundary_id> const & ids,
+  dealii::AlignedVector<scalar> const *        alpha_face_q_in)
+{
+  robin_ids          = ids;
+  robin_alpha_face_q = alpha_face_q_in;
+  n_q_points_face    = this->matrix_free->get_n_q_points_face(operator_data.quad_index);
+  if(not robin_ids.empty())
+  {
+    this->integrator_flags.face_evaluate  = dealii::EvaluationFlags::values;
+    this->integrator_flags.face_integrate = dealii::EvaluationFlags::values;
+  }
+}
+
+template<int dim, typename Number>
+void
+SplittingPressurePoissonOperator<dim, Number>::do_boundary_integral_continuous(
+  IntegratorFace &                   integrator,
+  OperatorType const &               operator_type,
+  unsigned int const                 face,
+  dealii::types::boundary_id const & boundary_id) const
+{
+  bool const active = (operator_type == OperatorType::homogeneous or
+                       operator_type == OperatorType::full) and
+                      robin_alpha_face_q != nullptr and robin_ids.count(boundary_id) > 0;
+  if(not active)
+  {
+    for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      integrator.submit_value(dealii::make_vectorized_array<Number>(static_cast<Number>(0.0)), q);
+    return;
+  }
+
+  unsigned int const b = face - this->matrix_free->n_inner_face_batches();
+  for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+    integrator.submit_value((*robin_alpha_face_q)[b * n_q_points_face + q] *
+                              integrator.get_value(q),
+                            q);
 }
 
 template<int dim, typename Number>

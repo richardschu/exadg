@@ -96,6 +96,11 @@ Parameters::Parameters()
     splitting_grad_div_parameter(0.0),
     splitting_dashpot_in_pressure_trace(true),
     splitting_subiterations(1),
+    splitting_robin_pressure_impedance_factor(0.0),
+    splitting_robin_pressure_impedance_spring_factor(-1.0),
+    splitting_robin_pressure_impedance_cap(0.0),
+    splitting_robin_trace_relaxation(1.0),
+    splitting_pressure_increment_correction(0.0),
     splitting_print_step_diagnostics(false),
     use_matrix_based_operator(false),
     sparse_matrix_type(SparseMatrixType::Undefined),
@@ -259,6 +264,11 @@ Parameters::check() const
                 dealii::ExcMessage("splitting_grad_div_parameter must be non-negative."));
     AssertThrow(splitting_subiterations >= 1,
                 dealii::ExcMessage("splitting_subiterations must be at least 1."));
+    AssertThrow(splitting_robin_pressure_impedance_factor >= 0.0,
+                dealii::ExcMessage(
+                  "splitting_robin_pressure_impedance_factor must be non-negative."));
+    AssertThrow(splitting_robin_trace_relaxation > 0.0,
+                dealii::ExcMessage("splitting_robin_trace_relaxation must be positive."));
   }
 }
 
@@ -409,6 +419,17 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
     print_parameter(pcout, "Grad-div parameter", splitting_grad_div_parameter);
     print_parameter(pcout, "Dashpot in pressure trace", splitting_dashpot_in_pressure_trace);
     print_parameter(pcout, "Momentum/pressure subiterations", splitting_subiterations);
+    print_parameter(pcout,
+                    "Robin pressure impedance factor",
+                    splitting_robin_pressure_impedance_factor);
+    print_parameter(pcout,
+                    "Robin pressure impedance spring factor",
+                    splitting_robin_pressure_impedance_spring_factor);
+    print_parameter(pcout, "Robin pressure impedance cap", splitting_robin_pressure_impedance_cap);
+    print_parameter(pcout, "Robin trace relaxation", splitting_robin_trace_relaxation);
+    print_parameter(pcout,
+                    "Pressure increment correction",
+                    splitting_pressure_increment_correction);
     print_parameter(pcout, "Print step diagnostics", splitting_print_step_diagnostics);
   }
 
