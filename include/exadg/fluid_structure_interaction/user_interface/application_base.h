@@ -206,8 +206,11 @@ private:
     param.pull_back_traction             = true;
     param.spatial_integration            = false;
     param.load_increment                 = prestress_data.load_increment;
-    param.use_extrapolation_continuation = false;
-    param.weak_damping_active            = false;
+    param.use_extrapolation_continuation = true;
+    // A failed evaluation rejects the last step in the `ArmijoAitken` ramp,
+    // hence few retries with reduced load increments are sufficient.
+    param.inverse_analysis_max_retries_per_step = 2;
+    param.weak_damping_active                   = false;
     param.temporal_discretization = Structure::TemporalDiscretizationScheme::GeneralizedAlpha;
 
     param.inverse_analysis_use_separate_ramp_solver = true;
