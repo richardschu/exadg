@@ -367,6 +367,56 @@ save_coarse_triangulation(RestartData const & restart_data, TriangulationType co
 }
 
 /**
+ * Save the coarse triangulation needed to deserialize a
+ * `dealii::parallel::distributed::Triangulation`, see
+ * `save_coarse_triangulation()`, reconstructed from the level-0 cells of
+ * `triangulation`. The level-0 cells are known on all processes, and are kept
+ * in their order, which determines the order of the trees in p4est. Boundary
+ * and manifold ids of the faces are not stored, they are not needed to apply
+ * the refinements. Nothing is done for other triangulation types, which are
+ * deserialized without a coarse triangulation.
+ */
+template<int dim>
+inline void
+save_coarse_triangulation_from_level_0(RestartData const &                restart_data,
+                                       dealii::Triangulation<dim> const & triangulation)
+{
+  if(dynamic_cast<dealii::parallel::distributed::Triangulation<dim> const *>(&triangulation) ==
+     nullptr)
+    return;
+
+  if(dealii::Utilities::MPI::this_mpi_process(triangulation.get_mpi_communicator()) == 0)
+  {
+    std::vector<dealii::Point<dim>>    vertices;
+    std::vector<dealii::CellData<dim>> cells;
+    std::vector<unsigned int>          new_vertex_index(triangulation.n_vertices(),
+                                               dealii::numbers::invalid_unsigned_int);
+    for(auto const & cell : triangulation.cell_iterators_on_level(0))
+    {
+      dealii::CellData<dim> cell_data(cell->n_vertices());
+      for(unsigned int const v : cell->vertex_indices())
+      {
+        unsigned int const index = cell->vertex_index(v);
+        if(new_vertex_index[index] == dealii::numbers::invalid_unsigned_int)
+        {
+          new_vertex_index[index] = vertices.size();
+          vertices.push_back(cell->vertex(v));
+        }
+        cell_data.vertices[v] = new_vertex_index[index];
+      }
+      cell_data.material_id = cell->material_id();
+      cells.push_back(cell_data);
+    }
+
+    dealii::Triangulation<dim> coarse_triangulation;
+    coarse_triangulation.create_triangulation(vertices, cells, dealii::SubCellData());
+    save_coarse_triangulation<dim>(restart_data, coarse_triangulation);
+  }
+
+  MPI_Barrier(triangulation.get_mpi_communicator());
+}
+
+/**
  * Utility function to store a `std::vector<VectorType>` in a triangulation and serialize.
  * We assume that the `Triangulation(s)` linked to the `DoFHandlers` are all identical.
  * Note also that the sequence of vectors and `DoFHandlers` here and in

@@ -104,6 +104,13 @@ public:
   reset_time(double const & current_time);
 
   /*
+   * Write restart files at the current time, independently of the intervals
+   * of `RestartData`.
+   */
+  void
+  write_restart_now() const;
+
+  /*
    * In case of adaptive mesh refinement, the driver requests preparing the owned vectors
    * for refinement and interpolation afterwards.
    */

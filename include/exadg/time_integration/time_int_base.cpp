@@ -254,22 +254,26 @@ TimeIntBase::write_restart() const
   double const wall_time = global_timer.wall_time();
 
   if(restart_data.do_restart(wall_time, time - start_time, time_step_number, time_step_number == 2))
-  {
-    pcout << std::endl
-          << print_horizontal_line() << std::endl
-          << std::endl
-          << " Writing restart file at time t = " << this->get_time() << ":" << std::endl;
+    write_restart_now();
+}
 
-    std::string const filename =
-      restart_data.directory + generate_restart_filename(restart_data.filename);
+void
+TimeIntBase::write_restart_now() const
+{
+  pcout << std::endl
+        << print_horizontal_line() << std::endl
+        << std::endl
+        << " Writing restart file at time t = " << this->get_time() << ":" << std::endl;
 
-    if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
-      rename_old_restart_files(filename, restart_data.n_snapshots_keep);
+  std::string const filename =
+    restart_data.directory + generate_restart_filename(restart_data.filename);
 
-    do_write_restart(filename);
+  if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
+    rename_old_restart_files(filename, restart_data.n_snapshots_keep);
 
-    pcout << std::endl << " ... done!" << std::endl << print_horizontal_line() << std::endl;
-  }
+  do_write_restart(filename);
+
+  pcout << std::endl << " ... done!" << std::endl << print_horizontal_line() << std::endl;
 }
 
 void
