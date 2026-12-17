@@ -339,6 +339,16 @@ public:
   void
   update_material_stiffness_scaling(VectorType const & displacement) const;
 
+  /*
+   * Pull back the fiber directions of the material to the reference
+   * configuration, which `displacement` maps to the current configuration.
+   * In the inverse analysis, the reference configuration is the shifted one,
+   * see shift_reference_configuration(). Only the fine-level operator is
+   * updated, the multigrid levels keep the fiber directions of the setup.
+   */
+  void
+  update_material_fiber_directions(VectorType const & displacement) const final;
+
   void
   set_newton_solver_data(Newton::SolverData const & solver_data) const;
 
@@ -418,8 +428,40 @@ public:
   void
   serialize_vectors(std::vector<VectorType const *> const & vectors) const final;
 
+  /*
+   * Serialize `vectors` with the triangulation as in a restart, to the files
+   * given by `restart_data`.
+   */
+  void
+  serialize_vectors(std::vector<VectorType const *> const & vectors,
+                    RestartData const &                     restart_data) const;
+
   void
   deserialize_vectors(std::vector<VectorType *> & vectors) final;
+
+  void
+  deserialize_vectors(std::vector<VectorType *> & vectors, RestartData const & restart_data);
+
+  /*
+   * Deserialize `vectors` written by serialize_vectors() with the parameters
+   * `param` of the structure. Requires an identical discretization, i.e., the
+   * `vectors` are initialized with the locally owned DoFs of a
+   * `dealii::DoFHandler` on the same triangulation with the same finite
+   * element. Usable before the `Operator` is set up.
+   */
+  static void
+  read_vectors(Parameters const &          param,
+               RestartData const &         restart_data,
+               std::vector<VectorType *> & vectors,
+               MPI_Comm const &            mpi_comm);
+
+  /*
+   * Use `displacement` instead of the initial displacement function in
+   * prescribe_initial_displacement(), e.g., the displacement of a
+   * prestressed state.
+   */
+  void
+  set_initial_displacement(VectorType const & displacement);
 
   bool
   is_nonlinear() const final;
@@ -519,7 +561,7 @@ public:
    * computation of the initial acceleration.
    */
   void
-  set_fsi_interface_force(VectorType const & force) const;
+  set_fsi_interface_force(VectorType const & force) const final;
 
   // TODO: we currently need this function public for precice-based FSI
   unsigned int
@@ -751,6 +793,9 @@ private:
 
   // force vector acting on the fluid--structure interface, empty if unused
   mutable VectorType force_fsi_interface;
+
+  // Initial displacement given as a vector, see set_initial_displacement().
+  VectorType initial_displacement_vector;
 
   /*
    * Basic operators.

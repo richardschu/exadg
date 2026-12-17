@@ -72,7 +72,34 @@ public:
   std::shared_ptr<TimerTree>
   get_timings() const;
 
+  /*
+   * Optional external nodal force vector `force`, applied as a dead load
+   * scaled with the load factor in every load step, in addition to the loads
+   * given by the boundary conditions, see `Operator::set_fsi_interface_force()`.
+   * Call before solve().
+   */
+  void
+  set_external_force(VectorType const & force);
+
+  /*
+   * The displacement from the stress-free reference configuration to the
+   * configuration the inverse problem is solved for. Available after solve().
+   */
+  VectorType const &
+  get_displacement() const;
+
+  /*
+   * Fixed-point iterations and accumulated Newton iterations of solve().
+   */
+  unsigned int
+  get_number_of_fixed_point_iterations() const;
+
 private:
+  // Pull back the fiber directions to the current reference configuration, see
+  // `Parameters::inverse_analysis_pull_back_fiber_directions`.
+  void
+  update_fiber_directions(VectorType const & displacement) const;
+
   void
   initialize_vectors();
 
@@ -111,6 +138,9 @@ private:
 
   // vectors
   VectorType solution;
+
+  // external nodal force, empty if not used
+  VectorType external_force;
 
   // We need to store a vector in order to extrapolate the solution to the next load step and obtain
   // an accurate initial guess for the Newton solver.

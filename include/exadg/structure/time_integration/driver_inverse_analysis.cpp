@@ -123,6 +123,35 @@ DriverInverseAnalysis<dim, Number>::get_timings() const
 
 template<int dim, typename Number>
 void
+DriverInverseAnalysis<dim, Number>::set_external_force(VectorType const & force)
+{
+  external_force = force;
+}
+
+template<int dim, typename Number>
+dealii::LinearAlgebra::distributed::Vector<Number> const &
+DriverInverseAnalysis<dim, Number>::get_displacement() const
+{
+  return solution;
+}
+
+template<int dim, typename Number>
+unsigned int
+DriverInverseAnalysis<dim, Number>::get_number_of_fixed_point_iterations() const
+{
+  return iterations.first;
+}
+
+template<int dim, typename Number>
+void
+DriverInverseAnalysis<dim, Number>::update_fiber_directions(VectorType const & displacement) const
+{
+  if(param.inverse_analysis_pull_back_fiber_directions)
+    pde_operator->update_material_fiber_directions(displacement);
+}
+
+template<int dim, typename Number>
+void
 DriverInverseAnalysis<dim, Number>::do_solve()
 {
   dealii::Timer timer;
@@ -175,6 +204,11 @@ DriverInverseAnalysis<dim, Number>::do_solve()
     solution *= -1.0;
     pde_operator->shift_reference_configuration(solution);
     solution *= -1.0;
+
+    // The iterate maps the shifted reference configuration to the
+    // configuration the inverse problem is solved for, in which the fiber
+    // directions are given.
+    update_fiber_directions(solution);
   };
 
   auto const lambda_fixed_point_iteration = [&](VectorType &       dst,
@@ -446,6 +480,14 @@ DriverInverseAnalysis<dim, Number>::solve_step(VectorType & iterate,
   output_solver_info_header(load_factor);
 
   VectorType const const_vector; // will not be used
+
+  // External nodal force scaled with the load factor.
+  if(external_force.size() > 0)
+  {
+    VectorType force(external_force);
+    force *= load_factor;
+    pde_operator->set_fsi_interface_force(force);
+  }
 
   auto const iter = pde_operator->solve_nonlinear(iterate,
                                                   const_vector,

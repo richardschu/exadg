@@ -1159,7 +1159,18 @@ void
 Operator<dim, Number>::prescribe_initial_displacement(VectorType & displacement,
                                                       double const time) const
 {
-  Utilities::interpolate(dof_handler, *field_functions->initial_displacement, displacement, time);
+  if(initial_displacement_vector.size() > 0)
+    displacement.copy_locally_owned_data_from(initial_displacement_vector);
+  else
+    Utilities::interpolate(dof_handler, *field_functions->initial_displacement, displacement, time);
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::set_initial_displacement(VectorType const & displacement)
+{
+  initialize_dof_vector(initial_displacement_vector);
+  initial_displacement_vector.copy_locally_owned_data_from(displacement);
 }
 
 template<int dim, typename Number>
@@ -1536,6 +1547,22 @@ Operator<dim, Number>::shift_reference_configuration(VectorType const & vector)
 
 template<int dim, typename Number>
 void
+Operator<dim, Number>::update_material_fiber_directions(VectorType const & displacement) const
+{
+  AssertThrow(param.large_deformation,
+              dealii::ExcMessage("The pull-back of the fiber directions is only implemented "
+                                 "for large deformations."));
+
+  VectorType displacement_ghosted;
+  initialize_dof_vector(displacement_ghosted);
+  displacement_ghosted.copy_locally_owned_data_from(displacement);
+  displacement_ghosted.update_ghost_values();
+
+  elasticity_operator_nonlinear.update_material_fiber_directions(displacement_ghosted);
+}
+
+template<int dim, typename Number>
+void
 Operator<dim, Number>::update_material_stiffness_scaling(VectorType const & displacement) const
 {
   VectorType displacement_resolved;
@@ -1885,25 +1912,33 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::serialize_vectors(std::vector<VectorType const *> const & vectors) const
 {
+  serialize_vectors(vectors, param.restart_data);
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::serialize_vectors(std::vector<VectorType const *> const & vectors,
+                                         RestartData const &                     restart_data) const
+{
   DeserializationParameters deserialization_parameters;
   deserialization_parameters.degree                 = param.degree;
   deserialization_parameters.mapping_degree         = param.mapping_degree;
-  deserialization_parameters.consider_mapping_write = param.restart_data.consider_mapping_write;
+  deserialization_parameters.consider_mapping_write = restart_data.consider_mapping_write;
   deserialization_parameters.triangulation_type     = param.grid.triangulation_type;
   deserialization_parameters.n_vectors_u            = vectors.size();
   deserialization_parameters.n_vectors_p            = 0;
-  write_deserialization_parameters(mpi_comm, param.restart_data, deserialization_parameters);
+  write_deserialization_parameters(mpi_comm, restart_data, deserialization_parameters);
 
   std::vector<dealii::DoFHandler<dim> const *> dof_handlers{&dof_handler};
   std::vector<std::vector<VectorType const *>> vectors_per_dof_handler{vectors};
-  if(param.restart_data.consider_mapping_write)
+  if(restart_data.consider_mapping_write)
   {
     dealii::DoFHandler<dim>                     dof_handler_mapping(*grid->triangulation);
     std::shared_ptr<dealii::FiniteElement<dim>> fe_mapping = create_finite_element<dim>(
       param.grid.element_type, true /* is_dg */, dim /* n_components */, param.mapping_degree);
     dof_handler_mapping.distribute_dofs(*fe_mapping);
 
-    store_vectors_in_triangulation_and_serialize(param.restart_data,
+    store_vectors_in_triangulation_and_serialize(restart_data,
                                                  dof_handlers,
                                                  vectors_per_dof_handler,
                                                  this->get_mapping(),
@@ -1912,7 +1947,7 @@ Operator<dim, Number>::serialize_vectors(std::vector<VectorType const *> const &
   }
   else
   {
-    store_vectors_in_triangulation_and_serialize(param.restart_data,
+    store_vectors_in_triangulation_and_serialize(restart_data,
                                                  dof_handlers,
                                                  vectors_per_dof_handler);
   }
@@ -1922,14 +1957,32 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> & vectors)
 {
-  AssertThrow(param.restart_data.discretization_identical,
+  deserialize_vectors(vectors, param.restart_data);
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> & vectors,
+                                           RestartData const &         restart_data)
+{
+  read_vectors(param, restart_data, vectors, mpi_comm);
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::read_vectors(Parameters const &          param,
+                                    RestartData const &         restart_data,
+                                    std::vector<VectorType *> & vectors,
+                                    MPI_Comm const &            mpi_comm)
+{
+  AssertThrow(restart_data.discretization_identical,
               dealii::ExcMessage("Restart with changing discretization is not "
                                  "implemented for Structure."));
 
   std::vector<bool> const has_ghost_elements = get_ghost_state(vectors);
 
   DeserializationParameters const deserialization_parameters =
-    read_deserialization_parameters(mpi_comm, param.restart_data);
+    read_deserialization_parameters(mpi_comm, restart_data);
 
   if(deserialization_parameters.n_vectors_u != dealii::numbers::invalid_unsigned_int)
   {
@@ -1947,7 +2000,7 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> & vectors)
                                  std::to_string(param.degree) + ")."));
 
   std::shared_ptr<dealii::Triangulation<dim>> checkpoint_triangulation =
-    deserialize_triangulation<dim>(param.restart_data,
+    deserialize_triangulation<dim>(restart_data,
                                    deserialization_parameters.triangulation_type,
                                    mpi_comm);
 

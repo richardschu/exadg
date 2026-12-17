@@ -67,6 +67,16 @@ public:
   virtual void
   shift_reference_configuration(VectorType const & vector) = 0;
 
+  // Pull back the fiber directions of the material to the reference
+  // configuration, which `displacement` maps to the current configuration.
+  virtual void
+  update_material_fiber_directions(VectorType const & displacement) const = 0;
+
+  // Nodal force vector acting on the structure as a dead load, see
+  // `Operator::set_fsi_interface_force()`.
+  virtual void
+  set_fsi_interface_force(VectorType const & force) const = 0;
+
   virtual void
   export_configuration(OutputData const & output_data, VectorType const & vector) const = 0;
 

@@ -92,6 +92,9 @@ public:
   VectorType const &
   get_velocity_np();
 
+  VectorType const &
+  get_acceleration_n() const;
+
   void
   set_displacement(VectorType const & displacement);
 
