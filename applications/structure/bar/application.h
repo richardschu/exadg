@@ -236,6 +236,7 @@ public:
       prm.add_parameter("PullBackTraction",         pull_back_traction,                         "Traction and exterior pressure act on the deformed surface (follower load).");
       prm.add_parameter("InvAnalAccelMethRamp",     inverse_analysis_acceleration_method_ramp,  "Acceleration method for inverse analysis (ramp phase).");
       prm.add_parameter("InvAnalAccelMethFinal",    inverse_analysis_acceleration_method_final, "Acceleration method for inverse analysis (final phase).");
+      prm.add_parameter("InvAnalExtrapolation",     inverse_analysis_extrapolation,             "Extrapolate the iterate in the ramp phase of the inverse analysis.", dealii::Patterns::Bool(), false);
       prm.add_parameter("AdaptiveRefinement",       adaptive_refinement,                        "Static adaptive refinement of the mesh.");
       prm.add_parameter("UseMatrixBasedOperator",   use_matrix_based_operator,                  "Use matrix-based operators in global Krylov solver and Multigrid.");
       prm.add_parameter("MinDegreeMatrixFree",      min_degree_matrix_free,                     "Minimum polynomial degree for matrix-free operators in multigrid.");
@@ -295,9 +296,12 @@ private:
 
     this->param.load_increment = load_increment;
     this->param.use_extrapolation_continuation =
-      problem_type == ProblemType::InverseAnalysis ? false : true;
+      problem_type == ProblemType::InverseAnalysis ? inverse_analysis_extrapolation : true;
 
     this->param.inverse_analysis_use_separate_ramp_solver = true;
+    // A failed evaluation rejects the last step in `Armijo`/`ArmijoAitken`,
+    // hence few retries with reduced load increments are sufficient.
+    this->param.inverse_analysis_max_retries_per_step = 2;
     this->param.inverse_analysis_acceleration_method_ramp =
       inverse_analysis_acceleration_method_ramp;
     this->param.inverse_analysis_acceleration_method_final =
@@ -880,6 +884,7 @@ private:
     FixedPointSolver::AccelerationMethod::FixedRelaxation;
   FixedPointSolver::AccelerationMethod inverse_analysis_acceleration_method_final =
     FixedPointSolver::AccelerationMethod::IQN_ILS;
+  bool inverse_analysis_extrapolation = true;
 };
 
 } // namespace Structure

@@ -32,7 +32,7 @@ Mathematical model:
 Physical quantities:
 
 Temporal discretization:
-  load_increment:                            1.0000e-01
+  load_increment:                            5.0000e-01
 
 Spatial Discretization:
   Triangulation type:                        Distributed
@@ -58,7 +58,7 @@ Inverse analysis solver:
   QR decomposition tolerance max. norm:      1.0000e-06
   Armijo vector size:                        4
   Use separate fixed point solvers:          true
-  Use extrapolation in ramp phase:           false
+  Use extrapolation in ramp phase:           true
   Acceleration method (ramp phase):          ArmijoAitken
   Acceleration method (final phase):         IQN_ILS
 
@@ -136,74 +136,42 @@ Solving inverse problem ...
 ======================================================================
  Fixed-point iteration: iteration counter = 0       
 ======================================================================
- solve non-linear problem for load factor = 1.0000e-03
-  Armijo factors   = [  1.00000e+00  5.00000e-01  2.50000e-01  1.25000e-01  ]
-  Armijo residuals = [  9.52249e-03  4.76125e-03  2.38062e-03  1.19031e-03  ]
+ solve non-linear problem for load factor = 5.0000e-03
 
 ======================================================================
  Fixed-point iteration: iteration counter = 1       
 ======================================================================
- solve non-linear problem for load factor = 1.0000e-01
-  Armijo factors   = [  1.00000e+00  5.00000e-01  2.50000e-01  1.25000e-01  ]
-  Armijo residuals = [  9.61854e-03  4.80927e-03  2.40464e-03  1.20232e-03  ]
+ solve non-linear problem for load factor = 5.0000e-01
 
 ======================================================================
  Fixed-point iteration: iteration counter = 2       
 ======================================================================
- solve non-linear problem for load factor = 2.0000e-01
-  Armijo factors   = [  1.00000e+00  5.00000e-01  2.50000e-01  1.25000e-01  ]
-  Armijo residuals = [  1.92245e-02  9.61227e-03  4.80613e-03  2.40307e-03  ]
+ solve non-linear problem for load factor = 1.0000e+00
+  Exception thrown when solving the current load step:
+
+  Damped Newton iteration did not converge. Maximum number of iterations exceeded!
+
+  Could not solve non-linear problem. Reduce load increment to 2.5000e-01.
+ solve non-linear problem for load factor = 7.5000e-01
+  Exception thrown when solving the current load step:
+
+  Damped Newton iteration did not converge. Maximum number of iterations exceeded!
+
+  Could not solve non-linear problem. Reduce load increment to 1.2500e-01.
+ solve non-linear problem for load factor = 6.2500e-01
+  Exception thrown when solving the current load step:
+
+  Damped Newton iteration did not converge. Maximum number of iterations exceeded!
+
+  Could not solve non-linear problem. Reduce load increment to 6.2500e-02.
+  Armijo: evaluation failed, step reduced by factor 5.000e-01
 
 ======================================================================
  Fixed-point iteration: iteration counter = 3       
 ======================================================================
- solve non-linear problem for load factor = 3.0000e-01
-  Armijo factors   = [  1.00000e+00  5.00000e-01  2.50000e-01  1.25000e-01  ]
-  Armijo residuals = [  5.75262e-02  2.87631e-02  1.43815e-02  7.19077e-03  ]
+ solve non-linear problem for load factor = 1.0000e+00
 
-======================================================================
- Fixed-point iteration: iteration counter = 4       
-======================================================================
- solve non-linear problem for load factor = 4.0000e-01
-  Armijo factors   = [  1.00000e+00  5.00000e-01  2.50000e-01  1.25000e-01  ]
-  Armijo residuals = [  2.29832e-01  1.14916e-01  5.74580e-02  2.87290e-02  ]
-
-======================================================================
- Fixed-point iteration: iteration counter = 5       
-======================================================================
- solve non-linear problem for load factor = 5.0000e-01
-  Armijo factors   = [  1.00000e+00  5.00000e-01  2.50000e-01  1.25000e-01  ]
-  Armijo residuals = [  1.13592e+00  5.67959e-01  2.83979e-01  1.41990e-01  ]
-
-======================================================================
- Fixed-point iteration: iteration counter = 6       
-======================================================================
- solve non-linear problem for load factor = 6.0000e-01
-  Armijo factors   = [  1.00000e+00  5.00000e-01  2.50000e-01  1.25000e-01  ]
-  Armijo residuals = [  7.05419e+00  3.52710e+00  1.76355e+00  8.81774e-01  ]
-
-======================================================================
- Fixed-point iteration: iteration counter = 7       
-======================================================================
- solve non-linear problem for load factor = 7.0000e-01
-  Armijo factors   = [  1.00000e+00  5.00000e-01  2.50000e-01  1.25000e-01  ]
-  Armijo residuals = [  3.97353e+01  1.98677e+01  9.93383e+00  4.96692e+00  ]
-
-======================================================================
- Fixed-point iteration: iteration counter = 8       
-======================================================================
- solve non-linear problem for load factor = 8.0000e-01
-  Armijo factors   = [  1.00000e+00  5.00000e-01  2.50000e-01  1.25000e-01  ]
-  Armijo residuals = [  4.65379e+02  2.32689e+02  1.16345e+02  5.81723e+01  ]
-
-======================================================================
- Fixed-point iteration: iteration counter = 9       
-======================================================================
- solve non-linear problem for load factor = 9.0000e-01
-  Armijo factors   = [  1.00000e+00  5.00000e-01  2.50000e-01  1.25000e-01  ]
-  Armijo residuals = [  2.88086e+02  1.44043e+02  7.20214e+01  3.60107e+01  ]
-
-Fixed-point iteration took 10 iterations
+Fixed-point iteration took 4 iterations
 until `lambda_check_convergence()` returned `true`.
 
 ... solving inverse problem up to tolerance ...
@@ -228,19 +196,24 @@ until `lambda_check_convergence()` returned `true`.
 ======================================================================
  solve non-linear problem for load factor = 1.0000e+00
 
-Inverse analysis errors :
-  ||d_k+1 - d_k||           = 8.80877e-11
-  ||d_k+1 - d_k||/||d_k+1|| = 2.80172e-12
+======================================================================
+ Fixed-point iteration: iteration counter = 4       
+======================================================================
+ solve non-linear problem for load factor = 1.0000e+00
 
-Fixed-point iteration took 4 iterations
+Inverse analysis errors :
+  ||d_k+1 - d_k||           = 1.32895e-08
+  ||d_k+1 - d_k||/||d_k+1|| = 3.71002e-11
+
+Fixed-point iteration took 5 iterations
 until `lambda_check_convergence()` returned `true`.
 
 ... done!
 
 The entire ramp/solve phase took:
-  14 fixed point evaluations
+  8 fixed point evaluations
 
 OUTPUT << Write initial data
 
 Calculate error for all fields for solution data:
-  Relative error (L2-norm): 1.03913e+00
+  Relative error (L2-norm): 1.02229e+00

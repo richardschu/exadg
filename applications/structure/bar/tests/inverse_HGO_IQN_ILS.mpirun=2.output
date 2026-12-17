@@ -32,7 +32,7 @@ Mathematical model:
 Physical quantities:
 
 Temporal discretization:
-  load_increment:                            1.0000e-01
+  load_increment:                            5.0000e-01
 
 Spatial Discretization:
   Triangulation type:                        Distributed
@@ -58,7 +58,7 @@ Inverse analysis solver:
   QR decomposition tolerance max. norm:      1.0000e-06
   Armijo vector size:                        4
   Use separate fixed point solvers:          true
-  Use extrapolation in ramp phase:           false
+  Use extrapolation in ramp phase:           true
   Acceleration method (ramp phase):          IQN_ILS
   Acceleration method (final phase):         IQN_ILS
 
@@ -136,54 +136,19 @@ Solving inverse problem ...
 ======================================================================
  Fixed-point iteration: iteration counter = 0       
 ======================================================================
- solve non-linear problem for load factor = 1.0000e-03
+ solve non-linear problem for load factor = 5.0000e-03
 
 ======================================================================
  Fixed-point iteration: iteration counter = 1       
 ======================================================================
- solve non-linear problem for load factor = 1.0000e-01
+ solve non-linear problem for load factor = 5.0000e-01
 
 ======================================================================
  Fixed-point iteration: iteration counter = 2       
 ======================================================================
- solve non-linear problem for load factor = 2.0000e-01
+ solve non-linear problem for load factor = 1.0000e+00
 
-======================================================================
- Fixed-point iteration: iteration counter = 3       
-======================================================================
- solve non-linear problem for load factor = 3.0000e-01
-
-======================================================================
- Fixed-point iteration: iteration counter = 4       
-======================================================================
- solve non-linear problem for load factor = 4.0000e-01
-
-======================================================================
- Fixed-point iteration: iteration counter = 5       
-======================================================================
- solve non-linear problem for load factor = 5.0000e-01
-
-======================================================================
- Fixed-point iteration: iteration counter = 6       
-======================================================================
- solve non-linear problem for load factor = 6.0000e-01
-
-======================================================================
- Fixed-point iteration: iteration counter = 7       
-======================================================================
- solve non-linear problem for load factor = 7.0000e-01
-
-======================================================================
- Fixed-point iteration: iteration counter = 8       
-======================================================================
- solve non-linear problem for load factor = 8.0000e-01
-
-======================================================================
- Fixed-point iteration: iteration counter = 9       
-======================================================================
- solve non-linear problem for load factor = 9.0000e-01
-
-Fixed-point iteration took 10 iterations
+Fixed-point iteration took 3 iterations
 until `lambda_check_convergence()` returned `true`.
 
 ... solving inverse problem up to tolerance ...
@@ -209,8 +174,8 @@ until `lambda_check_convergence()` returned `true`.
  solve non-linear problem for load factor = 1.0000e+00
 
 Inverse analysis errors :
-  ||d_k+1 - d_k||           = 1.76506e-11
-  ||d_k+1 - d_k||/||d_k+1|| = 5.61396e-13
+  ||d_k+1 - d_k||           = 4.04075e-08
+  ||d_k+1 - d_k||/||d_k+1|| = 1.44922e-10
 
 Fixed-point iteration took 4 iterations
 until `lambda_check_convergence()` returned `true`.
@@ -218,9 +183,9 @@ until `lambda_check_convergence()` returned `true`.
 ... done!
 
 The entire ramp/solve phase took:
-  14 fixed point evaluations
+  7 fixed point evaluations
 
 OUTPUT << Write initial data
 
 Calculate error for all fields for solution data:
-  Relative error (L2-norm): 1.03913e+00
+  Relative error (L2-norm): 1.03470e+00
