@@ -195,6 +195,14 @@ DriverInverseAnalysis<dim, Number>::do_solve()
   double load_factor_evaluated = 0.0;
   bool   last_step_rejected    = false;
 
+  // The last iterate evaluated successfully and the iterate of a failed
+  // evaluation, to restart the final phase after a failed evaluation.
+  VectorType iterate_evaluated, iterate_failed;
+  pde_operator->initialize_dof_vector(iterate_evaluated);
+  pde_operator->initialize_dof_vector(iterate_failed);
+  bool has_iterate_evaluated = false;
+  bool evaluation_failed     = false;
+
   auto const extrapolation_factor = [&]() {
     double const load_factor_next = load_factor + load_increment;
     if(param.use_extrapolation_continuation and has_previous_iterate and not(last_step_rejected) and
@@ -325,7 +333,11 @@ DriverInverseAnalysis<dim, Number>::do_solve()
 
     // The caller might retry with a different iterate and the same load.
     if(not(success))
-      load_increment = load_increment_initial;
+    {
+      load_increment    = load_increment_initial;
+      iterate_failed    = src;
+      evaluation_failed = true;
+    }
 
     AssertThrow(success,
                 dealii::ExcMessage(
@@ -334,6 +346,9 @@ DriverInverseAnalysis<dim, Number>::do_solve()
 
     // copy solution vector to output
     dst = solution;
+
+    iterate_evaluated     = src;
+    has_iterate_evaluated = true;
 
     // load factor of this evaluation
     load_factor_evaluated = std::min(load_factor + load_increment, 1.0);
@@ -436,17 +451,43 @@ DriverInverseAnalysis<dim, Number>::do_solve()
 
     FixedPointSolver::Parameters solver_param = param.inverse_analysis_solver_parameters;
     solver_param.acceleration_method          = param.inverse_analysis_acceleration_method_final;
-    FixedPointSolver::FixedPointSolver<Number, VectorType> fixed_point_solver(
-      solver_param, pcout, timer_tree_fixed_point_solver_final);
 
-    fixed_point_solver.solve(lambda_set_up_vector,
-                             lambda_get_iterate,
-                             lambda_set_iterate,
-                             lambda_fixed_point_iteration,
-                             lambda_check_convergence,
-                             false /* force_relaxation */,
-                             lambda_residual_scaling,
-                             lambda_notify_rejection);
+    // A failed evaluation, e.g., after a large step from the end of the ramp
+    // phase, restarts the solver from the step halved towards the last
+    // iterate evaluated successfully, discarding the history of the solver.
+    unsigned int const max_restarts = 4;
+    for(unsigned int restart = 0;; ++restart)
+    {
+      FixedPointSolver::FixedPointSolver<Number, VectorType> fixed_point_solver(
+        solver_param, pcout, timer_tree_fixed_point_solver_final);
+
+      evaluation_failed = false;
+      try
+      {
+        fixed_point_solver.solve(lambda_set_up_vector,
+                                 lambda_get_iterate,
+                                 lambda_set_iterate,
+                                 lambda_fixed_point_iteration,
+                                 lambda_check_convergence,
+                                 false /* force_relaxation */,
+                                 lambda_residual_scaling,
+                                 lambda_notify_rejection);
+        break;
+      }
+      catch(std::exception const &)
+      {
+        if(not(evaluation_failed and has_iterate_evaluated) or restart == max_restarts)
+          throw;
+
+        VectorType iterate(iterate_failed);
+        iterate.add(1.0, iterate_evaluated);
+        iterate *= 0.5;
+        move_reference_configuration(iterate);
+
+        pcout << std::endl
+              << "  Restart with the step halved towards the last iterate evaluated." << std::endl;
+      }
+    }
   }
 
   pcout << std::endl << "... done!" << std::endl;
