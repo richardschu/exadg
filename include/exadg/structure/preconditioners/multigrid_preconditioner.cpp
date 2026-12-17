@@ -562,6 +562,26 @@ MultigridPreconditioner<dim, Number>::update_material_stiffness_scaling(
 
 template<int dim, typename Number>
 void
+MultigridPreconditioner<dim, Number>::update_material_fiber_directions(
+  VectorType const & displacement)
+{
+  AssertThrow(nonlinear,
+              dealii::ExcMessage("The pull-back of the fiber directions is only implemented "
+                                 "for large deformations."));
+
+  restrict_linearization_to_levels(displacement);
+
+  this->for_all_levels([&](unsigned int const level) {
+    level_linearization_vectors[level].update_ghost_values();
+    this->get_operator_nonlinear(level)->update_material_fiber_directions(
+      level_linearization_vectors[level]);
+  });
+
+  this->update_needed = true;
+}
+
+template<int dim, typename Number>
+void
 MultigridPreconditioner<dim, Number>::initialize_dof_handler_and_constraints(
   bool const                    operator_is_singular,
   unsigned int const            n_components,

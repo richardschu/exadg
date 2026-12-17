@@ -108,6 +108,15 @@ public:
   void
   update_material_stiffness_scaling(VectorType const & displacement);
 
+  /*
+   * Interpolate `displacement` to all multigrid levels as in
+   * update_material_stiffness_scaling() and pull back the fiber directions of
+   * the materials on every level, see
+   * `NonLinearOperator::update_material_fiber_directions()`.
+   */
+  void
+  update_material_fiber_directions(VectorType const & displacement);
+
   std::vector<LevelLinearizationReport> const &
   get_last_level_reports() const;
 

@@ -1559,6 +1559,15 @@ Operator<dim, Number>::update_material_fiber_directions(VectorType const & displ
   displacement_ghosted.update_ghost_values();
 
   elasticity_operator_nonlinear.update_material_fiber_directions(displacement_ghosted);
+
+  if(param.preconditioner == Preconditioner::Multigrid)
+  {
+    std::shared_ptr<MultigridPreconditioner<dim, Number>> mg_preconditioner =
+      std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner);
+    AssertThrow(mg_preconditioner.get() != nullptr,
+                dealii::ExcMessage("MultigridPreconditioner pointer is null."));
+    mg_preconditioner->update_material_fiber_directions(displacement_ghosted);
+  }
 }
 
 template<int dim, typename Number>

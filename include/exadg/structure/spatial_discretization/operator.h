@@ -343,8 +343,8 @@ public:
    * Pull back the fiber directions of the material to the reference
    * configuration, which `displacement` maps to the current configuration.
    * In the inverse analysis, the reference configuration is the shifted one,
-   * see shift_reference_configuration(). Only the fine-level operator is
-   * updated, the multigrid levels keep the fiber directions of the setup.
+   * see shift_reference_configuration(). The operators on the multigrid
+   * levels are updated with `displacement` interpolated to the levels.
    */
   void
   update_material_fiber_directions(VectorType const & displacement) const final;
