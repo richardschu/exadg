@@ -493,7 +493,8 @@ DriverInverseAnalysis<dim, Number>::check_convergence(VectorType const & update,
             << "Inverse analysis errors :\n"
             << std::scientific << std::setprecision(5)
             << "  ||d_k+1 - d_k||           = " << abs_error << "\n"
-            << "  ||d_k+1 - d_k||/||d_k+1|| = " << rel_error << "\n";
+            << "  ||d_k+1 - d_k||/||d_k+1|| = " << rel_error << "\n"
+            << "  ||d_k+1||                 = " << iterate.l2_norm() << "\n";
     }
 
     if(not(converged))

@@ -201,6 +201,7 @@ until `lambda_check_convergence()` returned `true`.
 Inverse analysis errors :
   ||d_k+1 - d_k||           = 1.57700e-07
   ||d_k+1 - d_k||/||d_k+1|| = 5.65592e-10
+  ||d_k+1||                 = 2.78823e+02
 
 Fixed-point iteration took 7 iterations
 until `lambda_check_convergence()` returned `true`.
