@@ -205,9 +205,9 @@ until `lambda_check_convergence()` returned `true`.
  solve non-linear problem for load factor = 1.0000e+00
 
 Inverse analysis errors :
-  ||d_k+1 - d_k||           = 9.75309e-09
-  ||d_k+1 - d_k||/||d_k+1|| = 7.56391e-11
-  ||d_k+1||                 = 1.28942e+02
+  ||d_k+1 - d_k||           = 3.35784e-08
+  ||d_k+1 - d_k||/||d_k+1|| = 2.60417e-10
+  ||d_k+1||                 = 1.28941e+02
 
 Fixed-point iteration took 10 iterations
 until `lambda_check_convergence()` returned `true`.

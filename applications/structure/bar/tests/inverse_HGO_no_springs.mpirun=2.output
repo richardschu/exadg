@@ -183,23 +183,18 @@ until `lambda_check_convergence()` returned `true`.
 ======================================================================
  solve non-linear problem for load factor = 1.0000e+00
 
-======================================================================
- Fixed-point iteration: iteration counter = 6       
-======================================================================
- solve non-linear problem for load factor = 1.0000e+00
-
 Inverse analysis errors :
-  ||d_k+1 - d_k||           = 6.91797e-09
-  ||d_k+1 - d_k||/||d_k+1|| = 5.36516e-11
-  ||d_k+1||                 = 1.28942e+02
+  ||d_k+1 - d_k||           = 1.42751e-08
+  ||d_k+1 - d_k||/||d_k+1|| = 1.10710e-10
+  ||d_k+1||                 = 1.28941e+02
 
-Fixed-point iteration took 7 iterations
+Fixed-point iteration took 6 iterations
 until `lambda_check_convergence()` returned `true`.
 
 ... done!
 
 The entire ramp/solve phase took:
-  10 fixed point evaluations
+  9 fixed point evaluations
 
 OUTPUT << Write initial data
 

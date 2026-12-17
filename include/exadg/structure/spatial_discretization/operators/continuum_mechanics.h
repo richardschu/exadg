@@ -436,7 +436,10 @@ static constexpr inline DEAL_II_ALWAYS_INLINE //
 
   dealii::VectorizedArray<Number> fractional_part = x - floor(x);
 
-  bool constexpr use_8_else_4_terms = false;
+  // The 4 terms are the leading terms of the 8-term fit, not a fit of their
+  // own: the relative error is 5.6e-3, with jumps of this size where x is an
+  // integer, which stalls Newton's method. The 8 terms give 1.2e-10.
+  bool constexpr use_8_else_4_terms = true;
   if constexpr(use_8_else_4_terms)
   {
     dealii::VectorizedArray<Number> fractional_part2 = fractional_part * fractional_part;
