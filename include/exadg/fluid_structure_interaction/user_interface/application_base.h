@@ -225,9 +225,10 @@ private:
     param.inverse_analysis_solver_parameters.drop_tol_QR        = 1.0e-2;
     param.inverse_analysis_pull_back_fiber_directions = prestress_data.pull_back_fiber_directions;
 
-    // The fixed-point iteration needs accurate forward solves.
-    param.newton_solver_data.rel_tol = std::min(param.newton_solver_data.rel_tol, 1.0e-8);
-    param.solver_data.rel_tol        = std::min(param.solver_data.rel_tol, 1.0e-6);
+    // The fixed-point iteration needs accurate linear solves. The Newton
+    // tolerances stay as set by the application: a tighter relative tolerance
+    // can lie below the round-off level of the forward problem.
+    param.solver_data.rel_tol = std::min(param.solver_data.rel_tol, 1.0e-6);
   }
 
 protected:
