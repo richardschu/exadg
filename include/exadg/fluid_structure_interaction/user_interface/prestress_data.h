@@ -194,8 +194,9 @@ struct PrestressData
 
   // The Robin springs act on the displacement from the imaged geometry
   // instead of from the stress-free configuration, in the inverse analysis
-  // and in the coupled problem.
-  bool springs_at_imaged_geometry = true;
+  // and in the coupled problem. The springs then carry no load in the imaged
+  // geometry, so the structure has to carry the load without them.
+  bool springs_at_imaged_geometry = false;
 };
 
 /*

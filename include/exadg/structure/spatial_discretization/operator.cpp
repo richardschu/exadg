@@ -1575,8 +1575,14 @@ Operator<dim, Number>::set_robin_spring_rest_displacement(VectorType const & dis
               dealii::ExcMessage("Robin springs at rest in a displaced configuration are only "
                                  "implemented for large deformations."));
 
+  // Copy into a vector with the layout of the operator, `displacement` might
+  // have a different ghost layout.
+  VectorType rest_displacement;
+  initialize_dof_vector(rest_displacement);
+  rest_displacement.copy_locally_owned_data_from(displacement);
+
   initialize_dof_vector(robin_spring_force);
-  elasticity_operator_nonlinear.evaluate_robin_spring(robin_spring_force, displacement);
+  elasticity_operator_nonlinear.evaluate_robin_spring(robin_spring_force, rest_displacement);
 }
 
 template<int dim, typename Number>

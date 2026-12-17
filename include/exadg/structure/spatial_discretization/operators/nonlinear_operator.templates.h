@@ -1140,8 +1140,6 @@ NonLinearOperator<dim, Number>::boundary_face_loop_robin_spring(
                                                this->operator_data.dof_index,
                                                this->operator_data.quad_index);
 
-  std::shared_ptr<Material<dim, Number>> const material = this->material_handler.get_material();
-
   for(unsigned int face = range.first; face < range.second; face++)
   {
     dealii::types::boundary_id const boundary_id = matrix_free.get_boundary_id(face);
@@ -1153,6 +1151,13 @@ NonLinearOperator<dim, Number>::boundary_face_loop_robin_spring(
     auto const it = this->operator_data.bc->robin_bc.find(boundary_id);
     if(it == this->operator_data.bc->robin_bc.end())
       continue;
+
+    // The material is set per cell batch in the cell loops, which this loop
+    // does not run, hence set the material of the interior cell.
+    unsigned int const cell =
+      matrix_free.get_face_info(face).cells_interior[0] / dealii::VectorizedArray<Number>::size();
+    this->material_handler.reinit(matrix_free, cell);
+    std::shared_ptr<Material<dim, Number>> const material = this->material_handler.get_material();
 
     this->reinit_boundary_face(integrator_m_inhom, face);
     integrator_m.reinit(face);
