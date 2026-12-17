@@ -1,0 +1,11 @@
+Zero displacement:
+  strain energy at F_a                             ok
+  fiber stretch at F_a                             ok
+Rotation R:
+  strain energy at D R vs. original at D           ok
+  fiber stretch at D R vs. original at D           ok
+General deformation F_a:
+  fiber stretch at F_a vs. 1 / |F_a^{-1} m|        ok
+  fiber stretch at D F_a vs. |D m| / |F_a^{-1} m|  ok
+  pulled back twice vs. once                       ok
+  zero displacement afterwards vs. original        ok
