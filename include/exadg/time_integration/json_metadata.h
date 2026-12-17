@@ -168,8 +168,8 @@ public:
       return static_cast<IntegerType>(dealii::numbers::invalid_unsigned_int);
     }
 
-    std::size_t pos = 0;
-    long long   result;
+    std::size_t pos    = 0;
+    long long   result = 0;
     try
     {
       result = std::stoll(value, &pos);
