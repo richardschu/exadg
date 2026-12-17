@@ -481,13 +481,8 @@ IncompressibleFibrousTissue<
                    dummy,
                    false /* zero_dst_vector */);
 
-  // Release vectors after initialization, since cell data is stored.
-  if(orientation_vectors_provided)
-  {
-    e1_orientation_dof_vector.reset();
-    e2_orientation_dof_vector.reset();
-  }
-
+  // Release vectors after initialization, since cell data is stored. The
+  // orientation vectors are kept for update_fiber_directions().
   if(data.stiffness_scaling != nullptr)
   {
     stiffness_scaling_dof_vector.reset();

@@ -51,6 +51,9 @@
 #include <deal.II/base/conditional_ostream.h>
 #include <deal.II/base/function.h>
 #include <deal.II/base/mpi.h>
+#include <deal.II/dofs/dof_tools.h>
+#include <deal.II/fe/fe_q.h>
+#include <deal.II/fe/fe_system.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/numerics/vector_tools.h>
 
@@ -104,8 +107,38 @@ struct OperatorBundle
   std::shared_ptr<Structure::Operator<dim, Number>>   op;
 };
 
+// The orientation E_1 = e_x and E_2 = e_y given as DoF vectors on the fine
+// level, as read from files in applications.
+std::shared_ptr<std::vector<Structure::IncompressibleFibrousTissueData<dim>::VectorType> const>
+create_orientation_vectors(Grid<dim> const &            grid,
+                           dealii::Mapping<dim> const & mapping,
+                           unsigned int const           degree,
+                           unsigned int const           component)
+{
+  dealii::DoFHandler<dim> dof_handler(*grid.triangulation);
+  dealii::FESystem<dim>   fe(dealii::FE_Q<dim>(degree), dim);
+  dof_handler.distribute_dofs(fe);
+
+  VectorType             vector(dof_handler.locally_owned_dofs(),
+                    dealii::DoFTools::extract_locally_relevant_dofs(dof_handler),
+                    dof_handler.get_mpi_communicator());
+  dealii::Vector<double> value(dim);
+  value[component] = 1.0;
+  dealii::VectorTools::interpolate(mapping,
+                                   dof_handler,
+                                   dealii::Functions::ConstantFunction<dim>(value),
+                                   vector);
+
+  auto vectors =
+    std::make_shared<std::vector<Structure::IncompressibleFibrousTissueData<dim>::VectorType>>(1);
+  (*vectors)[0].reinit(vector.locally_owned_elements(), vector.get_mpi_communicator());
+  for(auto const i : vector.locally_owned_elements())
+    (*vectors)[0][i] = vector[i];
+  return vectors;
+}
+
 OperatorBundle
-build_operator(MPI_Comm const & mpi_comm)
+build_operator(MPI_Comm const & mpi_comm, bool const orientation_vectors = false)
 {
   OperatorBundle B;
   auto &         P = B.param;
@@ -169,9 +202,19 @@ build_operator(MPI_Comm const & mpi_comm)
   B.field_functions->initial_velocity = std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim);
 
   // Dispersed fibers with H_22 != H_33, such that the strain energy depends on
-  // the second fiber direction M_2. The orientation is the default one,
-  // E_1 = e_x and E_2 = e_y, i.e., the fibers are m_i = cos(phi) e_x -/+
-  // sin(phi) e_y.
+  // the second fiber direction M_2. The orientation is E_1 = e_x and E_2 =
+  // e_y, the default one or given as vectors, i.e., the fibers are m_i =
+  // cos(phi) e_x -/+ sin(phi) e_y.
+  std::shared_ptr<std::vector<Structure::IncompressibleFibrousTissueData<dim>::VectorType> const>
+                            e1_orientations, e2_orientations;
+  std::vector<unsigned int> degree_per_level;
+  if(orientation_vectors)
+  {
+    e1_orientations  = create_orientation_vectors(*B.grid, *B.mapping, P.degree, 0);
+    e2_orientations  = create_orientation_vectors(*B.grid, *B.mapping, P.degree, 1);
+    degree_per_level = {P.degree};
+  }
+
   B.materials = std::make_shared<Structure::MaterialDescriptor>();
   B.materials->emplace(0,
                        std::make_shared<Structure::IncompressibleFibrousTissueData<dim>>(
@@ -185,11 +228,11 @@ build_operator(MPI_Comm const & mpi_comm)
                          20.0 /* k_1 */,
                          2.0 /* k_2 */,
                          1.0 /* fiber switch limit */,
-                         nullptr /* e1_orientations */,
-                         nullptr /* e2_orientations */,
+                         e1_orientations,
+                         e2_orientations,
                          nullptr /* stiffness_scaling */,
                          nullptr /* robin_k_scaling */,
-                         std::vector<unsigned int>{},
+                         degree_per_level,
                          0.0 /* point_tolerance */,
                          Structure::Type2D::Undefined));
 
@@ -360,6 +403,19 @@ run(MPI_Comm const & mpi_comm)
                 "zero displacement afterwards vs. original",
                 result_restored.first,
                 result_ref.first);
+
+    // 5) orientation given as vectors, which the pull-back has to keep
+#if EXADG_WITH_EXADG_BIO
+    OperatorBundle bundle_vectors = build_operator(mpi_comm, true /* orientation_vectors */);
+    bundle_vectors.op->update_material_fiber_directions(
+      interpolate_displacement(*bundle_vectors.op, F_a));
+    auto const result_vectors = evaluate(*bundle_vectors.op, D * F_a);
+    pcout << "Orientation vectors:" << std::endl;
+    print_check(pcout,
+                "strain energy at D F_a vs. default orientation",
+                result_vectors.first,
+                result_c.first);
+#endif
   }
 }
 

@@ -9,3 +9,5 @@ General deformation F_a:
   fiber stretch at D F_a vs. |D m| / |F_a^{-1} m|  ok
   pulled back twice vs. once                       ok
   zero displacement afterwards vs. original        ok
+Orientation vectors:
+  strain energy at D F_a vs. default orientation   ok
