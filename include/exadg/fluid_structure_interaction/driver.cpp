@@ -24,13 +24,20 @@
 #include <sstream>
 
 // deal.II
+#include <deal.II/base/function.h>
 #include <deal.II/base/utilities.h>
 #include <deal.II/lac/solver_gmres.h>
 
 // ExaDG
 #include <exadg/fluid_structure_interaction/driver.h>
 #include <exadg/fluid_structure_interaction/monolithic/fsi_operator_diagnostics.h>
+#include <exadg/functions_and_boundary_conditions/interpolate.h>
 #include <exadg/grid/marked_vertices.h>
+#include <exadg/structure/time_integration/driver_inverse_analysis.h>
+#include <exadg/time_integration/json_metadata.h>
+#include <exadg/time_integration/restart.h>
+#include <exadg/utilities/create_directories.h>
+#include <exadg/utilities/print_functions.h>
 #include <exadg/utilities/print_general_infos.h>
 
 namespace ExaDG
@@ -53,6 +60,9 @@ Driver<dim, Number>::Driver(std::string const &                           input_
   parameters.add_parameters(prm);
   prm.parse_input(input_file, "", true, true);
   parameters.check();
+
+  application->structure->set_prestress_data(parameters.prestress);
+  application->fluid->set_prestress_data(parameters.prestress);
 
   structure = std::make_shared<SolverStructure<dim, Number>>();
   fluid     = std::make_shared<SolverFluid<dim, Number>>();
@@ -118,7 +128,12 @@ Driver<dim, Number>::setup()
                 "time integrator (BDFDualSplitting, BDFPressureCorrection, or "
                 "BDFConsistentSplitting)."));
 
-  if(parameters.coupling_scheme == CouplingScheme::Partitioned)
+  if(parameters.prestress.mode == PrestressMode::Compute)
+  {
+    // The inverse problem of the structure is solved instead of the coupled
+    // problem, see solve_prestress().
+  }
+  else if(parameters.coupling_scheme == CouplingScheme::Partitioned)
   {
     partitioned_solver->setup(fluid, structure);
   }
@@ -294,7 +309,16 @@ Driver<dim, Number>::coupling_structure_to_ale(VectorType const & displacement_s
   dealii::Timer sub_timer;
   sub_timer.restart();
 
-  structure_to_ale->update_data(displacement_structure);
+  if(parameters.prestress.mode == PrestressMode::Read)
+  {
+    VectorType displacement_ale(displacement_structure);
+    displacement_ale -= structure->prestress_displacement;
+    structure_to_ale->update_data(displacement_ale);
+  }
+  else
+  {
+    structure_to_ale->update_data(displacement_structure);
+  }
   timer_tree.insert({"FSI", "Coupling structure -> ALE"}, sub_timer.wall_time());
 }
 
@@ -1142,15 +1166,25 @@ template<int dim, typename Number>
 void
 Driver<dim, Number>::solve() const
 {
+  if(parameters.prestress.mode == PrestressMode::Compute)
+  {
+    solve_prestress();
+    return;
+  }
+
   set_start_time();
 
   synchronize_time_step_size();
 
-  bool const is_restart = application->fluid->get_parameters().restarted_simulation;
-  AssertThrow(is_restart == application->structure->get_parameters().restarted_simulation,
+  // With `PrestressMode::Read`, a structure that is not restarted may start
+  // with the fluid restarted from the stored fluid state.
+  bool const is_restart_fluid     = application->fluid->get_parameters().restarted_simulation;
+  bool const is_restart_structure = application->structure->get_parameters().restarted_simulation;
+  AssertThrow(is_restart_fluid == is_restart_structure or
+                (parameters.prestress.mode == PrestressMode::Read and not is_restart_structure),
               dealii::ExcMessage("Fluid and structure must use matching restart flags."));
 
-  if(is_restart)
+  if(is_restart_fluid)
   {
     // Warm-start the ALE displacement field at t_n for the next grid-motion
     // solve, then restore the checkpointed fluid grid coordinates (which
@@ -1165,7 +1199,8 @@ Driver<dim, Number>::solve() const
     application->fluid->update_after_grid_motion(fluid->time_integrator->get_time());
     fluid->helpers_ale->update_pde_operator_after_grid_motion();
   }
-  else
+
+  if(not is_restart_structure)
   {
     // compute initial acceleration for structural problem: update stress
     // boundary condition for solid at time t_n (not t_{n+1}). With
@@ -1176,6 +1211,9 @@ Driver<dim, Number>::solve() const
     structure_to_fluid->update_data(structure->time_integrator->get_velocity_n());
     coupling_fluid_to_structure(false /* end_of_time_step */, false /* first_coupling_iteration */);
     structure->time_integrator->compute_initial_acceleration(false);
+
+    if(parameters.prestress.mode == PrestressMode::Read)
+      print_prestress_equilibrium();
   }
 
   // The fluid domain is the master that dictates when the time loop is finished
@@ -1636,6 +1674,199 @@ Driver<dim, Number>::solve() const
 
 template<int dim, typename Number>
 void
+Driver<dim, Number>::compute_fluid_force_on_structure(VectorType &       force_structure,
+                                                      VectorType const & velocity_fluid,
+                                                      VectorType const & pressure_fluid) const
+{
+  std::vector<dealii::Tensor<1, dim, double>> force_points;
+  fluid->pde_operator->compute_interface_force(force_points,
+                                               velocity_fluid,
+                                               pressure_fluid,
+                                               true /* velocity_part */,
+                                               true /* pressure_part */);
+
+  structure->pde_operator->initialize_dof_vector(force_structure);
+  structure_to_fluid->integrate_transposed(force_structure,
+                                           fluid->pde_operator->get_quad_index_velocity_standard(),
+                                           force_points,
+                                           structure->pde_operator->get_affine_constraints());
+}
+
+template<int dim, typename Number>
+void
+Driver<dim, Number>::solve_prestress() const
+{
+  dealii::Timer timer;
+  timer.restart();
+
+  PrestressData const & prestress = parameters.prestress;
+
+  pcout << std::endl
+        << print_horizontal_line() << std::endl
+        << std::endl
+        << "Prestressed start: compute the stress-free reference configuration" << std::endl;
+
+  create_directories(prestress.get_directory(), mpi_comm);
+
+  // The structure is rigid in the imaged geometry: zero displacement of the
+  // fluid mesh and zero velocity at the interface.
+  VectorType zero_structure;
+  structure->pde_operator->initialize_dof_vector(zero_structure);
+  structure_to_fluid->update_data(zero_structure);
+
+  // Load of the inverse problem.
+  VectorType force;
+  bool       fluid_state_stored = false;
+  if(prestress.load == PrestressLoad::FluidState)
+  {
+    {
+      dealii::Timer sub_timer;
+      sub_timer.restart();
+
+      while(not fluid->time_integrator->finished())
+      {
+        fluid->time_integrator->advance_one_timestep_pre_solve(true);
+        solve_subproblem_mesh(zero_structure);
+        structure_to_fluid->update_data(zero_structure);
+        fluid->time_integrator->advance_one_timestep_partitioned_solve(
+          true /* first_coupling_iteration */,
+          true /* update_velocity */,
+          true /* update_pressure */);
+        fluid->time_integrator->advance_one_timestep_post_solve();
+      }
+
+      timer_tree.insert({"FSI", "Prestress", "Fluid"}, sub_timer.wall_time());
+    }
+
+    // The fluid state is stored, such that the fluid of `PrestressMode::Read`
+    // starts from the state the load has been computed with.
+    fluid->time_integrator->write_restart_now();
+    save_coarse_triangulation_from_level_0<dim>(prestress.restart_data("fluid"),
+                                                *fluid->grid->triangulation);
+    fluid_state_stored = true;
+
+    compute_fluid_force_on_structure(force,
+                                     fluid->time_integrator->get_velocity(),
+                                     fluid->time_integrator->get_pressure());
+  }
+  else if(prestress.load == PrestressLoad::ConstantPressure)
+  {
+    // The fluid works with the kinematic pressure.
+    VectorType velocity, pressure;
+    fluid->pde_operator->initialize_vector_velocity(velocity);
+    fluid->pde_operator->initialize_vector_pressure(pressure);
+    double const kinematic_pressure =
+      prestress.pressure / application->fluid->get_parameters().density;
+    Utilities::interpolate(*fluid->pde_operator->get_mapping(),
+                           fluid->pde_operator->get_dof_handler_p(),
+                           dealii::Functions::ConstantFunction<dim>(kinematic_pressure),
+                           pressure);
+
+    compute_fluid_force_on_structure(force, velocity, pressure);
+  }
+  else
+  {
+    AssertThrow(false, dealii::ExcMessage("PrestressLoad not implemented."));
+  }
+
+  pcout << std::endl
+        << "Prestress load: ||f||_2 = " << std::scientific << std::setprecision(6)
+        << force.l2_norm() << " at t = " << fluid->time_integrator->get_time() << std::endl;
+
+  // Inverse problem: the stress-free configuration in which the structure,
+  // loaded with the force `force`, deforms to the imaged geometry.
+  unsigned int n_fixed_point_iterations = 0;
+  VectorType   displacement;
+  {
+    dealii::Timer sub_timer;
+    sub_timer.restart();
+
+    Structure::DriverInverseAnalysis<dim, Number> inverse_analysis(
+      structure->pde_operator,
+      structure->postprocessor,
+      application->structure->get_parameters(),
+      mpi_comm,
+      is_test);
+    inverse_analysis.setup();
+    inverse_analysis.set_external_force(force);
+    inverse_analysis.solve();
+
+    structure->pde_operator->initialize_dof_vector(displacement);
+    displacement.copy_locally_owned_data_from(inverse_analysis.get_displacement());
+    n_fixed_point_iterations = inverse_analysis.get_number_of_fixed_point_iterations();
+
+    timer_tree.insert({"FSI", "Prestress", "Inverse analysis"}, sub_timer.wall_time());
+  }
+
+  // Store the prestress state.
+  RestartData const restart_data_structure = prestress.restart_data("solid");
+  structure->pde_operator->serialize_vectors({&displacement, &force}, restart_data_structure);
+  save_coarse_triangulation_from_level_0<dim>(restart_data_structure,
+                                              *structure->grid->triangulation);
+
+  double const max_displacement = displacement.linfty_norm();
+  double const force_norm       = force.l2_norm();
+  if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
+  {
+    JsonMetadata info("ExaDG prestress state: the displacement u_dia from the stress-free "
+                      "reference configuration to the imaged geometry of the structure and "
+                      "the nodal force f of the fluid it is in equilibrium with, stored in "
+                      "solid.*, and the fluid state the force is computed with, stored in "
+                      "fluid.* if fluid_state_stored is true.");
+    info.put("load", prestress.load);
+    info.put("pressure", prestress.pressure);
+    info.put("time", fluid->time_integrator->get_time());
+    info.put("fluid_state_stored", fluid_state_stored);
+    info.put("pull_back_fiber_directions", prestress.pull_back_fiber_directions);
+    info.put("inverse_analysis_fixed_point_iterations", n_fixed_point_iterations);
+    info.put("displacement_linfty_norm", max_displacement);
+    info.put("force_l2_norm", force_norm);
+    info.put("n_dofs_structure", structure->pde_operator->get_number_of_dofs());
+    info.put("n_mpi_processes", dealii::Utilities::MPI::n_mpi_processes(mpi_comm));
+    info.write(prestress.info_filename());
+  }
+  MPI_Barrier(mpi_comm);
+
+  pcout << std::endl
+        << "Prestressed start: stored the prestress state in " << prestress.get_directory()
+        << std::endl
+        << "  fixed-point iterations = " << n_fixed_point_iterations << std::endl
+        << "  ||u_dia||_inf          = " << std::scientific << std::setprecision(6)
+        << max_displacement << std::endl
+        << "  ||f||_2                = " << force_norm << std::endl
+        << print_horizontal_line() << std::endl;
+
+  timer_tree.insert({"FSI", "Prestress"}, timer.wall_time());
+}
+
+template<int dim, typename Number>
+void
+Driver<dim, Number>::print_prestress_equilibrium() const
+{
+  // The initial acceleration a_0 solves M a_0 = f(t_0) - f_int(u_dia), with
+  // the fluid force f(t_0) at the start. It vanishes if the start is in
+  // equilibrium, i.e., if f(t_0) is the force of the prestress state.
+  VectorType inertia;
+  structure->pde_operator->initialize_dof_vector(inertia);
+  structure->pde_operator->evaluate_mass_operator(inertia,
+                                                  structure->time_integrator->get_acceleration_n());
+
+  double const force_norm =
+    std::max(static_cast<double>(structure->prestress_force.l2_norm()), 1.0e-300);
+
+  VectorType force_difference(traction_fluid_np);
+  force_difference -= structure->prestress_force;
+
+  pcout << std::endl
+        << "Prestressed start at t = " << std::scientific << std::setprecision(6)
+        << structure->time_integrator->get_time() << ":" << std::endl
+        << "  ||M a_0||_2 / ||f||_2         = " << inertia.l2_norm() / force_norm << std::endl
+        << "  ||f(t_0) - f||_2 / ||f||_2    = " << force_difference.l2_norm() / force_norm
+        << std::endl;
+}
+
+template<int dim, typename Number>
+void
 Driver<dim, Number>::print_performance_results(double const total_time) const
 {
   pcout << std::endl
@@ -1644,6 +1875,14 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
         << std::endl;
 
   pcout << "Performance results for fluid-structure interaction solver:" << std::endl;
+
+  if(parameters.prestress.mode == PrestressMode::Compute)
+  {
+    timer_tree.insert({"FSI"}, total_time);
+    pcout << std::endl << "Timings for level 1:" << std::endl;
+    timer_tree.print_level(pcout, 1);
+    return;
+  }
 
   // iterations
   pcout << std::endl << "Average number of iterations:" << std::endl;

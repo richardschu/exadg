@@ -27,6 +27,7 @@
 #include <deal.II/base/patterns.h>
 
 // ExaDG
+#include <exadg/fluid_structure_interaction/user_interface/prestress_data.h>
 #include <exadg/solvers_and_preconditioners/nonlinear_solvers/fixed_point_solver.h>
 #include <exadg/utilities/enum_patterns.h>
 
@@ -421,12 +422,20 @@ struct Parameters
                         dealii::Patterns::Anything(),
                         false);
     }
+    prestress.add_parameters(prm);
     prm.leave_subsection();
   }
 
   void
   check() const
   {
+    // The point evaluation of the fluid traction uses the quadrature points of
+    // the structure, which are given in the stress-free configuration in case
+    // of a prestressed start.
+    AssertThrow(not prestress.active() or traction_transfer == TractionTransfer::Residual,
+                dealii::ExcMessage("FSI::Parameters: a prestressed start (PrestressMode) "
+                                   "requires TractionTransfer = Residual."));
+
     if(coupling_scheme == CouplingScheme::Partitioned)
     {
       AssertThrow(acceleration_method != FixedPointSolver::AccelerationMethod::Undefined,
@@ -500,6 +509,9 @@ struct Parameters
   bool                            print_extended_diagnostics;
   bool                            run_operator_diagnostics;
   std::string                     operator_diagnostics_output_file;
+
+  // prestressed start
+  PrestressData prestress;
 };
 
 } // namespace FSI

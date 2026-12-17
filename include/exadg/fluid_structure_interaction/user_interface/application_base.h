@@ -30,6 +30,7 @@
 #include <deal.II/grid/manifold_lib.h>
 
 // ExaDG
+#include <exadg/fluid_structure_interaction/user_interface/prestress_data.h>
 #include <exadg/grid/grid.h>
 #include <exadg/grid/grid_utilities.h>
 #include <exadg/incompressible_navier_stokes/postprocessor/postprocessor.h>
@@ -94,6 +95,7 @@ public:
 
     // parameters
     set_parameters();
+    apply_prestress_parameters();
     param.check();
     // Some FSI specific Asserts
     if(param.large_deformation)
@@ -138,6 +140,21 @@ public:
     return param;
   }
 
+  /*
+   * Prestressed start, set by the FSI driver before setup().
+   */
+  void
+  set_prestress_data(FSI::PrestressData const & data)
+  {
+    prestress_data = data;
+  }
+
+  FSI::PrestressData const &
+  get_prestress_data() const
+  {
+    return prestress_data;
+  }
+
   std::shared_ptr<Structure::BoundaryDescriptor<dim> const>
   get_boundary_descriptor() const
   {
@@ -159,12 +176,55 @@ public:
   virtual std::shared_ptr<Structure::PostProcessor<dim, Number>>
   create_postprocessor() = 0;
 
+private:
+  /*
+   * In `PrestressMode::Compute`, the structure solves the inverse problem for
+   * the stress-free reference configuration instead of the time-dependent
+   * problem.
+   */
+  void
+  apply_prestress_parameters()
+  {
+    if(prestress_data.mode != FSI::PrestressMode::Compute)
+      return;
+
+    param.problem_type                   = Structure::ProblemType::InverseAnalysis;
+    param.restarted_simulation           = false;
+    param.restart_data.write_restart     = false;
+    param.large_deformation              = true;
+    param.pull_back_body_force           = true;
+    param.pull_back_traction             = true;
+    param.spatial_integration            = false;
+    param.load_increment                 = prestress_data.load_increment;
+    param.use_extrapolation_continuation = false;
+
+    param.inverse_analysis_use_separate_ramp_solver = true;
+    param.inverse_analysis_acceleration_method_ramp =
+      FixedPointSolver::AccelerationMethod::ArmijoAitken;
+    param.inverse_analysis_acceleration_method_final =
+      FixedPointSolver::AccelerationMethod::IQN_ILS;
+    param.inverse_analysis_solver_parameters                    = FixedPointSolver::Parameters();
+    param.inverse_analysis_solver_parameters.abs_tol            = 1.0e-20;
+    param.inverse_analysis_solver_parameters.rel_tol            = prestress_data.rel_tol;
+    param.inverse_analysis_solver_parameters.omega_init         = 0.3;
+    param.inverse_analysis_solver_parameters.reused_time_steps  = 0;
+    param.inverse_analysis_solver_parameters.max_iter           = prestress_data.max_iter;
+    param.inverse_analysis_solver_parameters.delay_acceleration = 0;
+    param.inverse_analysis_solver_parameters.drop_tol_QR        = 1.0e-2;
+    param.inverse_analysis_pull_back_fiber_directions = prestress_data.pull_back_fiber_directions;
+
+    // The fixed-point iteration needs accurate forward solves.
+    param.newton_solver_data.rel_tol = std::min(param.newton_solver_data.rel_tol, 1.0e-8);
+    param.solver_data.rel_tol        = std::min(param.solver_data.rel_tol, 1.0e-6);
+  }
+
 protected:
   MPI_Comm const mpi_comm;
 
   dealii::ConditionalOStream pcout;
 
   Structure::Parameters                               param;
+  FSI::PrestressData                                  prestress_data;
   std::shared_ptr<Structure::MaterialDescriptor>      material_descriptor;
   std::shared_ptr<Structure::BoundaryDescriptor<dim>> boundary_descriptor;
   std::shared_ptr<Structure::FieldFunctions<dim>>     field_functions;
@@ -246,6 +306,7 @@ public:
 
     // parameters
     set_parameters();
+    apply_prestress_parameters();
     param.check(pcout);
     param.print(pcout, "List of parameters for incompressible flow solver:");
 
@@ -336,6 +397,15 @@ public:
     return param;
   }
 
+  /*
+   * Prestressed start, set by the FSI driver before setup().
+   */
+  void
+  set_prestress_data(FSI::PrestressData const & data)
+  {
+    prestress_data = data;
+  }
+
   std::shared_ptr<IncNS::BoundaryDescriptor<dim> const>
   get_boundary_descriptor() const
   {
@@ -404,6 +474,47 @@ public:
   {
     return ale_elasticity_field_functions;
   }
+
+private:
+  /*
+   * `PrestressMode::Compute` with `PrestressLoad::FluidState`: the fluid state
+   * at the end time is written to the prestress directory by the FSI driver,
+   * with the restart data set here.
+   * `PrestressMode::Read`: a simulation that is not restarted starts from the
+   * stored fluid state, if there is one. Its files are copied to the restart
+   * location of this simulation, such that restart files written later do
+   * not overwrite the prestress state.
+   */
+  void
+  apply_prestress_parameters()
+  {
+    if(prestress_data.mode == FSI::PrestressMode::Compute and
+       prestress_data.load == FSI::PrestressLoad::FluidState)
+    {
+      RestartData const prestress_restart_data = prestress_data.restart_data("fluid");
+      param.restart_data.directory             = prestress_restart_data.directory;
+      param.restart_data.directory_coarse_triangulation =
+        prestress_restart_data.directory_coarse_triangulation;
+      param.restart_data.filename         = prestress_restart_data.filename;
+      param.restart_data.n_snapshots_keep = 1;
+      param.restart_data.write_restart    = false;
+    }
+    else if(prestress_data.mode == FSI::PrestressMode::Read and not param.restarted_simulation)
+    {
+      JsonMetadata const info = prestress_data.read_info(mpi_comm);
+      if(info.get_bool("fluid_state_stored"))
+      {
+        FSI::copy_restart_files(prestress_data.restart_data("fluid"), param.restart_data, mpi_comm);
+        param.restarted_simulation                  = true;
+        param.restart_data.discretization_identical = true;
+        pcout << std::endl
+              << "Prestressed start: the fluid starts from the state stored in "
+              << prestress_data.get_directory() << std::endl;
+      }
+    }
+  }
+
+  FSI::PrestressData prestress_data;
 
 protected:
   MPI_Comm const mpi_comm;

@@ -136,8 +136,37 @@ private:
   void
   synchronize_time_step_size() const;
 
+  /*
+   * The fluid mesh moves with the displacement of the structure relative to
+   * the imaged geometry, i.e., with `displacement_structure` minus the
+   * displacement u_dia of a prestressed start, see `PrestressMode::Read`.
+   */
   void
   coupling_structure_to_ale(VectorType const & displacement_structure) const;
+
+  /*
+   * `PrestressMode::Compute`: compute the load of the fluid on the imaged
+   * geometry, solve the inverse problem for the stress-free reference
+   * configuration of the structure, and store the prestress state.
+   */
+  void
+  solve_prestress() const;
+
+  /*
+   * Nodal force of the fluid state (velocity, pressure) on the structure,
+   * computed as in the coupling with `TractionTransfer::Residual`.
+   */
+  void
+  compute_fluid_force_on_structure(VectorType &       force_structure,
+                                   VectorType const & velocity_fluid,
+                                   VectorType const & pressure_fluid) const;
+
+  /*
+   * Print the equilibrium of the prestressed start at the start time, i.e.,
+   * the relative size of the inertia force M a_0 required at the start.
+   */
+  void
+  print_prestress_equilibrium() const;
 
   void
   coupling_structure_to_fluid(unsigned int const iteration) const;
