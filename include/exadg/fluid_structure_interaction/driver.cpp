@@ -1724,7 +1724,9 @@ Driver<dim, Number>::solve_prestress() const
       dealii::Timer sub_timer;
       sub_timer.restart();
 
-      while(not fluid->time_integrator->finished())
+      bool const run_fluid =
+        prestress.fluid_end_time > application->fluid->get_parameters().start_time;
+      while(run_fluid and not fluid->time_integrator->finished())
       {
         fluid->time_integrator->advance_one_timestep_pre_solve(true);
         solve_subproblem_mesh(zero_structure);

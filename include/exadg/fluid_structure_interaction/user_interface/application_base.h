@@ -489,9 +489,9 @@ public:
 
 private:
   /*
-   * `PrestressMode::Compute` with `PrestressLoad::FluidState`: the fluid state
-   * at the end time is written to the prestress directory by the FSI driver,
-   * with the restart data set here.
+   * `PrestressMode::Compute` with `PrestressLoad::FluidState`: the fluid runs
+   * up to `PrestressData::fluid_end_time`, and its state is written to the
+   * prestress directory by the FSI driver, with the restart data set here.
    * `PrestressMode::Read`: a simulation that is not restarted starts from the
    * stored fluid state, if there is one. Its files are copied to the restart
    * location of this simulation, such that restart files written later do
@@ -510,6 +510,9 @@ private:
       param.restart_data.filename         = prestress_restart_data.filename;
       param.restart_data.n_snapshots_keep = 1;
       param.restart_data.write_restart    = false;
+
+      if(prestress_data.fluid_end_time > param.start_time)
+        param.end_time = prestress_data.fluid_end_time;
     }
     else if(prestress_data.mode == FSI::PrestressMode::Read and not param.restarted_simulation)
     {

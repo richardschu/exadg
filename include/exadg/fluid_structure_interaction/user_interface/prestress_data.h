@@ -63,10 +63,10 @@ enum class PrestressMode
 /*
  * Load of the inverse problem:
  *  - ConstantPressure: the constant pressure `pressure` and zero velocity,
- *  - FluidState: the fluid state at the end time of the run, which runs the
- *    fluid alone on the rigid imaged geometry from the start time to the end
- *    time first. With end time equal to the start time, this is the initial
- *    fluid state, e.g., zero velocity and the Windkessel pressure p0.
+ *  - FluidState: the fluid state at the time `fluid_end_time`, up to which
+ *    the fluid runs alone on the rigid imaged geometry from the start time.
+ *    If `fluid_end_time` is not larger than the start time, this is the
+ *    initial fluid state, e.g., zero velocity and the Windkessel pressure p0.
  * In both cases, the load is the nodal force of the fluid on the structure
  * computed as in the coupling with `TractionTransfer::Residual`.
  */
@@ -95,6 +95,11 @@ struct PrestressData
                       directory,
                       "Directory of the prestress state.",
                       dealii::Patterns::Anything(),
+                      false);
+    prm.add_parameter("PrestressFluidEndTime",
+                      fluid_end_time,
+                      "PrestressLoad = FluidState: the fluid runs alone up to this time.",
+                      dealii::Patterns::Double(),
                       false);
     prm.add_parameter("PrestressPressure",
                       pressure,
@@ -171,6 +176,10 @@ struct PrestressData
   PrestressLoad load      = PrestressLoad::FluidState;
   std::string   directory = "./prestress/";
   double        pressure  = 0.0;
+
+  // end time of the fluid alone, the initial fluid state if not larger than
+  // the start time
+  double fluid_end_time = -1.0;
 
   // inverse analysis
   double       load_increment             = 0.1;
