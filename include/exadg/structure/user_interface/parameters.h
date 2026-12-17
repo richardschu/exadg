@@ -304,6 +304,11 @@ public:
   // `Material::update_fiber_directions()`.
   bool inverse_analysis_pull_back_fiber_directions;
 
+  // The Robin springs are at rest in the configuration the inverse analysis
+  // is solved for instead of in the reference configuration, see
+  // `Operator::set_robin_spring_rest_displacement()`.
+  bool inverse_analysis_robin_springs_at_target;
+
   // Newton solver data (only relevant for nonlinear problems)
   Newton::SolverData newton_solver_data;
 

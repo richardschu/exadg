@@ -107,6 +107,7 @@ Parameters::Parameters()
     inverse_analysis_acceleration_method_final(FixedPointSolver::AccelerationMethod::IQN_ILS),
     inverse_analysis_max_retries_per_step(10),
     inverse_analysis_pull_back_fiber_directions(false),
+    inverse_analysis_robin_springs_at_target(false),
     newton_solver_data(Newton::SolverData(1e4, 1.e-12, 1.e-6)),
     solver_data(SolverData(1e4, 1.e-12, 1.e-6, LinearSolver::Undefined, 100)),
     preconditioner(Preconditioner::AMG),
@@ -444,6 +445,8 @@ Parameters::print_parameters_solver(dealii::ConditionalOStream const & pcout) co
     // Print only if active, such that outputs of existing tests do not change.
     if(inverse_analysis_pull_back_fiber_directions)
       print_parameter(pcout, "Pull back fiber directions", true);
+    if(inverse_analysis_robin_springs_at_target)
+      print_parameter(pcout, "Robin springs at rest in target", true);
   }
 
   // nonlinear solver

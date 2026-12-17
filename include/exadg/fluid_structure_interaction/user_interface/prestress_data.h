@@ -126,6 +126,11 @@ struct PrestressData
                       "Pull back the fiber directions to the stress-free configuration.",
                       dealii::Patterns::Bool(),
                       false);
+    prm.add_parameter("PrestressSpringsAtImagedGeometry",
+                      springs_at_imaged_geometry,
+                      "The Robin springs are at rest in the imaged geometry.",
+                      dealii::Patterns::Bool(),
+                      false);
   }
 
   bool
@@ -186,6 +191,11 @@ struct PrestressData
   double       rel_tol                    = 1.e-6;
   unsigned int max_iter                   = 200;
   bool         pull_back_fiber_directions = true;
+
+  // The Robin springs act on the displacement from the imaged geometry
+  // instead of from the stress-free configuration, in the inverse analysis
+  // and in the coupled problem.
+  bool springs_at_imaged_geometry = true;
 };
 
 /*

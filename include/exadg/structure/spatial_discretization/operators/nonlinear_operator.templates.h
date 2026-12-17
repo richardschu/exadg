@@ -166,6 +166,30 @@ NonLinearOperator<dim, Number>::evaluate_nonlinear(VectorType & dst, VectorType 
 
 template<int dim, typename Number>
 void
+NonLinearOperator<dim, Number>::evaluate_robin_spring(VectorType &       dst,
+                                                      VectorType const & src) const
+{
+  AssertThrow(not this->operator_data.spatial_integration,
+              dealii::ExcMessage("Robin spring evaluation not implemented for spatial "
+                                 "integration."));
+
+  // The residual is integrated in the current reference configuration in the
+  // inverse analysis, see evaluate_nonlinear(). `face_loop_empty()` does
+  // nothing and serves as cell loop as well.
+  dealii::MatrixFree<dim, Number> const & matrix_free =
+    this->operator_data.problem_type == ProblemType::InverseAnalysis ? this->matrix_free_spatial :
+                                                                       *this->matrix_free;
+  matrix_free.loop(&This::face_loop_empty,
+                   &This::face_loop_empty,
+                   &This::boundary_face_loop_robin_spring,
+                   this,
+                   dst,
+                   src,
+                   true /* zero_dst_vector */);
+}
+
+template<int dim, typename Number>
+void
 NonLinearOperator<dim, Number>::evaluate_unconstrained_internal_residual(
   VectorType &       dst,
   VectorType const & src) const
@@ -1099,6 +1123,75 @@ NonLinearOperator<dim, Number>::boundary_face_loop_nonlinear(
 }
 
 template<int dim, typename Number>
+void
+NonLinearOperator<dim, Number>::boundary_face_loop_robin_spring(
+  dealii::MatrixFree<dim, Number> const & matrix_free,
+  VectorType &                            dst,
+  VectorType const &                      src,
+  Range const &                           range) const
+{
+  IntegratorFace integrator_m_inhom(matrix_free,
+                                    true,
+                                    this->operator_data.dof_index_inhomogeneous,
+                                    this->operator_data.quad_index);
+
+  IntegratorFace integrator_m = IntegratorFace(matrix_free,
+                                               true,
+                                               this->operator_data.dof_index,
+                                               this->operator_data.quad_index);
+
+  std::shared_ptr<Material<dim, Number>> const material = this->material_handler.get_material();
+
+  for(unsigned int face = range.first; face < range.second; face++)
+  {
+    dealii::types::boundary_id const boundary_id = matrix_free.get_boundary_id(face);
+    BoundaryType const boundary_type = this->operator_data.bc->get_boundary_type(boundary_id);
+    if(boundary_type != BoundaryType::NeumannCached and
+       boundary_type != BoundaryType::RobinSpringDashpotPressure)
+      continue;
+
+    auto const it = this->operator_data.bc->robin_bc.find(boundary_id);
+    if(it == this->operator_data.bc->robin_bc.end())
+      continue;
+
+    this->reinit_boundary_face(integrator_m_inhom, face);
+    integrator_m.reinit(face);
+    integrator_m_inhom.gather_evaluate(src, dealii::EvaluationFlags::values);
+
+    for(unsigned int q = 0; q < integrator_m_inhom.n_q_points; ++q)
+      integrator_m_inhom.submit_value(
+        calculate_robin_spring_traction(
+          integrator_m_inhom, q, it->second, material->get_robin_k_scaling(face, q)),
+        q);
+
+    // make sure that we do not write into Dirichlet degrees of freedom
+    integrator_m_inhom.integrate(dealii::EvaluationFlags::values, integrator_m.begin_dof_values());
+    integrator_m.distribute_local_to_global(dst);
+  }
+}
+
+template<int dim, typename Number>
+typename NonLinearOperator<dim, Number>::vector
+NonLinearOperator<dim, Number>::calculate_robin_spring_traction(
+  IntegratorFace const &  integrator,
+  unsigned int const      q,
+  RobinParameters const & robin_parameters,
+  scalar const &          k_scaling) const
+{
+  scalar const displacement_coefficient_k = robin_parameters.displacement_coefficient_k * k_scaling;
+
+  if(robin_parameters.displacement_normal_projection)
+  {
+    vector const N = integrator.normal_vector(q);
+    return N * (displacement_coefficient_k * (N * integrator.get_value(q)));
+  }
+  else
+  {
+    return displacement_coefficient_k * integrator.get_value(q);
+  }
+}
+
+template<int dim, typename Number>
 typename NonLinearOperator<dim, Number>::vector
 NonLinearOperator<dim, Number>::pull_back_load(vector const & load,
                                                tensor const & F,
@@ -1284,8 +1377,6 @@ NonLinearOperator<dim, Number>::do_boundary_integral_continuous(
         if(it != this->operator_data.bc->robin_bc.end())
         {
           RobinParameters const & robin_parameters = it->second;
-          scalar const            displacement_coefficient_k =
-            robin_parameters.displacement_coefficient_k * material->get_robin_k_scaling(face, q);
 
           // Reading in the debug field of f(x) = cos(z) * cos(5*x*y), we can
           // verify correctness.
@@ -1325,15 +1416,10 @@ NonLinearOperator<dim, Number>::do_boundary_integral_continuous(
             }
           }
 
-          if(robin_parameters.displacement_normal_projection)
-          {
-            vector const N = integrator.normal_vector(q);
-            traction += N * (displacement_coefficient_k * (N * integrator.get_value(q)));
-          }
-          else
-          {
-            traction += displacement_coefficient_k * integrator.get_value(q);
-          }
+          traction += calculate_robin_spring_traction(integrator,
+                                                      q,
+                                                      robin_parameters,
+                                                      material->get_robin_k_scaling(face, q));
 
           if(this->operator_data.unsteady)
           {

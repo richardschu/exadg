@@ -89,6 +89,14 @@ public:
   evaluate_unconstrained_internal_residual(VectorType & dst, VectorType const & src) const;
 
   /**
+   * Evaluates the spring terms of the Robin boundaries, (v_h, k d_h)_Gamma or
+   * (v_h, N k (N * d_h))_Gamma, in the configuration the residual is
+   * integrated in.
+   */
+  void
+  evaluate_robin_spring(VectorType & dst, VectorType const & src) const;
+
+  /**
    * Returns true if deformation state is valid.
    */
   bool
@@ -289,6 +297,22 @@ private:
                                VectorType &                            dst,
                                VectorType const &                      src,
                                Range const &                           range) const;
+
+  void
+  boundary_face_loop_robin_spring(dealii::MatrixFree<dim, Number> const & matrix_free,
+                                  VectorType &                            dst,
+                                  VectorType const &                      src,
+                                  Range const &                           range) const;
+
+  /*
+   * Spring term of the Robin boundary condition with the displacement
+   * evaluated in `integrator` and the spring stiffness scaled by `k_scaling`.
+   */
+  vector
+  calculate_robin_spring_traction(IntegratorFace const &  integrator,
+                                  unsigned int const      q,
+                                  RobinParameters const & robin_parameters,
+                                  scalar const &          k_scaling) const;
 
   /*
    * A cell loop that checks whether the Jacobian determinant is positive for all q-points.

@@ -563,6 +563,17 @@ public:
   void
   set_fsi_interface_force(VectorType const & force) const final;
 
+  /*
+   * Set the displacement in which the springs of the Robin boundaries are at
+   * rest: the spring terms act on the displacement minus `displacement`. The
+   * spring terms applied to `displacement` are subtracted from the residual
+   * and added to the right-hand side of the computation of the initial
+   * acceleration. Used for a prestressed start, where the springs are at rest
+   * in the imaged geometry. Only implemented for large deformations.
+   */
+  void
+  set_robin_spring_rest_displacement(VectorType const & displacement);
+
   // TODO: we currently need this function public for precice-based FSI
   unsigned int
   get_dof_index() const;
@@ -793,6 +804,11 @@ private:
 
   // force vector acting on the fluid--structure interface, empty if unused
   mutable VectorType force_fsi_interface;
+
+  // Spring terms of the Robin boundaries applied to the displacement in which
+  // the springs are at rest, empty if unused, see
+  // set_robin_spring_rest_displacement().
+  VectorType robin_spring_force;
 
   // Initial displacement given as a vector, see set_initial_displacement().
   VectorType initial_displacement_vector;

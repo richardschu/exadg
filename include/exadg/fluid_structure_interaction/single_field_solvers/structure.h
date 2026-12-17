@@ -167,6 +167,10 @@ SolverStructure<dim, Number>::setup(
     if(prestress.pull_back_fiber_directions)
       pde_operator->update_material_fiber_directions(prestress_displacement);
 
+    // The Robin springs are at rest in the imaged geometry.
+    if(prestress.springs_at_imaged_geometry)
+      pde_operator->set_robin_spring_rest_displacement(prestress_displacement);
+
     // Start from the prestressed state unless restarted.
     if(not application->get_parameters().restarted_simulation)
       pde_operator->set_initial_displacement(prestress_displacement);

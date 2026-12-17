@@ -1291,6 +1291,12 @@ Operator<dim, Number>::compute_initial_acceleration(VectorType &       initial_a
       rhs.add(1.0, force_fsi_interface);
     }
 
+    // Robin springs at rest in a displaced configuration
+    if(robin_spring_force.size() > 0)
+    {
+      rhs.add(1.0, robin_spring_force);
+    }
+
     // Shift inhomogeneous part of mass matrix operator (i.e. mass matrix applied to a dof vector
     // with the initial acceleration in Dirichlet degrees of freedom) to the right-hand side
     mass_operator.rhs_add(rhs);
@@ -1483,6 +1489,12 @@ Operator<dim, Number>::evaluate_nonlinear_residual(VectorType &       dst,
     dst.add(-1.0, force_fsi_interface);
   }
 
+  // Robin springs at rest in a displaced configuration
+  if(robin_spring_force.size() > 0)
+  {
+    dst.add(-1.0, robin_spring_force);
+  }
+
   // To ensure convergence of the Newton solver, the residual has to be zero
   // for constrained degrees of freedom as well, which might not be the case
   // in general, e.g. due to `const_vector`. Hence, we set the constrained
@@ -1543,6 +1555,28 @@ Operator<dim, Number>::shift_reference_configuration(VectorType const & vector)
       std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner);
     mg_preconditioner->shift_reference_configuration(vector);
   }
+
+  // `vector` maps the configuration the inverse analysis is solved for to the
+  // current reference configuration.
+  if(param.problem_type == ProblemType::InverseAnalysis and
+     param.inverse_analysis_robin_springs_at_target)
+  {
+    VectorType rest_displacement(vector);
+    rest_displacement *= -1.0;
+    set_robin_spring_rest_displacement(rest_displacement);
+  }
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::set_robin_spring_rest_displacement(VectorType const & displacement)
+{
+  AssertThrow(param.large_deformation,
+              dealii::ExcMessage("Robin springs at rest in a displaced configuration are only "
+                                 "implemented for large deformations."));
+
+  initialize_dof_vector(robin_spring_force);
+  elasticity_operator_nonlinear.evaluate_robin_spring(robin_spring_force, displacement);
 }
 
 template<int dim, typename Number>

@@ -227,6 +227,7 @@ private:
     param.inverse_analysis_solver_parameters.delay_acceleration = 0;
     param.inverse_analysis_solver_parameters.drop_tol_QR        = 1.0e-2;
     param.inverse_analysis_pull_back_fiber_directions = prestress_data.pull_back_fiber_directions;
+    param.inverse_analysis_robin_springs_at_target    = prestress_data.springs_at_imaged_geometry;
 
     // The fixed-point iteration needs accurate linear solves. The Newton
     // tolerances stay as set by the application: a tighter relative tolerance
