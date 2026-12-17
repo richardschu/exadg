@@ -174,6 +174,13 @@ public:
   update_material_stiffness_scaling(VectorType const * const displacement = nullptr) const;
 
   /*
+   * Pull back the fiber directions of the material to the reference
+   * configuration, see `Material::update_fiber_directions()`.
+   */
+  virtual void
+  update_material_fiber_directions(VectorType const & displacement) const;
+
+  /*
    * Evaluate the internal volume stress residual and tangent diagonal without
    * zeroing Dirichlet / DirichletCached boundary DoFs (retaining periodicity,
    * hanging-node, and DirichletNormal constraints via dof_index_inhomogeneous).

@@ -344,6 +344,21 @@ public:
     (void)matrix_free;
     (void)displacement;
   }
+
+  /*
+   * Pull back the fiber directions given in the current configuration to the
+   * reference configuration of `matrix_free`, where `displacement` maps the
+   * reference configuration to the current one. No-op for materials without
+   * fibers.
+   */
+  virtual void
+  update_fiber_directions(
+    dealii::MatrixFree<dim, Number> const &                    matrix_free,
+    dealii::LinearAlgebra::distributed::Vector<Number> const & displacement) const
+  {
+    (void)matrix_free;
+    (void)displacement;
+  }
 };
 
 } // namespace Structure

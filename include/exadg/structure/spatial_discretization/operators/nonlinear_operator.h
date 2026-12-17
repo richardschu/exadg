@@ -180,6 +180,13 @@ public:
   void
   update_material_stiffness_scaling(VectorType const * const displacement = nullptr) const override;
 
+  /*
+   * In the inverse analysis, the fiber directions are pulled back to the
+   * current reference configuration of `matrix_free_spatial`.
+   */
+  void
+  update_material_fiber_directions(VectorType const & displacement) const override;
+
   void
   compute_unconstrained_tangent_diagonal(VectorType & diagonal) const override;
 

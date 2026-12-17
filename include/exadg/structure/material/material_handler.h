@@ -223,6 +223,20 @@ public:
     }
   }
 
+  void
+  update_fiber_directions(
+    dealii::MatrixFree<dim, Number> const &                    matrix_free,
+    dealii::LinearAlgebra::distributed::Vector<Number> const & displacement) const
+  {
+    std::set<Material<dim, Number> *> updated;
+    for(auto const & [id, mat] : material_map)
+    {
+      (void)id;
+      if(updated.insert(mat.get()).second)
+        mat->update_fiber_directions(matrix_free, displacement);
+    }
+  }
+
 private:
   /*
    * Creates the nonlinear material model `MaterialModel`, converting the

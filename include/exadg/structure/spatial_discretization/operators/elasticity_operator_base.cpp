@@ -121,6 +121,14 @@ ElasticityOperatorBase<dim, Number>::update_material_stiffness_scaling(
 
 template<int dim, typename Number>
 void
+ElasticityOperatorBase<dim, Number>::update_material_fiber_directions(
+  VectorType const & displacement) const
+{
+  material_handler.update_fiber_directions(*this->matrix_free, displacement);
+}
+
+template<int dim, typename Number>
+void
 ElasticityOperatorBase<dim, Number>::cell_loop_linear_unconstrained(
   dealii::MatrixFree<dim, Number> const &       mf,
   VectorType &                                  dst_vec,

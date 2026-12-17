@@ -106,6 +106,7 @@ Parameters::Parameters()
     inverse_analysis_acceleration_method_ramp(FixedPointSolver::AccelerationMethod::IQN_ILS),
     inverse_analysis_acceleration_method_final(FixedPointSolver::AccelerationMethod::IQN_ILS),
     inverse_analysis_max_retries_per_step(10),
+    inverse_analysis_pull_back_fiber_directions(false),
     newton_solver_data(Newton::SolverData(1e4, 1.e-12, 1.e-6)),
     solver_data(SolverData(1e4, 1.e-12, 1.e-6, LinearSolver::Undefined, 100)),
     preconditioner(Preconditioner::AMG),
@@ -440,6 +441,9 @@ Parameters::print_parameters_solver(dealii::ConditionalOStream const & pcout) co
     print_parameter(pcout,
                     "Acceleration method (final phase)",
                     inverse_analysis_acceleration_method_final);
+    // Print only if active, such that outputs of existing tests do not change.
+    if(inverse_analysis_pull_back_fiber_directions)
+      print_parameter(pcout, "Pull back fiber directions", true);
   }
 
   // nonlinear solver

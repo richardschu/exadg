@@ -657,41 +657,8 @@ IncompressibleFibrousTissue<
       // Update the fiber mean directions.
       if(orientation_vectors_provided)
       {
-        vector E_1 = integrator_e1.get_value(q);
-        vector E_2 = integrator_e2.get_value(q);
-
-        // Guard a potential zero norm, since we want to allow for
-        // non-normed orientation vectors given by the user.
-        Number constexpr tol = 1e-10;
-        scalar E_1_norm      = E_1.norm();
-        scalar E_2_norm      = E_2.norm();
-
-        // factor_default = norm < tol ? 1.0 : 0.0
-        scalar E_1_default_factor =
-          dealii::compare_and_apply_mask<dealii::SIMDComparison::less_than>(
-            E_1_norm,
-            dealii::make_vectorized_array<Number>(static_cast<Number>(tol)),
-            dealii::make_vectorized_array<Number>(static_cast<Number>(1.0)),
-            dealii::make_vectorized_array<Number>(static_cast<Number>(0.0)));
-
-        scalar E_2_default_factor =
-          dealii::compare_and_apply_mask<dealii::SIMDComparison::less_than>(
-            E_2_norm,
-            dealii::make_vectorized_array<Number>(static_cast<Number>(tol)),
-            dealii::make_vectorized_array<Number>(static_cast<Number>(1.0)),
-            dealii::make_vectorized_array<Number>(static_cast<Number>(0.0)));
-
-        // Add tol to norm to make sure we do not get undefined behavior.
-        E_1 =
-          E_1_default_factor * E_1_default +
-          ((dealii::make_vectorized_array<Number>(static_cast<Number>(1.0)) - E_1_default_factor) /
-           (E_1_norm + tol)) *
-            E_1;
-        E_2 =
-          E_2_default_factor * E_2_default +
-          ((dealii::make_vectorized_array<Number>(static_cast<Number>(1.0)) - E_2_default_factor) /
-           (E_2_norm + tol)) *
-            E_2;
+        vector const E_1 = normalize_orientation(integrator_e1.get_value(q), E_1_default);
+        vector const E_2 = normalize_orientation(integrator_e2.get_value(q), E_2_default);
 
         for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
         {
@@ -731,6 +698,180 @@ IncompressibleFibrousTissue<
         }
       }
     }
+  }
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+dealii::Tensor<1, dim, dealii::VectorizedArray<Number>>
+IncompressibleFibrousTissue<dim,
+                            Number,
+                            invalid_jacobian_treatment,
+                            stable_formulation,
+                            cache_level>::normalize_orientation(vector const & E,
+                                                                dealii::Tensor<1, dim> const &
+                                                                  E_default)
+{
+  // Guard a potential zero norm, since we want to allow for non-normed
+  // orientation vectors given by the user.
+  Number constexpr tol = 1e-10;
+  scalar const E_norm  = E.norm();
+
+  // factor_default = norm < tol ? 1.0 : 0.0
+  scalar const E_default_factor = dealii::compare_and_apply_mask<dealii::SIMDComparison::less_than>(
+    E_norm,
+    dealii::make_vectorized_array<Number>(static_cast<Number>(tol)),
+    dealii::make_vectorized_array<Number>(static_cast<Number>(1.0)),
+    dealii::make_vectorized_array<Number>(static_cast<Number>(0.0)));
+
+  // Add tol to norm to make sure we do not get undefined behavior.
+  return E_default_factor * E_default +
+         ((dealii::make_vectorized_array<Number>(static_cast<Number>(1.0)) - E_default_factor) /
+          (E_norm + tol)) *
+           E;
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+void
+IncompressibleFibrousTissue<
+  dim,
+  Number,
+  invalid_jacobian_treatment,
+  stable_formulation,
+  cache_level>::update_fiber_directions(dealii::MatrixFree<dim, Number> const & matrix_free,
+                                        VectorType const &                      displacement) const
+{
+  VectorType dummy;
+  matrix_free.cell_loop(
+    &IncompressibleFibrousTissue<dim,
+                                 Number,
+                                 invalid_jacobian_treatment,
+                                 stable_formulation,
+                                 cache_level>::cell_loop_update_fiber_directions,
+    this,
+    dummy,
+    displacement);
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+void
+IncompressibleFibrousTissue<dim,
+                            Number,
+                            invalid_jacobian_treatment,
+                            stable_formulation,
+                            cache_level>::
+  cell_loop_update_fiber_directions(dealii::MatrixFree<dim, Number> const & matrix_free,
+                                    VectorType &                            dst,
+                                    VectorType const &                      src,
+                                    Range const &                           range) const
+{
+  (void)dst;
+
+  if constexpr(dim == 3)
+  {
+    IntegratorCell integrator(matrix_free, dof_index, quad_index);
+    IntegratorCell integrator_e1(matrix_free, dof_index, quad_index);
+    IntegratorCell integrator_e2(matrix_free, dof_index, quad_index);
+
+    // Default orientation as in cell_loop_set_coefficients().
+    dealii::Tensor<1, dim> E_1_default, E_2_default;
+    E_1_default[0] = 1.0;
+    E_2_default[1] = 1.0;
+
+    std::vector<Number> fiber_sin_phi(N_FIBER_FAMILIES);
+    std::vector<Number> fiber_cos_phi(N_FIBER_FAMILIES);
+    for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
+    {
+      fiber_sin_phi[i] =
+        std::sin(pow(-1.0, i + 1) * fiber_angle_phi_in_degree * dealii::numbers::PI / 180.0);
+      fiber_cos_phi[i] =
+        std::cos(pow(-1.0, i + 1) * fiber_angle_phi_in_degree * dealii::numbers::PI / 180.0);
+    }
+
+    for(unsigned int cell = range.first; cell < range.second; ++cell)
+    {
+      integrator.reinit(cell);
+      integrator.read_dof_values_plain(src);
+      integrator.evaluate(dealii::EvaluationFlags::gradients);
+
+      if(orientation_vectors_provided)
+      {
+        integrator_e1.reinit(cell);
+        integrator_e1.read_dof_values_plain(*e1_orientation_dof_vector);
+        integrator_e1.evaluate(dealii::EvaluationFlags::values);
+        integrator_e2.reinit(cell);
+        integrator_e2.read_dof_values_plain(*e2_orientation_dof_vector);
+        integrator_e2.evaluate(dealii::EvaluationFlags::values);
+      }
+
+      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      {
+        vector E_1, E_2;
+        if(orientation_vectors_provided)
+        {
+          E_1 = normalize_orientation(integrator_e1.get_value(q), E_1_default);
+          E_2 = normalize_orientation(integrator_e2.get_value(q), E_2_default);
+        }
+        else
+        {
+          for(unsigned int d = 0; d < dim; ++d)
+          {
+            E_1[d] = E_1_default[d];
+            E_2[d] = E_2_default[d];
+          }
+        }
+
+        tensor F = integrator.get_gradient(q);
+        for(unsigned int d = 0; d < dim; ++d)
+          F[d][d] += 1.0;
+        tensor const F_inv = dealii::invert(F);
+
+        // Normal of the wall surface in the current and reference
+        // configuration.
+        vector n = cross_product_3d(E_1, E_2);
+        n /= n.norm();
+        vector N = dealii::transpose(F) * n;
+        N /= N.norm();
+
+        for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
+        {
+          vector const m_1 = fiber_cos_phi[i] * E_1 - fiber_sin_phi[i] * E_2;
+          vector       M_1 = F_inv * m_1;
+          M_1 /= M_1.norm();
+          vector const M_2 = cross_product_3d(N, M_1);
+
+          fiber_direction_M_1[i].set_coefficient_cell(cell, q, M_1);
+          fiber_direction_M_2[i].set_coefficient_cell(cell, q, M_2);
+
+          if constexpr(store_tensors(cache_level))
+          {
+            fiber_structure_tensor[i].set_coefficient_cell(cell,
+                                                           q,
+                                                           compute_structure_tensor(M_1, M_2));
+          }
+        }
+      }
+    }
+  }
+  else
+  {
+    (void)matrix_free;
+    (void)src;
+    (void)range;
+    AssertThrow(false,
+                dealii::ExcMessage("The pull-back of the fiber directions is only implemented "
+                                   "for dim = 3."));
   }
 }
 

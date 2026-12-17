@@ -269,6 +269,24 @@ public:
   scalar
   get_robin_k_scaling(unsigned int const face, unsigned int const q) const final;
 
+  /*
+   * Pull back the fiber directions to the reference configuration of
+   * `matrix_free`. The orientation vectors `E_1`, `E_2` (or the default ones)
+   * describe the circumferential and longitudinal directions in the current
+   * configuration, which `displacement` maps the reference configuration to.
+   * With the deformation gradient F, the spatial mean fiber direction
+   * m_1 = cos(phi) E_1 - sin(phi) E_2 and the wall normal
+   * n = E_1 x E_2 / |E_1 x E_2|, we set
+   *   M_1 = F^-1 m_1 / |F^-1 m_1| (mean fiber direction as a material line),
+   *   N   = F^T n / |F^T n|       (normal of the material wall surface),
+   *   M_2 = N x M_1               (in the wall surface, orthogonal to M_1).
+   * For zero displacement and orthonormal `E_1`, `E_2`, these are the
+   * directions set at setup. Only implemented for dim = 3.
+   */
+  void
+  update_fiber_directions(dealii::MatrixFree<dim, Number> const & matrix_free,
+                          VectorType const &                      displacement) const final;
+
 private:
   /*
    * Store factors involving (potentially variable) shear modulus in integration points in cells,
@@ -279,6 +297,19 @@ private:
                              VectorType &                            dst,
                              VectorType const &                      src,
                              Range const &                           range) const;
+
+  void
+  cell_loop_update_fiber_directions(dealii::MatrixFree<dim, Number> const & matrix_free,
+                                    VectorType &                            dst,
+                                    VectorType const &                      src,
+                                    Range const &                           range) const;
+
+  /*
+   * Normalize the orientation vector `E`, which is replaced by `E_default`
+   * where its norm is below a tolerance.
+   */
+  static vector
+  normalize_orientation(vector const & E, dealii::Tensor<1, dim> const & E_default);
 
   void
   face_loop_set_coefficients(dealii::MatrixFree<dim, Number> const & matrix_free,

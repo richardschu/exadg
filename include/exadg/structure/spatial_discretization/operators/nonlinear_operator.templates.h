@@ -614,6 +614,19 @@ NonLinearOperator<dim, Number>::update_material_stiffness_scaling(
 
 template<int dim, typename Number>
 void
+NonLinearOperator<dim, Number>::update_material_fiber_directions(
+  VectorType const & displacement) const
+{
+  dealii::MatrixFree<dim, Number> const & matrix_free_reference =
+    this->operator_data.problem_type == ProblemType::InverseAnalysis ? this->matrix_free_spatial :
+                                                                       *this->matrix_free;
+  this->material_handler.update_fiber_directions(matrix_free_reference, displacement);
+  ++stiffness_state_id;
+  this->set_cell_linearization_data(this->displacement_lin);
+}
+
+template<int dim, typename Number>
+void
 NonLinearOperator<dim, Number>::compute_unconstrained_tangent_diagonal(VectorType & diagonal) const
 {
   AssertThrow(not this->is_dg,

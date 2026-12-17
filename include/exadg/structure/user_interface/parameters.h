@@ -248,7 +248,7 @@ public:
   // the cap (fixed c0). The default 0.02 corresponds to omega = 25 for the
   // BDF2 factor c0 = 0.25; problems with other time scales should set dt_*
   // relative to their own time scale (e.g. a fraction of the slowest period).
-  double                   splitting_volume_penalty_crossover_time_step;
+  double splitting_volume_penalty_crossover_time_step;
   // (c1, c0) used in the first-order startup steps of a higher-order BDF
   // scheme (default (1.0, 0.5), stable for BDF1); negative values select
   // splitting_leray_factor and splitting_volume_penalty_factor
@@ -297,6 +297,12 @@ public:
   FixedPointSolver::AccelerationMethod inverse_analysis_acceleration_method_ramp;
   FixedPointSolver::AccelerationMethod inverse_analysis_acceleration_method_final;
   unsigned int                         inverse_analysis_max_retries_per_step;
+
+  // Pull back the fiber directions, which are given in the configuration the
+  // inverse analysis is solved for, to the iteratively updated reference
+  // configuration in every fixed-point iteration, see
+  // `Material::update_fiber_directions()`.
+  bool inverse_analysis_pull_back_fiber_directions;
 
   // Newton solver data (only relevant for nonlinear problems)
   Newton::SolverData newton_solver_data;
