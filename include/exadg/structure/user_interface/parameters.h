@@ -270,27 +270,6 @@ public:
   // pressure p^{n+1,(m-1)} in place of the extrapolation p^* (fixed-point
   // coupling of both substeps within the time step)
   unsigned int splitting_subiterations;
-  // Robin supports in the pressure Poisson equation (experimental): a
-  // dashpot weight theta_c > 0 replaces the strong Dirichlet trace on Robin
-  // boundaries with k or c > 0 by the impedance (Robin) condition
-  //   p + beta (N . K Grad(p - p^*)) = g,
-  //   beta = min(theta_c c dt/gamma0 + theta_k k dt^2/gamma0^2,
-  //              theta_cap sqrt(rho_0 mu) dt) / |H N|^2,
-  // imposed weakly with the momentum acceleration; theta_c = 0 keeps the
-  // strong trace, theta_k < 0 means theta_k = theta_c, theta_cap = 0 no cap
-  double splitting_robin_pressure_impedance_factor;
-  double splitting_robin_pressure_impedance_spring_factor;
-  double splitting_robin_pressure_impedance_cap;
-  // relaxation of the strong trace on Robin boundaries (experimental):
-  //   p|Gamma_R = p_used + theta (g - p_used), with p_used the pressure of
-  // the momentum step; 1 is the unrelaxed trace
-  double splitting_robin_trace_relaxation;
-  // pressure-increment correction after the last PPE (experimental): with
-  // theta > 0, u^{n+1} += theta du, where
-  //   (rho_0 gamma0^2/dt^2 M + Robin spring/dashpot tangent) du =
-  //   ((p^{n+1} - p_used) H, Grad w),
-  // and the velocity follows from the BDF formula; 0 is off
-  double splitting_pressure_increment_correction;
   // print one machine-readable [SPLIT_STEP] line per time step with solver
   // work, wall times, and constraint violation norms
   bool splitting_print_step_diagnostics;

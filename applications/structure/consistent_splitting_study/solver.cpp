@@ -963,11 +963,9 @@ export_robin_modal_matrix(std::string const &                                   
     // TimeIntBDFConsistentSplitting with splitting_subiterations > 1): the BDF
     // histories stay fixed and only p^* <- p^{n+1,(m)} changes. This is the
     // one-step map of the multi-pass scheme, not a power of the one-pass map.
-    Vec p_used_last(p_star);
     for(unsigned int m = 1; m < n_passes; ++m)
     {
       Vec p_it(p_np);
-      p_used_last = p_np;
       split_op.solve_momentum_step(u_np, u_star, p_it, u_hist, v_hist, gamma0, dt, t_eval, false);
       v_np.equ(gamma0 / dt, u_np);
       v_np.add(1.0, u_hist);
@@ -975,9 +973,6 @@ export_robin_modal_matrix(std::string const &                                   
       acc_np.add(1.0, v_hist);
       split_op.solve_pressure_step(p_np, u_np, v_np, acc_np, dt, t_eval, c1, c0, false);
     }
-    split_op.apply_pressure_increment_correction(u_np, p_np, p_used_last, gamma0, dt, t_eval);
-    v_np.equ(gamma0 / dt, u_np);
-    v_np.add(1.0, u_hist);
 
     return pack_state(u_np, u0, v_np, v0, p_np, p0);
   };
@@ -1702,8 +1697,6 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   bool const         dash_trace = pt.get<bool>("DashpotInPressureTrace", true);
   bool const         print_diag = pt.get<bool>("PrintStepDiagnostics", false);
   unsigned int const n_subit    = pt.get<unsigned int>("SubIterations", 1);
-  double const       robin_imp  = pt.get<double>("RobinPressureImpedanceFactor", 0.0);
-  double const       robin_rlx  = pt.get<double>("RobinTraceRelaxation", 1.0);
   bool const         all_dir    = pt.get<bool>("AllDirichlet", false);
   bool const         exact_p0   = pt.get<bool>("ExactInitialPressure", not low_start);
   std::string const  ts_csv     = pt.get<std::string>("TimeSeriesCSV", "");
@@ -1757,12 +1750,6 @@ run_splitting_study(PTree const & pt, MPI_Comm const & mpi_comm)
   param.splitting_grad_div_parameter            = gamma_gd;
   param.splitting_dashpot_in_pressure_trace     = dash_trace;
   param.splitting_subiterations                 = n_subit;
-  param.splitting_robin_pressure_impedance_factor = robin_imp;
-  param.splitting_robin_trace_relaxation          = robin_rlx;
-  param.splitting_robin_pressure_impedance_spring_factor =
-    pt.get<double>("RobinPressureImpedanceSpringFactor", -1.0);
-  param.splitting_robin_pressure_impedance_cap = pt.get<double>("RobinPressureImpedanceCap", 0.0);
-  param.splitting_pressure_increment_correction   = pt.get<double>("PressureIncrementCorrection", 0.0);
   param.splitting_print_step_diagnostics        = print_diag;
 
   double const newton_abs = pt.get<double>("NewtonAbsTol", 1.e-11);

@@ -210,14 +210,6 @@ public:
   bool
   has_robin_boundary() const;
 
-  /*
-   * Restrict the operator to the mass term and the linear Robin spring and
-   * dashpot tangents (no elastic, pressure, augmentation or follower terms),
-   * used for the pressure-increment correction.
-   */
-  void
-  set_mass_and_support_only(bool const flag);
-
 private:
   void
   reinit_cell_derived(IntegratorCell & integrator, unsigned int const cell) const override;
@@ -238,7 +230,6 @@ private:
 
   double mass_factor;
   double velocity_factor;
-  bool   mass_and_support_only = false;
 
   unsigned int         n_q_points_cell;
   unsigned int         n_q_points_face;
@@ -312,39 +303,17 @@ public:
   void
   set_inhomogeneous_constrained_values(VectorType & solution) const override;
 
-  /*
-   * Weak Robin (impedance) rows (alpha p_h, q_h)_{Gamma} on the boundaries
-   * `ids`, with alpha at the boundary face quadrature points, ordered as
-   * [boundary face batch][q]. Enables the boundary face integrals; must be
-   * called before the operator is evaluated.
-   */
-  void
-  set_robin_boundary(std::set<dealii::types::boundary_id> const & ids,
-                     dealii::AlignedVector<scalar> const *        alpha_face_q_in);
-
 private:
-  typedef typename Base::IntegratorFace IntegratorFace;
-
   void
   reinit_cell_derived(IntegratorCell & integrator, unsigned int const cell) const override;
 
   void
   do_cell_integral(IntegratorCell & integrator) const override;
 
-  void
-  do_boundary_integral_continuous(IntegratorFace &                   integrator,
-                                  OperatorType const &               operator_type,
-                                  unsigned int const                 face,
-                                  dealii::types::boundary_id const & boundary_id) const override;
-
   SplittingOperatorData<dim> operator_data;
 
   unsigned int         n_q_points_cell;
-  unsigned int         n_q_points_face = 0;
   mutable unsigned int current_cell;
-
-  std::set<dealii::types::boundary_id> robin_ids;
-  dealii::AlignedVector<scalar> const * robin_alpha_face_q = nullptr;
 
   dealii::AlignedVector<tensor> H_q;
 

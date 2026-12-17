@@ -152,19 +152,6 @@ public:
                       bool const         update_preconditioner);
 
   /*
-   * Pressure-increment correction (splitting_pressure_increment_correction):
-   * u_np += theta du with (mass + Robin support tangent) du =
-   * ((p_np - p_used) H(u_np), Grad w). The caller recomputes the velocity.
-   */
-  void
-  apply_pressure_increment_correction(VectorType &       u_np,
-                                      VectorType const & p_np,
-                                      VectorType const & p_used,
-                                      double const       gamma0,
-                                      double const       dt,
-                                      double const       time);
-
-  /*
    * Diagnostic error and constraint-violation norms integrated over Omega_0.
    */
   void
@@ -334,15 +321,6 @@ private:
   std::set<dealii::types::boundary_id> traction_boundary_ids;
   std::vector<unsigned char>           is_traction_boundary_dof;
 
-  // Traction boundaries with a strong pressure trace, and Robin boundaries
-  // with a weak impedance condition (splitting_robin_pressure_impedance_factor).
-  bool                                 has_pressure_dirichlet_boundary = false;
-  std::set<dealii::types::boundary_id> pressure_dirichlet_ids;
-  std::set<dealii::types::boundary_id> robin_weak_pressure_ids;
-  dealii::AlignedVector<scalar>        robin_alpha_face_q;
-  // Strong-trace pressure DoFs on Robin boundaries (splitting_robin_trace_relaxation).
-  std::vector<unsigned char> is_robin_trace_dof;
-
   unsigned int dof_index_u;
   unsigned int dof_index_u_inhom;
   unsigned int dof_index_p;
@@ -398,10 +376,6 @@ private:
                                  MomentumLinearizedWrapper,
                                  Krylov::SolverBase<VectorType>>>
     momentum_newton_solver;
-
-  // Mass + Robin support operator of the pressure-increment correction.
-  SplittingMomentumOperator<dim, Number>      correction_operator;
-  std::shared_ptr<PreconditionerBase<Number>> correction_preconditioner;
 
   SplittingPressurePoissonOperator<dim, Number>   ppe_operator;
   std::shared_ptr<PreconditionerBase<Number>>     ppe_preconditioner;
