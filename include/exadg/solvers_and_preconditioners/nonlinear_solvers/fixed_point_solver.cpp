@@ -48,7 +48,9 @@ FixedPointSolver<Number, VectorType>::solve(
   std::function<void(VectorType &, VectorType const &, unsigned int const)> const &
                                                   lambda_fixed_point_iteration,
   std::function<bool(VectorType const &)> const & lambda_check_convergence,
-  bool const                                      force_relaxation)
+  bool const                                      force_relaxation,
+  std::function<double()> const &                 lambda_residual_scaling,
+  std::function<void(bool const)> const &         lambda_notify_rejection)
 {
   unsigned int iteration_counter = 0;
   bool         converged         = false;
@@ -152,12 +154,31 @@ FixedPointSolver<Number, VectorType>::solve(
   else if(parameters.acceleration_method == AccelerationMethod::Armijo or
           parameters.acceleration_method == AccelerationMethod::ArmijoAitken)
   {
-    // Fixed point iteration with Armijo backtracking and (optional) Aitken relaxation.
-    VectorType x, residual_old;
+    // Fixed point iteration with (optional) Aitken relaxation and a deferred
+    // Armijo backtracking: the residual of the next fixed point evaluation
+    // decides whether the last step is accepted. If the norm of the scaled
+    // residual increased at unchanged scaling, the iterate is reset to the last accepted
+    // evaluation point and the step is halved, until the factor
+    // 2^(1 - armijo_vector_size) is reached. Hence, a rejected step costs one
+    // fixed point evaluation and an accepted step none. An evaluation that
+    // throws an exception rejects the last step likewise. The Aitken update and
+    // the Armijo criterion use the residual divided by
+    // `lambda_residual_scaling()`, e.g., the load factor of the evaluation in
+    // a load ramp, where the residual grows with the load.
+    VectorType x, x_accepted, residual_accepted;
     lambda_set_up_vector(x);
-    lambda_set_up_vector(residual_old);
+    lambda_set_up_vector(x_accepted);
+    lambda_set_up_vector(residual_accepted);
 
-    double omega = parameters.omega_init;
+    double const armijo_factor_min =
+      std::pow(2.0, -static_cast<double>(std::max(parameters.armijo_vector_size, 1u) - 1));
+
+    // Relaxation factor of the last accepted step, Armijo factor of the
+    // current step and residual measure of the last accepted evaluation.
+    double omega            = parameters.omega_init;
+    double armijo_factor    = 1.0;
+    double measure_accepted = 0.0;
+    double scaling_accepted = 1.0;
     while(not(converged) and iteration_counter < parameters.max_iter)
     {
       print_solver_info_header(iteration_counter);
@@ -165,9 +186,33 @@ FixedPointSolver<Number, VectorType>::solve(
       // Get iterate/initial guess.
       lambda_get_iterate(x, iteration_counter);
 
-      // Forward solve potentially including multiple attempts and/or continuation.
+      // Forward solve potentially including multiple attempts and/or
+      // continuation. If the evaluation fails after an accepted step, the
+      // step is halved as well.
       VectorType x_tilde(x);
-      lambda_fixed_point_iteration(x_tilde, x, iteration_counter);
+      try
+      {
+        lambda_fixed_point_iteration(x_tilde, x, iteration_counter);
+      }
+      catch(std::exception const & exc)
+      {
+        if(iteration_counter == 0 or armijo_factor < armijo_factor_min * (1.0 + 1.0e-12))
+          throw;
+
+        armijo_factor *= 0.5;
+        x = x_accepted;
+        x.add(armijo_factor * omega * scaling_accepted, residual_accepted);
+
+        pcout << "  Armijo: evaluation failed, step reduced by factor " << std::scientific
+              << std::setprecision(3) << armijo_factor << std::endl;
+
+        if(lambda_notify_rejection)
+          lambda_notify_rejection(true);
+        lambda_set_iterate(x);
+
+        ++iteration_counter;
+        continue;
+      }
 
       // Compute unrelaxed residual and check convergence.
       VectorType residual = x_tilde;
@@ -184,64 +229,60 @@ FixedPointSolver<Number, VectorType>::solve(
         dealii::Timer timer;
         timer.restart();
 
-        // Aitken relaxation: the relaxation factor is updated independent of the Armijo factor.
-        if(iteration_counter == 0 or parameters.acceleration_method == AccelerationMethod::Armijo)
+        double const scaling = lambda_residual_scaling ? lambda_residual_scaling() : 1.0;
+        AssertThrow(scaling > 0.0, dealii::ExcMessage("Residual scaling has to be positive."));
+        VectorType residual_scaled = residual;
+        residual_scaled *= 1.0 / scaling;
+        double const measure = residual_scaled.l2_norm();
+
+        // Residuals with different scaling, e.g., of different load factors
+        // in a load ramp, are not compared, since the error of the predicted
+        // iterate grows with the load and does not decrease with the step.
+        bool const same_scaling = std::abs(scaling - scaling_accepted) <= 1.0e-12 * scaling;
+        bool const reject       = iteration_counter > 0 and same_scaling and
+                            measure > measure_accepted and
+                            armijo_factor > armijo_factor_min * (1.0 + 1.0e-12);
+
+        if(reject)
         {
-          omega = parameters.omega_init;
+          // Halve the last step starting from the last accepted evaluation
+          // point; the relaxation factor stays.
+          armijo_factor *= 0.5;
+          x = x_accepted;
+          x.add(armijo_factor * omega * scaling_accepted, residual_accepted);
+
+          pcout << "  Armijo: residual increased, step reduced by factor " << std::scientific
+                << std::setprecision(3) << armijo_factor << std::endl;
         }
         else
         {
-          VectorType delta_residual = residual;
-          delta_residual.add(-1.0, residual_old);
-          omega *= -(residual_old * delta_residual) / delta_residual.norm_sqr();
+          if(iteration_counter == 0 or parameters.acceleration_method == AccelerationMethod::Armijo)
+          {
+            omega = parameters.omega_init;
+          }
+          else
+          {
+            // Aitken relaxation with the step actually taken from the last
+            // accepted point, bounded to [omega_min, omega_max].
+            VectorType delta_residual = residual_scaled;
+            delta_residual.add(-1.0, residual_accepted);
+            double const omega_taken = armijo_factor * omega;
+            omega = -omega_taken * (residual_accepted * delta_residual) / delta_residual.norm_sqr();
+            omega = std::min(std::max(omega, parameters.omega_min), parameters.omega_max);
+          }
+
+          armijo_factor     = 1.0;
+          x_accepted        = x;
+          residual_accepted = residual_scaled;
+          scaling_accepted  = scaling;
+          measure_accepted  = measure;
+
+          x.add(omega, residual);
         }
 
-        // Armijo globalization strategy: take the direction, but vary the scaling of the update,
-        // and select the vector with the smallest residual.
-        {
-          std::vector<double> armijo_factors(parameters.armijo_vector_size);
-          std::vector<double> armijo_residuals(parameters.armijo_vector_size);
-          for(unsigned int i = 0; i < parameters.armijo_vector_size; ++i)
-          {
-            armijo_factors[i] = std::pow(2.0, -static_cast<Number>(i));
-
-            // compute iterate
-            VectorType armijo_vector(x);
-            armijo_vector.add(-armijo_factors[i] * omega, residual);
-
-            // compute residual in-place
-            armijo_vector.add(-1.0, x);
-
-            armijo_residuals[i] = armijo_vector.l2_norm();
-          }
-
-          // Output Armijo factors and residuals and select candidate with the smallest residual.
-          pcout << "  Armijo factors   = [";
-          for(unsigned int i = 0; i < armijo_factors.size(); ++i)
-          {
-            pcout << std::scientific << std::setprecision(5) << "  " << armijo_factors[i];
-          }
-          pcout << "  ]\n";
-
-          pcout << "  Armijo residuals = [";
-          unsigned int min_residual_idx = 0;
-          for(unsigned int i = 0; i < armijo_residuals.size(); ++i)
-          {
-            if(armijo_residuals[i] < armijo_residuals[min_residual_idx])
-            {
-              min_residual_idx = i;
-            }
-            pcout << std::scientific << std::setprecision(5) << "  " << armijo_residuals[i];
-          }
-          pcout << "  ]\n";
-
-          // Compute the relaxed solution vector and update linearization point.
-          x.add(-armijo_factors[min_residual_idx] * omega, residual);
-          lambda_set_iterate(x);
-        }
-
-        // Update residual at previous iteration; this is defined in the non-relaxed form.
-        residual_old = residual;
+        if(lambda_notify_rejection)
+          lambda_notify_rejection(reject);
+        lambda_set_iterate(x);
 
         timer_tree->insert({"Armijo/-Aitken"}, timer.wall_time());
       }

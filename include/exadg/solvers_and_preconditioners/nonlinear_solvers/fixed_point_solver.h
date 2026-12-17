@@ -51,6 +51,8 @@ struct Parameters
       abs_tol(1.e-12),
       rel_tol(1.e-3),
       omega_init(0.1),
+      omega_min(0.1),
+      omega_max(2.0),
       reused_time_steps(0),
       max_iter(100),
       delay_acceleration(0),
@@ -68,6 +70,11 @@ struct Parameters
     print_parameter(pcout, "Absolute solver tolerance", abs_tol);
     print_parameter(pcout, "Relative solver tolerance", rel_tol);
     print_parameter(pcout, "Initial relaxation parameter", omega_init);
+    if(acceleration_method == AccelerationMethod::ArmijoAitken)
+    {
+      print_parameter(pcout, "Minimum relaxation parameter", omega_min);
+      print_parameter(pcout, "Maximum relaxation parameter", omega_max);
+    }
     print_parameter(pcout, "Reused time steps", reused_time_steps);
     print_parameter(pcout, "Acceleration method", acceleration_method);
     print_parameter(pcout, "Delay acceleration", delay_acceleration);
@@ -80,13 +87,16 @@ struct Parameters
   double             abs_tol;
   double             rel_tol;
   double             omega_init;
-  unsigned int       reused_time_steps;
-  unsigned int       max_iter;
-  unsigned int       delay_acceleration;
-  double             drop_tol_QR;
-  double             drop_tol_QR_max_norm;
-  unsigned int       armijo_vector_size;
-  bool               print_solver_info;
+  // Bounds of the Aitken relaxation parameter in `ArmijoAitken`.
+  double       omega_min;
+  double       omega_max;
+  unsigned int reused_time_steps;
+  unsigned int max_iter;
+  unsigned int delay_acceleration;
+  double       drop_tol_QR;
+  double       drop_tol_QR_max_norm;
+  unsigned int armijo_vector_size;
+  bool         print_solver_info;
 };
 
 /**
@@ -111,6 +121,12 @@ public:
    * `lambda_set_iterate`           copy the data of the provided vector into the iterate vector
    * `lambda_fixed_point_iteration` perform a single fixed point iteration
    * `lambda_check_convergence`     check convergence of the fixed point scheme
+   * `lambda_residual_scaling`      optional positive factor the residual of the last evaluation is
+   *                                divided by in the Aitken update and the Armijo criterion of
+   *                                `Armijo` and `ArmijoAitken` (default: 1)
+   * `lambda_notify_rejection`      optional, called with `true` before `lambda_set_iterate` if
+   *                                `Armijo` or `ArmijoAitken` rejected the last step and with
+   *                                `false` otherwise
    * The parameter `force_relaxation` forces the relaxation step, even if the new iterate
    * `x_tilde = fixed_point_iteration(x_old)` fulfills the convergence criterion. This option is
    * introduced for a warm start of two separate `FixedPointSolver`s solving the same problem.
@@ -122,7 +138,9 @@ public:
         std::function<void(VectorType &, VectorType const &, unsigned int const)> const &
                                                         lambda_fixed_point_iteration,
         std::function<bool(VectorType const &)> const & lambda_check_convergence,
-        bool const                                      force_relaxation = false);
+        bool const                                      force_relaxation        = false,
+        std::function<double()> const &                 lambda_residual_scaling = {},
+        std::function<void(bool const)> const &         lambda_notify_rejection = {});
 
   /**
    * Enable or disable printing the solver info in subsequent calls to `solve()`, e.g., to print

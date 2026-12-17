@@ -1,0 +1,20 @@
+Relaxed update:
+  x_1 = x_0 + omega_init r_0                              ok
+  converged to x*                                         ok
+  no rejection                                            ok
+Bounded Aitken factor:
+  x_2 = x_1 + omega_max r_1                               ok
+  converged to x*                                         ok
+Rejection of a residual increase:
+  step 1 rejected                                         ok
+  x_2 = x_0 + omega_init / 2 r_0                          ok
+  step 2 accepted                                         ok
+  x_3 = x* with the Aitken factor of the step taken       ok
+Residual increase with changed scaling:
+  step 1 accepted                                         ok
+  converged to x*                                         ok
+Rejection of a failed evaluation:
+  x_1 = x_0 + omega_init r_0 evaluated                    ok
+  step 1 rejected                                         ok
+  x_2 = x_0 + omega_init / 2 r_0                          ok
+  converged to x*                                         ok
