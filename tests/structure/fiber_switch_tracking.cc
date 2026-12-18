@@ -249,8 +249,8 @@ main(int argc, char * argv[])
     ExaDG::VectorType zero_vec;
     op.initialize_dof_vector(zero_vec);
 
-    // 1. Initial linearization in biaxial tension (both families active, 0
-    //    transitions recorded on initial seeding).
+    // 0. By default (extended diagnostics off), active-set tracking is gated
+    //    off so production solves incur no extra cell loop or MPI reduction.
     ExaDG::Tensor2 F_id;
     for(unsigned int d = 0; d < 3; ++d)
       F_id[d][d] = 1.0;
@@ -258,19 +258,36 @@ main(int argc, char * argv[])
     F_tens[0][0]          = 1.10;
     F_tens[1][1]          = 1.10;
     F_tens[2][2]          = 1.0 / (1.10 * 1.10);
-    auto const u_tens     = ExaDG::interpolate_F(op, F_tens);
-    op.set_solution_linearization(u_tens);
-    auto st = op.get_operator_eval_stats();
-    AssertThrow(st.last_linearization_fiber_switch_changes == 0ull and
-                  st.fiber_switch_changes == 0ull,
-                dealii::ExcMessage("Initial linearization must record 0 transitions."));
-
-    // 2. Homogeneous in-plane compression -> all 216 q-points switch off.
+    auto const     u_tens = ExaDG::interpolate_F(op, F_tens);
     ExaDG::Tensor2 F_comp = F_id;
     F_comp[0][0]          = 0.90;
     F_comp[1][1]          = 0.90;
     F_comp[2][2]          = 1.0 / (0.90 * 0.90);
     auto const u_comp     = ExaDG::interpolate_F(op, F_comp);
+    op.set_solution_linearization(u_tens);
+    op.set_solution_linearization(u_comp);
+    auto st = op.get_operator_eval_stats();
+    AssertThrow(st.last_linearization_fiber_switch_changes == 0ull and
+                  st.fiber_switch_changes == 0ull,
+                dealii::ExcMessage("Switch tracking must stay inactive when diagnostics are off."));
+
+    // Enable extended diagnostics for active-set tracking checks (suppressing
+    // per-linearization diagnostic stdout lines).
+    std::streambuf *   old_buf = std::cout.rdbuf();
+    std::ostringstream sink;
+    std::cout.rdbuf(sink.rdbuf());
+    op.reset_fiber_switch_tracking();
+    op.set_print_extended_diagnostics(true);
+
+    // 1. Initial linearization in biaxial tension (both families active, 0
+    //    transitions recorded on initial seeding).
+    op.set_solution_linearization(u_tens);
+    st = op.get_operator_eval_stats();
+    AssertThrow(st.last_linearization_fiber_switch_changes == 0ull and
+                  st.fiber_switch_changes == 0ull,
+                dealii::ExcMessage("Initial linearization must record 0 transitions."));
+
+    // 2. Homogeneous in-plane compression -> all 216 q-points switch off.
     op.set_solution_linearization(u_comp);
     st = op.get_operator_eval_stats();
     AssertThrow(st.last_linearization_fiber_switch_changes == 216ull and
@@ -295,10 +312,6 @@ main(int argc, char * argv[])
     F_shear[0][1]          = 0.20;
     auto const u_shear     = ExaDG::interpolate_F(op, F_shear);
 
-    std::streambuf *   old_buf = std::cout.rdbuf();
-    std::ostringstream sink;
-    std::cout.rdbuf(sink.rdbuf());
-    op.set_print_extended_diagnostics(true);
     ExaDG::VectorType res(zero_vec);
     op.evaluate_step_residual(res, u_shear, zero_vec, 1.0, 0.0, 0.0);
     st = op.get_operator_eval_stats();
@@ -306,9 +319,6 @@ main(int argc, char * argv[])
                 dealii::ExcMessage("Trial residual check must count 216 without mutating mask."));
 
     op.set_solution_linearization(u_shear);
-    op.set_print_extended_diagnostics(false);
-    std::cout.rdbuf(old_buf);
-
     st = op.get_operator_eval_stats();
     AssertThrow(st.last_linearization_fiber_switch_changes == 216ull and
                   st.fiber_switch_changes == 432ull,
@@ -324,6 +334,9 @@ main(int argc, char * argv[])
                                      ExaDG::HalfDomainStretchDisplacement(),
                                      u_half);
     op.set_solution_linearization(u_half);
+    op.set_print_extended_diagnostics(false);
+    std::cout.rdbuf(old_buf);
+
     st = op.get_operator_eval_stats();
     AssertThrow(st.last_linearization_fiber_switch_changes == 108ull and
                   st.fiber_switch_changes == 108ull,

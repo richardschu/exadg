@@ -1518,13 +1518,13 @@ Operator<dim, Number>::set_solution_linearization(VectorType const & vector) con
                                                            true /* update_mapping */,
                                                            true /* update_matrix_if_necessary */);
 
-  n_last_linearization_fiber_switch_changes =
-    elasticity_operator_nonlinear.update_fiber_switch_state(vector);
-  n_total_fiber_switch_changes += n_last_linearization_fiber_switch_changes;
-  n_last_trial_fiber_switch_changes = 0ull;
-
   if(print_extended_diagnostics)
   {
+    n_last_linearization_fiber_switch_changes =
+      elasticity_operator_nonlinear.update_fiber_switch_state(vector);
+    n_total_fiber_switch_changes += n_last_linearization_fiber_switch_changes;
+    n_last_trial_fiber_switch_changes = 0ull;
+
     pcout << "[SOLID_NEWTON_LIN] lin=" << n_tangent_linearizations
           << " fib_switch_qpts=" << n_last_linearization_fiber_switch_changes << std::endl;
   }
