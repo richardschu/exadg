@@ -141,7 +141,7 @@ public:
    * deformation gradient), where we have strain energy density functions
    * Psi_vol and Psi_iso defined as
    *
-   * Psi_vol = bulk_modulus/4 * ( J^2 - 1 - ln(J) )
+   * Psi_vol = bulk_modulus/4 * ( J^2 - 1 - 2*ln(J) )
    *
    * Psi_iso = shear_modulus/2 * ( I_1_bar - trace(I) )
    *
@@ -189,7 +189,7 @@ public:
    *
    * S_vol = bulk_modulus/2 * (J^2 - 1) C^(-1)
    *
-   * S_iso = J^(-2/3) * ( I - 1/3 * I_1 * C^(-1) )
+   * S_iso = shear_modulus * J^(-2/3) * ( I - 1/3 * I_1 * C^(-1) )
    *
    * S_c   = sum_(i=4,6) 2*k_1 * exp(k_2*E_i^2) * E_i * H_i if I_i > 1 ,
    *                     0 else.
@@ -286,6 +286,23 @@ public:
   void
   update_fiber_directions(dealii::MatrixFree<dim, Number> const & matrix_free,
                           VectorType const &                      displacement) const final;
+
+  bool
+  tracks_fiber_switch_state() const final
+  {
+    return true;
+  }
+
+  unsigned long long
+  update_cell_fiber_switch_state(IntegratorCell const & integrator,
+                                 unsigned int const     cell) const final;
+
+  unsigned long long
+  count_cell_fiber_switch_differences(IntegratorCell const & integrator,
+                                      unsigned int const     cell) const final;
+
+  void
+  reset_fiber_switch_state() const final;
 
 private:
   /*
@@ -478,6 +495,12 @@ private:
 
   mutable std::vector<VariableCoefficients<symmetric_tensor>> fiber_structure_tensor;
   mutable std::vector<VariableCoefficients<symmetric_tensor>> F_times_H_i_times_FT_coefficients;
+
+  // Per-quadrature-point active-family bitmask (0xFF before first evaluation)
+  // used to count tension-compression switch transitions across Newton steps.
+  unsigned int                       n_q_points_per_cell;
+  std::vector<unsigned char>         n_active_lanes_per_cell;
+  mutable std::vector<unsigned char> fiber_switch_mask;
 };
 } // namespace Structure
 } // namespace ExaDG

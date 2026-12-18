@@ -158,7 +158,8 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
                                                  fluid->time_integrator->get_velocity_np(),
                                                  fluid->time_integrator->get_pressure_np(),
                                                  true /* velocity_part */,
-                                                 false /* pressure_part */);
+                                                 false /* pressure_part */,
+                                                 parameters.interface_force_continuity_penalty);
   }
 
   // 2. Assemble constant time-integrator terms of the structure step.
@@ -238,7 +239,8 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
                                                      fluid->time_integrator->get_velocity_np(),
                                                      fluid->time_integrator->get_pressure_np(),
                                                      true /* velocity_part */,
-                                                     false /* pressure_part */);
+                                                     false /* pressure_part */,
+                                                     parameters.interface_force_continuity_penalty);
     }
 
     if(parameters.traction_transfer == TractionTransfer::Residual)
@@ -247,7 +249,8 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
                                                    fluid->time_integrator->get_velocity_np(),
                                                    fluid->time_integrator->get_pressure_np(),
                                                    false /* velocity_part */,
-                                                   true /* pressure_part */);
+                                                   true /* pressure_part */,
+                                                   parameters.interface_force_continuity_penalty);
 
       std::vector<dealii::Tensor<1, dim, double>> force_points = force_fluid_velocity;
       for(unsigned int i = 0; i < force_points.size(); ++i)
@@ -332,7 +335,8 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
                                                      zero_fluid_velocity,
                                                      delta_p,
                                                      false /* velocity_part */,
-                                                     true /* pressure_part */);
+                                                     true /* pressure_part */,
+                                                     parameters.interface_force_continuity_penalty);
         structure->pde_operator->initialize_dof_vector(dst_1);
         structure_to_fluid->integrate_transposed(dst_1,
                                                  quad_index_u,

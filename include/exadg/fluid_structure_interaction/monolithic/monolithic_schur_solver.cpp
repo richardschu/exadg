@@ -174,7 +174,8 @@ MonolithicSchurSolver<dim, Number>::extract_unblended_fluid_traction(VectorType 
                                                    velocity_fluid,
                                                    pressure_fluid,
                                                    true /* velocity_part */,
-                                                   false /* pressure_part */);
+                                                   false /* pressure_part */,
+                                                   parameters.interface_force_continuity_penalty);
     }
     if(update_pressure)
     {
@@ -182,7 +183,8 @@ MonolithicSchurSolver<dim, Number>::extract_unblended_fluid_traction(VectorType 
                                                    velocity_fluid,
                                                    pressure_fluid,
                                                    false /* velocity_part */,
-                                                   true /* pressure_part */);
+                                                   true /* pressure_part */,
+                                                   parameters.interface_force_continuity_penalty);
     }
 
     std::vector<dealii::Tensor<1, dim, double>> force_points = force_fluid_velocity;

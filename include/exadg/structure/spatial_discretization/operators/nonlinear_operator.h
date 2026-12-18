@@ -195,6 +195,26 @@ public:
   void
   update_material_fiber_directions(VectorType const & displacement) const override;
 
+  /*
+   * Update the stored tension-compression fiber switch mask at `displacement`
+   * and return the global number of quadrature points across all MPI ranks
+   * whose active fiber-family state changed since the previous call (0 on the
+   * first call or for materials without fibers).
+   */
+  unsigned long long
+  update_fiber_switch_state(VectorType const & displacement) const;
+
+  /*
+   * Count the global number of quadrature points whose active fiber-family
+   * state at `displacement` differs from the stored state of the last
+   * linearization without modifying the stored state.
+   */
+  unsigned long long
+  count_fiber_switch_differences(VectorType const & displacement) const;
+
+  void
+  reset_fiber_switch_state() const;
+
   void
   compute_unconstrained_tangent_diagonal(VectorType & diagonal) const override;
 

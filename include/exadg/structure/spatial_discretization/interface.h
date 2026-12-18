@@ -166,15 +166,29 @@ public:
 
   struct OperatorEvalStats
   {
-    unsigned long long residual_evaluations   = 0;
-    unsigned long long tangent_linearizations = 0;
-    unsigned long long preconditioner_updates = 0;
+    unsigned long long residual_evaluations                    = 0;
+    unsigned long long tangent_linearizations                  = 0;
+    unsigned long long preconditioner_updates                  = 0;
+    unsigned long long fiber_switch_changes                    = 0;
+    unsigned long long last_linearization_fiber_switch_changes = 0;
+    unsigned long long last_trial_fiber_switch_changes         = 0;
   };
 
   virtual OperatorEvalStats
   get_operator_eval_stats() const
   {
     return OperatorEvalStats{};
+  }
+
+  virtual void
+  reset_fiber_switch_tracking() const
+  {
+  }
+
+  virtual void
+  set_print_extended_diagnostics(bool const enable) const
+  {
+    (void)enable;
   }
 
   struct StepMechanicalDiagnostics

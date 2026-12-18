@@ -1500,6 +1500,12 @@ Operator<dim, Number>::evaluate_nonlinear_residual(VectorType &       dst,
   // in general, e.g. due to `const_vector`. Hence, we set the constrained
   // degrees of freedom explicitly to zero.
   elasticity_operator_nonlinear.set_constrained_dofs_to_zero(dst);
+
+  if(print_extended_diagnostics)
+  {
+    n_last_trial_fiber_switch_changes =
+      elasticity_operator_nonlinear.count_fiber_switch_differences(src);
+  }
 }
 
 template<int dim, typename Number>
@@ -1511,6 +1517,28 @@ Operator<dim, Number>::set_solution_linearization(VectorType const & vector) con
                                                            true /* update_cell_data */,
                                                            true /* update_mapping */,
                                                            true /* update_matrix_if_necessary */);
+
+  n_last_linearization_fiber_switch_changes =
+    elasticity_operator_nonlinear.update_fiber_switch_state(vector);
+  n_total_fiber_switch_changes += n_last_linearization_fiber_switch_changes;
+  n_last_trial_fiber_switch_changes = 0ull;
+
+  if(print_extended_diagnostics)
+  {
+    pcout << "[SOLID_NEWTON_LIN] lin=" << n_tangent_linearizations
+          << " fib_switch_qpts=" << n_last_linearization_fiber_switch_changes << std::endl;
+  }
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::reset_fiber_switch_tracking() const
+{
+  if(param.large_deformation)
+    elasticity_operator_nonlinear.reset_fiber_switch_state();
+  n_total_fiber_switch_changes              = 0ull;
+  n_last_linearization_fiber_switch_changes = 0ull;
+  n_last_trial_fiber_switch_changes         = 0ull;
 }
 
 template<int dim, typename Number>

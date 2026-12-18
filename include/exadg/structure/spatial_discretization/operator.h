@@ -507,7 +507,19 @@ public:
     s.preconditioner_updates =
       n_preconditioner_updates +
       ((newton_solver.get() != nullptr) ? newton_solver->get_total_preconditioner_updates() : 0ull);
+    s.fiber_switch_changes                    = n_total_fiber_switch_changes;
+    s.last_linearization_fiber_switch_changes = n_last_linearization_fiber_switch_changes;
+    s.last_trial_fiber_switch_changes         = n_last_trial_fiber_switch_changes;
     return s;
+  }
+
+  void
+  reset_fiber_switch_tracking() const final;
+
+  void
+  set_print_extended_diagnostics(bool const enable) const final
+  {
+    print_extended_diagnostics = enable;
   }
 
   MultigridDiagnosticInfo
@@ -900,9 +912,13 @@ private:
   mutable bool               inexact_solver_mode_active = false;
   mutable SolverData         saved_linear_solver_data;
   mutable Newton::SolverData saved_newton_solver_data;
-  mutable unsigned long long n_residual_evaluations   = 0;
-  mutable unsigned long long n_tangent_linearizations = 0;
-  mutable unsigned long long n_preconditioner_updates = 0;
+  mutable unsigned long long n_residual_evaluations                    = 0;
+  mutable unsigned long long n_tangent_linearizations                  = 0;
+  mutable unsigned long long n_preconditioner_updates                  = 0;
+  mutable unsigned long long n_total_fiber_switch_changes              = 0;
+  mutable unsigned long long n_last_linearization_fiber_switch_changes = 0;
+  mutable unsigned long long n_last_trial_fiber_switch_changes         = 0;
+  mutable bool               print_extended_diagnostics                = false;
 };
 
 } // namespace Structure

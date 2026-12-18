@@ -160,7 +160,8 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
                                                  fluid->time_integrator->get_velocity_np(),
                                                  fluid->time_integrator->get_pressure_np(),
                                                  true /* velocity_part */,
-                                                 true /* pressure_part */);
+                                                 true /* pressure_part */,
+                                                 params.interface_force_continuity_penalty);
 
     // Evaluate test velocity trace g_virt = T v_virt on fluid quadrature points.
     structure_to_fluid->update_data(v_virt);
@@ -358,7 +359,8 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
 
     auto const apply_neg_A10_unscaled_p = [&](VectorType & dst_s, VectorType const & dp) {
       std::vector<dealii::Tensor<1, dim, double>> df_p;
-      fluid->pde_operator->compute_interface_force(df_p, zero_u, dp, false, true);
+      fluid->pde_operator->compute_interface_force(
+        df_p, zero_u, dp, false, true, params.interface_force_continuity_penalty);
       structure->pde_operator->initialize_dof_vector(dst_s);
       structure_to_fluid->integrate_transposed(dst_s, q_idx_u, df_p, constraints_s);
       // \hat{A}_{10} multiplies by -(1 - alpha_f), so -\hat{A}_{10} multiplies by +(1 - alpha_f).
@@ -404,7 +406,8 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
                                                    fluid->time_integrator->get_velocity_np(),
                                                    fluid->time_integrator->get_pressure_np(),
                                                    true,
-                                                   false);
+                                                   false,
+                                                   params.interface_force_continuity_penalty);
       VectorType phi_base;
       fluid->time_integrator->get_monolithic_ppe_initial_guess(phi_base);
       VectorType phi_hat_base(phi_base);
@@ -439,8 +442,12 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
 
         fluid->time_integrator->set_monolithic_pressure_from_ppe_unknown(ph_unscaled);
         std::vector<dealii::Tensor<1, dim, double>> fp;
-        fluid->pde_operator->compute_interface_force(
-          fp, fluid->time_integrator->get_velocity_np(), fluid->time_integrator->get_pressure_np(), false, true);
+        fluid->pde_operator->compute_interface_force(fp,
+                                                     fluid->time_integrator->get_velocity_np(),
+                                                     fluid->time_integrator->get_pressure_np(),
+                                                     false,
+                                                     true,
+                                                     params.interface_force_continuity_penalty);
         std::vector<dealii::Tensor<1, dim, double>> ftot = force_vel_fixed;
         for(std::size_t i = 0; i < ftot.size(); ++i)
           ftot[i] += fp[i];
@@ -560,7 +567,8 @@ run_operator_and_spectrum_diagnostics(Driver<dim, Number> const & driver,
                                                    fluid->time_integrator->get_velocity_np(),
                                                    fluid->time_integrator->get_pressure_np(),
                                                    true,
-                                                   true);
+                                                   true,
+                                                   params.interface_force_continuity_penalty);
       VectorType f_s;
       structure->pde_operator->initialize_dof_vector(f_s);
       structure_to_fluid->integrate_transposed(f_s, q_idx_u, fq, constraints_s);

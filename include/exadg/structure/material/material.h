@@ -45,6 +45,7 @@ public:
   typedef dealii::Tensor<1, dim, dealii::VectorizedArray<Number>>          vector;
   typedef dealii::Tensor<2, dim, dealii::VectorizedArray<Number>>          tensor;
   typedef dealii::SymmetricTensor<2, dim, dealii::VectorizedArray<Number>> symmetric_tensor;
+  typedef CellIntegrator<dim, dim /* n_components */, Number>              IntegratorCell;
 
   virtual ~Material()
   {
@@ -358,6 +359,39 @@ public:
   {
     (void)matrix_free;
     (void)displacement;
+  }
+
+  /*
+   * Optional diagnostic tracking of constitutive tension-compression active-set
+   * transitions across quadrature points (implemented by dispersed HGO fibrous
+   * tissue models).
+   */
+  virtual bool
+  tracks_fiber_switch_state() const
+  {
+    return false;
+  }
+
+  virtual unsigned long long
+  update_cell_fiber_switch_state(IntegratorCell const & integrator, unsigned int const cell) const
+  {
+    (void)integrator;
+    (void)cell;
+    return 0;
+  }
+
+  virtual unsigned long long
+  count_cell_fiber_switch_differences(IntegratorCell const & integrator,
+                                      unsigned int const     cell) const
+  {
+    (void)integrator;
+    (void)cell;
+    return 0;
+  }
+
+  virtual void
+  reset_fiber_switch_state() const
+  {
   }
 };
 

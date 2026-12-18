@@ -1029,9 +1029,8 @@ SpatialOperatorBase<dim, Number>::set_jfnk_probe_mode(bool const            acti
         SolverData probe = saved_data;
         if(probe_abs_tol > 0.0)
         {
-          probe.abs_tol = allow_solver_relaxation ?
-                            std::max(saved_data.abs_tol, probe_abs_tol) :
-                            std::min(saved_data.abs_tol, probe_abs_tol);
+          probe.abs_tol = allow_solver_relaxation ? std::max(saved_data.abs_tol, probe_abs_tol) :
+                                                    std::min(saved_data.abs_tol, probe_abs_tol);
         }
         probe.rel_tol = allow_solver_relaxation ? std::max(saved_data.rel_tol, probe_rel_tol) :
                                                   std::min(saved_data.rel_tol, probe_rel_tol);
@@ -1444,7 +1443,8 @@ SpatialOperatorBase<dim, Number>::compute_interface_force(
   VectorType const &                            velocity,
   VectorType const &                            pressure,
   bool const                                    velocity_part,
-  bool const                                    pressure_part) const
+  bool const                                    pressure_part,
+  bool const                                    include_continuity_penalty) const
 {
   AssertThrow(interface_data_dirichlet_cached.get(),
               dealii::ExcMessage("DirichletCached boundary conditions are not initialized."));
@@ -1464,9 +1464,10 @@ SpatialOperatorBase<dim, Number>::compute_interface_force(
   FaceIntegratorP integrator_p(*matrix_free, true, dof_index_p, quad_index);
 
   // terms of the velocity part in addition to the viscous term
-  bool const add_convective_flux = param.convective_problem();
-  bool const add_continuity_penalty_flux =
-    param.use_continuity_penalty and param.continuity_penalty_use_boundary_data;
+  bool const add_convective_flux         = param.convective_problem();
+  bool const add_continuity_penalty_flux = include_continuity_penalty and
+                                           param.use_continuity_penalty and
+                                           param.continuity_penalty_use_boundary_data;
   bool const evaluate_grid_velocity = add_convective_flux and param.ale_formulation;
 
   FaceIntegratorU integrator_grid_velocity(*matrix_free, true, dof_index_u, quad_index);

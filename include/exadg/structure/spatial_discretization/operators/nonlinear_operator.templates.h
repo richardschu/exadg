@@ -650,6 +650,82 @@ NonLinearOperator<dim, Number>::update_material_fiber_directions(
 }
 
 template<int dim, typename Number>
+unsigned long long
+NonLinearOperator<dim, Number>::update_fiber_switch_state(VectorType const & displacement) const
+{
+  if(not this->material_handler.tracks_fiber_switch_state())
+    return 0ull;
+
+  dealii::MatrixFree<dim, Number> const & mf =
+    this->operator_data.problem_type == ProblemType::InverseAnalysis ? this->matrix_free_spatial :
+                                                                       *this->matrix_free;
+
+  bool const was_ghosted = displacement.has_ghost_elements();
+  displacement.update_ghost_values();
+
+  IntegratorCell     integrator(mf,
+                            this->operator_data.dof_index_inhomogeneous,
+                            this->operator_data.quad_index);
+  unsigned long long local_changes = 0ull;
+  for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
+  {
+    integrator.reinit(cell);
+    this->material_handler.reinit(*this->matrix_free, cell);
+    std::shared_ptr<Material<dim, Number>> const material = this->material_handler.get_material();
+    integrator.read_dof_values(displacement);
+    integrator.evaluate(dealii::EvaluationFlags::gradients);
+    local_changes += material->update_cell_fiber_switch_state(integrator, cell);
+  }
+
+  if(not was_ghosted)
+    displacement.zero_out_ghost_values();
+
+  return dealii::Utilities::MPI::sum(local_changes, displacement.get_mpi_communicator());
+}
+
+template<int dim, typename Number>
+unsigned long long
+NonLinearOperator<dim, Number>::count_fiber_switch_differences(
+  VectorType const & displacement) const
+{
+  if(not this->material_handler.tracks_fiber_switch_state())
+    return 0ull;
+
+  dealii::MatrixFree<dim, Number> const & mf =
+    this->operator_data.problem_type == ProblemType::InverseAnalysis ? this->matrix_free_spatial :
+                                                                       *this->matrix_free;
+
+  bool const was_ghosted = displacement.has_ghost_elements();
+  displacement.update_ghost_values();
+
+  IntegratorCell     integrator(mf,
+                            this->operator_data.dof_index_inhomogeneous,
+                            this->operator_data.quad_index);
+  unsigned long long local_diffs = 0ull;
+  for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
+  {
+    integrator.reinit(cell);
+    this->material_handler.reinit(*this->matrix_free, cell);
+    std::shared_ptr<Material<dim, Number>> const material = this->material_handler.get_material();
+    integrator.read_dof_values(displacement);
+    integrator.evaluate(dealii::EvaluationFlags::gradients);
+    local_diffs += material->count_cell_fiber_switch_differences(integrator, cell);
+  }
+
+  if(not was_ghosted)
+    displacement.zero_out_ghost_values();
+
+  return dealii::Utilities::MPI::sum(local_diffs, displacement.get_mpi_communicator());
+}
+
+template<int dim, typename Number>
+void
+NonLinearOperator<dim, Number>::reset_fiber_switch_state() const
+{
+  this->material_handler.reset_fiber_switch_state();
+}
+
+template<int dim, typename Number>
 void
 NonLinearOperator<dim, Number>::compute_unconstrained_tangent_diagonal(VectorType & diagonal) const
 {

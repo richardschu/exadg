@@ -80,8 +80,18 @@ IncompressibleFibrousTissue<
     robin_k_scaling_is_variable(data.robin_k_scaling != nullptr),
     spatial_integration(spatial_integration),
     force_material_residual(force_material_residual),
-    jacobian_tolerance(jacobian_tolerance_in)
+    jacobian_tolerance(jacobian_tolerance_in),
+    n_q_points_per_cell(matrix_free.get_n_q_points(quad_index)),
+    n_active_lanes_per_cell(matrix_free.n_cell_batches(), 0u),
+    fiber_switch_mask(matrix_free.n_cell_batches() * matrix_free.get_n_q_points(quad_index) *
+                        scalar::size(),
+                      static_cast<unsigned char>(0xFFu))
 {
+  for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+  {
+    n_active_lanes_per_cell[cell] =
+      static_cast<unsigned char>(matrix_free.n_active_entries_per_cell_batch(cell));
+  }
   AssertThrow(data.shear_modulus_function == nullptr or data.stiffness_scaling == nullptr,
               dealii::ExcMessage("Provide either a shear modulus function or a stiffness "
                                  "scaling field, not both."));
@@ -2438,6 +2448,129 @@ IncompressibleFibrousTissue<dim,
     // is easily predictable as it is constant for an entire simulation.
     return dealii::make_vectorized_array<Number>(1.0);
   }
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+unsigned long long
+IncompressibleFibrousTissue<
+  dim,
+  Number,
+  invalid_jacobian_treatment,
+  stable_formulation,
+  cache_level>::update_cell_fiber_switch_state(IntegratorCell const & integrator,
+                                               unsigned int const     cell) const
+{
+  if(cell >= n_active_lanes_per_cell.size())
+    return 0;
+
+  unsigned int const n_lanes = n_active_lanes_per_cell[cell];
+  unsigned int const n_q     = std::min(integrator.n_q_points, n_q_points_per_cell);
+  unsigned long long changes = 0;
+
+  for(unsigned int q = 0; q < n_q; ++q)
+  {
+    symmetric_tensor const E =
+      compute_E_scaled<dim, Number, Number, stable_formulation>(integrator.get_gradient(q), 1.0);
+
+    scalar I_star[N_FIBER_FAMILIES];
+    for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
+    {
+      vector const M_1 = fiber_direction_M_1[i].get_coefficient_cell(cell, q);
+      I_star[i]        = compute_squared_fiber_stretch<dim, Number, stable_formulation>(M_1, E);
+    }
+
+    std::size_t const base =
+      (static_cast<std::size_t>(cell) * n_q_points_per_cell + q) * scalar::size();
+    for(unsigned int v = 0; v < n_lanes; ++v)
+    {
+      unsigned char curr = 0u;
+      for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
+      {
+        if(not(I_star[i][v] < fiber_switch_limit))
+          curr = static_cast<unsigned char>(curr | static_cast<unsigned char>(1u << i));
+      }
+      unsigned char const prev    = fiber_switch_mask[base + v];
+      fiber_switch_mask[base + v] = curr;
+      if(prev != static_cast<unsigned char>(0xFFu) and prev != curr)
+        ++changes;
+    }
+  }
+
+  return changes;
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+unsigned long long
+IncompressibleFibrousTissue<
+  dim,
+  Number,
+  invalid_jacobian_treatment,
+  stable_formulation,
+  cache_level>::count_cell_fiber_switch_differences(IntegratorCell const & integrator,
+                                                    unsigned int const     cell) const
+{
+  if(cell >= n_active_lanes_per_cell.size())
+    return 0;
+
+  unsigned int const n_lanes = n_active_lanes_per_cell[cell];
+  unsigned int const n_q     = std::min(integrator.n_q_points, n_q_points_per_cell);
+  unsigned long long diffs   = 0;
+
+  for(unsigned int q = 0; q < n_q; ++q)
+  {
+    symmetric_tensor const E =
+      compute_E_scaled<dim, Number, Number, stable_formulation>(integrator.get_gradient(q), 1.0);
+
+    scalar I_star[N_FIBER_FAMILIES];
+    for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
+    {
+      vector const M_1 = fiber_direction_M_1[i].get_coefficient_cell(cell, q);
+      I_star[i]        = compute_squared_fiber_stretch<dim, Number, stable_formulation>(M_1, E);
+    }
+
+    std::size_t const base =
+      (static_cast<std::size_t>(cell) * n_q_points_per_cell + q) * scalar::size();
+    for(unsigned int v = 0; v < n_lanes; ++v)
+    {
+      unsigned char const prev = fiber_switch_mask[base + v];
+      if(prev == static_cast<unsigned char>(0xFFu))
+        continue;
+
+      unsigned char curr = 0u;
+      for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
+      {
+        if(not(I_star[i][v] < fiber_switch_limit))
+          curr = static_cast<unsigned char>(curr | static_cast<unsigned char>(1u << i));
+      }
+      if(prev != curr)
+        ++diffs;
+    }
+  }
+
+  return diffs;
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+void
+IncompressibleFibrousTissue<dim,
+                            Number,
+                            invalid_jacobian_treatment,
+                            stable_formulation,
+                            cache_level>::reset_fiber_switch_state() const
+{
+  std::fill(fiber_switch_mask.begin(), fiber_switch_mask.end(), static_cast<unsigned char>(0xFFu));
 }
 
 // clang-format off

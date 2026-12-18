@@ -237,6 +237,30 @@ public:
     }
   }
 
+  bool
+  tracks_fiber_switch_state() const
+  {
+    for(auto const & [id, mat] : material_map)
+    {
+      (void)id;
+      if(mat != nullptr and mat->tracks_fiber_switch_state())
+        return true;
+    }
+    return false;
+  }
+
+  void
+  reset_fiber_switch_state() const
+  {
+    std::set<Material<dim, Number> *> reset;
+    for(auto const & [id, mat] : material_map)
+    {
+      (void)id;
+      if(mat != nullptr and reset.insert(mat.get()).second)
+        mat->reset_fiber_switch_state();
+    }
+  }
+
 private:
   /*
    * Creates the nonlinear material model `MaterialModel`, converting the

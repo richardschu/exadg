@@ -73,8 +73,9 @@ enum class CouplingMethod
 //  - Residual: the fluid computes the force in its quadrature points of the
 //    interface, i.e., the numerical fluxes of the momentum equation on the
 //    boundary (the interior penalty flux of the viscous term, the pressure, the
-//    convective flux and the boundary term of the continuity penalty),
-//    integrated over the deformed fluid interface. The
+//    convective flux and, if InterfaceForceContinuityPenalty is true, the
+//    boundary term of the continuity penalty), integrated over the deformed
+//    fluid interface. The
 //    structure receives the corresponding force vector via the transpose of
 //    the evaluation of the structure velocity in these points, which makes the
 //    transfer energy conserving and applicable to non-matching grids. The force
@@ -161,6 +162,7 @@ struct Parameters
       drop_tol_QR_max_norm(FixedPointSolver::Parameters().drop_tol_QR_max_norm),
       geometric_tolerance(1.e-10),
       traction_transfer(TractionTransfer::PointEvaluation),
+      interface_force_continuity_penalty(true),
       block_preconditioner_type(BlockPreconditionerType::BlockLDUSchur),
       schur_preconditioner_type(SchurPreconditionerType::AddedMassDtN),
       added_mass_variant(AddedMassVariant::MultigridVcycle),
@@ -276,6 +278,12 @@ struct Parameters
                         traction_transfer,
                         "Transfer of the fluid traction to the structure.",
                         Patterns::Enum<TractionTransfer>(),
+                        false);
+      prm.add_parameter("InterfaceForceContinuityPenalty",
+                        interface_force_continuity_penalty,
+                        "Include the boundary term of the continuity penalty operator in the "
+                        "residual-based fluid interface force.",
+                        dealii::Patterns::Bool(),
                         false);
       prm.add_parameter("BlockPreconditionerType",
                         block_preconditioner_type,
@@ -478,6 +486,7 @@ struct Parameters
 
   // transfer of the fluid traction to the structure
   TractionTransfer traction_transfer;
+  bool             interface_force_continuity_penalty;
 
   // monolithic solver and FSI preconditioner parameters
   BlockPreconditionerType  block_preconditioner_type;

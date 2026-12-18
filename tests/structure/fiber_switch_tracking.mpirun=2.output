@@ -1,0 +1,5 @@
+HGO fiber-switch tracking verification:
+  [PASS] Initial seeding and compressive active-set transitions (216 q-points)
+  [PASS] Non-mutating trial active-set difference under shear (216 q-points)
+  [PASS] Partial half-domain active-set transition (108 of 216 q-points)
+  [PASS] Analytical strain-energy jump at I_i^* = 1 matched (< 1e-6)

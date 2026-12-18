@@ -104,6 +104,7 @@ Driver<dim, Number>::setup()
       parameters.prestress.mode == PrestressMode::Compute ? 0.0 : compute_robin_parameter();
     structure->setup(
       application->structure, mpi_comm, is_test, robin_parameter, structure_traction_restart);
+    structure->pde_operator->set_print_extended_diagnostics(parameters.print_extended_diagnostics);
 
     timer_tree.insert({"FSI", "Setup", "Structure"}, timer_local.wall_time());
   }
@@ -415,7 +416,8 @@ Driver<dim, Number>::coupling_fluid_to_structure(bool const end_of_time_step,
                                                    velocity_fluid,
                                                    pressure_fluid,
                                                    true /* velocity_part */,
-                                                   false /* pressure_part */);
+                                                   false /* pressure_part */,
+                                                   parameters.interface_force_continuity_penalty);
     }
     if(fluid_pressure_updated)
     {
@@ -423,7 +425,8 @@ Driver<dim, Number>::coupling_fluid_to_structure(bool const end_of_time_step,
                                                    velocity_fluid,
                                                    pressure_fluid,
                                                    false /* velocity_part */,
-                                                   true /* pressure_part */);
+                                                   true /* pressure_part */,
+                                                   parameters.interface_force_continuity_penalty);
     }
 
     std::vector<dealii::Tensor<1, dim, double>> force_points = force_fluid_velocity;
@@ -1228,6 +1231,10 @@ Driver<dim, Number>::solve() const
   {
     bool const log_step_stats =
       parameters.print_detailed_work_stats or parameters.print_extended_diagnostics;
+    unsigned long long const step_fib_switch_begin =
+      parameters.print_extended_diagnostics ?
+        structure->pde_operator->get_operator_eval_stats().fiber_switch_changes :
+        0ull;
     if(log_step_stats)
     {
       step_counters_begin = collect_cumulative_work_counters();
@@ -1355,6 +1362,9 @@ Driver<dim, Number>::solve() const
           d_star, parameters.displacement_extrapolation_order);
         auto const pred_diag = structure->pde_operator->compute_step_mechanical_diagnostics(
           d_star, structure->time_integrator->get_velocity_n());
+        auto const               st_eval_fail = structure->pde_operator->get_operator_eval_stats();
+        unsigned long long const fib_switch_step =
+          st_eval_fail.fiber_switch_changes - step_fib_switch_begin;
         double const fail_min_ale_J = fluid->ale_mapping->compute_min_cell_jacobian();
         std::string  msg            = exc.what();
         std::replace(msg.begin(), msg.end(), '\n', ' ');
@@ -1364,8 +1374,11 @@ Driver<dim, Number>::solve() const
               << " dt=" << fluid->time_integrator->get_time_step_size()
               << " min_ale_J=" << fail_min_ale_J << " dstar_min_solid_J=" << pred_diag.min_jacobian
               << " dstar_max_fiber_stretch=" << pred_diag.max_fiber_stretch
-              << " dstar_wall_el_energy=" << pred_diag.elastic_energy << " what=\"" << msg << "\""
-              << std::endl;
+              << " dstar_wall_el_energy=" << pred_diag.elastic_energy
+              << " fib_switch_step=" << fib_switch_step
+              << " fib_switch_last_lin=" << st_eval_fail.last_linearization_fiber_switch_changes
+              << " fib_switch_last_trial=" << st_eval_fail.last_trial_fiber_switch_changes
+              << " what=\"" << msg << "\"" << std::endl;
       }
       throw;
     }
@@ -1423,7 +1436,8 @@ Driver<dim, Number>::solve() const
                                                      fluid->time_integrator->get_velocity_np(),
                                                      fluid->time_integrator->get_pressure_np(),
                                                      true /* velocity_part */,
-                                                     true /* pressure_part */);
+                                                     true /* pressure_part */,
+                                                     parameters.interface_force_continuity_penalty);
         unsigned int const q_idx_u = fluid->pde_operator->get_quad_index_velocity_standard();
         VectorType         force_s_np;
         structure->pde_operator->initialize_dof_vector(force_s_np);
@@ -1549,13 +1563,18 @@ Driver<dim, Number>::solve() const
         double const dstar_rel_defect =
           dstar_l2 / std::max(static_cast<double>(d_inc.l2_norm()), 1.e-30);
 
+        auto const               st_eval_step = structure->pde_operator->get_operator_eval_stats();
+        unsigned long long const fib_switch_step =
+          st_eval_step.fiber_switch_changes - step_fib_switch_begin;
+
         pcout << " hit_max_iter=" << (hit_max_iter ? 1 : 0) << " fluid_vol=" << fluid_vol
               << " min_ale_J=" << min_ale_J << " min_solid_J=" << mech.min_jacobian
               << " max_fiber_stretch=" << mech.max_fiber_stretch
               << " wall_kin_energy=" << mech.kinetic_energy
               << " wall_el_energy=" << mech.elastic_energy
               << " dstar_rel_defect=" << dstar_rel_defect
-              << " dstar_max_defect=" << dstar_max_defect;
+              << " dstar_max_defect=" << dstar_max_defect << " fib_switch_step=" << fib_switch_step
+              << " fib_switch_last_lin=" << st_eval_step.last_linearization_fiber_switch_changes;
 
         if(port_ops.has_ports())
         {
@@ -1690,7 +1709,8 @@ Driver<dim, Number>::compute_fluid_force_points(
                                                velocity_fluid,
                                                pressure_fluid,
                                                true /* velocity_part */,
-                                               true /* pressure_part */);
+                                               true /* pressure_part */,
+                                               parameters.interface_force_continuity_penalty);
 }
 
 template<int dim, typename Number>
@@ -2153,6 +2173,7 @@ Driver<dim, Number>::print_performance_results(double const total_time) const
     pcout << "structure_residual_evals=" << st_eval_stats.residual_evaluations << std::endl;
     pcout << "structure_tangent_updates=" << st_eval_stats.tangent_linearizations << std::endl;
     pcout << "structure_precond_updates=" << st_eval_stats.preconditioner_updates << std::endl;
+    pcout << "structure_fiber_switch_changes=" << st_eval_stats.fiber_switch_changes << std::endl;
     pcout << "ale_calls=" << std::get<0>(ale_stats) << std::endl;
     pcout << "ale_newton_iters=" << std::get<1>(ale_stats) << std::endl;
     pcout << "ale_linear_iters=" << std::get<2>(ale_stats) << std::endl;
