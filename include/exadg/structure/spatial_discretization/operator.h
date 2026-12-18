@@ -444,16 +444,17 @@ public:
 
   /*
    * Deserialize `vectors` written by serialize_vectors() with the parameters
-   * `param` of the structure. Requires an identical discretization, i.e., the
-   * `vectors` are initialized with the locally owned DoFs of a
-   * `dealii::DoFHandler` on the same triangulation with the same finite
-   * element. Usable before the `Operator` is set up.
+   * `param` of the structure onto `dof_handler`. Requires an identical
+   * discretization, i.e., `dof_handler` uses the same triangulation and finite
+   * element and `vectors` are initialized with its locally owned DoFs. Usable
+   * before the `Operator` is set up.
    */
   static void
-  read_vectors(Parameters const &          param,
-               RestartData const &         restart_data,
-               std::vector<VectorType *> & vectors,
-               MPI_Comm const &            mpi_comm);
+  read_vectors(Parameters const &              param,
+               RestartData const &             restart_data,
+               dealii::DoFHandler<dim> const & dof_handler,
+               std::vector<VectorType *> &     vectors,
+               MPI_Comm const &                mpi_comm);
 
   /*
    * Use `displacement` instead of the initial displacement function in

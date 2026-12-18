@@ -622,13 +622,11 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vec
 
   if(param.restart_data.discretization_identical)
   {
-    // DoFHandlers need to be setup with `checkpoint_triangulation`, otherwise
-    // they are identical. We can simply copy the vector contents.
     load_vectors(checkpoint_vectors_ptr, checkpoint_dof_handlers);
-    for(unsigned int i = 0; i < vectors.size(); ++i)
-    {
-      vectors[i]->copy_locally_owned_data_from(checkpoint_vectors[i]);
-    }
+    copy_vectors_by_cell_id(checkpoint_dof_handler,
+                            checkpoint_vectors_ptr[0],
+                            dof_handler,
+                            vectors);
   }
   else
   {

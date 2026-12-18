@@ -2042,15 +2042,16 @@ void
 Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> & vectors,
                                            RestartData const &         restart_data)
 {
-  read_vectors(param, restart_data, vectors, mpi_comm);
+  read_vectors(param, restart_data, dof_handler, vectors, mpi_comm);
 }
 
 template<int dim, typename Number>
 void
-Operator<dim, Number>::read_vectors(Parameters const &          param,
-                                    RestartData const &         restart_data,
-                                    std::vector<VectorType *> & vectors,
-                                    MPI_Comm const &            mpi_comm)
+Operator<dim, Number>::read_vectors(Parameters const &              param,
+                                    RestartData const &             restart_data,
+                                    dealii::DoFHandler<dim> const & dof_handler,
+                                    std::vector<VectorType *> &     vectors,
+                                    MPI_Comm const &                mpi_comm)
 {
   AssertThrow(restart_data.discretization_identical,
               dealii::ExcMessage("Restart with changing discretization is not "
@@ -2122,10 +2123,7 @@ Operator<dim, Number>::read_vectors(Parameters const &          param,
     load_vectors(checkpoint_vectors_ptr, checkpoint_dof_handlers);
   }
 
-  for(unsigned int i = 0; i < vectors.size(); ++i)
-  {
-    vectors[i]->copy_locally_owned_data_from(checkpoint_vectors[i]);
-  }
+  copy_vectors_by_cell_id(checkpoint_dof_handler, checkpoint_vectors_ptr[0], dof_handler, vectors);
 
   set_ghost_state(vectors, has_ghost_elements);
 }

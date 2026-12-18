@@ -334,13 +334,18 @@ SpatialOperator<dim, Number>::deserialize_vectors(
 
   if(param.restart_data.discretization_identical)
   {
-    // DoFHandlers need to be setup with `checkpoint_triangulation`, otherwise
-    // they are identical. We can simply copy the vector contents.
+    std::vector<std::vector<VectorType *>> vectors_per_dof_handler =
+      get_vectors_per_block<VectorType, BlockVectorType>(block_vectors);
+
     load_vectors(checkpoint_vectors, checkpoint_dof_handlers);
-    for(unsigned int i = 0; i < block_vectors.size(); ++i)
-    {
-      block_vectors[i]->copy_locally_owned_data_from(checkpoint_block_vectors[i]);
-    }
+    copy_vectors_by_cell_id(checkpoint_dof_handler_u,
+                            checkpoint_vectors[block_index_velocity],
+                            this->get_dof_handler_u(),
+                            vectors_per_dof_handler[block_index_velocity]);
+    copy_vectors_by_cell_id(checkpoint_dof_handler_p,
+                            checkpoint_vectors[block_index_pressure],
+                            this->get_dof_handler_p(),
+                            vectors_per_dof_handler[block_index_pressure]);
   }
   else
   {

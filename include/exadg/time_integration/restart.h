@@ -23,7 +23,10 @@
 #define EXADG_TIME_INTEGRATION_RESTART_H_
 
 // C/C++
+#include <algorithm>
 #include <fstream>
+#include <utility>
+#include <vector>
 
 // deal.II
 #include <deal.II/distributed/fully_distributed_tria.h>
@@ -758,6 +761,101 @@ load_vectors(std::vector<std::vector<VectorType *>> &                  vectors_p
                                                          vector_grid_coordinates,
                                                          *dof_handler_mapping);
   return mapping_dof_vector;
+}
+
+/**
+ * Copy DoF vectors from `checkpoint_dof_handler` to `dof_handler` on an
+ * identical global mesh and parallel partition by matching locally owned cells
+ * via `dealii::CellId`. Even when both triangulations own the same quadrants on
+ * each process, their local cell traversal and DoF numbering can differ
+ * between a triangulation loaded in one step and one refined incrementally
+ * with a multigrid hierarchy.
+ */
+template<int dim, typename VectorType>
+inline void
+copy_vectors_by_cell_id(dealii::DoFHandler<dim> const &   checkpoint_dof_handler,
+                        std::vector<VectorType *> const & checkpoint_vectors,
+                        dealii::DoFHandler<dim> const &   dof_handler,
+                        std::vector<VectorType *> const & vectors)
+{
+  AssertThrow(checkpoint_vectors.size() == vectors.size(),
+              dealii::ExcMessage("Number of checkpoint and target vectors must match."));
+  if(vectors.empty())
+    return;
+
+  AssertThrow(checkpoint_dof_handler.get_fe().n_dofs_per_cell() ==
+                dof_handler.get_fe().n_dofs_per_cell(),
+              dealii::ExcMessage("Finite elements of checkpoint and target DoFHandlers differ."));
+
+  using CellIterator = typename dealii::DoFHandler<dim>::active_cell_iterator;
+  using BinaryCellId = typename dealii::CellId::binary_type;
+
+  std::vector<std::pair<BinaryCellId, CellIterator>> checkpoint_cells;
+  for(auto const & cell : checkpoint_dof_handler.active_cell_iterators())
+  {
+    if(cell->is_locally_owned())
+      checkpoint_cells.emplace_back(cell->id().template to_binary<dim>(), cell);
+  }
+  std::sort(checkpoint_cells.begin(), checkpoint_cells.end(), [](auto const & a, auto const & b) {
+    return a.first < b.first;
+  });
+
+  std::vector<std::pair<CellIterator, CellIterator>> matched_cells;
+  matched_cells.reserve(checkpoint_cells.size());
+  for(auto const & cell : dof_handler.active_cell_iterators())
+  {
+    if(not cell->is_locally_owned())
+      continue;
+
+    BinaryCellId const id = cell->id().template to_binary<dim>();
+    auto const         it = std::lower_bound(checkpoint_cells.begin(),
+                                     checkpoint_cells.end(),
+                                     id,
+                                     [](auto const & entry, BinaryCellId const & key) {
+                                       return entry.first < key;
+                                     });
+    AssertThrow(it != checkpoint_cells.end() and it->first == id,
+                dealii::ExcMessage(
+                  "Locally owned cell of target DoFHandler not found in checkpoint DoFHandler."));
+    matched_cells.emplace_back(it->second, cell);
+  }
+  AssertThrow(
+    matched_cells.size() == checkpoint_cells.size(),
+    dealii::ExcMessage(
+      "Number of locally owned cells differs between checkpoint and target DoFHandlers."));
+
+  std::vector<bool> const has_ghost_elements = get_ghost_state(vectors);
+  for(auto * vec : vectors)
+    vec->zero_out_ghost_values();
+
+  dealii::IndexSet const & locally_owned_dofs = dof_handler.locally_owned_dofs();
+  VectorType               checkpoint_ghosted(checkpoint_dof_handler.locally_owned_dofs(),
+                                dealii::DoFTools::extract_locally_relevant_dofs(
+                                  checkpoint_dof_handler),
+                                checkpoint_dof_handler.get_mpi_communicator());
+
+  unsigned int const                           dpc = dof_handler.get_fe().n_dofs_per_cell();
+  std::vector<dealii::types::global_dof_index> checkpoint_dof_indices(dpc);
+  std::vector<dealii::types::global_dof_index> dof_indices(dpc);
+
+  for(std::size_t v = 0; v < vectors.size(); ++v)
+  {
+    checkpoint_ghosted.copy_locally_owned_data_from(*checkpoint_vectors[v]);
+    checkpoint_ghosted.update_ghost_values();
+
+    for(auto const & [checkpoint_cell, target_cell] : matched_cells)
+    {
+      checkpoint_cell->get_dof_indices(checkpoint_dof_indices);
+      target_cell->get_dof_indices(dof_indices);
+      for(unsigned int i = 0; i < dpc; ++i)
+      {
+        if(locally_owned_dofs.is_element(dof_indices[i]))
+          (*vectors[v])(dof_indices[i]) = checkpoint_ghosted(checkpoint_dof_indices[i]);
+      }
+    }
+  }
+
+  set_ghost_state(vectors, has_ghost_elements);
 }
 
 } // namespace ExaDG

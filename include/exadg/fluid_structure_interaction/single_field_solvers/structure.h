@@ -221,10 +221,8 @@ SolverStructure<dim, Number>::read_prestress_state(
   prestress_force.reinit(prestress_displacement);
 
   std::vector<VectorType *> vectors{&prestress_displacement, &prestress_force};
-  Structure::Operator<dim, Number>::read_vectors(param,
-                                                 prestress.restart_data("solid"),
-                                                 vectors,
-                                                 mpi_comm);
+  Structure::Operator<dim, Number>::read_vectors(
+    param, prestress.restart_data("solid"), dof_handler, vectors, mpi_comm);
 
   // Stress-free reference configuration: imaged geometry minus the
   // displacement, as in the inverse analysis.

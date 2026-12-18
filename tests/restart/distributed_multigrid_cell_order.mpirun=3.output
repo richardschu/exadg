@@ -1,0 +1,7 @@
+    vector global l2 norm:       2.10500664e+03
+    vector global l2 norm:       4.55078015e+02
+Local active-cell traversal order differs on >= 1 rank: true
+    vector global l2 norm:       2.10500664e+03
+Continuous FE_Q vector deserialization exact: OK
+    vector global l2 norm:       4.55078015e+02
+Discontinuous FE_DGQ vector deserialization exact: OK
