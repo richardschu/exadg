@@ -153,13 +153,24 @@ private:
   solve_prestress() const;
 
   /*
-   * Nodal force of the fluid state (velocity, pressure) on the structure,
-   * computed as in the coupling with `TractionTransfer::Residual`.
+   * Force of the fluid state (velocity, pressure) on the structure at the
+   * interface quadrature points of the fluid, computed as in the coupling with
+   * `TractionTransfer::Residual`.
    */
   void
-  compute_fluid_force_on_structure(VectorType &       force_structure,
-                                   VectorType const & velocity_fluid,
-                                   VectorType const & pressure_fluid) const;
+  compute_fluid_force_points(std::vector<dealii::Tensor<1, dim, double>> & force_points,
+                             VectorType const &                            velocity_fluid,
+                             VectorType const &                            pressure_fluid) const;
+
+  /*
+   * Nodal force on the structure of the force at the interface quadrature
+   * points of the fluid, condensed with the constraints of the structure in
+   * its current reference configuration.
+   */
+  void
+  assemble_force_on_structure(
+    VectorType &                                        force_structure,
+    std::vector<dealii::Tensor<1, dim, double>> const & force_points) const;
 
   /*
    * Print the equilibrium of the prestressed start at the start time, i.e.,

@@ -123,9 +123,10 @@ DriverInverseAnalysis<dim, Number>::get_timings() const
 
 template<int dim, typename Number>
 void
-DriverInverseAnalysis<dim, Number>::set_external_force(VectorType const & force)
+DriverInverseAnalysis<dim, Number>::set_external_force(
+  std::function<void(VectorType &)> const & assemble_force)
 {
-  external_force = force;
+  assemble_external_force = assemble_force;
 }
 
 template<int dim, typename Number>
@@ -591,10 +592,13 @@ DriverInverseAnalysis<dim, Number>::solve_step(VectorType & iterate,
 
   VectorType const const_vector; // will not be used
 
-  // External nodal force scaled with the load factor.
-  if(external_force.size() > 0)
+  // External nodal force scaled with the load factor, assembled in the current
+  // reference configuration.
+  if(assemble_external_force)
   {
-    VectorType force(external_force);
+    VectorType force;
+    pde_operator->initialize_dof_vector(force);
+    assemble_external_force(force);
     force *= load_factor;
     pde_operator->set_fsi_interface_force(force);
   }

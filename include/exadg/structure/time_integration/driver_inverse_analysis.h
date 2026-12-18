@@ -22,6 +22,9 @@
 #ifndef EXADG_STRUCTURE_TIME_INTEGRATION_DRIVER_INVERSE_ANALYSIS_H_
 #define EXADG_STRUCTURE_TIME_INTEGRATION_DRIVER_INVERSE_ANALYSIS_H_
 
+// C/C++
+#include <functional>
+
 // deal.II
 #include <deal.II/base/timer.h>
 #include <deal.II/lac/la_parallel_vector.h>
@@ -73,13 +76,15 @@ public:
   get_timings() const;
 
   /*
-   * Optional external nodal force vector `force`, applied as a dead load
-   * scaled with the load factor in every load step, in addition to the loads
-   * given by the boundary conditions, see `Operator::set_fsi_interface_force()`.
-   * Call before solve().
+   * Optional external nodal force, applied as a dead load scaled with the load
+   * factor in every load step, in addition to the loads given by the boundary
+   * conditions, see `Operator::set_fsi_interface_force()`. `assemble_force`
+   * assembles the force before each forward solve, i.e., with the constraints
+   * of the current reference configuration, which depend on it for zero
+   * normal displacements. Call before solve().
    */
   void
-  set_external_force(VectorType const & force);
+  set_external_force(std::function<void(VectorType &)> const & assemble_force);
 
   /*
    * The displacement from the stress-free reference configuration to the
@@ -139,8 +144,8 @@ private:
   // vectors
   VectorType solution;
 
-  // external nodal force, empty if not used
-  VectorType external_force;
+  // assembles the external nodal force, empty if not used
+  std::function<void(VectorType &)> assemble_external_force;
 
   // We need to store a vector in order to extrapolate the solution to the next load step and obtain
   // an accurate initial guess for the Newton solver.

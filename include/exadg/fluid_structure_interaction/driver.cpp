@@ -1681,17 +1681,24 @@ Driver<dim, Number>::solve() const
 
 template<int dim, typename Number>
 void
-Driver<dim, Number>::compute_fluid_force_on_structure(VectorType &       force_structure,
-                                                      VectorType const & velocity_fluid,
-                                                      VectorType const & pressure_fluid) const
+Driver<dim, Number>::compute_fluid_force_points(
+  std::vector<dealii::Tensor<1, dim, double>> & force_points,
+  VectorType const &                            velocity_fluid,
+  VectorType const &                            pressure_fluid) const
 {
-  std::vector<dealii::Tensor<1, dim, double>> force_points;
   fluid->pde_operator->compute_interface_force(force_points,
                                                velocity_fluid,
                                                pressure_fluid,
                                                true /* velocity_part */,
                                                true /* pressure_part */);
+}
 
+template<int dim, typename Number>
+void
+Driver<dim, Number>::assemble_force_on_structure(
+  VectorType &                                        force_structure,
+  std::vector<dealii::Tensor<1, dim, double>> const & force_points) const
+{
   structure->pde_operator->initialize_dof_vector(force_structure);
   structure_to_fluid->integrate_transposed(force_structure,
                                            fluid->pde_operator->get_quad_index_velocity_standard(),
@@ -1721,9 +1728,10 @@ Driver<dim, Number>::solve_prestress() const
   structure->pde_operator->initialize_dof_vector(zero_structure);
   structure_to_fluid->update_data(zero_structure);
 
-  // Load of the inverse problem.
-  VectorType force;
-  bool       fluid_state_stored = false;
+  // Load of the inverse problem: the force of the fluid at the interface
+  // quadrature points of the imaged fluid mesh.
+  std::vector<dealii::Tensor<1, dim, double>> force_points;
+  bool                                        fluid_state_stored = false;
   if(prestress.load == PrestressLoad::FluidState)
   {
     {
@@ -1761,9 +1769,9 @@ Driver<dim, Number>::solve_prestress() const
     fluid->pde_operator->update_velocity_dependent_parameters(
       fluid->time_integrator->get_velocity());
 
-    compute_fluid_force_on_structure(force,
-                                     fluid->time_integrator->get_velocity(),
-                                     fluid->time_integrator->get_pressure());
+    compute_fluid_force_points(force_points,
+                               fluid->time_integrator->get_velocity(),
+                               fluid->time_integrator->get_pressure());
   }
   else if(prestress.load == PrestressLoad::ConstantPressure)
   {
@@ -1778,16 +1786,20 @@ Driver<dim, Number>::solve_prestress() const
                            dealii::Functions::ConstantFunction<dim>(kinematic_pressure),
                            pressure);
 
-    compute_fluid_force_on_structure(force, velocity, pressure);
+    compute_fluid_force_points(force_points, velocity, pressure);
   }
   else
   {
     AssertThrow(false, dealii::ExcMessage("PrestressLoad not implemented."));
   }
 
-  pcout << std::endl
-        << "Prestress load: ||f||_2 = " << std::scientific << std::setprecision(6)
-        << force.l2_norm() << " at t = " << fluid->time_integrator->get_time() << std::endl;
+  {
+    VectorType force;
+    assemble_force_on_structure(force, force_points);
+    pcout << std::endl
+          << "Prestress load: ||f||_2 = " << std::scientific << std::setprecision(6)
+          << force.l2_norm() << " at t = " << fluid->time_integrator->get_time() << std::endl;
+  }
 
   // Inverse problem: the stress-free configuration in which the structure,
   // loaded with the force `force`, deforms to the imaged geometry.
@@ -1804,17 +1816,29 @@ Driver<dim, Number>::solve_prestress() const
       mpi_comm,
       is_test);
     inverse_analysis.setup();
-    inverse_analysis.set_external_force(force);
+    // With zero normal displacements, the constraints depend on the reference
+    // configuration, which changes in every fixed-point iteration.
+    inverse_analysis.set_external_force(
+      [&](VectorType & force) { assemble_force_on_structure(force, force_points); });
     inverse_analysis.solve();
 
     structure->pde_operator->initialize_dof_vector(displacement);
     displacement.copy_locally_owned_data_from(inverse_analysis.get_displacement());
+
+    // The stress-free reference configuration is the one `PrestressMode::Read`
+    // starts from.
+    VectorType shift(displacement);
+    shift *= -1.0;
+    structure->pde_operator->shift_reference_configuration(shift);
     n_fixed_point_iterations = inverse_analysis.get_number_of_fixed_point_iterations();
 
     timer_tree.insert({"FSI", "Prestress", "Inverse analysis"}, sub_timer.wall_time());
   }
 
-  // Store the prestress state.
+  // Store the prestress state, with the force assembled in the stress-free
+  // reference configuration as in `PrestressMode::Read`.
+  VectorType force;
+  assemble_force_on_structure(force, force_points);
   RestartData const restart_data_structure = prestress.restart_data("solid");
   structure->pde_operator->serialize_vectors({&displacement, &force}, restart_data_structure);
   save_coarse_triangulation_from_level_0<dim>(restart_data_structure,
