@@ -481,6 +481,17 @@ public:
   update_viscosity(VectorType const & velocity) const;
 
   /*
+   * Update the parameters that depend on the velocity, i.e., the variable
+   * viscosity and the penalty parameters of the divergence and continuity
+   * penalty terms, for the given velocity. The time integrators update them
+   * within the time step, e.g., with an extrapolated velocity. This function
+   * is used where the state at a time t_n is evaluated outside of a time
+   * step, e.g., the interface force after a restart.
+   */
+  void
+  update_velocity_dependent_parameters(VectorType const & velocity) const;
+
+  /*
    * Projection step.
    */
   void

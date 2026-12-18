@@ -2032,6 +2032,21 @@ SpatialOperatorBase<dim, Number>::evaluate_velocity_divergence_term(VectorType &
 
 template<int dim, typename Number>
 void
+SpatialOperatorBase<dim, Number>::update_velocity_dependent_parameters(
+  VectorType const & velocity) const
+{
+  if(param.viscous_problem() and param.viscosity_is_variable())
+    update_viscosity(velocity);
+
+  if(param.use_divergence_penalty)
+    div_penalty_kernel->calculate_penalty_parameter(velocity);
+
+  if(param.use_continuity_penalty)
+    conti_penalty_kernel->calculate_penalty_parameter(velocity);
+}
+
+template<int dim, typename Number>
+void
 SpatialOperatorBase<dim, Number>::update_viscosity(VectorType const & velocity) const
 {
   AssertThrow(param.viscous_problem() and param.viscosity_is_variable(),

@@ -1210,6 +1210,12 @@ Driver<dim, Number>::solve() const
     // is given to the fluid first.
     update_robin_parameters(0.0 /* Dirichlet-Neumann scheme */);
     structure_to_fluid->update_data(structure->time_integrator->get_velocity_n());
+    // The fluid restarted from the prestress state has the parameters
+    // depending on the velocity, e.g., the penalty parameters, of the
+    // velocity at t_n, as the force of the prestress state.
+    if(parameters.prestress.mode == PrestressMode::Read)
+      fluid->pde_operator->update_velocity_dependent_parameters(
+        fluid->time_integrator->get_velocity());
     coupling_fluid_to_structure(false /* end_of_time_step */, false /* first_coupling_iteration */);
     structure->time_integrator->compute_initial_acceleration(false);
 
@@ -1747,6 +1753,13 @@ Driver<dim, Number>::solve_prestress() const
     save_coarse_triangulation_from_level_0<dim>(prestress.restart_data("fluid"),
                                                 *fluid->grid->triangulation);
     fluid_state_stored = true;
+
+    // The force of the fluid state at t_n is computed with the parameters
+    // depending on the velocity at t_n, e.g., the penalty parameters, instead
+    // of those of the extrapolated velocity of the last time step. The fluid
+    // of `PrestressMode::Read` does the same after the restart.
+    fluid->pde_operator->update_velocity_dependent_parameters(
+      fluid->time_integrator->get_velocity());
 
     compute_fluid_force_on_structure(force,
                                      fluid->time_integrator->get_velocity(),
