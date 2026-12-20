@@ -78,6 +78,9 @@ public:
         std::shared_ptr<MatrixFreeData<dim, Number> const>     matrix_free_data);
 
   void
+  setup_after_coarsening_and_refinement();
+
+  void
   initialize_dof_vector(VectorType & src) const;
 
   /*
@@ -107,6 +110,18 @@ public:
 
   dealii::DoFHandler<dim> const &
   get_dof_handler() const;
+
+  dealii::AffineConstraints<Number> const &
+  get_constraints() const
+  {
+    return affine_constraints;
+  }
+
+  dealii::AffineConstraints<Number> const &
+  get_constraints_periodicity_and_hanging_nodes() const
+  {
+    return affine_constraints_periodicity_and_hanging_nodes;
+  }
 
   dealii::types::global_dof_index
   get_number_of_dofs() const;

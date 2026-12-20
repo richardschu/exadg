@@ -69,6 +69,12 @@ public:
     this->do_initialize(triangulation, mesh_deformation_function);
   }
 
+  void
+  setup_after_coarsening_and_refinement(double const time) override
+  {
+    this->update(time, false /* print_solver_info */, dealii::numbers::invalid_unsigned_int);
+  }
+
 private:
   /**
    * Initializes the mapping by providing a dealii::Function<dim> that describes the displacement

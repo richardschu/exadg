@@ -98,7 +98,8 @@ create_triangulation(
                      unsigned int const,
                      std::vector<unsigned int> const &)> const & lambda_create_triangulation,
   unsigned int const                                             global_refinements,
-  std::vector<unsigned int> const &                              vector_local_refinements);
+  std::vector<unsigned int> const &                              vector_local_refinements,
+  std::shared_ptr<dealii::Triangulation<dim>> * serial_triangulation_out = nullptr);
 
 /**
  * Remove all manifolds from `tria` and set the flat manifold ID on the cells of
@@ -109,6 +110,10 @@ create_triangulation(
 template<int dim>
 void
 remove_manifolds(dealii::Triangulation<dim> & tria);
+
+template<int dim>
+void
+remove_manifolds(Grid<dim> & grid);
 
 /**
  * Given a fine_triangulation, this function creates all the coarse triangulations required for
@@ -206,6 +211,26 @@ create_coarse_triangulations_after_coarsening_and_refinement(
   std::vector<PeriodicFacePairs<dim>> &                            coarse_periodic_face_pairs,
   GridData const &                                                 data,
   bool const                                                       amr_preserves_boundary_cells);
+
+template<int dim>
+void
+create_coarse_triangulations_after_coarsening_and_refinement(
+  Grid<dim> &      grid,
+  GridData const & data,
+  bool const       amr_preserves_boundary_cells);
+
+/**
+ * Execute h-coarsening and h-refinement on `grid` (Serial, Distributed, or
+ * FullyDistributed), notify registered `GridTransferListener`s before and
+ * after mesh modification, and regenerate coarse multigrid triangulations when
+ * `involves_h_multigrid` is true.
+ */
+template<int dim>
+void
+execute_coarsening_and_refinement(Grid<dim> &      grid,
+                                  GridData const & data,
+                                  bool const       involves_h_multigrid,
+                                  bool const       amr_preserves_boundary_cells = false);
 
 /**
  * This function reads an external triangulation. The function takes GridData as an argument

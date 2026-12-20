@@ -121,6 +121,43 @@ public:
     return 1.0;
   }
 
+  void
+  prepare_coarsening_and_refinement() override
+  {
+  }
+
+  virtual void
+  setup_after_coarsening_and_refinement(double const /*time*/)
+  {
+  }
+
+  /**
+   * Temporarily reset the deformed mapping cache to zero ALE displacement so
+   * `get_mapping()` evaluates the undeformed reference higher-order geometry
+   * `mapping_undeformed` (used for pulled-back FSI interface point matching).
+   */
+  void
+  pull_back_to_undeformed(dealii::Triangulation<dim> const & triangulation)
+  {
+    dealii::DoFHandler<dim> dummy_dof_handler(triangulation);
+    VectorType              zero_displacement;
+    this->initialize_mapping_from_dof_vector(this->mapping_undeformed.get(),
+                                             zero_displacement,
+                                             dummy_dof_handler);
+  }
+
+  virtual void
+  push_forward_to_current_deformation(double const time)
+  {
+    this->update(time, false /* print_solver_info */, dealii::numbers::invalid_unsigned_int);
+  }
+
+  std::shared_ptr<dealii::Mapping<dim> const>
+  get_undeformed_mapping() const
+  {
+    return mapping_undeformed;
+  }
+
 protected:
   /**
    * mapping describing undeformed reference state

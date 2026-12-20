@@ -32,7 +32,9 @@
 #include <numeric>
 
 // ExaDG
+#include <exadg/grid/grid.h>
 #include <exadg/grid/mapping_dof_vector.h>
+#include <exadg/operators/constraints.h>
 #include <exadg/solvers_and_preconditioners/multigrid/transfer.h>
 
 namespace ExaDG
@@ -582,6 +584,62 @@ MappingDoFVector<dim, Number>::initialize_mapping_from_function(
 
     mapping_q_cache->initialize(triangulation, compute_points_on_cell);
   }
+}
+
+template<int dim, typename Number>
+void
+MappingDoFVector<dim, Number>::prepare_coarsening_and_refinement()
+{
+  AssertThrow(amr_grid != nullptr and amr_grid->triangulation != nullptr,
+              dealii::ExcMessage("MappingDoFVector has no Grid attached for AMR transfer."));
+
+  auto const & tria = *amr_grid->triangulation;
+  amr_fe            = create_finite_element<dim>(get_element_type(tria),
+                                      false /* is_dg */,
+                                      dim /* n_components */,
+                                      get_degree());
+  amr_dof_handler   = std::make_unique<dealii::DoFHandler<dim>>(tria);
+  amr_dof_handler->distribute_dofs(*amr_fe);
+
+  VectorType coords_ghosted;
+  this->fill_grid_coordinates_vector(coords_ghosted, *amr_dof_handler);
+
+  amr_coordinates.reinit(amr_dof_handler->locally_owned_dofs(),
+                         amr_dof_handler->get_mpi_communicator());
+  amr_coordinates.copy_locally_owned_data_from(coords_ghosted);
+
+  amr_solution_transfer = std::make_unique<SolutionTransfer<dim, VectorType>>(*amr_dof_handler);
+  std::vector<VectorType *> ptrs = {&amr_coordinates};
+  amr_solution_transfer->prepare_coarsening_and_refinement(ptrs);
+}
+
+template<int dim, typename Number>
+void
+MappingDoFVector<dim, Number>::interpolate_after_coarsening_and_refinement()
+{
+  AssertThrow(
+    amr_grid != nullptr and amr_dof_handler != nullptr and amr_solution_transfer != nullptr,
+    dealii::ExcMessage("MappingDoFVector::prepare_coarsening_and_refinement() was not called."));
+
+  amr_dof_handler->distribute_dofs(*amr_fe);
+  amr_coordinates.reinit(amr_dof_handler->locally_owned_dofs(),
+                         amr_dof_handler->get_mpi_communicator());
+
+  dealii::AffineConstraints<Number> hanging_constraints;
+  add_hanging_node_and_periodicity_constraints(hanging_constraints, *amr_grid, *amr_dof_handler);
+  hanging_constraints.close();
+
+  std::vector<VectorType *> ptrs = {&amr_coordinates};
+  amr_solution_transfer->interpolate_after_coarsening_and_refinement(ptrs, &hanging_constraints);
+
+  this->initialize_mapping_from_dof_vector(nullptr /* absolute coordinates */,
+                                           amr_coordinates,
+                                           *amr_dof_handler);
+
+  amr_solution_transfer.reset();
+  amr_dof_handler.reset();
+  amr_fe.reset();
+  amr_coordinates.reinit(0);
 }
 
 template class MappingDoFVector<2, float>;

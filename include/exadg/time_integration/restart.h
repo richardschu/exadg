@@ -24,14 +24,20 @@
 
 // C/C++
 #include <algorithm>
+#include <cstdint>
 #include <fstream>
+#include <map>
 #include <utility>
 #include <vector>
 
 // deal.II
+#include <deal.II/base/mpi.h>
 #include <deal.II/distributed/fully_distributed_tria.h>
 #include <deal.II/distributed/tria.h>
 #include <deal.II/dofs/dof_tools.h>
+#include <deal.II/fe/fe_poly_tensor.h>
+#include <deal.II/fe/fe_tools.h>
+#include <deal.II/grid/cell_id.h>
 #include <deal.II/grid/tria.h>
 #include <deal.II/lac/la_parallel_block_vector.h>
 #include <deal.II/lac/la_parallel_vector.h>
@@ -419,6 +425,190 @@ save_coarse_triangulation_from_level_0(RestartData const &                restar
   MPI_Barrier(triangulation.get_mpi_communicator());
 }
 
+inline std::string
+generate_amr_cell_ids_filename(RestartData const & restart_data)
+{
+  return restart_data.directory + restart_data.filename + ".amr_cell_ids";
+}
+
+/**
+ * Save sorted global active `CellId::binary_type` entries of `triangulation`
+ * so a restarted run with adaptive mesh refinement can reconstruct the exact
+ * adapted mesh topology before operator setup.
+ */
+template<int dim>
+inline void
+save_amr_cell_ids(RestartData const &                restart_data,
+                  dealii::Triangulation<dim> const & triangulation)
+{
+  using BinaryCellId = typename dealii::CellId::binary_type;
+
+  MPI_Comm const mpi_comm = triangulation.get_mpi_communicator();
+  create_directories(restart_data.directory, mpi_comm);
+
+  std::vector<BinaryCellId> local_ids;
+  for(auto const & cell : triangulation.active_cell_iterators())
+  {
+    if(cell->is_locally_owned())
+      local_ids.push_back(cell->id().template to_binary<dim>());
+  }
+
+  auto const gathered = dealii::Utilities::MPI::gather(mpi_comm, local_ids, 0);
+
+  if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
+  {
+    std::vector<BinaryCellId> all_ids;
+    for(auto const & rank_ids : gathered)
+      all_ids.insert(all_ids.end(), rank_ids.begin(), rank_ids.end());
+    std::sort(all_ids.begin(), all_ids.end());
+
+    std::string const filename = generate_amr_cell_ids_filename(restart_data);
+    rename_old_restart_files(filename, restart_data.n_snapshots_keep);
+
+    std::ofstream out(filename, std::ios::binary);
+    AssertThrow(static_cast<bool>(out),
+                dealii::ExcMessage("Could not open " + filename + " for writing."));
+
+    std::uint64_t const magic   = 0x4558414447414d52ULL;
+    std::uint64_t const version = 1;
+    std::uint64_t const count   = all_ids.size();
+    out.write(reinterpret_cast<char const *>(&magic), sizeof(magic));
+    out.write(reinterpret_cast<char const *>(&version), sizeof(version));
+    out.write(reinterpret_cast<char const *>(&count), sizeof(count));
+    if(count > 0)
+    {
+      out.write(reinterpret_cast<char const *>(all_ids.data()),
+                static_cast<std::streamsize>(count * sizeof(BinaryCellId)));
+    }
+  }
+
+  MPI_Barrier(mpi_comm);
+}
+
+/**
+ * Reconstruct the checkpointed adapted `Grid<dim>` (including coarse multigrid
+ * triangulations and registered `GridTransferListener`s such as
+ * `MappingDoFVector`) from `<filename>.amr_cell_ids` when restarting an
+ * adaptive simulation with `discretization_identical == true`. Returns true if
+ * the grid was modified.
+ */
+template<int dim>
+inline bool
+restore_adapted_grid_for_restart(Grid<dim> &         grid,
+                                 GridData const &    grid_data,
+                                 RestartData const & restart_data,
+                                 bool const          involves_h_multigrid,
+                                 MPI_Comm const &    mpi_comm)
+{
+  using BinaryCellId = typename dealii::CellId::binary_type;
+
+  if(not restart_data.discretization_identical)
+    return false;
+
+  std::string const         filename    = generate_amr_cell_ids_filename(restart_data);
+  bool                      file_exists = false;
+  std::vector<BinaryCellId> target_bin_ids;
+
+  if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
+  {
+    std::ifstream in(filename, std::ios::binary);
+    if(static_cast<bool>(in))
+    {
+      std::uint64_t magic   = 0;
+      std::uint64_t version = 0;
+      std::uint64_t count   = 0;
+      in.read(reinterpret_cast<char *>(&magic), sizeof(magic));
+      in.read(reinterpret_cast<char *>(&version), sizeof(version));
+      in.read(reinterpret_cast<char *>(&count), sizeof(count));
+      AssertThrow(magic == 0x4558414447414d52ULL and version == 1,
+                  dealii::ExcMessage("Invalid header in " + filename));
+      target_bin_ids.resize(count);
+      if(count > 0)
+      {
+        in.read(reinterpret_cast<char *>(target_bin_ids.data()),
+                static_cast<std::streamsize>(count * sizeof(BinaryCellId)));
+      }
+      file_exists = true;
+    }
+  }
+
+  file_exists = dealii::Utilities::MPI::broadcast(mpi_comm, file_exists, 0);
+  if(not file_exists)
+    return false;
+
+  target_bin_ids = dealii::Utilities::MPI::broadcast(mpi_comm, target_bin_ids, 0);
+
+  std::map<dealii::types::coarse_cell_id, std::vector<dealii::CellId>> target_by_coarse;
+  for(auto const & bin_id : target_bin_ids)
+  {
+    dealii::CellId const cid(bin_id);
+    target_by_coarse[cid.get_coarse_cell_id()].push_back(cid);
+  }
+
+  bool         grid_modified = false;
+  unsigned int iter          = 0;
+  for(; iter < 32; ++iter)
+  {
+    std::vector<BinaryCellId> local_ids;
+    for(auto const & cell : grid.triangulation->active_cell_iterators())
+    {
+      if(cell->is_locally_owned())
+        local_ids.push_back(cell->id().template to_binary<dim>());
+    }
+
+    auto const all_gathered = dealii::Utilities::MPI::all_gather(mpi_comm, local_ids);
+    std::vector<BinaryCellId> current_bin_ids;
+    for(auto const & rank_ids : all_gathered)
+      current_bin_ids.insert(current_bin_ids.end(), rank_ids.begin(), rank_ids.end());
+    std::sort(current_bin_ids.begin(), current_bin_ids.end());
+
+    if(current_bin_ids == target_bin_ids)
+      break;
+
+    bool local_flagged = false;
+    for(auto & cell : grid.triangulation->active_cell_iterators())
+    {
+      if(not cell->is_locally_owned())
+        continue;
+
+      dealii::CellId const cid = cell->id();
+      auto const           it  = target_by_coarse.find(cid.get_coarse_cell_id());
+      AssertThrow(it != target_by_coarse.end(),
+                  dealii::ExcMessage("Coarse cell mismatch while restoring adapted restart grid."));
+
+      for(auto const & tid : it->second)
+      {
+        if(cid != tid and cid.is_ancestor_of(tid))
+        {
+          cell->set_refine_flag();
+          local_flagged = true;
+          break;
+        }
+        if(cid != tid and tid.is_ancestor_of(cid))
+        {
+          cell->set_coarsen_flag();
+          local_flagged = true;
+          break;
+        }
+      }
+    }
+
+    AssertThrow(dealii::Utilities::MPI::logical_or(local_flagged, mpi_comm),
+                dealii::ExcMessage("Could not converge adapted restart grid to target CellIds."));
+
+    GridUtilities::execute_coarsening_and_refinement(grid,
+                                                     grid_data,
+                                                     involves_h_multigrid,
+                                                     true /* amr_preserves_boundary_cells */);
+    grid_modified = true;
+  }
+
+  AssertThrow(iter < 32,
+              dealii::ExcMessage("Exceeded maximum iterations restoring adapted restart grid."));
+
+  return grid_modified;
+}
+
 /**
  * Utility function to store a `std::vector<VectorType>` in a triangulation and serialize.
  * We assume that the `Triangulation(s)` linked to the `DoFHandlers` are all identical.
@@ -482,6 +672,23 @@ store_vectors_in_triangulation_and_serialize(
   // Collective call for serialization, general case requires ghosted vectors.
   triangulation.save(filename);
 
+  // Ensure coarse triangulation (for Distributed) and active CellId topology
+  // are saved so adaptive simulations restart without extra application hooks.
+  {
+    std::string const coarse_info = restart_data.directory_coarse_triangulation +
+                                    restart_data.filename + ".coarse_triangulation.info";
+    bool has_coarse_file = false;
+    if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
+    {
+      std::ifstream f(coarse_info.c_str());
+      has_coarse_file = static_cast<bool>(f);
+    }
+    has_coarse_file = dealii::Utilities::MPI::broadcast(mpi_comm, has_coarse_file, 0);
+    if(not has_coarse_file)
+      save_coarse_triangulation_from_level_0<dim>(restart_data, triangulation);
+  }
+  save_amr_cell_ids<dim>(restart_data, triangulation);
+
   // Recover ghost state.
   for(unsigned int i = 0; i < dof_handlers.size(); ++i)
   {
@@ -490,9 +697,8 @@ store_vectors_in_triangulation_and_serialize(
 }
 
 /**
- * Same as the function above, but the mapping is stored for tensor-product elements
- * as one of the vectors, while for any other element type, we ignore the mapping in
- * the projection when deserializing.
+ * Same as the function above, storing the mapping coordinates as an additional
+ * DoF vector on both hypercube and simplex meshes.
  */
 template<int dim, typename VectorType>
 inline void
@@ -517,10 +723,6 @@ store_vectors_in_triangulation_and_serialize(
     AssertThrow(&dof_handlers[i]->get_triangulation() == &triangulation,
                 dealii::ExcMessage("Triangulations of DoFHandlers are not identical."));
   }
-
-  AssertThrow(triangulation.all_reference_cells_are_hyper_cube(),
-              dealii::ExcMessage("Serialization including mapping not "
-                                 "supported for non-hypercube cell types."));
 
   // Initialize vector to hold grid coordinates.
   bool       vector_initialized = false;
@@ -789,6 +991,17 @@ copy_vectors_by_cell_id(dealii::DoFHandler<dim> const &   checkpoint_dof_handler
 
   using CellIterator = typename dealii::DoFHandler<dim>::active_cell_iterator;
   using BinaryCellId = typename dealii::CellId::binary_type;
+  using Number       = typename VectorType::value_type;
+
+  MPI_Comm const     mpi_comm = dof_handler.get_mpi_communicator();
+  auto const &       fe       = dof_handler.get_fe();
+  auto const &       ckpt_fe  = checkpoint_dof_handler.get_fe();
+  unsigned int const dpc      = fe.n_dofs_per_cell();
+
+  bool signs_needed = false;
+  for(unsigned int b = 0; b < fe.n_base_elements(); ++b)
+    if(dynamic_cast<dealii::FE_PolyTensor<dim> const *>(&fe.base_element(b)) != nullptr)
+      signs_needed = true;
 
   std::vector<std::pair<BinaryCellId, CellIterator>> checkpoint_cells;
   for(auto const & cell : checkpoint_dof_handler.active_cell_iterators())
@@ -800,58 +1013,205 @@ copy_vectors_by_cell_id(dealii::DoFHandler<dim> const &   checkpoint_dof_handler
     return a.first < b.first;
   });
 
-  std::vector<std::pair<CellIterator, CellIterator>> matched_cells;
-  matched_cells.reserve(checkpoint_cells.size());
+  std::vector<std::pair<BinaryCellId, CellIterator>> target_cells;
   for(auto const & cell : dof_handler.active_cell_iterators())
   {
-    if(not cell->is_locally_owned())
-      continue;
-
-    BinaryCellId const id = cell->id().template to_binary<dim>();
-    auto const         it = std::lower_bound(checkpoint_cells.begin(),
-                                     checkpoint_cells.end(),
-                                     id,
-                                     [](auto const & entry, BinaryCellId const & key) {
-                                       return entry.first < key;
-                                     });
-    AssertThrow(it != checkpoint_cells.end() and it->first == id,
-                dealii::ExcMessage(
-                  "Locally owned cell of target DoFHandler not found in checkpoint DoFHandler."));
-    matched_cells.emplace_back(it->second, cell);
+    if(cell->is_locally_owned())
+      target_cells.emplace_back(cell->id().template to_binary<dim>(), cell);
   }
-  AssertThrow(
-    matched_cells.size() == checkpoint_cells.size(),
-    dealii::ExcMessage(
-      "Number of locally owned cells differs between checkpoint and target DoFHandlers."));
+  std::sort(target_cells.begin(), target_cells.end(), [](auto const & a, auto const & b) {
+    return a.first < b.first;
+  });
+
+  bool local_partition_identical = (checkpoint_cells.size() == target_cells.size());
+  if(local_partition_identical)
+  {
+    for(std::size_t k = 0; k < target_cells.size(); ++k)
+      if(checkpoint_cells[k].first != target_cells[k].first)
+      {
+        local_partition_identical = false;
+        break;
+      }
+  }
 
   std::vector<bool> const has_ghost_elements = get_ghost_state(vectors);
   for(auto * vec : vectors)
     vec->zero_out_ghost_values();
 
   dealii::IndexSet const & locally_owned_dofs = dof_handler.locally_owned_dofs();
-  VectorType               checkpoint_ghosted(checkpoint_dof_handler.locally_owned_dofs(),
-                                dealii::DoFTools::extract_locally_relevant_dofs(
-                                  checkpoint_dof_handler),
-                                checkpoint_dof_handler.get_mpi_communicator());
-
-  unsigned int const                           dpc = dof_handler.get_fe().n_dofs_per_cell();
   std::vector<dealii::types::global_dof_index> checkpoint_dof_indices(dpc);
   std::vector<dealii::types::global_dof_index> dof_indices(dpc);
+  std::vector<double>                          ckpt_signs(dpc, 1.0);
+  std::vector<double>                          target_signs(dpc, 1.0);
 
-  for(std::size_t v = 0; v < vectors.size(); ++v)
+  if(dealii::Utilities::MPI::logical_and(local_partition_identical, mpi_comm))
   {
-    checkpoint_ghosted.copy_locally_owned_data_from(*checkpoint_vectors[v]);
-    checkpoint_ghosted.update_ghost_values();
+    VectorType checkpoint_ghosted(checkpoint_dof_handler.locally_owned_dofs(),
+                                  dealii::DoFTools::extract_locally_relevant_dofs(
+                                    checkpoint_dof_handler),
+                                  mpi_comm);
 
-    for(auto const & [checkpoint_cell, target_cell] : matched_cells)
+    for(std::size_t v = 0; v < vectors.size(); ++v)
     {
-      checkpoint_cell->get_dof_indices(checkpoint_dof_indices);
-      target_cell->get_dof_indices(dof_indices);
+      checkpoint_ghosted.copy_locally_owned_data_from(*checkpoint_vectors[v]);
+      checkpoint_ghosted.update_ghost_values();
+
+      for(std::size_t k = 0; k < target_cells.size(); ++k)
+      {
+        auto const & checkpoint_cell = checkpoint_cells[k].second;
+        auto const & target_cell     = target_cells[k].second;
+        checkpoint_cell->get_dof_indices(checkpoint_dof_indices);
+        target_cell->get_dof_indices(dof_indices);
+        if(signs_needed)
+        {
+          dealii::FETools::get_dof_sign_changes(ckpt_fe,
+                                                typename dealii::Triangulation<dim>::cell_iterator(
+                                                  checkpoint_cell),
+                                                ckpt_signs);
+          dealii::FETools::get_dof_sign_changes(
+            fe, typename dealii::Triangulation<dim>::cell_iterator(target_cell), target_signs);
+        }
+        for(unsigned int i = 0; i < dpc; ++i)
+        {
+          if(locally_owned_dofs.is_element(dof_indices[i]))
+          {
+            Number val = checkpoint_ghosted(checkpoint_dof_indices[i]);
+            if(signs_needed and ckpt_signs[i] * target_signs[i] < 0.0)
+              val = -val;
+            (*vectors[v])(dof_indices[i]) = val;
+          }
+        }
+      }
+    }
+
+    set_ghost_state(vectors, has_ghost_elements);
+    return;
+  }
+
+  // Distributed CellId routing when checkpoint and target partitions differ.
+  unsigned int const n_procs = dealii::Utilities::MPI::n_mpi_processes(mpi_comm);
+  unsigned int const n_vecs  = vectors.size();
+
+  auto const dir_rank = [n_procs](BinaryCellId const & bin_id) {
+    return static_cast<unsigned int>(dealii::CellId(bin_id).get_coarse_cell_id() % n_procs);
+  };
+
+  std::vector<VectorType> ckpt_ghosted(n_vecs);
+  dealii::IndexSet const  ckpt_relevant =
+    dealii::DoFTools::extract_locally_relevant_dofs(checkpoint_dof_handler);
+  for(unsigned int v = 0; v < n_vecs; ++v)
+  {
+    ckpt_ghosted[v].reinit(checkpoint_dof_handler.locally_owned_dofs(), ckpt_relevant, mpi_comm);
+    ckpt_ghosted[v].copy_locally_owned_data_from(*checkpoint_vectors[v]);
+    ckpt_ghosted[v].update_ghost_values();
+  }
+
+  using CellPacket = std::pair<BinaryCellId, std::vector<double>>;
+  std::map<unsigned int, std::vector<CellPacket>> send_ckpt;
+  for(auto const & [bin_id, cell] : checkpoint_cells)
+  {
+    cell->get_dof_indices(checkpoint_dof_indices);
+    if(signs_needed)
+    {
+      dealii::FETools::get_dof_sign_changes(
+        ckpt_fe, typename dealii::Triangulation<dim>::cell_iterator(cell), ckpt_signs);
+    }
+    std::vector<double> vals(n_vecs * dpc);
+    for(unsigned int v = 0; v < n_vecs; ++v)
       for(unsigned int i = 0; i < dpc; ++i)
       {
-        if(locally_owned_dofs.is_element(dof_indices[i]))
-          (*vectors[v])(dof_indices[i]) = checkpoint_ghosted(checkpoint_dof_indices[i]);
+        double val = static_cast<double>(ckpt_ghosted[v](checkpoint_dof_indices[i]));
+        if(signs_needed and ckpt_signs[i] < 0.0)
+          val = -val;
+        vals[v * dpc + i] = val;
       }
+    send_ckpt[dir_rank(bin_id)].emplace_back(bin_id, std::move(vals));
+  }
+  ckpt_ghosted.clear();
+
+  auto const recv_ckpt = dealii::Utilities::MPI::some_to_some(mpi_comm, send_ckpt);
+  send_ckpt.clear();
+
+  std::map<BinaryCellId, std::vector<double>> directory;
+  for(auto const & [src_rank, packets] : recv_ckpt)
+  {
+    (void)src_rank;
+    for(auto const & [bin_id, vals] : packets)
+      directory[bin_id] = vals;
+  }
+
+  std::map<unsigned int, std::vector<std::pair<unsigned int, BinaryCellId>>> send_req;
+  for(unsigned int k = 0; k < target_cells.size(); ++k)
+    send_req[dir_rank(target_cells[k].first)].emplace_back(k, target_cells[k].first);
+
+  auto const recv_req = dealii::Utilities::MPI::some_to_some(mpi_comm, send_req);
+  send_req.clear();
+
+  std::map<unsigned int, std::vector<std::pair<unsigned int, std::vector<double>>>> send_rep;
+  for(auto const & [req_rank, reqs] : recv_req)
+  {
+    auto & rep = send_rep[req_rank];
+    rep.reserve(reqs.size());
+    for(auto const & [slot, bin_id] : reqs)
+    {
+      auto const it = directory.find(bin_id);
+      AssertThrow(it != directory.end(),
+                  dealii::ExcMessage("Target CellId not found in checkpoint directory."));
+      rep.emplace_back(slot, it->second);
+    }
+  }
+  directory.clear();
+
+  auto const recv_rep = dealii::Utilities::MPI::some_to_some(mpi_comm, send_rep);
+  send_rep.clear();
+
+  dealii::IndexSet const target_relevant =
+    dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);
+  std::vector<dealii::LinearAlgebra::distributed::Vector<double>> sum_vecs(n_vecs);
+  dealii::LinearAlgebra::distributed::Vector<double>              count_vec(locally_owned_dofs,
+                                                               target_relevant,
+                                                               mpi_comm);
+  count_vec = 0.0;
+  for(unsigned int v = 0; v < n_vecs; ++v)
+  {
+    sum_vecs[v].reinit(locally_owned_dofs, target_relevant, mpi_comm);
+    sum_vecs[v] = 0.0;
+  }
+
+  for(auto const & [src_rank, reps] : recv_rep)
+  {
+    (void)src_rank;
+    for(auto const & [slot, vals] : reps)
+    {
+      auto const & cell = target_cells[slot].second;
+      cell->get_dof_indices(dof_indices);
+      if(signs_needed)
+      {
+        dealii::FETools::get_dof_sign_changes(
+          fe, typename dealii::Triangulation<dim>::cell_iterator(cell), target_signs);
+      }
+      for(unsigned int i = 0; i < dpc; ++i)
+        count_vec(dof_indices[i]) += 1.0;
+      for(unsigned int v = 0; v < n_vecs; ++v)
+        for(unsigned int i = 0; i < dpc; ++i)
+        {
+          double val = vals[v * dpc + i];
+          if(signs_needed and target_signs[i] < 0.0)
+            val = -val;
+          sum_vecs[v](dof_indices[i]) += val;
+        }
+    }
+  }
+
+  count_vec.compress(dealii::VectorOperation::add);
+  for(unsigned int v = 0; v < n_vecs; ++v)
+  {
+    sum_vecs[v].compress(dealii::VectorOperation::add);
+    for(unsigned int k = 0; k < locally_owned_dofs.n_elements(); ++k)
+    {
+      double const cnt = count_vec.local_element(k);
+      vectors[v]->local_element(k) =
+        (cnt > 0.0) ? static_cast<Number>(sum_vecs[v].local_element(k) / cnt) : Number(0.0);
     }
   }
 

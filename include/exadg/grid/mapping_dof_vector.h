@@ -32,9 +32,30 @@
 #include <exadg/grid/grid_data.h>
 #include <exadg/grid/mapping_fe_cache.h>
 #include <exadg/operators/finite_element.h>
+#include <exadg/operators/solution_transfer.h>
 
 namespace ExaDG
 {
+template<int dim>
+class Grid;
+
+/**
+ * Listener notified right before and right after h-coarsening and h-refinement
+ * of a `Grid<dim>` so auxiliary grid-attached fields (such as `MappingDoFVector`
+ * or ExaDG-Bio `MaterialFields`) transfer automatically with the mesh.
+ */
+class GridTransferListener
+{
+public:
+  virtual ~GridTransferListener() = default;
+
+  virtual void
+  prepare_coarsening_and_refinement() = 0;
+
+  virtual void
+  interpolate_after_coarsening_and_refinement() = 0;
+};
+
 /**
  * A mapping class based on dealii::MappingQCache equipped with practical
  * interfaces that can be used to initialize the mapping.
@@ -44,7 +65,7 @@ namespace ExaDG
  * mapping support points of all cells in the same way.
  */
 template<int dim, typename Number>
-class MappingDoFVector
+class MappingDoFVector : public GridTransferListener
 {
 public:
   typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
@@ -65,6 +86,24 @@ public:
    * Destructor.
    */
   virtual ~MappingDoFVector() = default;
+
+  unsigned int
+  get_degree() const
+  {
+    return mapping_q_cache->get_degree();
+  }
+
+  void
+  set_amr_grid(Grid<dim> const * grid_in)
+  {
+    amr_grid = grid_in;
+  }
+
+  void
+  prepare_coarsening_and_refinement() override;
+
+  void
+  interpolate_after_coarsening_and_refinement() override;
 
   /**
    * returns the deal.ii mapping object that describes the deformed mapping
@@ -160,6 +199,12 @@ private:
    * initialize_mapping_from_dof_vector() and only updated afterwards.
    */
   std::shared_ptr<MappingFECache<dim>> mapping_fe_cache;
+
+  Grid<dim> const *                                  amr_grid = nullptr;
+  std::shared_ptr<dealii::FiniteElement<dim>>        amr_fe;
+  std::unique_ptr<dealii::DoFHandler<dim>>           amr_dof_handler;
+  std::unique_ptr<SolutionTransfer<dim, VectorType>> amr_solution_transfer;
+  VectorType                                         amr_coordinates;
 };
 
 

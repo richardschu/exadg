@@ -27,6 +27,7 @@
 
 // ExaDG
 #include <exadg/grid/mapping_deformation_base.h>
+#include <exadg/operators/solution_transfer.h>
 #include <exadg/poisson/spatial_discretization/operator.h>
 #include <exadg/utilities/print_solver_results.h>
 
@@ -184,9 +185,47 @@ public:
                                        pde_operator->get_dof_handler().get_mpi_communicator());
   }
 
+  void
+  prepare_coarsening_and_refinement() override
+  {
+    amr_solution_transfer =
+      std::make_unique<SolutionTransfer<dim, VectorType>>(pde_operator->get_dof_handler());
+    std::vector<VectorType *> ptrs = {&displacement};
+    amr_solution_transfer->prepare_coarsening_and_refinement(ptrs);
+  }
+
+  void
+  setup_after_coarsening_and_refinement(double const /*time*/) override
+  {
+    pde_operator->setup_after_coarsening_and_refinement();
+    pde_operator->initialize_dof_vector(displacement);
+
+    if(amr_solution_transfer != nullptr)
+    {
+      std::vector<VectorType *> ptrs = {&displacement};
+      amr_solution_transfer->interpolate_after_coarsening_and_refinement(
+        ptrs, &pde_operator->get_constraints_periodicity_and_hanging_nodes());
+      amr_solution_transfer.reset();
+    }
+
+    this->initialize_mapping_from_dof_vector(this->mapping_undeformed.get(),
+                                             displacement,
+                                             pde_operator->get_dof_handler());
+  }
+
+  void
+  push_forward_to_current_deformation(double const /*time*/) override
+  {
+    this->initialize_mapping_from_dof_vector(this->mapping_undeformed.get(),
+                                             displacement,
+                                             pde_operator->get_dof_handler());
+  }
+
 private:
   // PDE operator
   std::shared_ptr<Poisson::Operator<dim, dim, Number>> pde_operator;
+
+  std::unique_ptr<SolutionTransfer<dim, VectorType>> amr_solution_transfer;
 
   // store solution of previous time step / iteration so that a good initial
   // guess is available in the next step, easing convergence or reducing computational

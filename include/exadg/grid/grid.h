@@ -70,6 +70,91 @@ public:
    * corresponds to the coarsest triangulation.
    */
   std::vector<PeriodicFacePairs> coarse_periodic_face_pairs;
+
+  /**
+   * Persistent serial triangulation replica used to perform dynamic local
+   * refinement, local coarsening, and coarse multigrid hierarchy generation
+   * when `TriangulationType::FullyDistributed` is selected.
+   */
+  std::shared_ptr<dealii::Triangulation<dim>> serial_triangulation;
+
+  /**
+   * Floor on the minimum refinement level permitted during adaptive mesh
+   * coarsening (e.g., raised when boundary smoothing is performed on an
+   * initially refined base mesh).
+   */
+  int min_amr_level = 0;
+
+  void
+  attach_transfer_listener(std::shared_ptr<GridTransferListener> const & listener) const
+  {
+    if(listener.get() == nullptr)
+      return;
+
+    for(auto it = transfer_listeners.begin(); it != transfer_listeners.end();)
+    {
+      auto locked = it->lock();
+      if(locked.get() == nullptr)
+      {
+        it = transfer_listeners.erase(it);
+      }
+      else
+      {
+        if(locked.get() == listener.get())
+          return;
+        ++it;
+      }
+    }
+    transfer_listeners.push_back(listener);
+  }
+
+  template<typename Number>
+  void
+  attach_mapping_dof_vector(std::shared_ptr<MappingDoFVector<dim, Number>> const & mapping) const
+  {
+    if(mapping.get() == nullptr)
+      return;
+
+    mapping->set_amr_grid(this);
+    attach_transfer_listener(mapping);
+  }
+
+  void
+  notify_prepare_coarsening_and_refinement() const
+  {
+    for(auto it = transfer_listeners.begin(); it != transfer_listeners.end();)
+    {
+      if(auto locked = it->lock())
+      {
+        locked->prepare_coarsening_and_refinement();
+        ++it;
+      }
+      else
+      {
+        it = transfer_listeners.erase(it);
+      }
+    }
+  }
+
+  void
+  notify_interpolate_after_coarsening_and_refinement() const
+  {
+    for(auto it = transfer_listeners.begin(); it != transfer_listeners.end();)
+    {
+      if(auto locked = it->lock())
+      {
+        locked->interpolate_after_coarsening_and_refinement();
+        ++it;
+      }
+      else
+      {
+        it = transfer_listeners.erase(it);
+      }
+    }
+  }
+
+private:
+  mutable std::vector<std::weak_ptr<GridTransferListener>> transfer_listeners;
 };
 
 /**
@@ -119,6 +204,10 @@ public:
         mapping_dof_vector_coarse_levels.resize(n_h_levels - 1);
 
         lambda_initialize_coarse_mappings(grid.triangulation, grid.coarse_triangulations);
+      }
+      else
+      {
+        mapping_dof_vector_coarse_levels.clear();
       }
     }
     else // standard dealii::Mapping
@@ -213,6 +302,12 @@ public:
         return mapping_coarse_levels;
       }
     }
+  }
+
+  std::shared_ptr<MappingDoFVector<dim, Number>>
+  get_mapping_dof_vector() const
+  {
+    return mapping_dof_vector_fine_level;
   }
 
   /**
