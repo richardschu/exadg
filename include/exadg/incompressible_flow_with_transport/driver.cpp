@@ -92,7 +92,7 @@ Driver<dim, Number>::setup()
       application->fluid->get_parameters().degree_u,
       *grid->triangulation,
       mesh_motion,
-      application->fluid->get_parameters().start_time);
+      start_time_mesh_movement_function);
 
     ale_multigrid_mappings = std::make_shared<MultigridMappings<dim, Number>>(
       ale_mapping, application->fluid->get_parameters().mapping_degree_coarse_grids);

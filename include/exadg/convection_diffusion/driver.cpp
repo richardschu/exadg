@@ -76,12 +76,12 @@ Driver<dim, Number>::setup()
 
     std::shared_ptr<dealii::Function<dim>> mesh_motion =
       application->create_mesh_movement_function();
-    ale_mapping = std::make_shared<DeformedMappingFunction<dim, Number>>(
-      mapping,
-      application->get_parameters().degree,
-      *grid->triangulation,
-      mesh_motion,
-      application->get_parameters().start_time);
+    ale_mapping =
+      std::make_shared<DeformedMappingFunction<dim, Number>>(mapping,
+                                                             application->get_parameters().degree,
+                                                             *grid->triangulation,
+                                                             mesh_motion,
+                                                             start_time_mesh_movement_function);
 
     ale_multigrid_mappings = std::make_shared<MultigridMappings<dim, Number>>(
       ale_mapping, application->get_parameters().mapping_degree_coarse_grids);
