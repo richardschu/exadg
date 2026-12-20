@@ -25,17 +25,21 @@
 // C/C++
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <memory>
+#include <set>
 #include <vector>
 
 // deal.II
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/partitioner.h>
 #include <deal.II/dofs/dof_handler.h>
+#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_dgq.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
+#include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/matrix_free/matrix_free.h>
 
@@ -354,6 +358,8 @@ public:
         cell_patch[i] = patch_partitioner->global_to_local(cell_patch_dofs[i]);
 
     face_couplings.clear();
+    face_coupling_is_uniform.clear();
+    face_couplings_lanes.clear();
     if(with_copies)
       setup_face_couplings();
   }
@@ -432,6 +438,66 @@ public:
     return patch_cells;
   }
 
+  /*
+   * For H(div)-conforming vertex patches on locally refined meshes, extends
+   * each coarse vertex patch with fine cells whose Q1/P1 patch vertices are
+   * hanging-constrained to the coarse patch vertex so coarse parent faces
+   * inside the macro-star are completely covered by their subface children.
+   */
+  std::vector<std::vector<PatchCell>>
+  compute_hdiv_augmented_patch_cells() const
+  {
+    auto         patch_cells = compute_patch_cells();
+    auto const & tria        = dof_handler_patches.get_triangulation();
+    if(on_level or type != PatchType::Vertex or not tria.has_hanging_nodes())
+      return patch_cells;
+
+    dealii::IndexSet const & owned_patches = get_owned_patches();
+    dealii::IndexSet const   relevant_patches =
+      dealii::DoFTools::extract_locally_relevant_dofs(dof_handler_patches);
+
+    dealii::AffineConstraints<double> patch_constraints;
+    patch_constraints.reinit(owned_patches, relevant_patches);
+    dealii::DoFTools::make_hanging_node_constraints(dof_handler_patches, patch_constraints);
+    patch_constraints.close();
+
+    std::vector<std::set<std::pair<int, int>>> existing(patch_cells.size());
+    for(unsigned int p = 0; p < patch_cells.size(); ++p)
+      for(auto const & pc : patch_cells[p])
+        existing[p].insert({pc.tria_level, pc.tria_index});
+
+    std::vector<dealii::types::global_dof_index> patch_indices(n_copies);
+    for(auto const & cell : dof_handler_patches.active_cell_iterators())
+    {
+      if(not(cell->is_locally_owned() or cell->is_ghost()))
+        continue;
+
+      cell->get_dof_indices(patch_indices);
+      for(unsigned int i = 0; i < n_copies; ++i)
+      {
+        auto const gp = patch_indices[i];
+        if(not patch_constraints.is_constrained(gp))
+          continue;
+
+        auto const * entries = patch_constraints.get_constraint_entries(gp);
+        if(entries == nullptr)
+          continue;
+
+        for(auto const & [master_patch, weight] : *entries)
+        {
+          if(std::abs(weight) <= 1.e-12 or not owned_patches.is_element(master_patch))
+            continue;
+
+          unsigned int const local_p = owned_patches.index_within_set(master_patch);
+          if(existing[local_p].insert({cell->level(), cell->index()}).second)
+            patch_cells[local_p].push_back({cell->level(), cell->index(), i});
+        }
+      }
+    }
+
+    return patch_cells;
+  }
+
   // matrix-free object and degrees of freedom of the operator
   dealii::MatrixFree<dim, Number> const * matrix_free   = nullptr;
   unsigned int                            dof_index     = 0;
@@ -472,8 +538,11 @@ public:
   std::vector<unsigned int> cell_patch;
 
   // couplings of the copies across each batch of interior faces (copies
-  // only)
-  std::vector<PatchFaceCoupling> face_couplings;
+  // only); face_couplings holds lane 0 for uniform batches while
+  // face_couplings_lanes holds per-lane couplings for mixed/hanging batches
+  std::vector<PatchFaceCoupling>                      face_couplings;
+  std::vector<bool>                                   face_coupling_is_uniform;
+  std::vector<std::array<PatchFaceCoupling, n_lanes>> face_couplings_lanes;
 
 private:
   dealii::IndexSet const &
@@ -489,6 +558,8 @@ private:
     unsigned int const n_inner_faces = matrix_free->n_inner_face_batches();
 
     face_couplings.resize(n_inner_faces);
+    face_coupling_is_uniform.assign(n_inner_faces, true);
+    face_couplings_lanes.resize(n_inner_faces);
 
     std::vector<dealii::types::global_dof_index> patches_m, patches_p;
     for(unsigned int face = 0; face < n_inner_faces; ++face)
@@ -535,22 +606,18 @@ private:
           if(not exterior_coupled[j])
             coupling.uncoupled_exterior.push_back(j);
 
-        // on conforming meshes, the cells share exactly the patches of the
-        // degrees of freedom of the patch element on the face
-        AssertThrow(coupling.coupled.size() == fe_patch->n_dofs_per_face(face_m),
-                    dealii::ExcMessage("Patches require conforming meshes "
-                                       "(no hanging nodes)."));
-
+        face_couplings_lanes[face][lane] = coupling;
         if(lane == 0)
         {
-          face_couplings[face] = coupling;
+          face_couplings[face] = std::move(coupling);
         }
-        else
+        else if(face_couplings_lanes[face][lane].coupled != face_couplings[face].coupled or
+                face_couplings_lanes[face][lane].uncoupled_interior !=
+                  face_couplings[face].uncoupled_interior or
+                face_couplings_lanes[face][lane].uncoupled_exterior !=
+                  face_couplings[face].uncoupled_exterior)
         {
-          AssertThrow(coupling.coupled == face_couplings[face].coupled and
-                        coupling.uncoupled_interior == face_couplings[face].uncoupled_interior and
-                        coupling.uncoupled_exterior == face_couplings[face].uncoupled_exterior,
-                      dealii::ExcMessage("The patch couplings differ within a face batch."));
+          face_coupling_is_uniform[face] = false;
         }
       }
     }

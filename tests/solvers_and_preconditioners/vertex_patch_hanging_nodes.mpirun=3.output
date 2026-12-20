@@ -1,0 +1,52 @@
+Deformed: hypercube DG, dim = 2, components = 1, degree = 2, cells = 7, dofs = 63
+  Laplace apply_patch_operator: ok / ok
+  Laplace ContinuousLevel diagonal: ok
+  ConvDiff apply_patch_operator: ok / ok
+  ConvDiff ContinuousLevel diagonal: ok
+  Laplace Additive CG+MG vs Direct: ok
+  Laplace SymmetricMultiplicative CG+MG vs Direct: ok
+  ConvDiff Downwind GMRES vs Direct: ok, outer GMRES converged: ok
+  StokesGradDiv apply_patch_operator: ok / ok
+  StokesGradDiv ContinuousLevel diagonal: ok
+  StokesGradDiv CG+MG+DF vs Direct: ok
+Deformed: hypercube DG, dim = 3, components = 1, degree = 2, cells = 15, dofs = 405
+  Laplace apply_patch_operator: ok / ok
+  Laplace ContinuousLevel diagonal: ok
+  ConvDiff apply_patch_operator: ok / ok
+  ConvDiff ContinuousLevel diagonal: ok
+  Laplace Additive CG+MG vs Direct: ok
+  Laplace SymmetricMultiplicative CG+MG vs Direct: ok
+  ConvDiff Downwind GMRES vs Direct: ok, outer GMRES converged: ok
+NonStandardOrientation: simplex DG, dim = 2, components = 1, degree = 2, cells = 14, dofs = 84
+  Laplace apply_patch_operator: ok / ok
+  Laplace ContinuousLevel diagonal: ok
+  ConvDiff apply_patch_operator: ok / ok
+  ConvDiff ContinuousLevel diagonal: ok
+  Laplace Additive CG+MG vs Direct: ok
+  Laplace SymmetricMultiplicative CG+MG vs Direct: ok
+  ConvDiff Downwind GMRES vs Direct: ok, outer GMRES converged: ok
+NonStandardOrientation: simplex DG, dim = 3, components = 1, degree = 2, cells = 75, dofs = 750
+  Laplace apply_patch_operator: ok / ok
+  Laplace ContinuousLevel diagonal: ok
+  ConvDiff apply_patch_operator: ok / ok
+  ConvDiff ContinuousLevel diagonal: ok
+  Laplace Additive CG+MG vs Direct: ok
+  Laplace SymmetricMultiplicative CG+MG vs Direct: ok
+  ConvDiff Downwind GMRES vs Direct: ok, outer GMRES converged: ok
+H(div) Deformed: hypercube H(div), dim = 2, components = 2, degree = 1, cells = 7, dofs = 22
+  H(div) Direct Additive: ok
+  H(div) Direct SymmetricMultiplicative: ok
+  H(div) Woodbury Additive: ok
+  H(div) Woodbury SymmetricMultiplicative: ok
+H(div) Deformed: simplex H(div), dim = 2, components = 2, degree = 1, cells = 14, dofs = 58
+  H(div) Direct Additive: ok
+  H(div) Direct SymmetricMultiplicative: ok
+  H(div) Woodbury Additive: ok
+  H(div) Woodbury SymmetricMultiplicative: ok
+H(div) Deformed: simplex H(div), dim = 3, components = 3, degree = 1, cells = 75, dofs = 594
+  H(div) Direct Additive: ok
+  H(div) Direct SymmetricMultiplicative: ok
+  H(div) Woodbury Additive: ok
+  H(div) Woodbury SymmetricMultiplicative: ok
+FullyDistributed simplex AMR + MappingFECache (2d): refine CG=ok DG=ok, coarsen+refine CG=ok DG=ok
+FullyDistributed simplex AMR + MappingFECache (3d): refine CG=ok DG=ok, coarsen+refine CG=ok DG=ok

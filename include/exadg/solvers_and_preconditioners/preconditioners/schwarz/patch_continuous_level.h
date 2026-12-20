@@ -25,6 +25,7 @@
 // C/C++
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -32,8 +33,10 @@
 #include <deal.II/base/aligned_vector.h>
 #include <deal.II/base/array_view.h>
 #include <deal.II/base/vectorization.h>
+#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
+#include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/full_matrix.h>
 
 // ExaDG
@@ -245,6 +248,8 @@ public:
     setup_slots();
 
     face_pairs.clear();
+    face_pairs_is_uniform.clear();
+    face_pairs_lanes.clear();
     basis_vectors.clear();
   }
 
@@ -550,39 +555,92 @@ public:
 
     // interior faces: only slots on the face that belong to a patch
     // containing both cells contribute
-    std::vector<LocalVector>  vectors_m, vectors_p;
-    std::vector<unsigned int> basis_m;
+    std::vector<LocalVector>                 vectors_m, vectors_p;
+    std::vector<unsigned int>                basis_m;
+    std::vector<std::array<unsigned int, 2>> unique_pairs;
     for(unsigned int face = 0; face < matrix_free.n_inner_face_batches(); ++face)
     {
+      if(face_pairs_is_uniform[face] and layout->face_coupling_is_uniform[face])
+      {
+        vectors_m.clear();
+        vectors_p.clear();
+        basis_m.clear();
+        for(unsigned int c = 0; c < n_components; ++c)
+          for(auto const & [a, b] : face_pairs[face])
+          {
+            vectors_m.push_back(basis_vectors[c * n_q + a]);
+            vectors_p.push_back(basis_vectors[c * n_q + b]);
+            basis_m.push_back(c * n_q + a);
+          }
+
+        if(basis_m.empty())
+          continue;
+
+        op.compute_inner_face_quadratic_forms(face, vectors_m, vectors_p, forms);
+
+        auto const & coupling = layout->face_couplings[face];
+        auto const & info     = matrix_free.get_face_info(face);
+        for(unsigned int lane = 0; lane < matrix_free.n_active_entries_per_face_batch(face); ++lane)
+        {
+          unsigned int const cell = info.cells_interior[lane];
+          for(auto const & pair : coupling.coupled)
+            for(unsigned int k = 0; k < basis_m.size(); ++k)
+            {
+              unsigned int const slot =
+                cell_slots[(cell * n_copies + pair[0]) * n_basis + basis_m[k]];
+              if(slot != dealii::numbers::invalid_unsigned_int)
+                diagonal.local_element(slot) += forms[k][lane];
+            }
+        }
+        continue;
+      }
+
+      unsigned int const n_active = matrix_free.n_active_entries_per_face_batch(face);
+      unique_pairs.clear();
+      for(unsigned int lane = 0; lane < n_active; ++lane)
+        for(auto const & pr : face_pairs_lanes[face][lane])
+          unique_pairs.push_back(pr);
+      std::sort(unique_pairs.begin(), unique_pairs.end());
+      unique_pairs.erase(std::unique(unique_pairs.begin(), unique_pairs.end()), unique_pairs.end());
+      if(unique_pairs.empty())
+        continue;
+
+      unsigned int const n_unique = unique_pairs.size();
       vectors_m.clear();
       vectors_p.clear();
-      basis_m.clear();
       for(unsigned int c = 0; c < n_components; ++c)
-        for(auto const & [a, b] : face_pairs[face])
+        for(auto const & [a, b] : unique_pairs)
         {
           vectors_m.push_back(basis_vectors[c * n_q + a]);
           vectors_p.push_back(basis_vectors[c * n_q + b]);
-          basis_m.push_back(c * n_q + a);
         }
-
-      if(basis_m.empty())
-        continue;
 
       op.compute_inner_face_quadratic_forms(face, vectors_m, vectors_p, forms);
 
-      auto const & coupling = layout->face_couplings[face];
-      auto const & info     = matrix_free.get_face_info(face);
-      for(unsigned int lane = 0; lane < matrix_free.n_active_entries_per_face_batch(face); ++lane)
+      auto const & info = matrix_free.get_face_info(face);
+      for(unsigned int lane = 0; lane < n_active; ++lane)
       {
-        unsigned int const cell = info.cells_interior[lane];
-        for(auto const & pair : coupling.coupled)
-          for(unsigned int k = 0; k < basis_m.size(); ++k)
+        unsigned int const cell          = info.cells_interior[lane];
+        auto const &       lane_coupling = layout->face_couplings_lanes[face][lane];
+        if(lane_coupling.coupled.empty())
+          continue;
+
+        for(auto const & pr : face_pairs_lanes[face][lane])
+        {
+          unsigned int const p_idx = static_cast<unsigned int>(
+            std::lower_bound(unique_pairs.begin(), unique_pairs.end(), pr) - unique_pairs.begin());
+          for(unsigned int c = 0; c < n_components; ++c)
           {
-            unsigned int const slot =
-              cell_slots[(cell * n_copies + pair[0]) * n_basis + basis_m[k]];
-            if(slot != dealii::numbers::invalid_unsigned_int)
-              diagonal.local_element(slot) += forms[k][lane];
+            unsigned int const k       = c * n_unique + p_idx;
+            unsigned int const b_index = c * n_q + pr[0];
+            for(auto const & pair : lane_coupling.coupled)
+            {
+              unsigned int const slot = cell_slots[(cell * n_copies + pair[0]) * n_basis + b_index];
+              if(slot != dealii::numbers::invalid_unsigned_int)
+                diagonal.local_element(slot) += forms[k][lane];
+            }
           }
+        }
       }
     }
 
@@ -803,6 +861,8 @@ private:
     if(on_level)
       dof_handler.distribute_mg_dofs();
 
+    setup_hanging_blocked_dofs();
+
     dealii::IndexSet const & owned_dofs = get_owned_dofs();
     AssertThrow(owned_dofs.n_intervals() <= 1,
                 dealii::ExcMessage("Owned degrees of freedom are expected to be contiguous."));
@@ -838,7 +898,7 @@ private:
           for(unsigned int a = 0; a < n_q; ++a)
           {
             dealii::types::global_dof_index const g = cell_dofs[cell * n_q + a];
-            if(owned_dofs.is_element(g))
+            if(owned_dofs.is_element(g) and not is_dof_hanging_blocked(g))
               n_slots_owned[g - first_owned] = dof_vertices[a].size();
           }
     }
@@ -1007,6 +1067,9 @@ private:
                      dealii::types::global_dof_index const         g,
                      dealii::types::global_dof_index const         offset) const
   {
+    if(is_dof_hanging_blocked(g))
+      return dealii::numbers::invalid_dof_index;
+
     if(free_on_domain_boundary)
     {
       dealii::ArrayView<dealii::types::global_dof_index const> const patches = get_slot_patches(g);
@@ -1148,6 +1211,12 @@ private:
     unsigned int                                              local_max_slots = 0;
     for(unsigned int k = 0; k < n_owned; ++k)
     {
+      if(is_dof_hanging_blocked(owned_dofs.nth_index_in_set(k)))
+      {
+        patches[k].clear();
+        continue;
+      }
+
       sort_unique(through[k]);
       sort_unique(candidates[k]);
       sort_unique(blocked[k]);
@@ -1203,17 +1272,86 @@ private:
   }
 
   void
+  setup_hanging_blocked_dofs()
+  {
+    has_hanging_blocked_dofs = false;
+    hanging_blocked_dofs.clear();
+    hanging_blocked_partitioner.reset();
+
+    auto const & tria = dof_handler.get_triangulation();
+    if(layout->on_level or not tria.has_hanging_nodes())
+      return;
+
+    has_hanging_blocked_dofs = true;
+
+    MPI_Comm const           comm       = layout->patch_partitioner->get_mpi_communicator();
+    dealii::IndexSet const & owned_dofs = dof_handler.locally_owned_dofs();
+    dealii::IndexSet const   relevant_dofs =
+      dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);
+
+    dealii::AffineConstraints<double> hanging_constraints;
+    hanging_constraints.reinit(owned_dofs, relevant_dofs);
+    dealii::DoFTools::make_hanging_node_constraints(dof_handler, hanging_constraints);
+    hanging_constraints.close();
+
+    dealii::IndexSet ghost_dofs = relevant_dofs;
+    ghost_dofs.subtract_set(owned_dofs);
+    hanging_blocked_partitioner =
+      std::make_shared<dealii::Utilities::MPI::Partitioner>(owned_dofs, ghost_dofs, comm);
+
+    dealii::LinearAlgebra::distributed::Vector<double> flag_vec(hanging_blocked_partitioner);
+    flag_vec = 0.0;
+
+    for(auto const g : relevant_dofs)
+    {
+      if(not hanging_constraints.is_constrained(g))
+        continue;
+
+      flag_vec(g) += 1.0;
+      auto const * entries = hanging_constraints.get_constraint_entries(g);
+      if(entries != nullptr)
+        for(auto const & [master_g, weight] : *entries)
+          if(std::abs(weight) > 1.e-12)
+            flag_vec(master_g) += 1.0;
+    }
+
+    flag_vec.compress(dealii::VectorOperation::add);
+    flag_vec.update_ghost_values();
+
+    unsigned int const n_local = hanging_blocked_partitioner->locally_owned_size() +
+                                 hanging_blocked_partitioner->n_ghost_indices();
+    hanging_blocked_dofs.assign(n_local, false);
+    for(unsigned int l = 0; l < n_local; ++l)
+      hanging_blocked_dofs[l] = (flag_vec.local_element(l) > 0.5);
+  }
+
+  bool
+  is_dof_hanging_blocked(dealii::types::global_dof_index const g) const
+  {
+    if(not has_hanging_blocked_dofs)
+      return false;
+    return hanging_blocked_dofs[hanging_blocked_partitioner->global_to_local(g)];
+  }
+
+  void
   setup_face_pairs()
   {
-    auto const & matrix_free = layout->get_matrix_free();
-    bool const   on_level    = layout->on_level;
+    auto const & matrix_free   = layout->get_matrix_free();
+    bool const   on_level      = layout->on_level;
+    unsigned int n_inner_faces = matrix_free.n_inner_face_batches();
 
     std::vector<dealii::types::global_dof_index> dofs_m, dofs_p;
 
-    face_pairs.assign(matrix_free.n_inner_face_batches(), {});
-    for(unsigned int face = 0; face < matrix_free.n_inner_face_batches(); ++face)
+    face_pairs.assign(n_inner_faces, {});
+    face_pairs_is_uniform.assign(n_inner_faces, true);
+    face_pairs_lanes.resize(n_inner_faces);
+    for(unsigned int face = 0; face < n_inner_faces; ++face)
     {
-      for(unsigned int lane = 0; lane < matrix_free.n_active_entries_per_face_batch(face); ++lane)
+      unsigned int const n_active = matrix_free.n_active_entries_per_face_batch(face);
+      for(unsigned int lane = 0; lane < n_lanes; ++lane)
+        face_pairs_lanes[face][lane].clear();
+
+      for(unsigned int lane = 0; lane < n_active; ++lane)
       {
         auto const [cell_m, face_m] =
           matrix_free.get_face_iterator(face, lane, true, layout->get_dof_index());
@@ -1230,11 +1368,11 @@ private:
             if(dofs_p[b] == dofs_m[a])
               pairs.push_back({{a, b}});
 
+        face_pairs_lanes[face][lane] = pairs;
         if(lane == 0)
-          face_pairs[face] = pairs;
-        else
-          AssertThrow(pairs == face_pairs[face],
-                      dealii::ExcMessage("Face dof pairs differ within a face batch."));
+          face_pairs[face] = std::move(pairs);
+        else if(face_pairs_lanes[face][lane] != face_pairs[face])
+          face_pairs_is_uniform[face] = false;
       }
     }
   }
@@ -1323,7 +1461,13 @@ private:
 
   // per interior face batch: (interior dof, exterior dof) of the same
   // global degree of freedom on the face
-  std::vector<std::vector<std::array<unsigned int, 2>>> face_pairs;
+  std::vector<std::vector<std::array<unsigned int, 2>>>                      face_pairs;
+  std::vector<bool>                                                          face_pairs_is_uniform;
+  std::vector<std::array<std::vector<std::array<unsigned int, 2>>, n_lanes>> face_pairs_lanes;
+
+  bool                                                       has_hanging_blocked_dofs = false;
+  std::shared_ptr<dealii::Utilities::MPI::Partitioner const> hanging_blocked_partitioner;
+  std::vector<bool>                                          hanging_blocked_dofs;
 
   std::vector<LocalVector> basis_vectors;
 

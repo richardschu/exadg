@@ -24,6 +24,7 @@
 
 // C/C++
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -36,7 +37,9 @@
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/partitioner.h>
 #include <deal.II/base/tensor.h>
+#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/grid/cell_id.h>
+#include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/la_parallel_vector.h>
 
 // ExaDG
@@ -89,9 +92,8 @@ public:
 
     AssertThrow(layout.type == PatchType::Vertex,
                 dealii::ExcMessage("The coloring is only implemented for vertex patches."));
-    AssertThrow(not tria.has_hanging_nodes() and tria.get_periodic_face_map().empty(),
-                dealii::ExcMessage("The coloring requires conforming meshes without periodic "
-                                   "faces."));
+    AssertThrow(tria.get_periodic_face_map().empty(),
+                dealii::ExcMessage("The coloring requires meshes without periodic faces."));
 
     layout_partitioner = layout.patch_partitioner;
     n_owned_patches    = layout_partitioner->locally_owned_size();
@@ -228,6 +230,74 @@ private:
                                        .get_fe()
                                        .n_dofs_per_vertex() == 0;
 
+    auto const &                      tria = layout.dof_handler_patches.get_triangulation();
+    dealii::AffineConstraints<double> patch_hanging_constraints;
+    bool const                        augment_with_hanging_masters =
+      (not layout.is_dg) and (not layout.on_level) and tria.has_hanging_nodes();
+    if(augment_with_hanging_masters)
+    {
+      patch_hanging_constraints.reinit(layout.dof_handler_patches.locally_owned_dofs(),
+                                       dealii::DoFTools::extract_locally_relevant_dofs(
+                                         layout.dof_handler_patches));
+      dealii::DoFTools::make_hanging_node_constraints(layout.dof_handler_patches,
+                                                      patch_hanging_constraints);
+      patch_hanging_constraints.close();
+    }
+
+    auto const get_effective_patches = [&](auto const & cell, std::vector<PatchIndex> & out) {
+      get_patches(layout, cell, out);
+      if(not augment_with_hanging_masters)
+        return;
+
+      std::size_t const base_n = out.size();
+      for(std::size_t k = 0; k < base_n; ++k)
+      {
+        PatchIndex const gp = out[k];
+        if(not patch_hanging_constraints.is_constrained(gp))
+          continue;
+        auto const * entries = patch_hanging_constraints.get_constraint_entries(gp);
+        if(entries == nullptr)
+          continue;
+        for(auto const & [master_p, w] : *entries)
+          if(std::abs(w) > 1.e-12)
+            out.push_back(master_p);
+      }
+      std::sort(out.begin(), out.end());
+      out.erase(std::unique(out.begin(), out.end()), out.end());
+    };
+
+    auto const for_each_face_neighbor = [&](auto const & cell, auto const & fn) {
+      for(unsigned int const f : cell->face_indices())
+      {
+        if(cell->at_boundary(f))
+          continue;
+
+        if(not layout.on_level and cell->face(f)->has_children())
+        {
+          for(unsigned int sf = 0; sf < cell->face(f)->n_children(); ++sf)
+          {
+            auto const sub_nbr = cell->neighbor_child_on_subface(f, sf);
+            if(not sub_nbr->is_artificial())
+              fn(sub_nbr);
+          }
+        }
+        else
+        {
+          auto const nbr = cell->neighbor(f);
+          if(layout.on_level)
+          {
+            if(nbr->level() == cell->level() and
+               nbr->level_subdomain_id() != dealii::numbers::artificial_subdomain_id)
+              fn(nbr);
+          }
+          else if(not nbr->is_artificial())
+          {
+            fn(nbr);
+          }
+        }
+      }
+    };
+
     if(layout.is_dg or without_vertex_dofs)
     {
       AssertThrow(conflict_hops == 1 or conflict_hops == 2,
@@ -240,17 +310,13 @@ private:
           if(not is_owned)
             return;
 
-          get_patches(layout, cell, patches);
+          get_effective_patches(cell, patches);
           add_conflicts(patches, patches);
 
-          for(unsigned int const f : cell->face_indices())
-          {
-            if(not cell->at_boundary(f))
-            {
-              get_patches(layout, cell->neighbor(f), patches_neighbor);
-              add_conflicts(patches, patches_neighbor);
-            }
-          }
+          for_each_face_neighbor(cell, [&](auto const & nbr) {
+            get_effective_patches(nbr, patches_neighbor);
+            add_conflicts(patches, patches_neighbor);
+          });
         });
       }
       else
@@ -261,17 +327,13 @@ private:
             return;
 
           clique_patches.clear();
-          get_patches(layout, cell, patches);
+          get_effective_patches(cell, patches);
           clique_patches.insert(clique_patches.end(), patches.begin(), patches.end());
 
-          for(unsigned int const f : cell->face_indices())
-          {
-            if(not cell->at_boundary(f))
-            {
-              get_patches(layout, cell->neighbor(f), patches);
-              clique_patches.insert(clique_patches.end(), patches.begin(), patches.end());
-            }
-          }
+          for_each_face_neighbor(cell, [&](auto const & nbr) {
+            get_effective_patches(nbr, patches);
+            clique_patches.insert(clique_patches.end(), patches.begin(), patches.end());
+          });
 
           std::sort(clique_patches.begin(), clique_patches.end());
           clique_patches.erase(std::unique(clique_patches.begin(), clique_patches.end()),
@@ -290,7 +352,7 @@ private:
       std::map<PatchIndex, std::set<PatchIndex>> patches_around_vertex;
       std::vector<PatchIndex>                    patches;
       for_each_cell(layout, [&](auto const & cell, bool const) {
-        get_patches(layout, cell, patches);
+        get_effective_patches(cell, patches);
         for(PatchIndex const p : patches)
           patches_around_vertex[p].insert(patches.begin(), patches.end());
       });
@@ -299,7 +361,7 @@ private:
         if(not is_owned)
           return;
 
-        get_patches(layout, cell, patches);
+        get_effective_patches(cell, patches);
         std::set<PatchIndex> coupled;
         for(PatchIndex const p : patches)
           coupled.insert(patches_around_vertex[p].begin(), patches_around_vertex[p].end());

@@ -1377,16 +1377,10 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
                                                              system.cells[ca].tria_level,
                                                              system.cells[ca].tria_index,
                                                              &dof_handler_u);
-        for(unsigned int const f : it_a->face_indices())
-        {
-          if(it_a->at_boundary(f))
-            continue;
-          auto const nbr = it_a->neighbor(f);
-          Assert(not nbr->has_children(), dealii::ExcNotImplemented());
-
+        auto const                                      add_neighbor_face = [&](auto const & nbr) {
           auto const nbr_it = cell_to_idx.find({nbr->level(), nbr->index()});
           if(nbr_it == cell_to_idx.end())
-            continue;
+            return;
           unsigned int const cb = nbr_it->second;
 
           // Find cb in patch p with lc_b > lc_a so each interior face is added once
@@ -1398,7 +1392,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
               break;
             }
           if(lc_b == p_cells.size())
-            continue;
+            return;
 
           dealii::CellId const id_a = it_a->id();
           dealii::CellId const id_b = nbr->id();
@@ -1406,7 +1400,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
 
           auto const &  it_min = fwd ? it_a : nbr;
           auto const &  it_max = fwd ? nbr : it_a;
-          FaceKey const key    = {it_min->id().template to_binary<dim>(),
+          FaceKey const key = {it_min->id().template to_binary<dim>(),
                                it_max->id().template to_binary<dim>()};
 
           auto         fit = face_to_idx.find(key);
@@ -1443,6 +1437,21 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
           pif.face_index = f_idx;
           pif.forward    = fwd;
           system.patches[p].interior_faces.push_back(pif);
+        };
+
+        for(unsigned int const f : it_a->face_indices())
+        {
+          if(it_a->at_boundary(f))
+            continue;
+          if(it_a->face(f)->has_children())
+          {
+            for(unsigned int sf = 0; sf < it_a->face(f)->n_children(); ++sf)
+              add_neighbor_face(it_a->neighbor_child_on_subface(f, sf));
+          }
+          else
+          {
+            add_neighbor_face(it_a->neighbor(f));
+          }
         }
       }
     }

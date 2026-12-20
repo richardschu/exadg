@@ -134,18 +134,28 @@ public:
     bool const is_hdiv_vertex_patch = (layout.type == PatchType::Vertex) and
                                       (fe.conforming_space == dealii::FiniteElementData<dim>::Hdiv);
 
-    std::vector<std::vector<PatchCell>> const patch_cells = layout.compute_patch_cells();
+    std::vector<std::vector<PatchCell>> const patch_cells =
+      is_hdiv_vertex_patch ? layout.compute_hdiv_augmented_patch_cells() :
+                             layout.compute_patch_cells();
 
     global_indices.resize(patch_cells.size());
     std::vector<dealii::types::global_dof_index> cell_dof_indices;
     std::vector<dealii::types::global_dof_index> face_dof_indices(
       is_hdiv_vertex_patch ? fe.n_dofs_per_face() : 0);
     std::map<dealii::types::global_dof_index, unsigned int> interior_face_dof_count;
+    std::set<std::pair<int, int>>                           in_patch;
     for(unsigned int p = 0; p < patch_cells.size(); ++p)
     {
       std::vector<dealii::types::global_dof_index> & indices = global_indices[p];
       indices.clear();
       interior_face_dof_count.clear();
+      in_patch.clear();
+      if(is_hdiv_vertex_patch and not layout.on_level)
+      {
+        for(PatchCell const & pc : patch_cells[p])
+          in_patch.insert({pc.tria_level, pc.tria_index});
+      }
+
       for(PatchCell const & cell : patch_cells[p])
       {
         get_dof_indices(
@@ -174,8 +184,27 @@ public:
               if(not cell_it->at_boundary(f) or cell_it->has_periodic_neighbor(f))
               {
                 cell_it->face(f)->get_dof_indices(face_dof_indices);
-                for(auto const d : face_dof_indices)
-                  ++interior_face_dof_count[d];
+                if(cell_it->face(f)->has_children())
+                {
+                  bool all_subneighbors_in_patch = true;
+                  for(unsigned int sf = 0; sf < cell_it->face(f)->n_children(); ++sf)
+                  {
+                    auto const sub_nbr = cell_it->neighbor_child_on_subface(f, sf);
+                    if(in_patch.find({sub_nbr->level(), sub_nbr->index()}) == in_patch.end())
+                    {
+                      all_subneighbors_in_patch = false;
+                      break;
+                    }
+                  }
+                  if(all_subneighbors_in_patch)
+                    for(auto const d : face_dof_indices)
+                      interior_face_dof_count[d] += 2;
+                }
+                else
+                {
+                  for(auto const d : face_dof_indices)
+                    ++interior_face_dof_count[d];
+                }
               }
           }
         }

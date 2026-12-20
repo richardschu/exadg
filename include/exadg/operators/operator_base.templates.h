@@ -1093,9 +1093,9 @@ OperatorBase<dim, Number, n_components>::internal_init_system_matrix(
   dsp.reinit(relevant_dofs.size(), relevant_dofs.size(), relevant_dofs);
 
   if(is_dg and is_mg)
-    dealii::MGTools::make_flux_sparsity_pattern(dof_handler, dsp, this->level);
+    dealii::MGTools::make_flux_sparsity_pattern(dof_handler, dsp, this->level, *this->constraint);
   else if(is_dg and not is_mg)
-    dealii::DoFTools::make_flux_sparsity_pattern(dof_handler, dsp);
+    dealii::DoFTools::make_flux_sparsity_pattern(dof_handler, dsp, *this->constraint);
   else if(/*not(is_dg) and*/ is_mg)
     dealii::MGTools::make_sparsity_pattern(dof_handler, dsp, this->level, *this->constraint);
   else /* if (not(is_dg) and not(is_mg))*/
@@ -2709,37 +2709,195 @@ OperatorBase<dim, Number, n_components>::apply_patch_operator(
     IntegratorFace integrator_m(matrix_free, true, this->data.dof_index, this->data.quad_index);
     IntegratorFace integrator_p(matrix_free, false, this->data.dof_index, this->data.quad_index);
 
+    std::vector<LocalVector> src_m, src_p, dst_m, dst_p;
+
     for(unsigned int face = range.first; face < range.second; ++face)
     {
       this->reinit_face(integrator_m, integrator_p, face);
 
-      Schwarz::PatchFaceCoupling const & coupling = layout.face_couplings[face];
-
-      // copies of the same patch on both sides of the face
-      for(auto const & [i, j] : coupling.coupled)
+      if(layout.face_coupling_is_uniform[face])
       {
-        integrator_m.gather_evaluate(src.block(i), integrator_flags.face_evaluate);
-        integrator_p.gather_evaluate(src.block(j), integrator_flags.face_evaluate);
+        Schwarz::PatchFaceCoupling const & coupling = layout.face_couplings[face];
 
+        // copies of the same patch on both sides of the face
+        for(auto const & [i, j] : coupling.coupled)
+        {
+          integrator_m.gather_evaluate(src.block(i), integrator_flags.face_evaluate);
+          integrator_p.gather_evaluate(src.block(j), integrator_flags.face_evaluate);
+
+          this->do_face_integral(integrator_m, integrator_p);
+
+          integrator_m.integrate_scatter(integrator_flags.face_integrate, dst.block(i));
+          integrator_p.integrate_scatter(integrator_flags.face_integrate, dst.block(j));
+        }
+
+        // copies whose patch ends at the face: zero values on the other side
+        for(unsigned int const i : coupling.uncoupled_interior)
+        {
+          integrator_m.gather_evaluate(src.block(i), integrator_flags.face_evaluate);
+          this->do_face_int_integral(integrator_m, integrator_p);
+          integrator_m.integrate_scatter(integrator_flags.face_integrate, dst.block(i));
+        }
+
+        for(unsigned int const j : coupling.uncoupled_exterior)
+        {
+          integrator_p.gather_evaluate(src.block(j), integrator_flags.face_evaluate);
+          this->do_face_ext_integral(integrator_m, integrator_p);
+          integrator_p.integrate_scatter(integrator_flags.face_integrate, dst.block(j));
+        }
+        continue;
+      }
+
+      // Mixed / hanging-subface SIMD batch: gather per-copy cell values once,
+      // route active SIMD lanes through their per-lane couplings, and scatter.
+      unsigned int const dpc      = integrator_m.dofs_per_cell;
+      unsigned int const n_active = matrix_free.n_active_entries_per_face_batch(face);
+      auto const &       lanes    = layout.face_couplings_lanes[face];
+
+      if(src_m.empty())
+      {
+        src_m.resize(n_copies, LocalVector(dpc));
+        src_p.resize(n_copies, LocalVector(dpc));
+        dst_m.resize(n_copies, LocalVector(dpc));
+        dst_p.resize(n_copies, LocalVector(dpc));
+      }
+
+      for(unsigned int i = 0; i < n_copies; ++i)
+      {
+        integrator_m.read_dof_values(src.block(i));
+        for(unsigned int d = 0; d < dpc; ++d)
+        {
+          src_m[i][d] = integrator_m.begin_dof_values()[d];
+          dst_m[i][d] = dealii::VectorizedArray<Number>();
+        }
+
+        integrator_p.read_dof_values(src.block(i));
+        for(unsigned int d = 0; d < dpc; ++d)
+        {
+          src_p[i][d] = integrator_p.begin_dof_values()[d];
+          dst_p[i][d] = dealii::VectorizedArray<Number>();
+        }
+      }
+
+      unsigned int max_coupled     = 0;
+      unsigned int max_uncoupled_m = 0;
+      unsigned int max_uncoupled_p = 0;
+      for(unsigned int v = 0; v < n_active; ++v)
+      {
+        max_coupled = std::max<unsigned int>(max_coupled, lanes[v].coupled.size());
+        max_uncoupled_m =
+          std::max<unsigned int>(max_uncoupled_m, lanes[v].uncoupled_interior.size());
+        max_uncoupled_p =
+          std::max<unsigned int>(max_uncoupled_p, lanes[v].uncoupled_exterior.size());
+      }
+
+      for(unsigned int k = 0; k < max_coupled; ++k)
+      {
+        for(unsigned int d = 0; d < dpc; ++d)
+        {
+          integrator_m.begin_dof_values()[d] = dealii::VectorizedArray<Number>();
+          integrator_p.begin_dof_values()[d] = dealii::VectorizedArray<Number>();
+        }
+        for(unsigned int v = 0; v < n_active; ++v)
+        {
+          if(k < lanes[v].coupled.size())
+          {
+            auto const [im, ip] = lanes[v].coupled[k];
+            for(unsigned int d = 0; d < dpc; ++d)
+            {
+              integrator_m.begin_dof_values()[d][v] = src_m[im][d][v];
+              integrator_p.begin_dof_values()[d][v] = src_p[ip][d][v];
+            }
+          }
+        }
+
+        integrator_m.evaluate(integrator_flags.face_evaluate);
+        integrator_p.evaluate(integrator_flags.face_evaluate);
         this->do_face_integral(integrator_m, integrator_p);
+        integrator_m.integrate(integrator_flags.face_integrate);
+        integrator_p.integrate(integrator_flags.face_integrate);
 
-        integrator_m.integrate_scatter(integrator_flags.face_integrate, dst.block(i));
-        integrator_p.integrate_scatter(integrator_flags.face_integrate, dst.block(j));
+        for(unsigned int v = 0; v < n_active; ++v)
+        {
+          if(k < lanes[v].coupled.size())
+          {
+            auto const [im, ip] = lanes[v].coupled[k];
+            for(unsigned int d = 0; d < dpc; ++d)
+            {
+              dst_m[im][d][v] += integrator_m.begin_dof_values()[d][v];
+              dst_p[ip][d][v] += integrator_p.begin_dof_values()[d][v];
+            }
+          }
+        }
       }
 
-      // copies whose patch ends at the face: zero values on the other side
-      for(unsigned int const i : coupling.uncoupled_interior)
+      for(unsigned int k = 0; k < max_uncoupled_m; ++k)
       {
-        integrator_m.gather_evaluate(src.block(i), integrator_flags.face_evaluate);
+        for(unsigned int d = 0; d < dpc; ++d)
+          integrator_m.begin_dof_values()[d] = dealii::VectorizedArray<Number>();
+        for(unsigned int v = 0; v < n_active; ++v)
+        {
+          if(k < lanes[v].uncoupled_interior.size())
+          {
+            unsigned int const im = lanes[v].uncoupled_interior[k];
+            for(unsigned int d = 0; d < dpc; ++d)
+              integrator_m.begin_dof_values()[d][v] = src_m[im][d][v];
+          }
+        }
+
+        integrator_m.evaluate(integrator_flags.face_evaluate);
         this->do_face_int_integral(integrator_m, integrator_p);
-        integrator_m.integrate_scatter(integrator_flags.face_integrate, dst.block(i));
+        integrator_m.integrate(integrator_flags.face_integrate);
+
+        for(unsigned int v = 0; v < n_active; ++v)
+        {
+          if(k < lanes[v].uncoupled_interior.size())
+          {
+            unsigned int const im = lanes[v].uncoupled_interior[k];
+            for(unsigned int d = 0; d < dpc; ++d)
+              dst_m[im][d][v] += integrator_m.begin_dof_values()[d][v];
+          }
+        }
       }
 
-      for(unsigned int const j : coupling.uncoupled_exterior)
+      for(unsigned int k = 0; k < max_uncoupled_p; ++k)
       {
-        integrator_p.gather_evaluate(src.block(j), integrator_flags.face_evaluate);
+        for(unsigned int d = 0; d < dpc; ++d)
+          integrator_p.begin_dof_values()[d] = dealii::VectorizedArray<Number>();
+        for(unsigned int v = 0; v < n_active; ++v)
+        {
+          if(k < lanes[v].uncoupled_exterior.size())
+          {
+            unsigned int const ip = lanes[v].uncoupled_exterior[k];
+            for(unsigned int d = 0; d < dpc; ++d)
+              integrator_p.begin_dof_values()[d][v] = src_p[ip][d][v];
+          }
+        }
+
+        integrator_p.evaluate(integrator_flags.face_evaluate);
         this->do_face_ext_integral(integrator_m, integrator_p);
-        integrator_p.integrate_scatter(integrator_flags.face_integrate, dst.block(j));
+        integrator_p.integrate(integrator_flags.face_integrate);
+
+        for(unsigned int v = 0; v < n_active; ++v)
+        {
+          if(k < lanes[v].uncoupled_exterior.size())
+          {
+            unsigned int const ip = lanes[v].uncoupled_exterior[k];
+            for(unsigned int d = 0; d < dpc; ++d)
+              dst_p[ip][d][v] += integrator_p.begin_dof_values()[d][v];
+          }
+        }
+      }
+
+      for(unsigned int i = 0; i < n_copies; ++i)
+      {
+        for(unsigned int d = 0; d < dpc; ++d)
+          integrator_m.begin_dof_values()[d] = dst_m[i][d];
+        integrator_m.distribute_local_to_global(dst.block(i));
+
+        for(unsigned int d = 0; d < dpc; ++d)
+          integrator_p.begin_dof_values()[d] = dst_p[i][d];
+        integrator_p.distribute_local_to_global(dst.block(i));
       }
     }
   };

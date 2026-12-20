@@ -406,10 +406,11 @@ public:
         auto const & map = pcm.active_face_dofs;
         for(unsigned int a = 0; a < map.size(); ++a)
         {
-          unsigned int const cf_a = map[a].first;
-          unsigned int const pf_a = map[a].second;
+          unsigned int const cf_a = map[a].cf;
+          unsigned int const pf_a = map[a].pf;
+          double const       w_a  = map[a].weight;
           for(unsigned int b = 0; b < map.size(); ++b)
-            S_P(pf_a, map[b].second) += S_c(cf_a, map[b].first);
+            S_P(pf_a, map[b].pf) += w_a * S_c(cf_a, map[b].cf) * map[b].weight;
         }
       }
 
@@ -426,14 +427,16 @@ public:
 
         for(unsigned int a = 0; a < map_lo.size(); ++a)
         {
-          unsigned int const cf_lo = map_lo[a].first;
-          unsigned int const pf_lo = map_lo[a].second;
+          unsigned int const cf_lo = map_lo[a].cf;
+          unsigned int const pf_lo = map_lo[a].pf;
+          double const       w_lo  = map_lo[a].weight;
           for(unsigned int b = 0; b < map_hi.size(); ++b)
           {
-            unsigned int const cf_hi = map_hi[b].first;
-            unsigned int const pf_hi = map_hi[b].second;
-            S_P(pf_lo, pf_hi) += S_lo_hi(cf_lo, cf_hi);
-            S_P(pf_hi, pf_lo) += S_hi_lo(cf_hi, cf_lo);
+            unsigned int const cf_hi = map_hi[b].cf;
+            unsigned int const pf_hi = map_hi[b].pf;
+            double const       w_hi  = map_hi[b].weight;
+            S_P(pf_lo, pf_hi) += w_lo * S_lo_hi(cf_lo, cf_hi) * w_hi;
+            S_P(pf_hi, pf_lo) += w_hi * S_hi_lo(cf_hi, cf_lo) * w_lo;
           }
         }
       }
@@ -524,11 +527,18 @@ private:
     std::vector<unsigned int> interior_local_indices;
   };
 
+  struct ActiveFaceDoF
+  {
+    unsigned int cf     = 0;
+    unsigned int pf     = 0;
+    double       weight = 1.0;
+  };
+
   struct PatchCellMap
   {
     unsigned int cell_index = 0;
-    // Pairs of (cell face-DoF index in [0, n_F), patch face-DoF index).
-    std::vector<std::pair<unsigned int, unsigned int>> active_face_dofs;
+    // Entries (cell face-DoF index in [0, n_F), patch face-DoF index, weight).
+    std::vector<ActiveFaceDoF> active_face_dofs;
   };
 
   struct PatchInteriorFace
@@ -575,8 +585,9 @@ private:
     AssertThrow(n_F <= n_dofs, dealii::ExcInternalError());
     n_I = n_dofs - n_F;
 
-    std::vector<std::vector<PatchCell>> const patch_cells     = layout.compute_patch_cells();
-    unsigned int const                        n_owned_patches = patch_cells.size();
+    std::vector<std::vector<PatchCell>> const patch_cells =
+      layout.compute_hdiv_augmented_patch_cells();
+    unsigned int const n_owned_patches = patch_cells.size();
 
     // 1) Deduplicate all cells touched by locally owned patches.
     std::map<std::pair<int, int>, unsigned int> cell_to_idx;
@@ -683,20 +694,77 @@ private:
 
     bool const trim_exterior_faces = (layout.type == PatchType::Vertex);
 
-    auto cells_share_face = [&](unsigned int const c_a, unsigned int const c_b) {
-      auto const & fa = cell_sorted_face_dofs[c_a];
-      auto const & fb = cell_sorted_face_dofs[c_b];
-      unsigned int ia = 0, ib = 0;
-      while(ia < fa.size() and ib < fb.size())
+    // Precompute actual geometric face/subface adjacency among system cells so
+    // hanging subfaces connect fine child cells to their coarse neighbor cell
+    // without spuriously pairing two sibling fine cells that merely share a
+    // coarse master constraint.
+    std::vector<std::vector<unsigned int>> sys_cell_neighbors(n_sys_cells);
+    for(unsigned int c = 0; c < n_sys_cells; ++c)
+    {
+      if(layout.on_level)
       {
-        if(fa[ia] == fb[ib])
-          return true;
-        if(fa[ia] < fb[ib])
-          ++ia;
-        else
-          ++ib;
+        typename dealii::DoFHandler<dim>::level_cell_iterator cell_it(&tria,
+                                                                      cells[c].tria_level,
+                                                                      cells[c].tria_index,
+                                                                      &dof_handler);
+        for(unsigned int const f : cell_it->face_indices())
+          if(not cell_it->at_boundary(f))
+          {
+            auto const nbr = cell_it->neighbor(f);
+            if(nbr->level() == cell_it->level())
+            {
+              auto const it = cell_to_idx.find({nbr->level(), nbr->index()});
+              if(it != cell_to_idx.end())
+                sys_cell_neighbors[c].push_back(it->second);
+            }
+          }
       }
-      return false;
+      else
+      {
+        typename dealii::DoFHandler<dim>::cell_iterator cell_it(&tria,
+                                                                cells[c].tria_level,
+                                                                cells[c].tria_index,
+                                                                &dof_handler);
+        for(unsigned int const f : cell_it->face_indices())
+        {
+          if(cell_it->at_boundary(f))
+            continue;
+          if(cell_it->face(f)->has_children())
+          {
+            for(unsigned int sf = 0; sf < cell_it->face(f)->n_children(); ++sf)
+            {
+              auto const sub_nbr = cell_it->neighbor_child_on_subface(f, sf);
+              auto const it      = cell_to_idx.find({sub_nbr->level(), sub_nbr->index()});
+              if(it != cell_to_idx.end())
+              {
+                sys_cell_neighbors[c].push_back(it->second);
+                sys_cell_neighbors[it->second].push_back(c);
+              }
+            }
+          }
+          else
+          {
+            auto const nbr = cell_it->neighbor(f);
+            auto const it  = cell_to_idx.find({nbr->level(), nbr->index()});
+            if(it != cell_to_idx.end())
+            {
+              sys_cell_neighbors[c].push_back(it->second);
+              sys_cell_neighbors[it->second].push_back(c);
+            }
+          }
+        }
+      }
+    }
+    for(auto & nbrs : sys_cell_neighbors)
+    {
+      std::sort(nbrs.begin(), nbrs.end());
+      nbrs.erase(std::unique(nbrs.begin(), nbrs.end()), nbrs.end());
+    }
+
+    auto cells_share_face = [&](unsigned int const c_a, unsigned int const c_b) {
+      return std::binary_search(sys_cell_neighbors[c_a].begin(),
+                                sys_cell_neighbors[c_a].end(),
+                                c_b);
     };
 
     // The degrees of freedom on boundary faces at the patch vertex, e.g., on
@@ -708,10 +776,28 @@ private:
       return false;
     };
 
+    std::set<std::pair<int, int>> in_patch;
+
     for(unsigned int p = 0; p < n_owned_patches; ++p)
     {
       interior_face_dof_count.clear();
       patch_face_global.clear();
+      in_patch.clear();
+      if(trim_exterior_faces and not layout.on_level)
+      {
+        for(PatchCell const & pc : patch_cells[p])
+          in_patch.insert({pc.tria_level, pc.tria_index});
+      }
+
+      unsigned int patch_vertex_index = dealii::numbers::invalid_unsigned_int;
+      if(trim_exterior_faces and not patch_cells[p].empty())
+      {
+        PatchCell const &                                  first_pc = patch_cells[p][0];
+        typename dealii::Triangulation<dim>::cell_iterator first_it(&tria,
+                                                                    first_pc.tria_level,
+                                                                    first_pc.tria_index);
+        patch_vertex_index = first_it->vertex_index(first_pc.copy);
+      }
 
       for(unsigned int lc = 0; lc < patch_cells[p].size(); ++lc)
       {
@@ -735,7 +821,7 @@ private:
                 for(auto const d : face_dof_indices)
                   ++interior_face_dof_count[d];
               }
-              else if(face_contains_vertex(cell_it->face(f), cell_it->vertex_index(pc.copy)))
+              else if(face_contains_vertex(cell_it->face(f), patch_vertex_index))
               {
                 cell_it->face(f)->get_mg_dof_indices(layout.level, face_dof_indices);
                 for(auto const d : face_dof_indices)
@@ -752,10 +838,29 @@ private:
               if(not cell_it->at_boundary(f) or cell_it->has_periodic_neighbor(f))
               {
                 cell_it->face(f)->get_dof_indices(face_dof_indices);
-                for(auto const d : face_dof_indices)
-                  ++interior_face_dof_count[d];
+                if(cell_it->face(f)->has_children())
+                {
+                  bool all_subneighbors_in_patch = true;
+                  for(unsigned int sf = 0; sf < cell_it->face(f)->n_children(); ++sf)
+                  {
+                    auto const sub_nbr = cell_it->neighbor_child_on_subface(f, sf);
+                    if(in_patch.find({sub_nbr->level(), sub_nbr->index()}) == in_patch.end())
+                    {
+                      all_subneighbors_in_patch = false;
+                      break;
+                    }
+                  }
+                  if(all_subneighbors_in_patch)
+                    for(auto const d : face_dof_indices)
+                      interior_face_dof_count[d] += 2;
+                }
+                else
+                {
+                  for(auto const d : face_dof_indices)
+                    ++interior_face_dof_count[d];
+                }
               }
-              else if(face_contains_vertex(cell_it->face(f), cell_it->vertex_index(pc.copy)))
+              else if(face_contains_vertex(cell_it->face(f), patch_vertex_index))
               {
                 cell_it->face(f)->get_dof_indices(face_dof_indices);
                 for(auto const d : face_dof_indices)
@@ -795,11 +900,34 @@ private:
         for(unsigned int cf = 0; cf < n_F; ++cf)
         {
           dealii::types::global_dof_index const gd = cell_global_dofs[sys_c][cf];
-          auto const it = std::lower_bound(patch_face_global.begin(), patch_face_global.end(), gd);
-          if(it != patch_face_global.end() and *it == gd)
+          if(not constraints.is_constrained(gd))
           {
-            unsigned int const pf = static_cast<unsigned int>(it - patch_face_global.begin());
-            pd.cells[lc].active_face_dofs.emplace_back(cf, pf);
+            auto const it =
+              std::lower_bound(patch_face_global.begin(), patch_face_global.end(), gd);
+            if(it != patch_face_global.end() and *it == gd)
+            {
+              unsigned int const pf = static_cast<unsigned int>(it - patch_face_global.begin());
+              pd.cells[lc].active_face_dofs.push_back({cf, pf, 1.0});
+            }
+          }
+          else if(not constraints.is_inhomogeneously_constrained(gd))
+          {
+            auto const * entries = constraints.get_constraint_entries(gd);
+            if(entries != nullptr)
+            {
+              for(auto const & [master_gd, weight] : *entries)
+              {
+                if(std::abs(weight) <= 1.e-14)
+                  continue;
+                auto const it =
+                  std::lower_bound(patch_face_global.begin(), patch_face_global.end(), master_gd);
+                if(it != patch_face_global.end() and *it == master_gd)
+                {
+                  unsigned int const pf = static_cast<unsigned int>(it - patch_face_global.begin());
+                  pd.cells[lc].active_face_dofs.push_back({cf, pf, static_cast<double>(weight)});
+                }
+              }
+            }
           }
         }
       }
@@ -938,13 +1066,13 @@ private:
           auto const & v_raw = share_cell_factors ? cell_V[sys_c] : unshared_V[p][lc];
           auto const & v_mat = v_raw.empty() ? w_mat : v_raw;
 
-          for(auto const & [cf, pf] : pcm.active_face_dofs)
+          for(auto const & [cf, pf, weight] : pcm.active_face_dofs)
           {
             FactorNumber const * __restrict v_col = v_mat.data() + cf * n_I;
             FactorNumber sum                      = FactorNumber(0);
             for(unsigned int i = 0; i < n_I; ++i)
               sum += v_col[i] * r_I[i];
-            u_F[pf] -= sum;
+            u_F[pf] -= static_cast<FactorNumber>(weight) * sum;
           }
 
           lu_II.solve(r_I.data());
@@ -970,9 +1098,9 @@ private:
             auto const &       i_locs = cells[sys_c].interior_local_indices;
             auto const &       w_mat  = share_cell_factors ? cell_W[sys_c] : unshared_W[p][lc];
 
-            for(auto const & [cf, pf] : pcm.active_face_dofs)
+            for(auto const & [cf, pf, weight] : pcm.active_face_dofs)
             {
-              FactorNumber const uf                 = u_F[pf];
+              FactorNumber const uf                 = static_cast<FactorNumber>(weight) * u_F[pf];
               FactorNumber const * __restrict w_col = w_mat.data() + cf * n_I;
               for(unsigned int i = 0; i < n_I; ++i)
                 dst_extended.local_element(i_locs[i]) -= static_cast<Number>(w_col[i] * uf);
