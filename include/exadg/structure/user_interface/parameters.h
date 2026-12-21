@@ -24,6 +24,7 @@
 
 // ExaDG
 #include <exadg/grid/grid_data.h>
+#include <exadg/operators/adaptive_mesh_refinement.h>
 #include <exadg/operators/enum_types.h>
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #include <exadg/solvers_and_preconditioners/nonlinear_solvers/fixed_point_solver.h>
@@ -226,6 +227,10 @@ public:
 
   // polynomial degree of shape functions
   unsigned int degree;
+
+  // enable adaptive mesh refinement
+  bool                       enable_adaptivity;
+  AdaptiveMeshRefinementData amr_data;
 
   // pressure degree selection for BDFConsistentSplitting
   PressureDegree pressure_degree;

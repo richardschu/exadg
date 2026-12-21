@@ -68,6 +68,13 @@ PostProcessor<dim, Number>::setup(Operator<dim, Number> const & pde_operator_in,
 }
 
 template<int dim, typename Number>
+void
+PostProcessor<dim, Number>::setup_after_coarsening_and_refinement()
+{
+  initialize_derived_fields();
+}
+
+template<int dim, typename Number>
 PostProcessorData<dim> const &
 PostProcessor<dim, Number>::get_data() const
 {

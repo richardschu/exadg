@@ -21,7 +21,9 @@
 
 // ExaDG
 #include <exadg/grid/grid_data.h>
+#include <exadg/grid/grid_utilities.h>
 #include <exadg/operators/quadrature.h>
+#include <exadg/solvers_and_preconditioners/multigrid/constraints.h>
 #include <exadg/structure/preconditioners/multigrid_preconditioner_consistent_splitting.h>
 
 namespace ExaDG
@@ -67,6 +69,46 @@ copy_to_finest_level(VectorTypeMG &                    dst,
     for(unsigned int i = 0; i < src.locally_owned_size(); ++i)
       dst.local_element(i) = src.local_element(dof_renumbering[i]);
   }
+}
+
+template<int dim, typename MultigridNumber>
+void
+fill_inhomogeneous_level_constraints(dealii::AffineConstraints<MultigridNumber> & constraints,
+                                     MGLevelInfo const &                          lvl,
+                                     unsigned int const                           finest_h_level,
+                                     dealii::DoFHandler<dim> const &              dof_handler,
+                                     Grid<dim> const &                            grid)
+{
+  if(not lvl.is_dg())
+  {
+    if(lvl.dealii_tria_level() == dealii::numbers::invalid_unsigned_int)
+    {
+      dealii::IndexSet const relevant_dofs =
+        dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);
+      constraints.reinit(dof_handler.locally_owned_dofs(), relevant_dofs);
+      dealii::DoFTools::make_hanging_node_constraints(dof_handler, constraints);
+      if(not grid.periodic_face_pairs.empty())
+      {
+        auto const & periodic_faces = (lvl.h_level() == finest_h_level) ?
+                                        grid.periodic_face_pairs :
+                                        grid.coarse_periodic_face_pairs[lvl.h_level()];
+        auto periodic_faces_dof =
+          GridUtilities::transform_periodic_face_pairs_to_dof_cell_iterator(periodic_faces,
+                                                                            dof_handler);
+        dealii::DoFTools::make_periodicity_constraints<dim, dim, MultigridNumber>(
+          periodic_faces_dof, constraints);
+      }
+    }
+    else if(not grid.periodic_face_pairs.empty())
+    {
+      dealii::IndexSet const relevant_dofs =
+        dealii::DoFTools::extract_locally_relevant_level_dofs(dof_handler, lvl.h_level());
+      constraints.reinit(dof_handler.locally_owned_mg_dofs(lvl.h_level()), relevant_dofs);
+      ConstraintUtil::add_periodicity_constraints<dim, MultigridNumber>(
+        dof_handler, lvl.h_level(), grid.periodic_face_pairs, constraints);
+    }
+  }
+  constraints.close();
 }
 } // namespace
 
@@ -141,6 +183,12 @@ SplittingMomentumMultigrid<dim, Number>::restrict_to_levels(
     [&](unsigned int const fine_level, unsigned int const coarse_level) {
       this->transfers->interpolate(fine_level, vectors[coarse_level], vectors[fine_level]);
     });
+
+  for(unsigned int level = 0; level <= finest_level; ++level)
+  {
+    if(this->level_info[level].dealii_tria_level() == dealii::numbers::invalid_unsigned_int)
+      constraints_coefficients[level]->distribute(vectors[level]);
+  }
 }
 
 template<int dim, typename Number>
@@ -204,7 +252,11 @@ SplittingMomentumMultigrid<dim, Number>::initialize_dof_handler_and_constraints(
   {
     constraints_coefficients[level] =
       std::make_shared<dealii::AffineConstraints<MultigridNumber>>();
-    constraints_coefficients[level]->close();
+    fill_inhomogeneous_level_constraints(*constraints_coefficients[level],
+                                         this->level_info[level],
+                                         this->level_info.back().h_level(),
+                                         *this->dof_handlers[level],
+                                         *this->grid);
   }
 }
 
@@ -341,6 +393,12 @@ SplittingPressureMultigrid<dim, Number>::update()
         [&](unsigned int const fine_level, unsigned int const coarse_level) {
           this->transfers->interpolate(fine_level, vectors[coarse_level], vectors[fine_level]);
         });
+
+      for(unsigned int level = 0; level <= finest_level; ++level)
+      {
+        if(this->level_info[level].dealii_tria_level() == dealii::numbers::invalid_unsigned_int)
+          constraints_coefficients[level]->distribute(vectors[level]);
+      }
     }
 
     this->for_all_levels([&](unsigned int const level) {
@@ -385,7 +443,11 @@ SplittingPressureMultigrid<dim, Number>::initialize_dof_handler_and_constraints(
   {
     constraints_coefficients[level] =
       std::make_shared<dealii::AffineConstraints<MultigridNumber>>();
-    constraints_coefficients[level]->close();
+    fill_inhomogeneous_level_constraints(*constraints_coefficients[level],
+                                         this->level_info[level],
+                                         this->level_info.back().h_level(),
+                                         *this->dof_handlers[level],
+                                         *this->grid);
   }
 }
 

@@ -216,6 +216,9 @@ public:
   reset_fiber_switch_state() const;
 
   void
+  release_integrators();
+
+  void
   compute_unconstrained_tangent_diagonal(VectorType & diagonal) const override;
 
   /**

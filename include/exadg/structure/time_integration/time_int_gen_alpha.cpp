@@ -319,6 +319,49 @@ TimeIntGenAlpha<dim, Number>::register_additional_restart_vector(VectorType * ve
 
 template<int dim, typename Number>
 void
+TimeIntGenAlpha<dim, Number>::get_vectors(std::vector<VectorType *> & vectors)
+{
+  vectors = {&displacement_n,
+             &displacement_np,
+             &velocity_n,
+             &velocity_np,
+             &acceleration_n,
+             &acceleration_np};
+
+  if(displacement_last_iter.size() > 0)
+    vectors.push_back(&displacement_last_iter);
+  if(velocity_fsi_interface.size() > 0)
+    vectors.push_back(&velocity_fsi_interface);
+
+  for(VectorType * vec : additional_restart_vectors)
+  {
+    if(vec != nullptr and vec->size() > 0)
+      vectors.push_back(vec);
+  }
+}
+
+template<int dim, typename Number>
+void
+TimeIntGenAlpha<dim, Number>::prepare_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors;
+  get_vectors(vectors);
+  pde_operator->prepare_coarsening_and_refinement(vectors);
+}
+
+template<int dim, typename Number>
+void
+TimeIntGenAlpha<dim, Number>::interpolate_after_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors;
+  get_vectors(vectors);
+  pde_operator->interpolate_after_coarsening_and_refinement(vectors);
+  pde_operator->resolve_step_constraints(displacement_n, this->get_time());
+  pde_operator->resolve_step_constraints(displacement_np, this->get_next_time());
+}
+
+template<int dim, typename Number>
+void
 TimeIntGenAlpha<dim, Number>::compute_step_const_vector(VectorType & const_vector) const
 {
   VectorType tmp;

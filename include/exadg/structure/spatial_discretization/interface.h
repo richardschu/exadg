@@ -124,6 +124,15 @@ public:
   virtual void
   deserialize_vectors(std::vector<VectorType *> & vectors) = 0;
 
+  virtual void
+  setup_after_coarsening_and_refinement() = 0;
+
+  virtual void
+  prepare_coarsening_and_refinement(std::vector<VectorType *> & vectors) = 0;
+
+  virtual void
+  interpolate_after_coarsening_and_refinement(std::vector<VectorType *> & vectors) = 0;
+
   virtual bool
   is_nonlinear() const = 0;
 

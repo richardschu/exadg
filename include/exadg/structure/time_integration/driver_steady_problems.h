@@ -63,6 +63,18 @@ public:
   void
   solve();
 
+  void
+  solve_single_cycle(bool const do_initial_postprocessing);
+
+  void
+  prepare_coarsening_and_refinement();
+
+  void
+  interpolate_after_coarsening_and_refinement();
+
+  VectorType const &
+  get_solution() const;
+
   std::shared_ptr<TimerTree>
   get_timings() const;
 

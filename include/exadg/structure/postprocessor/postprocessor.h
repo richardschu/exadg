@@ -58,6 +58,9 @@ public:
   void
   setup(Operator<dim, Number> const & pde_operator_in, bool const restarted_simulation) override;
 
+  void
+  setup_after_coarsening_and_refinement() override;
+
   bool
   requires_scalar_postprocessing_field() const;
 

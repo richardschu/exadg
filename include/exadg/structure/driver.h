@@ -29,6 +29,7 @@
 // ExaDG
 #include <exadg/grid/mapping_dof_vector.h>
 #include <exadg/matrix_free/matrix_free_data.h>
+#include <exadg/operators/adaptive_mesh_refinement.h>
 #include <exadg/structure/spatial_discretization/operator.h>
 #include <exadg/structure/spatial_discretization/operator_consistent_splitting.h>
 #include <exadg/structure/time_integration/driver_inverse_analysis.h>
@@ -56,6 +57,8 @@ template<int dim, typename Number>
 class Driver
 {
 public:
+  using VectorType = dealii::LinearAlgebra::distributed::Vector<Number>;
+
   Driver(MPI_Comm const &                              comm,
          std::shared_ptr<ApplicationBase<dim, Number>> application,
          bool const                                    is_test,
@@ -79,6 +82,19 @@ public:
                  unsigned int const   n_repetitions_outer) const;
 
 private:
+  void
+  mark_cells_coarsening_and_refinement(VectorType const & displacement) const;
+
+  void
+  mark_cells_coarsening_and_refinement_splitting(VectorType const & displacement,
+                                                 VectorType const & pressure) const;
+
+  void
+  setup_after_coarsening_and_refinement() const;
+
+  bool
+  do_adaptive_refinement(double const load_or_time = 0.0) const;
+
   // MPI communicator
   MPI_Comm mpi_comm;
 

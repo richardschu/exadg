@@ -85,7 +85,22 @@ public:
   VectorType const &
   get_pressure() const;
 
+  VectorType const &
+  get_displacement_np() const;
+
+  VectorType const &
+  get_pressure_np() const;
+
+  void
+  prepare_coarsening_and_refinement() override;
+
+  void
+  interpolate_after_coarsening_and_refinement() override;
+
 private:
+  void
+  get_vectors(std::vector<VectorType *> & vectors_u, std::vector<VectorType *> & vectors_p);
+
   void
   allocate_vectors() final;
 

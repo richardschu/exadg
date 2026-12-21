@@ -105,8 +105,11 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
                                                           1 /* n_components */,
                                                           param.degree);
 
-    dof_handler_scalar_postprocessing =
-      std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
+    if(dof_handler_scalar_postprocessing == nullptr)
+    {
+      dof_handler_scalar_postprocessing =
+        std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
+    }
     dof_handler_scalar_postprocessing->distribute_dofs(*fe_scalar_postprocessing);
 
     // Set up hanging node and periodicity constraints for scalar field.
@@ -138,8 +141,11 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
                                                           dim /* n_components */,
                                                           param.degree);
 
-    dof_handler_vector_postprocessing =
-      std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
+    if(dof_handler_vector_postprocessing == nullptr)
+    {
+      dof_handler_vector_postprocessing =
+        std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
+    }
     dof_handler_vector_postprocessing->distribute_dofs(*fe_vector_postprocessing);
 
     // Set up hanging node and periodicity constraints for vector field.
@@ -1112,6 +1118,13 @@ Operator<dim, Number>::get_affine_constraints() const
 }
 
 template<int dim, typename Number>
+dealii::AffineConstraints<Number> const &
+Operator<dim, Number>::get_affine_constraints_periodicity_and_hanging_nodes() const
+{
+  return affine_constraints_periodicity_and_hanging_nodes;
+}
+
+template<int dim, typename Number>
 void
 Operator<dim, Number>::set_fsi_interface_force(VectorType const & force) const
 {
@@ -1160,9 +1173,18 @@ Operator<dim, Number>::prescribe_initial_displacement(VectorType & displacement,
                                                       double const time) const
 {
   if(initial_displacement_vector.size() > 0)
+  {
     displacement.copy_locally_owned_data_from(initial_displacement_vector);
+  }
   else
-    Utilities::interpolate(dof_handler, *field_functions->initial_displacement, displacement, time);
+  {
+    Utilities::interpolate(get_mapping(),
+                           dof_handler,
+                           *field_functions->initial_displacement,
+                           displacement,
+                           time);
+  }
+  affine_constraints_periodicity_and_hanging_nodes.distribute(displacement);
 }
 
 template<int dim, typename Number>
@@ -1177,7 +1199,12 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::prescribe_initial_velocity(VectorType & velocity, double const time) const
 {
-  Utilities::interpolate(dof_handler, *field_functions->initial_velocity, velocity, time);
+  Utilities::interpolate(get_mapping(),
+                         dof_handler,
+                         *field_functions->initial_velocity,
+                         velocity,
+                         time);
+  affine_constraints_periodicity_and_hanging_nodes.distribute(velocity);
 }
 
 template<int dim, typename Number>
@@ -1189,10 +1216,12 @@ Operator<dim, Number>::compute_initial_acceleration(VectorType &       initial_a
 {
   if(field_functions->initial_acceleration.get())
   {
-    Utilities::interpolate(dof_handler,
+    Utilities::interpolate(get_mapping(),
+                           dof_handler,
                            *field_functions->initial_acceleration,
                            initial_acceleration,
                            time);
+    affine_constraints_periodicity_and_hanging_nodes.distribute(initial_acceleration);
   }
   else
   {
@@ -1608,6 +1637,7 @@ Operator<dim, Number>::set_robin_spring_rest_displacement(VectorType const & dis
   VectorType rest_displacement;
   initialize_dof_vector(rest_displacement);
   rest_displacement.copy_locally_owned_data_from(displacement);
+  robin_spring_rest_displacement = rest_displacement;
 
   initialize_dof_vector(robin_spring_force);
   elasticity_operator_nonlinear.evaluate_robin_spring(robin_spring_force, rest_displacement);
@@ -2043,6 +2073,82 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> & vectors,
                                            RestartData const &         restart_data)
 {
   read_vectors(param, restart_data, dof_handler, vectors, mpi_comm);
+  for(VectorType * vec : vectors)
+    affine_constraints_periodicity_and_hanging_nodes.distribute(*vec);
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::setup_after_coarsening_and_refinement()
+{
+  auto const old_matrix_free = this->matrix_free;
+
+  if(param.large_deformation)
+    elasticity_operator_nonlinear.release_integrators();
+
+  force_fsi_interface = VectorType();
+
+  initialize_dof_handler_and_constraints();
+
+  print_parameter(pcout,
+                  "number of dofs (total) after adaptive mesh refinement",
+                  dof_handler.n_dofs());
+
+  setup();
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::prepare_coarsening_and_refinement(std::vector<VectorType *> & vectors)
+{
+  amr_has_initial_displacement_vector    = (initial_displacement_vector.size() > 0);
+  amr_has_robin_spring_rest_displacement = (robin_spring_rest_displacement.size() > 0);
+
+  std::vector<VectorType *> all_vectors = vectors;
+  if(amr_has_initial_displacement_vector)
+    all_vectors.push_back(&initial_displacement_vector);
+  if(amr_has_robin_spring_rest_displacement)
+    all_vectors.push_back(&robin_spring_rest_displacement);
+
+  solution_transfer = std::make_shared<SolutionTransfer<dim, VectorType>>(dof_handler);
+  solution_transfer->prepare_coarsening_and_refinement(all_vectors);
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::interpolate_after_coarsening_and_refinement(
+  std::vector<VectorType *> & vectors)
+{
+  for(VectorType * vec : vectors)
+    initialize_dof_vector(*vec);
+
+  std::vector<VectorType *> all_vectors = vectors;
+  if(amr_has_initial_displacement_vector)
+  {
+    initialize_dof_vector(initial_displacement_vector);
+    all_vectors.push_back(&initial_displacement_vector);
+  }
+  if(amr_has_robin_spring_rest_displacement)
+  {
+    initialize_dof_vector(robin_spring_rest_displacement);
+    all_vectors.push_back(&robin_spring_rest_displacement);
+  }
+
+  AssertThrow(solution_transfer != nullptr,
+              dealii::ExcMessage("prepare_coarsening_and_refinement() must be called before "
+                                 "interpolate_after_coarsening_and_refinement()."));
+  solution_transfer->interpolate_after_coarsening_and_refinement(
+    all_vectors, &affine_constraints_periodicity_and_hanging_nodes);
+  solution_transfer.reset();
+
+  if(amr_has_robin_spring_rest_displacement)
+  {
+    VectorType const rest_copy(robin_spring_rest_displacement);
+    set_robin_spring_rest_displacement(rest_copy);
+  }
+
+  amr_has_initial_displacement_vector    = false;
+  amr_has_robin_spring_rest_displacement = false;
 }
 
 template<int dim, typename Number>

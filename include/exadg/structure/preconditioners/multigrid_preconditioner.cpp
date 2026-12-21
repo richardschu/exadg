@@ -25,7 +25,9 @@
 
 // ExaDG
 #include <exadg/grid/grid_data.h>
+#include <exadg/grid/grid_utilities.h>
 #include <exadg/operators/quadrature.h>
+#include <exadg/solvers_and_preconditioners/multigrid/constraints.h>
 #include <exadg/structure/preconditioners/multigrid_preconditioner.h>
 
 namespace ExaDG
@@ -408,6 +410,15 @@ MultigridPreconditioner<dim, Number>::restrict_linearization_to_levels(
                                    level_linearization_vectors[fine_level]);
     });
 
+  if(nonlinear)
+  {
+    for(unsigned int level = 0; level <= finest_level; ++level)
+    {
+      if(this->level_info[level].dealii_tria_level() == dealii::numbers::invalid_unsigned_int)
+        constraints_inhomogeneous[level]->distribute(level_linearization_vectors[level]);
+    }
+  }
+
   bool const safeguard_coarse_J = nonlinear and (coarse_level_min_jacobian > 0.0);
   bool const check_global_qn =
     nonlinear and (data.invalid_jacobian_treatment == InvalidJacobianTreatment::GlobalQuasiNewton);
@@ -604,6 +615,45 @@ MultigridPreconditioner<dim, Number>::initialize_dof_handler_and_constraints(
     {
       constraints_inhomogeneous[level] =
         std::make_shared<dealii::AffineConstraints<MultigridNumber>>();
+
+      auto const & lvl = this->level_info[level];
+      if(not lvl.is_dg())
+      {
+        auto const & dof_handler = *this->dof_handlers[level];
+        if(lvl.dealii_tria_level() == dealii::numbers::invalid_unsigned_int)
+        {
+          dealii::IndexSet const relevant_dofs =
+            dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);
+          constraints_inhomogeneous[level]->reinit(dof_handler.locally_owned_dofs(), relevant_dofs);
+          dealii::DoFTools::make_hanging_node_constraints(dof_handler,
+                                                          *constraints_inhomogeneous[level]);
+          if(not this->grid->periodic_face_pairs.empty())
+          {
+            auto const & periodic_faces =
+              (lvl.h_level() == this->level_info.back().h_level()) ?
+                this->grid->periodic_face_pairs :
+                this->grid->coarse_periodic_face_pairs[lvl.h_level()];
+            auto periodic_faces_dof =
+              GridUtilities::transform_periodic_face_pairs_to_dof_cell_iterator(periodic_faces,
+                                                                                dof_handler);
+            dealii::DoFTools::make_periodicity_constraints<dim, dim, MultigridNumber>(
+              periodic_faces_dof, *constraints_inhomogeneous[level]);
+          }
+        }
+        else if(not this->grid->periodic_face_pairs.empty())
+        {
+          dealii::IndexSet const relevant_dofs =
+            dealii::DoFTools::extract_locally_relevant_level_dofs(dof_handler, lvl.h_level());
+          constraints_inhomogeneous[level]->reinit(dof_handler.locally_owned_mg_dofs(lvl.h_level()),
+                                                   relevant_dofs);
+          ConstraintUtil::add_periodicity_constraints<dim, MultigridNumber>(
+            dof_handler,
+            lvl.h_level(),
+            this->grid->periodic_face_pairs,
+            *constraints_inhomogeneous[level]);
+        }
+      }
+      constraints_inhomogeneous[level]->close();
     }
   }
 }

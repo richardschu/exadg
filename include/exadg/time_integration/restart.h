@@ -596,6 +596,7 @@ restore_adapted_grid_for_restart(Grid<dim> &         grid,
     AssertThrow(dealii::Utilities::MPI::logical_or(local_flagged, mpi_comm),
                 dealii::ExcMessage("Could not converge adapted restart grid to target CellIds."));
 
+    GridUtilities::prepare_coarsening_and_refinement(grid, grid_data);
     GridUtilities::execute_coarsening_and_refinement(grid,
                                                      grid_data,
                                                      involves_h_multigrid,

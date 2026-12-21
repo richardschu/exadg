@@ -67,6 +67,32 @@ DriverQuasiStatic<dim, Number>::setup()
 
 template<int dim, typename Number>
 void
+DriverQuasiStatic<dim, Number>::set_adaptive_refinement_callback(
+  std::function<void(VectorType const &, unsigned int, double)> const & callback)
+{
+  adapt_mesh_callback = callback;
+}
+
+template<int dim, typename Number>
+void
+DriverQuasiStatic<dim, Number>::prepare_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors = {&solution, &displacement_increment};
+  pde_operator->prepare_coarsening_and_refinement(vectors);
+}
+
+template<int dim, typename Number>
+void
+DriverQuasiStatic<dim, Number>::interpolate_after_coarsening_and_refinement(
+  double const load_factor)
+{
+  std::vector<VectorType *> vectors = {&solution, &displacement_increment};
+  pde_operator->interpolate_after_coarsening_and_refinement(vectors);
+  pde_operator->resolve_step_constraints(solution, load_factor);
+}
+
+template<int dim, typename Number>
+void
 DriverQuasiStatic<dim, Number>::solve()
 {
   dealii::Timer timer;
@@ -211,6 +237,11 @@ DriverQuasiStatic<dim, Number>::do_solve()
     // increment load factor
     last_load_increment = load_increment;
     load_factor += load_increment;
+
+    if(load_factor < 1.0 - eps and adapt_mesh_callback)
+    {
+      adapt_mesh_callback(solution, step_number, load_factor);
+    }
 
     // re-init increment for next load step
     if(step_number == 0)

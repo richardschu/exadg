@@ -46,6 +46,7 @@
 #include <exadg/structure/spatial_discretization/operator_consistent_splitting.h>
 #include <exadg/structure/spatial_discretization/operators/boundary_conditions.h>
 #include <exadg/structure/spatial_discretization/operators/continuum_mechanics.h>
+#include <exadg/time_integration/restart.h>
 #include <exadg/utilities/print_functions.h>
 
 namespace ExaDG
@@ -453,6 +454,177 @@ OperatorConsistentSplitting<dim, Number>::setup()
   }
 
   setup_preconditioners();
+}
+
+template<int dim, typename Number>
+void
+OperatorConsistentSplitting<dim, Number>::setup_after_coarsening_and_refinement()
+{
+  auto const old_matrix_free = this->matrix_free;
+
+  momentum_multigrid.reset();
+  pressure_multigrid.reset();
+  momentum_preconditioner.reset();
+  ppe_preconditioner.reset();
+  momentum_linear_solver.reset();
+  ppe_linear_solver.reset();
+  momentum_newton_solver.reset();
+
+  initialize_dofs_and_constraints();
+  setup();
+}
+
+template<int dim, typename Number>
+void
+OperatorConsistentSplitting<dim, Number>::prepare_coarsening_and_refinement(
+  std::vector<VectorType *> & vectors_u,
+  std::vector<VectorType *> & vectors_p)
+{
+  solution_transfer_u = std::make_shared<SolutionTransfer<dim, VectorType>>(dof_handler_u);
+  solution_transfer_p = std::make_shared<SolutionTransfer<dim, VectorType>>(dof_handler_p);
+
+  solution_transfer_u->prepare_coarsening_and_refinement(vectors_u);
+  solution_transfer_p->prepare_coarsening_and_refinement(vectors_p);
+}
+
+template<int dim, typename Number>
+void
+OperatorConsistentSplitting<dim, Number>::interpolate_after_coarsening_and_refinement(
+  std::vector<VectorType *> & vectors_u,
+  std::vector<VectorType *> & vectors_p)
+{
+  for(VectorType * vec : vectors_u)
+    initialize_dof_vector_displacement(*vec);
+  for(VectorType * vec : vectors_p)
+    initialize_dof_vector_pressure(*vec);
+
+  AssertThrow(solution_transfer_u != nullptr and solution_transfer_p != nullptr,
+              dealii::ExcMessage("prepare_coarsening_and_refinement() must be called before "
+                                 "interpolate_after_coarsening_and_refinement()."));
+
+  solution_transfer_u->interpolate_after_coarsening_and_refinement(vectors_u,
+                                                                   &affine_constraints_u_inhom);
+  solution_transfer_p->interpolate_after_coarsening_and_refinement(vectors_p,
+                                                                   &affine_constraints_p_inhom);
+
+  solution_transfer_u.reset();
+  solution_transfer_p.reset();
+}
+
+template<int dim, typename Number>
+void
+OperatorConsistentSplitting<dim, Number>::serialize_vectors(
+  std::vector<VectorType const *> const & vectors_u,
+  std::vector<VectorType const *> const & vectors_p) const
+{
+  DeserializationParameters deserialization_parameters;
+  deserialization_parameters.degree                 = param.degree;
+  deserialization_parameters.mapping_degree         = param.mapping_degree;
+  deserialization_parameters.consider_mapping_write = param.restart_data.consider_mapping_write;
+  deserialization_parameters.triangulation_type     = param.grid.triangulation_type;
+  deserialization_parameters.n_vectors_u            = vectors_u.size();
+  deserialization_parameters.n_vectors_p            = vectors_p.size();
+  write_deserialization_parameters(mpi_comm, param.restart_data, deserialization_parameters);
+
+  std::vector<dealii::DoFHandler<dim> const *> dof_handlers{&dof_handler_u, &dof_handler_p};
+  std::vector<std::vector<VectorType const *>> vectors_per_dof_handler{vectors_u, vectors_p};
+
+  if(param.restart_data.consider_mapping_write)
+  {
+    dealii::DoFHandler<dim>                     dof_handler_mapping(*grid->triangulation);
+    std::shared_ptr<dealii::FiniteElement<dim>> fe_mapping = create_finite_element<dim>(
+      param.grid.element_type, true /* is_dg */, dim /* n_components */, param.mapping_degree);
+    dof_handler_mapping.distribute_dofs(*fe_mapping);
+
+    store_vectors_in_triangulation_and_serialize(param.restart_data,
+                                                 dof_handlers,
+                                                 vectors_per_dof_handler,
+                                                 *mapping,
+                                                 &dof_handler_mapping,
+                                                 param.mapping_degree);
+  }
+  else
+  {
+    store_vectors_in_triangulation_and_serialize(param.restart_data,
+                                                 dof_handlers,
+                                                 vectors_per_dof_handler);
+  }
+}
+
+template<int dim, typename Number>
+void
+OperatorConsistentSplitting<dim, Number>::deserialize_vectors(std::vector<VectorType *> & vectors_u,
+                                                              std::vector<VectorType *> & vectors_p)
+{
+  std::vector<bool> const has_ghost_u = get_ghost_state(vectors_u);
+  std::vector<bool> const has_ghost_p = get_ghost_state(vectors_p);
+
+  DeserializationParameters const deserialization_parameters =
+    read_deserialization_parameters(mpi_comm, param.restart_data);
+
+  AssertThrow(deserialization_parameters.degree == param.degree,
+              dealii::ExcMessage("Serialized structure polynomial degree does not match."));
+
+  std::shared_ptr<dealii::Triangulation<dim>> checkpoint_triangulation =
+    deserialize_triangulation<dim>(param.restart_data,
+                                   deserialization_parameters.triangulation_type,
+                                   mpi_comm);
+
+  ElementType const checkpoint_element_type = get_element_type(*checkpoint_triangulation);
+  unsigned int const deg_u                  = deserialization_parameters.degree;
+  unsigned int const deg_p =
+    (param.pressure_degree == PressureDegree::EqualOrder) ? deg_u : std::max(1u, deg_u - 1u);
+
+  dealii::DoFHandler<dim> checkpoint_dof_handler_u(*checkpoint_triangulation);
+  dealii::DoFHandler<dim> checkpoint_dof_handler_p(*checkpoint_triangulation);
+
+  auto const ckpt_fe_u = create_finite_element<dim>(checkpoint_element_type, false, dim, deg_u);
+  auto const ckpt_fe_p = create_finite_element<dim>(checkpoint_element_type, false, 1, deg_p);
+  checkpoint_dof_handler_u.distribute_dofs(*ckpt_fe_u);
+  checkpoint_dof_handler_p.distribute_dofs(*ckpt_fe_p);
+
+  std::vector<dealii::DoFHandler<dim> const *> checkpoint_dof_handlers{&checkpoint_dof_handler_u,
+                                                                       &checkpoint_dof_handler_p};
+
+  std::vector<VectorType>                ckpt_vecs_u(vectors_u.size());
+  std::vector<VectorType>                ckpt_vecs_p(vectors_p.size());
+  std::vector<std::vector<VectorType *>> ckpt_ptrs(2);
+  ckpt_ptrs[0].resize(vectors_u.size());
+  ckpt_ptrs[1].resize(vectors_p.size());
+
+  for(unsigned int i = 0; i < vectors_u.size(); ++i)
+  {
+    ckpt_vecs_u[i].reinit(checkpoint_dof_handler_u.locally_owned_dofs(), mpi_comm);
+    ckpt_ptrs[0][i] = &ckpt_vecs_u[i];
+  }
+  for(unsigned int i = 0; i < vectors_p.size(); ++i)
+  {
+    ckpt_vecs_p[i].reinit(checkpoint_dof_handler_p.locally_owned_dofs(), mpi_comm);
+    ckpt_ptrs[1][i] = &ckpt_vecs_p[i];
+  }
+
+  if(deserialization_parameters.consider_mapping_write)
+  {
+    dealii::DoFHandler<dim> checkpoint_dof_handler_mapping(*checkpoint_triangulation);
+    auto const              ckpt_fe_mapping = create_finite_element<dim>(
+      checkpoint_element_type, true, dim, deserialization_parameters.mapping_degree);
+    checkpoint_dof_handler_mapping.distribute_dofs(*ckpt_fe_mapping);
+
+    load_vectors(ckpt_ptrs,
+                 checkpoint_dof_handlers,
+                 &checkpoint_dof_handler_mapping,
+                 deserialization_parameters.mapping_degree);
+  }
+  else
+  {
+    load_vectors(ckpt_ptrs, checkpoint_dof_handlers);
+  }
+
+  copy_vectors_by_cell_id(checkpoint_dof_handler_u, ckpt_ptrs[0], dof_handler_u, vectors_u);
+  copy_vectors_by_cell_id(checkpoint_dof_handler_p, ckpt_ptrs[1], dof_handler_p, vectors_p);
+
+  set_ghost_state(vectors_u, has_ghost_u);
+  set_ghost_state(vectors_p, has_ghost_p);
 }
 
 template<int dim, typename Number>

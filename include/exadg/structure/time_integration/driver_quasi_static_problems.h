@@ -22,6 +22,9 @@
 #ifndef EXADG_STRUCTURE_TIME_INTEGRATION_DRIVER_QUASI_STATIC_PROBLEMS_H_
 #define EXADG_STRUCTURE_TIME_INTEGRATION_DRIVER_QUASI_STATIC_PROBLEMS_H_
 
+// C/C++
+#include <functional>
+
 // deal.II
 #include <deal.II/base/timer.h>
 #include <deal.II/lac/la_parallel_vector.h>
@@ -63,6 +66,16 @@ public:
 
   void
   solve();
+
+  void
+  set_adaptive_refinement_callback(
+    std::function<void(VectorType const &, unsigned int, double)> const & callback);
+
+  void
+  prepare_coarsening_and_refinement();
+
+  void
+  interpolate_after_coarsening_and_refinement(double const load_factor);
 
   void
   print_iterations() const;
@@ -113,6 +126,8 @@ private:
   double last_load_increment;
 
   unsigned int step_number;
+
+  std::function<void(VectorType const &, unsigned int, double)> adapt_mesh_callback;
 
   std::shared_ptr<TimerTree> timer_tree;
 

@@ -81,6 +81,8 @@ Parameters::Parameters()
     mapping_degree(1),
     mapping_degree_coarse_grids(1),
     degree(1),
+    enable_adaptivity(false),
+    amr_data(AdaptiveMeshRefinementData()),
     pressure_degree(PressureDegree::MixedOrder),
     splitting_cofactor_treatment(CofactorTreatment::Implicit),
     splitting_stress_divergence_recovery(StressDivergenceRecovery::ProjectedC0),
@@ -217,6 +219,16 @@ Parameters::check() const
 
   // SPATIAL DISCRETIZATION
   grid.check();
+
+  if(enable_adaptivity)
+  {
+    AssertThrow(problem_type != ProblemType::InverseAnalysis,
+                dealii::ExcMessage(
+                  "Adaptive mesh refinement is not implemented for ProblemType::InverseAnalysis."));
+    AssertThrow(amr_data.maximum_refinement_level >= amr_data.minimum_refinement_level,
+                dealii::ExcMessage(
+                  "maximum_refinement_level must be >= minimum_refinement_level."));
+  }
 
   AssertThrow(degree > 0, dealii::ExcMessage("Polynomial degree must be larger than zero."));
   AssertThrow(mapping_degree > 0, dealii::ExcMessage("Mapping degree must be larger than zero."));
@@ -381,6 +393,13 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
     print_parameter(pcout, "Mapping degree coarse grids", mapping_degree_coarse_grids);
 
   print_parameter(pcout, "Polynomial degree", degree);
+
+  if(enable_adaptivity)
+  {
+    amr_data.print(pcout,
+                   problem_type == ProblemType::Unsteady or
+                     problem_type == ProblemType::QuasiStatic);
+  }
 
   if(temporal_discretization == TemporalDiscretizationScheme::BDFConsistentSplitting)
   {

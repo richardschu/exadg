@@ -45,6 +45,7 @@
 #include <exadg/matrix_free/matrix_free_data.h>
 #include <exadg/operators/inverse_mass_operator.h>
 #include <exadg/operators/operator_base.h>
+#include <exadg/operators/solution_transfer.h>
 #include <exadg/solvers_and_preconditioners/nonlinear_solvers/newton_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
 #include <exadg/solvers_and_preconditioners/solvers/iterative_solvers_dealii_wrapper.h>
@@ -88,6 +89,42 @@ public:
 
   void
   setup();
+
+  void
+  setup_after_coarsening_and_refinement();
+
+  void
+  prepare_coarsening_and_refinement(std::vector<VectorType *> & vectors_u,
+                                    std::vector<VectorType *> & vectors_p);
+
+  void
+  interpolate_after_coarsening_and_refinement(std::vector<VectorType *> & vectors_u,
+                                              std::vector<VectorType *> & vectors_p);
+
+  void
+  serialize_vectors(std::vector<VectorType const *> const & vectors_u,
+                    std::vector<VectorType const *> const & vectors_p) const;
+
+  void
+  deserialize_vectors(std::vector<VectorType *> & vectors_u, std::vector<VectorType *> & vectors_p);
+
+  dealii::AffineConstraints<Number> const &
+  get_affine_constraints_displacement_inhom() const
+  {
+    return affine_constraints_u_inhom;
+  }
+
+  dealii::AffineConstraints<Number> const &
+  get_affine_constraints_pressure_inhom() const
+  {
+    return affine_constraints_p_inhom;
+  }
+
+  dealii::Mapping<dim> const &
+  get_mapping() const
+  {
+    return *mapping;
+  }
 
   void
   initialize_dof_vector_displacement(VectorType & vec) const;
@@ -388,6 +425,9 @@ private:
 
   std::shared_ptr<SplittingMomentumMultigrid<dim, Number>> momentum_multigrid;
   std::shared_ptr<SplittingPressureMultigrid<dim, Number>> pressure_multigrid;
+
+  std::shared_ptr<SolutionTransfer<dim, VectorType>> solution_transfer_u;
+  std::shared_ptr<SolutionTransfer<dim, VectorType>> solution_transfer_p;
 };
 
 } // namespace Structure

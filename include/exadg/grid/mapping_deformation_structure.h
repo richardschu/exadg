@@ -278,6 +278,33 @@ public:
                                        pde_operator->get_dof_handler().get_mpi_communicator());
   }
 
+  void
+  prepare_coarsening_and_refinement() override
+  {
+    std::vector<VectorType *> ptrs = {&displacement};
+    pde_operator->prepare_coarsening_and_refinement(ptrs);
+  }
+
+  void
+  setup_after_coarsening_and_refinement(double const /*time*/) override
+  {
+    pde_operator->setup_after_coarsening_and_refinement();
+    std::vector<VectorType *> ptrs = {&displacement};
+    pde_operator->interpolate_after_coarsening_and_refinement(ptrs);
+
+    this->initialize_mapping_from_dof_vector(this->mapping_undeformed.get(),
+                                             displacement,
+                                             pde_operator->get_dof_handler());
+  }
+
+  void
+  push_forward_to_current_deformation(double const /*time*/) override
+  {
+    this->initialize_mapping_from_dof_vector(this->mapping_undeformed.get(),
+                                             displacement,
+                                             pde_operator->get_dof_handler());
+  }
+
 private:
   // matrix-free
   std::shared_ptr<MatrixFreeData<dim, Number>>     matrix_free_data;

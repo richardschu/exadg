@@ -41,6 +41,13 @@ template<int dim, typename Number>
 void
 NonLinearOperator<dim, Number>::initialize_derived()
 {
+  integrator_lin.reset();
+  integrator_lin_face.reset();
+  displacement_lin_state_id = 0;
+  cache_state_id            = 0;
+  stiffness_state_id        = 0;
+  cache_stiffness_state_id  = 0;
+
   if(this->operator_data.problem_type == ProblemType::InverseAnalysis)
   {
     this->matrix_free->initialize_dof_vector(shift_vector, this->operator_data.dof_index);
@@ -723,6 +730,14 @@ void
 NonLinearOperator<dim, Number>::reset_fiber_switch_state() const
 {
   this->material_handler.reset_fiber_switch_state();
+}
+
+template<int dim, typename Number>
+void
+NonLinearOperator<dim, Number>::release_integrators()
+{
+  integrator_lin.reset();
+  integrator_lin_face.reset();
 }
 
 template<int dim, typename Number>

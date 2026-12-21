@@ -69,6 +69,8 @@ public:
   {
     this->dof_index           = dof_index;
     this->material_descriptor = material_descriptor;
+    material_map.clear();
+    material.reset();
 
     std::map<MaterialData const *, std::shared_ptr<Material<dim, Number>>> shared_materials;
 

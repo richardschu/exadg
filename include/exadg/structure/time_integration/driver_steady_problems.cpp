@@ -61,16 +61,49 @@ template<int dim, typename Number>
 void
 DriverSteady<dim, Number>::solve()
 {
+  solve_single_cycle(true /* do_initial_postprocessing */);
+}
+
+template<int dim, typename Number>
+void
+DriverSteady<dim, Number>::solve_single_cycle(bool const do_initial_postprocessing)
+{
   dealii::Timer timer;
   timer.restart();
 
-  postprocessing(true /* errors_only */);
+  if(do_initial_postprocessing)
+    postprocessing(true /* errors_only */);
 
   do_solve();
 
   postprocessing(false /* errors_only */);
 
   timer_tree->insert({"DriverSteady"}, timer.wall_time());
+}
+
+template<int dim, typename Number>
+void
+DriverSteady<dim, Number>::prepare_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors = {&solution};
+  pde_operator->prepare_coarsening_and_refinement(vectors);
+}
+
+template<int dim, typename Number>
+void
+DriverSteady<dim, Number>::interpolate_after_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors = {&solution};
+  pde_operator->interpolate_after_coarsening_and_refinement(vectors);
+  pde_operator->initialize_dof_vector(rhs_vector);
+  pde_operator->resolve_step_constraints(solution, 0.0 /* time */);
+}
+
+template<int dim, typename Number>
+typename DriverSteady<dim, Number>::VectorType const &
+DriverSteady<dim, Number>::get_solution() const
+{
+  return solution;
 }
 
 template<int dim, typename Number>

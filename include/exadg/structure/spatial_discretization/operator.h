@@ -32,6 +32,7 @@
 #include <exadg/operators/inverse_mass_operator.h>
 #include <exadg/operators/mass_operator.h>
 #include <exadg/operators/navier_stokes_calculators.h>
+#include <exadg/operators/solution_transfer.h>
 #include <exadg/operators/structure_calculators.h>
 #include <exadg/solvers_and_preconditioners/nonlinear_solvers/newton_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
@@ -442,6 +443,15 @@ public:
   void
   deserialize_vectors(std::vector<VectorType *> & vectors, RestartData const & restart_data);
 
+  void
+  setup_after_coarsening_and_refinement() final;
+
+  void
+  prepare_coarsening_and_refinement(std::vector<VectorType *> & vectors) final;
+
+  void
+  interpolate_after_coarsening_and_refinement(std::vector<VectorType *> & vectors) final;
+
   /*
    * Deserialize `vectors` written by serialize_vectors() with the parameters
    * `param` of the structure onto `dof_handler`. Requires an identical
@@ -566,6 +576,9 @@ public:
   // Dirichlet constraints, e.g., to assemble force vectors.
   dealii::AffineConstraints<Number> const &
   get_affine_constraints() const;
+
+  dealii::AffineConstraints<Number> const &
+  get_affine_constraints_periodicity_and_hanging_nodes() const;
 
   /*
    * Fluid--structure interaction: set the force vector acting on the structure
@@ -822,9 +835,14 @@ private:
   // the springs are at rest, empty if unused, see
   // set_robin_spring_rest_displacement().
   VectorType robin_spring_force;
+  VectorType robin_spring_rest_displacement;
 
   // Initial displacement given as a vector, see set_initial_displacement().
   VectorType initial_displacement_vector;
+
+  std::shared_ptr<SolutionTransfer<dim, VectorType>> solution_transfer;
+  bool amr_has_initial_displacement_vector       = false;
+  bool amr_has_robin_spring_rest_displacement    = false;
 
   /*
    * Basic operators.

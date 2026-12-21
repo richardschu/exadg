@@ -1,0 +1,4 @@
+Steady structure AMR (hypercube + simplex + preconditioners): OK
+Quasi-static structure AMR: OK
+Unsteady GeneralizedAlpha curved simplex AMR + coarsening + restart: OK
+Unsteady BDFConsistentSplitting AMR + multi-field estimator + restart: OK

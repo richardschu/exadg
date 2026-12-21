@@ -373,14 +373,14 @@ TimeIntBDFConsistentSplitting<dim, Number>::postprocessing() const
     postprocessor->do_postprocessing(postprocessing_displacement,
                                      false /* errors_only */,
                                      this->get_time(),
-                                     this->get_time_step_number());
+                                     this->get_total_time_step_number());
   }
   else
   {
     postprocessor->do_postprocessing(displacement[0],
                                      false /* errors_only */,
                                      this->get_time(),
-                                     this->get_time_step_number());
+                                     this->get_total_time_step_number());
   }
 
   timer_tree->insert({"Timeloop", "Postprocessing"}, timer.wall_time());
@@ -447,19 +447,83 @@ TimeIntBDFConsistentSplitting<dim, Number>::get_pressure() const
 }
 
 template<int dim, typename Number>
+typename TimeIntBDFConsistentSplitting<dim, Number>::VectorType const &
+TimeIntBDFConsistentSplitting<dim, Number>::get_displacement_np() const
+{
+  return displacement_np;
+}
+
+template<int dim, typename Number>
+typename TimeIntBDFConsistentSplitting<dim, Number>::VectorType const &
+TimeIntBDFConsistentSplitting<dim, Number>::get_pressure_np() const
+{
+  return pressure_np;
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::get_vectors(std::vector<VectorType *> & vectors_u,
+                                                        std::vector<VectorType *> & vectors_p)
+{
+  vectors_u.clear();
+  vectors_p.clear();
+
+  for(unsigned int i = 0; i < order; ++i)
+  {
+    vectors_u.push_back(&displacement[i]);
+    vectors_u.push_back(&velocity[i]);
+    vectors_p.push_back(&pressure[i]);
+  }
+  vectors_u.push_back(&displacement_np);
+  vectors_u.push_back(&velocity_np);
+  vectors_p.push_back(&pressure_np);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::prepare_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors_u, vectors_p;
+  get_vectors(vectors_u, vectors_p);
+  splitting_operator->prepare_coarsening_and_refinement(vectors_u, vectors_p);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::interpolate_after_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors_u, vectors_p;
+  get_vectors(vectors_u, vectors_p);
+  splitting_operator->interpolate_after_coarsening_and_refinement(vectors_u, vectors_p);
+
+  if(postprocessing_operator != nullptr)
+    postprocessing_operator->initialize_dof_vector(postprocessing_displacement);
+}
+
+template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::read_restart_vectors()
 {
-  AssertThrow(false,
-              dealii::ExcMessage("Restart not implemented for TimeIntBDFConsistentSplitting."));
+  std::vector<VectorType *> vectors_u, vectors_p;
+  get_vectors(vectors_u, vectors_p);
+  splitting_operator->deserialize_vectors(vectors_u, vectors_p);
 }
 
 template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::write_restart_vectors() const
 {
-  AssertThrow(false,
-              dealii::ExcMessage("Restart not implemented for TimeIntBDFConsistentSplitting."));
+  std::vector<VectorType const *> vectors_u, vectors_p;
+  for(unsigned int i = 0; i < order; ++i)
+  {
+    vectors_u.push_back(&displacement[i]);
+    vectors_u.push_back(&velocity[i]);
+    vectors_p.push_back(&pressure[i]);
+  }
+  vectors_u.push_back(&displacement_np);
+  vectors_u.push_back(&velocity_np);
+  vectors_p.push_back(&pressure_np);
+  splitting_operator->serialize_vectors(vectors_u, vectors_p);
 }
 
 template class TimeIntBDFConsistentSplitting<2, float>;

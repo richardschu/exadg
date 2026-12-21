@@ -115,6 +115,12 @@ public:
   register_additional_restart_vector(VectorType * vector);
 
   void
+  prepare_coarsening_and_refinement() override;
+
+  void
+  interpolate_after_coarsening_and_refinement() override;
+
+  void
   compute_step_const_vector(VectorType & const_vector) const;
 
   void
@@ -153,6 +159,9 @@ public:
   }
 
 private:
+  void
+  get_vectors(std::vector<VectorType *> & vectors);
+
   void
   do_timestep_solve() final;
 

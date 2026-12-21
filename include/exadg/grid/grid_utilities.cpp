@@ -239,9 +239,10 @@ create_triangulation(
   std::vector<unsigned int> const &                              vector_local_refinements,
   std::shared_ptr<dealii::Triangulation<dim>> *                  serial_triangulation_out)
 {
-  // mesh smoothing
+  // Enforce 2:1 level balance at vertices on both hypercube and simplex meshes
+  // so hanging-node constraints do not chain across non-ghosted subdomains.
   auto mesh_smoothing = dealii::Triangulation<dim>::none;
-  if(data.element_type == ElementType::Hypercube)
+  if(data.element_type == ElementType::Hypercube or data.element_type == ElementType::Simplex)
   {
     mesh_smoothing = dealii::Triangulation<dim>::limit_level_difference_at_vertices;
   }

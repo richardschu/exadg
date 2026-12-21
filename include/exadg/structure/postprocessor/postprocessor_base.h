@@ -56,6 +56,11 @@ public:
   virtual void
   setup(Operator<dim, Number> const & pde_operator, bool const restarted_simulation) = 0;
 
+  virtual void
+  setup_after_coarsening_and_refinement()
+  {
+  }
+
   /*
    * Postprocessing function.
    */
