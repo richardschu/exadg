@@ -376,6 +376,28 @@ TimeIntBDF<dim, Number>::ale_update()
 
 template<int dim, typename Number>
 void
+TimeIntBDF<dim, Number>::ale_update_after_remeshing()
+{
+  VectorType grid_coordinates_change(grid_coordinates_np);
+  helpers_ale->fill_grid_coordinates_vector(grid_coordinates_np,
+                                            this->operator_base->get_dof_handler_u());
+  grid_coordinates_change.sadd(-1.0, 1.0, grid_coordinates_np);
+  for(auto & v : vec_grid_coordinates)
+    v += grid_coordinates_change;
+
+  // the BDF coefficients sum up to zero, so the grid velocity is the one of the
+  // grid coordinates before the change
+  compute_bdf_time_derivative(grid_velocity,
+                              grid_coordinates_np,
+                              vec_grid_coordinates,
+                              this->bdf,
+                              this->get_time_step_size());
+
+  operator_base->set_grid_velocity(grid_velocity);
+}
+
+template<int dim, typename Number>
+void
 TimeIntBDF<dim, Number>::collect_all_amr_vectors(std::vector<VectorType *> & vectors_velocity,
                                                  std::vector<VectorType *> & vectors_pressure)
 {
@@ -387,6 +409,7 @@ TimeIntBDF<dim, Number>::collect_all_amr_vectors(std::vector<VectorType *> & vec
 
   if(param.ale_formulation)
   {
+    vectors_velocity.push_back(&grid_coordinates_np);
     for(auto & v : vec_grid_coordinates)
       if(v.size() > 0)
         vectors_velocity.push_back(&v);
@@ -456,17 +479,11 @@ TimeIntBDF<dim, Number>::interpolate_after_coarsening_and_refinement()
 
   if(param.ale_formulation)
   {
-    operator_base->initialize_vector_velocity(grid_coordinates_np);
     operator_base->initialize_vector_velocity(grid_velocity);
 
-    helpers_ale->fill_grid_coordinates_vector(grid_coordinates_np,
-                                              operator_base->get_dof_handler_u());
-    compute_bdf_time_derivative(grid_velocity,
-                                grid_coordinates_np,
-                                vec_grid_coordinates,
-                                this->bdf,
-                                this->get_time_step_size());
-    operator_base->set_grid_velocity(grid_velocity);
+    // the mesh motion on the adapted mesh can differ from the transferred
+    // grid coordinates
+    ale_update_after_remeshing();
 
     operator_base->update_after_grid_motion(false);
   }

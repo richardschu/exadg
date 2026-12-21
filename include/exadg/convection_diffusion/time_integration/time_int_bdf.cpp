@@ -165,8 +165,6 @@ TimeIntBDF<dim, Number>::get_vectors(std::vector<VectorType *> & vectors_scalar,
 
   if(this->param.ale_formulation)
   {
-    vectors_velocity.emplace_back(&grid_velocity);
-
     vectors_velocity.emplace_back(&grid_coordinates_np);
 
     for(unsigned int i = 0; i < vec_grid_coordinates.size(); i++)
@@ -195,16 +193,10 @@ TimeIntBDF<dim, Number>::interpolate_after_coarsening_and_refinement()
   get_vectors(vectors_scalar, vectors_velocity);
   pde_operator->interpolate_after_coarsening_and_refinement(vectors_scalar, vectors_velocity);
 
+  // the mesh motion on the adapted mesh can differ from the transferred grid
+  // coordinates
   if(this->param.ale_formulation)
-  {
-    helpers_ale->fill_grid_coordinates_vector(grid_coordinates_np,
-                                              pde_operator->get_dof_handler_velocity());
-    compute_bdf_time_derivative(grid_velocity,
-                                grid_coordinates_np,
-                                vec_grid_coordinates,
-                                this->bdf,
-                                this->get_time_step_size());
-  }
+    ale_update_after_remeshing();
 
   // In the ALE case, the convective terms of all times are evaluated on the
   // current mesh in each time step.
@@ -453,6 +445,26 @@ TimeIntBDF<dim, Number>::ale_update()
                                             pde_operator->get_dof_handler_velocity());
 
   // and update grid velocity using BDF time derivative
+  compute_bdf_time_derivative(grid_velocity,
+                              grid_coordinates_np,
+                              vec_grid_coordinates,
+                              this->bdf,
+                              this->get_time_step_size());
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::ale_update_after_remeshing()
+{
+  VectorType grid_coordinates_change(grid_coordinates_np);
+  helpers_ale->fill_grid_coordinates_vector(grid_coordinates_np,
+                                            pde_operator->get_dof_handler_velocity());
+  grid_coordinates_change.sadd(-1.0, 1.0, grid_coordinates_np);
+  for(auto & v : vec_grid_coordinates)
+    v += grid_coordinates_change;
+
+  // the BDF coefficients sum up to zero, so the grid velocity is the one of the
+  // grid coordinates before the change
   compute_bdf_time_derivative(grid_velocity,
                               grid_coordinates_np,
                               vec_grid_coordinates,

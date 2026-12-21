@@ -71,6 +71,15 @@ public:
   void
   ale_update();
 
+  /*
+   * Use after the grid coordinates at the end of the current time step changed
+   * without a time step, e.g. after adaptive mesh refinement. The history of
+   * grid coordinates is moved by the same amount, so the grid velocity does not
+   * see this change.
+   */
+  void
+  ale_update_after_remeshing();
+
   void
   print_iterations() const;
 
