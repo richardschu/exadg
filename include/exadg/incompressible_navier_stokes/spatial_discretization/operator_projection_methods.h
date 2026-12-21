@@ -128,6 +128,9 @@ public:
   virtual ~OperatorProjectionMethods();
 
 protected:
+  void
+  reset_for_amr() override;
+
   /*
    * Calls setup() function of base class and additionally initializes the pressure Poisson operator
    * needed for projection-type methods.

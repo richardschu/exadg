@@ -270,6 +270,9 @@ public:
 
 private:
   void
+  reset_for_amr() override;
+
+  void
   setup_derived() final;
 
   void

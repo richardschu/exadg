@@ -71,6 +71,13 @@ public:
 
   TimeControl time_control;
 
+  void
+  setup_after_coarsening_and_refinement()
+  {
+    if(remote_evaluator != nullptr)
+      reinit_remote_evaluator();
+  }
+
 protected:
   void
   do_evaluate(std::function<void()> const & write_solution, double const time, bool const unsteady);

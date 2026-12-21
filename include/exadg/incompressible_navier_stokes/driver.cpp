@@ -31,7 +31,9 @@
 #include <exadg/incompressible_navier_stokes/driver.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/create_operator.h>
 #include <exadg/incompressible_navier_stokes/time_integration/create_time_integrator.h>
+#include <exadg/operators/adaptive_mesh_refinement.h>
 #include <exadg/operators/throughput_parameters.h>
+#include <exadg/time_integration/restart.h>
 #include <exadg/time_integration/restart_data.h>
 #include <exadg/time_integration/time_int_base.h>
 #include <exadg/utilities/print_solver_results.h>
@@ -64,6 +66,20 @@ Driver<dim, Number>::setup()
   pcout << std::endl << "Setting up incompressible Navier-Stokes solver:" << std::endl;
 
   application->setup(grid, mapping, multigrid_mappings);
+
+  if(multigrid_mappings != nullptr and multigrid_mappings->get_mapping_dof_vector() != nullptr)
+  {
+    grid->attach_mapping_dof_vector(multigrid_mappings->get_mapping_dof_vector());
+  }
+
+  if(application->get_parameters().restarted_simulation)
+  {
+    restore_adapted_grid_for_restart(*grid,
+                                     application->get_parameters().grid,
+                                     application->get_parameters().restart_data,
+                                     application->get_parameters().involves_h_multigrid(),
+                                     mpi_comm);
+  }
 
   // moving mesh (ALE formulation)
   bool const ale = application->get_parameters().ale_formulation;
@@ -244,6 +260,106 @@ Driver<dim, Number>::ale_update() const
   timer_tree.insert({"Incompressible flow", "ALE"}, timer.wall_time());
 }
 
+template<int dim, typename Number>
+void
+Driver<dim, Number>::mark_cells_coarsening_and_refinement(VectorType const & velocity,
+                                                          VectorType const & pressure) const
+{
+  std::vector<dealii::Vector<float>> field_errors(2);
+  compute_kelly_error_estimator(*grid->triangulation,
+                                pde_operator->get_dof_handler_u(),
+                                pde_operator->get_constraint_u(),
+                                *pde_operator->get_mapping(),
+                                velocity,
+                                application->get_parameters().degree_u + 1,
+                                field_errors[0]);
+
+  unsigned int const degree_p =
+    application->get_parameters().get_degree_p(application->get_parameters().degree_u);
+  compute_kelly_error_estimator(*grid->triangulation,
+                                pde_operator->get_dof_handler_p(),
+                                pde_operator->get_constraint_p(),
+                                *pde_operator->get_mapping(),
+                                pressure,
+                                degree_p + 1,
+                                field_errors[1]);
+
+  dealii::Vector<float> combined_error;
+  combine_cell_error_estimates(*grid->triangulation, field_errors, {1.0, 1.0}, combined_error);
+
+  mark_cells_from_error_estimate(*grid->triangulation,
+                                 combined_error,
+                                 application->get_parameters().amr_data);
+}
+
+template<int dim, typename Number>
+void
+Driver<dim, Number>::setup_after_coarsening_and_refinement(double const time) const
+{
+  if(ale_mapping != nullptr)
+  {
+    ale_mapping->setup_after_coarsening_and_refinement(time);
+    application->update_after_grid_motion(time);
+  }
+
+  if(multigrid_mappings == nullptr or multigrid_mappings->get_mapping_dof_vector() == nullptr)
+  {
+    std::shared_ptr<dealii::MappingQCache<dim>> const mapping_q_cache =
+      std::dynamic_pointer_cast<dealii::MappingQCache<dim>>(mapping);
+    AssertThrow(mapping_q_cache.get() == nullptr,
+                dealii::ExcMessage(
+                  "Use ExaDG::MappingDoFVector registered with Grid instead of a standalone "
+                  "dealii::MappingQCache when adaptive mesh refinement is enabled."));
+  }
+
+  pde_operator->setup_after_coarsening_and_refinement();
+
+  if(postprocessor != nullptr)
+    postprocessor->setup_after_coarsening_and_refinement();
+}
+
+template<int dim, typename Number>
+bool
+Driver<dim, Number>::do_adaptive_refinement(double const time) const
+{
+  limit_coarsening_and_refinement(*grid->triangulation,
+                                  application->get_parameters().amr_data,
+                                  grid->min_amr_level);
+
+  if(not any_cells_flagged_for_coarsening_or_refinement(*grid->triangulation))
+    return false;
+
+  GridUtilities::prepare_coarsening_and_refinement(*grid, application->get_parameters().grid);
+
+  if(ale_mapping != nullptr)
+    ale_mapping->prepare_coarsening_and_refinement();
+
+  if(postprocessor != nullptr)
+    postprocessor->prepare_coarsening_and_refinement();
+
+  if(application->get_parameters().solver_type == SolverType::Unsteady)
+    time_integrator->prepare_coarsening_and_refinement();
+  else
+    driver_steady->prepare_coarsening_and_refinement();
+
+  GridUtilities::execute_coarsening_and_refinement(
+    *grid,
+    application->get_parameters().grid,
+    application->get_parameters().involves_h_multigrid(),
+    application->get_parameters().amr_data.preserve_boundary_cells);
+
+  setup_after_coarsening_and_refinement(time);
+
+  if(postprocessor != nullptr)
+    postprocessor->interpolate_after_coarsening_and_refinement();
+
+  if(application->get_parameters().solver_type == SolverType::Unsteady)
+    time_integrator->interpolate_after_coarsening_and_refinement();
+  else
+    driver_steady->interpolate_after_coarsening_and_refinement();
+
+  return true;
+}
 
 template<int dim, typename Number>
 void
@@ -254,7 +370,30 @@ Driver<dim, Number>::solve() const
     // stability analysis (uncomment if desired)
     // time_integrator->postprocessing_stability_analysis();
 
-    if(application->get_parameters().ale_formulation == true)
+    if(application->get_parameters().enable_adaptivity)
+    {
+      while(not time_integrator->finished())
+      {
+        time_integrator->advance_one_timestep_pre_solve(true);
+
+        if(application->get_parameters().ale_formulation)
+          ale_update();
+
+        time_integrator->advance_one_timestep_solve();
+
+        if(trigger_coarsening_and_refinement_now(
+             application->get_parameters().amr_data.trigger_every_n_time_steps,
+             time_integrator->get_total_number_of_time_steps()))
+        {
+          mark_cells_coarsening_and_refinement(time_integrator->get_velocity_np(),
+                                               time_integrator->get_pressure_np());
+          do_adaptive_refinement(time_integrator->get_next_time());
+        }
+
+        time_integrator->advance_one_timestep_post_solve();
+      }
+    }
+    else if(application->get_parameters().ale_formulation == true)
     {
       while(not(time_integrator->finished()))
       {
@@ -280,8 +419,27 @@ Driver<dim, Number>::solve() const
     }
     else if(application->get_parameters().solver_type == SolverType::Steady)
     {
-      // solve steady problem
-      driver_steady->solve();
+      if(application->get_parameters().enable_adaptivity)
+      {
+        bool first_cycle = true;
+        run_steady_adaptive_refinement_loop(
+          true,
+          application->get_parameters().amr_data,
+          [&]() {
+            driver_steady->solve_single_cycle(first_cycle /* do_initial_postprocessing */);
+            first_cycle = false;
+          },
+          [&]() -> bool {
+            mark_cells_coarsening_and_refinement(driver_steady->get_velocity(),
+                                                 driver_steady->get_pressure());
+            return do_adaptive_refinement(0.0 /* time */);
+          },
+          pcout);
+      }
+      else
+      {
+        driver_steady->solve();
+      }
     }
     else
     {

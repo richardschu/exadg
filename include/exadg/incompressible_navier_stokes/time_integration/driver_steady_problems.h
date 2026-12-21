@@ -62,8 +62,20 @@ public:
   void
   solve(double const time = 0.0, bool unsteady_problem = false);
 
+  void
+  solve_single_cycle(bool const do_initial_postprocessing);
+
+  void
+  prepare_coarsening_and_refinement();
+
+  void
+  interpolate_after_coarsening_and_refinement();
+
   VectorType const &
   get_velocity() const;
+
+  VectorType const &
+  get_pressure() const;
 
   std::shared_ptr<TimerTree>
   get_timings() const;

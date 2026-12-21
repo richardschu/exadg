@@ -92,6 +92,12 @@ public:
   void
   ale_update();
 
+  void
+  prepare_coarsening_and_refinement() override;
+
+  void
+  interpolate_after_coarsening_and_refinement() override;
+
   VectorType const &
   get_grid_coordinates(unsigned int const i = 0) const;
 
@@ -208,6 +214,13 @@ protected:
 
   virtual void
   update_after_deserialization();
+
+  virtual void
+  collect_amr_vectors(std::vector<VectorType *> & vectors_velocity,
+                      std::vector<VectorType *> & vectors_pressure) = 0;
+
+  virtual void
+  post_amr_transfer() = 0;
 
   void
   prepare_vectors_for_next_timestep() override;
@@ -388,6 +401,10 @@ private:
 
   void
   initialize_vec_convective_term();
+
+  void
+  collect_all_amr_vectors(std::vector<VectorType *> & vectors_velocity,
+                          std::vector<VectorType *> & vectors_pressure);
 
   double
   calculate_time_step_size() final;

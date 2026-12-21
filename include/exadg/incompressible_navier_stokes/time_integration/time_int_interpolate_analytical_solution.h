@@ -187,6 +187,24 @@ private:
     pressure[i] = pressure_in;
   }
 
+  void
+  collect_amr_vectors(std::vector<VectorType *> & vectors_velocity,
+                      std::vector<VectorType *> & vectors_pressure) final
+  {
+    for(auto & v : velocity)
+      vectors_velocity.push_back(&v);
+    vectors_velocity.push_back(&velocity_np);
+
+    for(auto & p : pressure)
+      vectors_pressure.push_back(&p);
+    vectors_pressure.push_back(&pressure_np);
+  }
+
+  void
+  post_amr_transfer() final
+  {
+  }
+
   std::vector<VectorType> velocity;
   std::vector<VectorType> pressure;
   VectorType              velocity_np;

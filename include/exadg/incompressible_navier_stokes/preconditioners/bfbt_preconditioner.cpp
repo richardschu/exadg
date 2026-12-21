@@ -108,8 +108,6 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
 
   AssertThrow(fe_p.conforms(dealii::FiniteElementData<dim>::L2) and fe_p.n_dofs_per_face() == 0,
               dealii::ExcMessage("BFBT requires a discontinuous pressure space."));
-  AssertThrow(not dof_handler_u.get_triangulation().has_hanging_nodes(),
-              dealii::ExcMessage("BFBT is not implemented for hanging nodes."));
 
   dealii::Quadrature<dim> const & quadrature =
     matrix_free->get_quadrature(data.divergence_data.quad_index);
@@ -131,6 +129,10 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
                                                 dealii::update_values | dealii::update_JxW_values |
                                                   dealii::update_normal_vectors);
   dealii::FEFaceValues<dim>      fe_face_p(*mapping, fe_p, face_quadrature, dealii::update_values);
+  dealii::FESubfaceValues<dim>   fe_subface_p(*mapping,
+                                            fe_p,
+                                            face_quadrature,
+                                            dealii::update_values);
 
   unsigned int const n_dofs_u = fe_u.n_dofs_per_cell();
   unsigned int const n_dofs_p = fe_p.n_dofs_per_cell();
@@ -226,76 +228,124 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
             continue;
         }
 
+        auto const assemble_single_facet =
+          [&](dealii::FEFaceValuesBase<dim> const & fe_face_values_p) {
+            std::vector<dealii::types::global_dof_index> const interface_dofs =
+              fe_interface_u.get_interface_dof_indices();
+            unsigned int const n_interface_dofs = interface_dofs.size();
+            local_matrix.reinit(n_interface_dofs, n_dofs_p);
+
+            if(assemble)
+            {
+              for(unsigned int q = 0; q < face_quadrature.size(); ++q)
+              {
+                dealii::Tensor<1, dim> const normal = fe_interface_u.normal_vector(q);
+                for(unsigned int i = 0; i < n_interface_dofs; ++i)
+                {
+                  dealii::Tensor<1, dim> u_m, u_p;
+                  for(unsigned int d = 0; d < dim; ++d)
+                  {
+                    u_m[d] = fe_interface_u.shape_value(true, i, q, d);
+                    if(not at_boundary)
+                      u_p[d] = fe_interface_u.shape_value(false, i, q, d);
+                  }
+                  if(at_boundary)
+                  {
+                    if(not data.divergence_data.use_boundary_data or
+                       boundary_type == BoundaryTypeU::Neumann)
+                      u_p = u_m;
+                    else if(boundary_type == BoundaryTypeU::Symmetry)
+                      u_p = u_m - 2.0 * (u_m * normal) * normal;
+                    else
+                      u_p = -u_m;
+                  }
+
+                  dealii::Tensor<1, dim> const flux = 0.5 * (u_m + u_p);
+                  double const                 flux_normal =
+                    (data.divergence_data.formulation == FormulationVelocityDivergenceTerm::Weak) ?
+                      flux * normal :
+                      (flux - u_m) * normal;
+                  for(unsigned int j = 0; j < n_dofs_p; ++j)
+                    local_matrix(i, j) +=
+                      flux_normal * fe_face_values_p.shape_value(j, q) * fe_interface_u.JxW(q);
+                }
+              }
+            }
+            constraint_u->distribute_local_to_global(local_matrix,
+                                                     interface_dofs,
+                                                     dealii::AffineConstraints<Number>(),
+                                                     dof_indices_p,
+                                                     divergence_matrix_transpose);
+            if(not assemble)
+              constraint_u->add_entries_local_to_global(interface_dofs,
+                                                        dealii::AffineConstraints<Number>(),
+                                                        dof_indices_p,
+                                                        sparsity);
+          };
+
         if(at_boundary)
+        {
           fe_interface_u.reinit(cell_u, f, dealii::numbers::invalid_unsigned_int);
+          fe_face_p.reinit(cell_p, f);
+          assemble_single_facet(fe_face_p);
+        }
         else
         {
-          auto const neighbor = cell_u->neighbor_or_periodic_neighbor(f);
-          AssertThrow(neighbor->is_active() and neighbor->level() == cell_u->level(),
-                      dealii::ExcMessage("BFBT is not implemented for hanging nodes."));
-          unsigned int const nf = cell_u->has_periodic_neighbor(f) ?
-                                    cell_u->periodic_neighbor_face_no(f) :
-                                    cell_u->neighbor_of_neighbor(f);
-          fe_interface_u.reinit(cell_u,
-                                f,
-                                dealii::numbers::invalid_unsigned_int,
-                                neighbor,
-                                nf,
-                                dealii::numbers::invalid_unsigned_int);
-        }
-        fe_face_p.reinit(cell_p, f);
+          bool const is_periodic = cell_u->has_periodic_neighbor(f);
+          auto const neighbor    = cell_u->neighbor_or_periodic_neighbor(f);
 
-        std::vector<dealii::types::global_dof_index> const interface_dofs =
-          fe_interface_u.get_interface_dof_indices();
-        unsigned int const n_interface_dofs = interface_dofs.size();
-        local_matrix.reinit(n_interface_dofs, n_dofs_p);
-
-        if(assemble)
-        {
-          for(unsigned int q = 0; q < face_quadrature.size(); ++q)
+          if(neighbor->has_children())
           {
-            dealii::Tensor<1, dim> const normal = fe_interface_u.normal_vector(q);
-            for(unsigned int i = 0; i < n_interface_dofs; ++i)
-            {
-              dealii::Tensor<1, dim> u_m, u_p;
-              for(unsigned int d = 0; d < dim; ++d)
-              {
-                u_m[d] = fe_interface_u.shape_value(true, i, q, d);
-                if(not at_boundary)
-                  u_p[d] = fe_interface_u.shape_value(false, i, q, d);
-              }
-              if(at_boundary)
-              {
-                if(not data.divergence_data.use_boundary_data or
-                   boundary_type == BoundaryTypeU::Neumann)
-                  u_p = u_m;
-                else if(boundary_type == BoundaryTypeU::Symmetry)
-                  u_p = u_m - 2.0 * (u_m * normal) * normal;
-                else
-                  u_p = -u_m;
-              }
+            unsigned int const nf =
+              is_periodic ? cell_u->periodic_neighbor_face_no(f) : cell_u->neighbor_of_neighbor(f);
+            unsigned int const n_subfaces =
+              is_periodic ? neighbor->face(nf)->n_children() : cell_u->face(f)->n_children();
 
-              dealii::Tensor<1, dim> const flux = 0.5 * (u_m + u_p);
-              double const                 flux_normal =
-                (data.divergence_data.formulation == FormulationVelocityDivergenceTerm::Weak) ?
-                                  flux * normal :
-                                  (flux - u_m) * normal;
-              for(unsigned int j = 0; j < n_dofs_p; ++j)
-                local_matrix(i, j) +=
-                  flux_normal * fe_face_p.shape_value(j, q) * fe_interface_u.JxW(q);
+            for(unsigned int subface_no = 0; subface_no < n_subfaces; ++subface_no)
+            {
+              auto const neighbor_child =
+                is_periodic ? cell_u->periodic_neighbor_child_on_subface(f, subface_no) :
+                              cell_u->neighbor_child_on_subface(f, subface_no);
+              AssertThrow(neighbor_child->is_active(),
+                          dealii::ExcMessage(
+                            "BFBT expects 2:1 face-balanced meshes across hanging subfaces."));
+              fe_interface_u.reinit(cell_u,
+                                    f,
+                                    subface_no,
+                                    neighbor_child,
+                                    nf,
+                                    dealii::numbers::invalid_unsigned_int);
+              fe_subface_p.reinit(cell_p, f, subface_no);
+              assemble_single_facet(fe_subface_p);
             }
           }
+          else
+          {
+            bool const neighbor_is_coarser =
+              is_periodic ? cell_u->periodic_neighbor_is_coarser(f) :
+                            cell_u->neighbor_is_coarser(f);
+            unsigned int nf               = dealii::numbers::invalid_unsigned_int;
+            unsigned int neighbor_subface = dealii::numbers::invalid_unsigned_int;
+            if(neighbor_is_coarser)
+            {
+              auto const nf_sub = is_periodic ?
+                                    cell_u->periodic_neighbor_of_coarser_periodic_neighbor(f) :
+                                    cell_u->neighbor_of_coarser_neighbor(f);
+              nf                = nf_sub.first;
+              neighbor_subface  = nf_sub.second;
+            }
+            else
+            {
+              nf = is_periodic ? cell_u->periodic_neighbor_face_no(f) :
+                                 cell_u->neighbor_of_neighbor(f);
+            }
+
+            fe_interface_u.reinit(
+              cell_u, f, dealii::numbers::invalid_unsigned_int, neighbor, nf, neighbor_subface);
+            fe_face_p.reinit(cell_p, f);
+            assemble_single_facet(fe_face_p);
+          }
         }
-        constraint_u->distribute_local_to_global(local_matrix,
-                                                 interface_dofs,
-                                                 dealii::AffineConstraints<Number>(),
-                                                 dof_indices_p,
-                                                 divergence_matrix_transpose);
-        if(not assemble)
-          constraint_u->add_entries_local_to_global(interface_dofs,
-                                                    dealii::AffineConstraints<Number>(),
-                                                    dof_indices_p,
-                                                    sparsity);
       }
     }
   };

@@ -56,6 +56,20 @@ OperatorProjectionMethods<dim, Number>::~OperatorProjectionMethods()
 
 template<int dim, typename Number>
 void
+OperatorProjectionMethods<dim, Number>::reset_for_amr()
+{
+  probe_mode_active = false;
+  momentum_newton_solver.reset();
+  momentum_linear_solver.reset();
+  momentum_preconditioner_rows.reset();
+  momentum_operator_rows.reset();
+  momentum_preconditioner.reset();
+  pressure_poisson_solver.reset();
+  preconditioner_pressure_poisson.reset();
+}
+
+template<int dim, typename Number>
+void
 OperatorProjectionMethods<dim, Number>::setup_derived()
 {
   initialize_laplace_operator();
@@ -248,9 +262,11 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
       inverse_mass_operator_data.parameters.implementation_type =
         InverseMassType::GlobalKrylovSolver;
 
-    momentum_preconditioner =
-      std::make_shared<InverseMassPreconditioner<dim, dim, Number>>(this->get_matrix_free(),
-                                                                    inverse_mass_operator_data);
+    momentum_preconditioner = std::make_shared<InverseMassPreconditioner<dim, dim, Number>>(
+      this->get_matrix_free(),
+      inverse_mass_operator_data,
+      this->param.spatial_discretization == SpatialDiscretization::L2 ? nullptr :
+                                                                        &this->get_constraint_u());
   }
   else if(this->param.preconditioner_momentum == MomentumPreconditioner::PointJacobi)
   {
@@ -564,6 +580,7 @@ OperatorProjectionMethods<dim, Number>::solve_linear_momentum_equation(
     copy_identity_rows(solution, rhs, this->get_velocity_dirichlet_normal_dofs());
 
   auto linear_iterations = this->momentum_linear_solver->solve(solution, rhs);
+  this->distribute_constraint_u(solution);
 
   return linear_iterations;
 }
@@ -616,6 +633,7 @@ OperatorProjectionMethods<dim, Number>::solve_nonlinear_momentum_equation(
   update.update_every_newton_iter = this->param.update_preconditioner_momentum_every_newton_iter;
 
   std::tuple<unsigned int, unsigned int> iter = this->momentum_newton_solver->solve(dst, update);
+  this->distribute_constraint_u(dst);
 
   return iter;
 }

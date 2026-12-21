@@ -44,10 +44,12 @@ class InverseMassPreconditioner : public PreconditionerBase<Number>
 public:
   typedef typename PreconditionerBase<Number>::VectorType VectorType;
 
-  InverseMassPreconditioner(dealii::MatrixFree<dim, Number> const & matrix_free,
-                            InverseMassOperatorData<Number> const   inverse_mass_operator_data)
+  InverseMassPreconditioner(
+    dealii::MatrixFree<dim, Number> const &   matrix_free,
+    InverseMassOperatorData<Number> const     inverse_mass_operator_data,
+    dealii::AffineConstraints<Number> const * constraints = nullptr)
   {
-    inverse_mass_operator.initialize(matrix_free, inverse_mass_operator_data);
+    inverse_mass_operator.initialize(matrix_free, inverse_mass_operator_data, constraints);
 
     this->update_needed = false;
   }

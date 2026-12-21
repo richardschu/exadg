@@ -25,6 +25,7 @@
 #include <exadg/grid/mapping_dof_vector.h>
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_projection.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
+#include <exadg/operators/constraints.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/grid_related_time_step_restrictions.h>
 #include <exadg/operators/quadrature.h>
@@ -85,6 +86,13 @@ template<int dim, typename Number>
 void
 SpatialOperatorBase<dim, Number>::initialize_dof_handler_and_constraints()
 {
+  dirichlet_normal_dofs_u.clear();
+  dirichlet_normal_values_u.clear();
+  dirichlet_normal_values_time = std::numeric_limits<double>::quiet_NaN();
+  constraint_u.clear();
+  constraint_p.clear();
+  constraint_u_scalar.clear();
+
   fe_p = create_finite_element<dim>(param.grid.element_type,
                                     true /* is_dg */,
                                     1 /* n_components */,
@@ -116,26 +124,15 @@ SpatialOperatorBase<dim, Number>::initialize_dof_handler_and_constraints()
   // Strong imposition of boundary conditions in the case of HDIV
   if(param.spatial_discretization == SpatialDiscretization::HDIV)
   {
-    // Periodic boundaries
-    // We need to make sure the normal dofs are shared between cells on the periodic boundaries,
-    // since these are continuous for HDIV.
-    dealii::IndexSet relevant_dofs = dealii::DoFTools::extract_locally_relevant_dofs(dof_handler_u);
-    constraint_u.reinit(dof_handler_u.locally_owned_dofs(), relevant_dofs);
-
-    for(auto const & face : grid->periodic_face_pairs)
-      dealii::DoFTools::make_periodicity_constraints(
-        dof_handler_u,
-        face.cell[0]->face(face.face_idx[0])->boundary_id(),
-        face.cell[1]->face(face.face_idx[1])->boundary_id(),
-        face.face_idx[0] / 2,
-        constraint_u);
+    add_hanging_node_and_periodicity_constraints(constraint_u, *grid, dof_handler_u);
 
     // Symmetry boundaries
     // Constraints the normal components of the velocity, where "0" as second argument indicates the
     // first component in the dof_handler.
     if(not(boundary_descriptor->velocity->symmetry_bc.empty()))
     {
-      if(param.grid.element_type == ElementType::Hypercube)
+      if(param.grid.element_type == ElementType::Hypercube and
+         not grid->triangulation->has_hanging_nodes())
       {
         for(auto bc : boundary_descriptor->velocity->symmetry_bc)
           dealii::VectorTools::project_boundary_values_div_conforming(
@@ -324,7 +321,8 @@ SpatialOperatorBase<dim, Number>::initialization_pure_dirichlet_bc()
         AssertThrow(processor_has_active_cells == true,
                     dealii::ExcMessage("No active cells on Processor with ID=0"));
 
-        dealii::FEValues<dim> fe_values(dof_handler_p.get_fe(),
+        dealii::FEValues<dim> fe_values(*get_mapping(),
+                                        dof_handler_p.get_fe(),
                                         dealii::Quadrature<dim>(
                                           dof_handler_p.get_fe().get_unit_support_points()),
                                         dealii::update_quadrature_points);
@@ -464,7 +462,8 @@ SpatialOperatorBase<dim, Number>::initialize_dirichlet_cached_bc()
     quad_indices.emplace_back(get_quad_index_velocity_overintegration());
     quad_indices.emplace_back(get_quad_index_velocity_nodal_points());
 
-    interface_data_dirichlet_cached = std::make_shared<ContainerInterfaceData<1, dim, double>>();
+    if(interface_data_dirichlet_cached == nullptr)
+      interface_data_dirichlet_cached = std::make_shared<ContainerInterfaceData<1, dim, double>>();
     interface_data_dirichlet_cached->setup(*matrix_free,
                                            get_dof_index_velocity(),
                                            quad_indices,
@@ -582,9 +581,6 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
                             get_quad_index_velocity_linearized(),
                             false /* is_mg =  use_velocity_own_storage */);
 
-  dealii::AffineConstraints<Number> constraint_dummy;
-  constraint_dummy.close();
-
   ConvectiveOperatorData<dim> convective_operator_data;
   convective_operator_data.kernel_data               = convective_kernel_data;
   convective_operator_data.dof_index                 = get_dof_index_velocity();
@@ -593,7 +589,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   convective_operator_data.quad_index_nonlinear      = get_quad_index_velocity_overintegration();
   convective_operator_data.bc                        = boundary_descriptor->velocity;
   convective_operator.initialize(*matrix_free,
-                                 constraint_dummy,
+                                 constraint_u,
                                  convective_operator_data,
                                  convective_kernel);
 
@@ -648,7 +644,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   viscous_operator_data.quad_index                = get_quad_index_velocity_linearized();
   viscous_operator_data.use_cell_based_face_loops = param.use_cell_based_face_loops;
   viscous_operator.initialize(*matrix_free,
-                              constraint_dummy,
+                              constraint_u,
                               viscous_operator_data,
                               viscous_kernel);
 
@@ -697,7 +693,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   data.solver_data_block_diagonal    = param.solver_data_block_diagonal;
 
   momentum_operator.initialize(
-    *matrix_free, constraint_dummy, data, viscous_kernel, convective_kernel);
+    *matrix_free, constraint_u, data, viscous_kernel, convective_kernel);
 
   reduced_order_port_operators.initialize(*matrix_free,
                                           constraint_u,
@@ -722,7 +718,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
     grad_div_operator_data.dof_index                 = get_dof_index_velocity();
     grad_div_operator_data.quad_index                = get_quad_index_velocity_linearized();
     grad_div_operator_data.use_cell_based_face_loops = param.use_cell_based_face_loops;
-    grad_div_operator.initialize(*matrix_free, constraint_dummy, grad_div_operator_data);
+    grad_div_operator.initialize(*matrix_free, constraint_u, grad_div_operator_data);
   }
 
   if(param.use_divergence_penalty)
@@ -801,7 +797,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
       projection_operator = std::make_shared<ProjOperator>();
 
       projection_operator->initialize(
-        *matrix_free, constraint_dummy, data, div_penalty_kernel, conti_penalty_kernel);
+        *matrix_free, constraint_u, data, div_penalty_kernel, conti_penalty_kernel);
     }
   }
 }
@@ -840,6 +836,13 @@ template<int dim, typename Number>
 void
 SpatialOperatorBase<dim, Number>::setup()
 {
+  do_setup();
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::do_setup()
+{
   // initialize MatrixFree and MatrixFreeData
   std::shared_ptr<dealii::MatrixFree<dim, Number>> mf =
     std::make_shared<dealii::MatrixFree<dim, Number>>();
@@ -862,6 +865,7 @@ SpatialOperatorBase<dim, Number>::setup()
   // Subsequently, call the other setup function with MatrixFree/MatrixFreeData objects as
   // arguments.
   this->setup(mf, mf_data);
+  owns_matrix_free = true;
 }
 
 template<int dim, typename Number>
@@ -871,6 +875,8 @@ SpatialOperatorBase<dim, Number>::setup(
   std::shared_ptr<MatrixFreeData<dim, Number> const>     matrix_free_data_in,
   std::string const &                                    dof_index_temperature)
 {
+  owns_matrix_free = false;
+
   pcout << std::endl
         << "Setup incompressible Navier-Stokes operator ..." << std::endl
         << std::flush;
@@ -893,6 +899,92 @@ SpatialOperatorBase<dim, Number>::setup(
   setup_preconditioners_and_solvers();
 
   pcout << std::endl << "... done!" << std::endl << std::flush;
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::setup_after_coarsening_and_refinement()
+{
+  AssertThrow(owns_matrix_free,
+              dealii::ExcMessage(
+                "SpatialOperatorBase::setup_after_coarsening_and_refinement() requires the "
+                "operator to own its MatrixFree object."));
+
+  auto const old_matrix_free     = this->matrix_free;
+  auto const old_matrix_free_own = this->matrix_free_own_storage;
+
+  jfnk_probe_mode_active = false;
+  projection_solver.reset();
+  preconditioner_projection_rows.reset();
+  projection_operator_rows.reset();
+  preconditioner_projection.reset();
+  elementwise_preconditioner_projection.reset();
+  elementwise_projection_operator.reset();
+  projection_operator.reset();
+  mass_solver_rows.reset();
+  preconditioner_mass_rows.reset();
+  preconditioner_mass.reset();
+  mass_operator_rows.reset();
+
+  reset_for_amr();
+
+  initialize_dof_handler_and_constraints();
+  initialization_pure_dirichlet_bc();
+
+  print_parameter(pcout,
+                  "number of dofs (total) after adaptive mesh refinement",
+                  get_number_of_dofs());
+
+  do_setup();
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::prepare_coarsening_and_refinement(
+  std::vector<VectorType *> & vectors_u,
+  std::vector<VectorType *> & vectors_p) const
+{
+  solution_transfer_u.reset();
+  solution_transfer_p.reset();
+
+  if(not vectors_u.empty())
+  {
+    solution_transfer_u = std::make_shared<SolutionTransfer<dim, VectorType>>(dof_handler_u);
+    solution_transfer_u->prepare_coarsening_and_refinement(vectors_u);
+  }
+
+  if(not vectors_p.empty())
+  {
+    solution_transfer_p = std::make_shared<SolutionTransfer<dim, VectorType>>(dof_handler_p);
+    solution_transfer_p->prepare_coarsening_and_refinement(vectors_p);
+  }
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::interpolate_after_coarsening_and_refinement(
+  std::vector<VectorType *> & vectors_u,
+  std::vector<VectorType *> & vectors_p) const
+{
+  for(VectorType * vec : vectors_u)
+    initialize_vector_velocity(*vec);
+
+  for(VectorType * vec : vectors_p)
+    initialize_vector_pressure(*vec);
+
+  if(solution_transfer_u != nullptr)
+  {
+    dealii::AffineConstraints<Number> const * constraints_ptr =
+      param.spatial_discretization == SpatialDiscretization::HDIV ? &constraint_u : nullptr;
+    solution_transfer_u->interpolate_after_coarsening_and_refinement(vectors_u, constraints_ptr);
+    solution_transfer_u.reset();
+  }
+
+  if(solution_transfer_p != nullptr)
+  {
+    solution_transfer_p->interpolate_after_coarsening_and_refinement(vectors_p);
+    solution_transfer_p.reset();
+  }
 }
 
 template<int dim, typename Number>
@@ -1174,6 +1266,7 @@ SpatialOperatorBase<dim, Number>::interpolate_functions(
   AssertThrow(f_pressure, dealii::ExcMessage("Function not set"));
 
   Utilities::interpolate(*get_mapping(), dof_handler_u, *f_velocity, velocity, time);
+  this->distribute_constraint_u(velocity);
   Utilities::interpolate(*get_mapping(), dof_handler_p, *f_pressure, pressure, time);
 }
 
@@ -1989,6 +2082,7 @@ SpatialOperatorBase<dim, Number>::apply_inverse_mass_operator(VectorType &      
                                                               VectorType const & src) const
 {
   inverse_mass_velocity.apply(dst, src);
+  this->distribute_constraint_u(dst);
 
   unsigned int const n_iter = inverse_mass_velocity.get_n_iter_global_last();
   return n_iter == dealii::numbers::invalid_unsigned_int ? 0u : n_iter;
@@ -2346,9 +2440,10 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
         inverse_mass_operator_data.parameters.implementation_type =
           InverseMassType::GlobalKrylovSolver;
 
-      preconditioner_projection =
-        std::make_shared<InverseMassPreconditioner<dim, dim, Number>>(*matrix_free,
-                                                                      inverse_mass_operator_data);
+      preconditioner_projection = std::make_shared<InverseMassPreconditioner<dim, dim, Number>>(
+        *matrix_free,
+        inverse_mass_operator_data,
+        param.spatial_discretization == SpatialDiscretization::L2 ? nullptr : &constraint_u);
     }
     else if(param.preconditioner_projection == PreconditionerProjection::PointJacobi)
     {
@@ -2509,6 +2604,7 @@ SpatialOperatorBase<dim, Number>::solve_projection(VectorType &       dst,
     copy_identity_rows(dst, src, dirichlet_normal_dofs_u);
 
   unsigned int n_iter = projection_solver->solve(dst, src);
+  this->distribute_constraint_u(dst);
 
   return n_iter;
 }
@@ -2767,7 +2863,10 @@ SpatialOperatorBase<dim, Number>::apply_inverse_mass_operator_dirichlet_normal(
   dst = 0.0;
   copy_identity_rows(dst, src, dirichlet_normal_dofs_u);
 
-  return mass_solver_rows->solve(dst, src);
+  unsigned int const n_iter = mass_solver_rows->solve(dst, src);
+  this->distribute_constraint_u(dst);
+
+  return n_iter;
 }
 
 template<int dim, typename Number>

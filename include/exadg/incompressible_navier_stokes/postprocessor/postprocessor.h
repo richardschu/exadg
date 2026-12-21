@@ -38,6 +38,7 @@
 #include <exadg/incompressible_navier_stokes/postprocessor/postprocessor_base.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
 #include <exadg/incompressible_navier_stokes/user_interface/windkessel_model.h>
+#include <exadg/operators/solution_transfer.h>
 #include <exadg/postprocessor/error_calculation.h>
 #include <exadg/postprocessor/kinetic_energy_spectrum.h>
 #include <exadg/postprocessor/lift_and_drag_calculation.h>
@@ -88,6 +89,15 @@ public:
 
   void
   setup(Operator const & pde_operator, bool const restarted_simulation) override;
+
+  void
+  prepare_coarsening_and_refinement() override;
+
+  void
+  setup_after_coarsening_and_refinement() override;
+
+  void
+  interpolate_after_coarsening_and_refinement() override;
 
   void
   do_postprocessing(VectorType const &     velocity,
@@ -152,6 +162,8 @@ private:
 
   TimeControl                time_control_mean_velocity;
   SolutionField<dim, Number> mean_velocity; // velocity field averaged over time
+  std::shared_ptr<SolutionTransfer<dim, VectorType>> mean_velocity_transfer;
+  bool                                               mean_velocity_was_available = false;
 
   // write output for visualization of results (e.g., using paraview)
   OutputGenerator<dim, Number> output_generator;

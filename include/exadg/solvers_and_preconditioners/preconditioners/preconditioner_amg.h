@@ -48,22 +48,20 @@ namespace ExaDG
 {
 template<int dim, int spacedim>
 std::unique_ptr<MPI_Comm, void (*)(MPI_Comm *)>
-create_subcommunicator(dealii::DoFHandler<dim, spacedim> const & dof_handler)
+create_subcommunicator(dealii::DoFHandler<dim, spacedim> const & dof_handler,
+                       unsigned int const mg_level = dealii::numbers::invalid_unsigned_int)
 {
-  unsigned int n_locally_owned_cells = 0;
-  for(auto const & cell : dof_handler.active_cell_iterators())
-    if(cell->is_locally_owned())
-      ++n_locally_owned_cells;
+  dealii::types::global_dof_index const n_locally_owned =
+    (mg_level != dealii::numbers::invalid_unsigned_int) ?
+      dof_handler.locally_owned_mg_dofs(mg_level).n_elements() :
+      dof_handler.locally_owned_dofs().n_elements();
 
   MPI_Comm const mpi_comm = dof_handler.get_mpi_communicator();
 
-  // In case some of the MPI ranks do not have cells, we create a
-  // sub-communicator to exclude all those processes from the MPI
-  // communication in the matrix-based operations and hence speed up those
-  // operations. Note that we have to free the communicator again, which is
-  // done by a custom deleter of the unique pointer that is run when it goes
-  // out of scope.
-  if(dealii::Utilities::MPI::min(n_locally_owned_cells, mpi_comm) == 0)
+  // In case some of the MPI ranks do not own degrees of freedom on this level,
+  // create a sub-communicator to exclude those processes from matrix-based
+  // operations. The custom deleter frees the split communicator on destruction.
+  if(dealii::Utilities::MPI::min(n_locally_owned, mpi_comm) == 0)
   {
     std::unique_ptr<MPI_Comm, void (*)(MPI_Comm *)> subcommunicator(new MPI_Comm,
                                                                     [](MPI_Comm * comm) {
@@ -71,7 +69,7 @@ create_subcommunicator(dealii::DoFHandler<dim, spacedim> const & dof_handler)
                                                                       delete comm;
                                                                     });
     MPI_Comm_split(mpi_comm,
-                   n_locally_owned_cells > 0,
+                   n_locally_owned > 0,
                    dealii::Utilities::MPI::this_mpi_process(mpi_comm),
                    subcommunicator.get());
 
@@ -316,9 +314,12 @@ public:
                           bool const       initialize,
                           BoomerData       boomer_data = BoomerData())
     : subcommunicator(
-        create_subcommunicator(op.get_matrix_free().get_dof_handler(op.get_dof_index()))),
+        create_subcommunicator(op.get_matrix_free().get_dof_handler(op.get_dof_index()),
+                               op.get_matrix_free().get_mg_level())),
       pde_operator(op),
-      boomer_data(boomer_data)
+      boomer_data(boomer_data),
+      petsc_vector_src(nullptr),
+      petsc_vector_dst(nullptr)
   {
     // initialize system matrix
     pde_operator.init_system_matrix(system_matrix, *subcommunicator);
@@ -331,11 +332,14 @@ public:
 
   ~PreconditionerBoomerAMG()
   {
-    if(system_matrix.m() > 0)
+    if(petsc_vector_dst != nullptr)
     {
       PetscErrorCode ierr = VecDestroy(&petsc_vector_dst);
       AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
-      ierr = VecDestroy(&petsc_vector_src);
+    }
+    if(petsc_vector_src != nullptr)
+    {
+      PetscErrorCode ierr = VecDestroy(&petsc_vector_src);
       AssertThrow(ierr == 0, dealii::ExcPETScError(ierr));
     }
   }
@@ -366,31 +370,35 @@ public:
                                           "implemented for PETSc solvers."));
 
     unsigned int n_iter = 0;
-    apply_petsc_operation(dst,
-                          src,
-                          system_matrix.get_mpi_communicator(),
-                          [&](dealii::PETScWrappers::VectorBase &       petsc_dst,
-                              dealii::PETScWrappers::VectorBase const & petsc_src) {
-                            dealii::ReductionControl solver_control(solver_data.max_iter,
-                                                                    solver_data.abs_tol,
-                                                                    solver_data.rel_tol);
+    if(system_matrix.m() > 0)
+    {
+      apply_petsc_operation(dst,
+                            src,
+                            petsc_vector_dst,
+                            petsc_vector_src,
+                            [&](dealii::PETScWrappers::VectorBase &       petsc_dst,
+                                dealii::PETScWrappers::VectorBase const & petsc_src) {
+                              dealii::ReductionControl solver_control(solver_data.max_iter,
+                                                                      solver_data.abs_tol,
+                                                                      solver_data.rel_tol);
 
-                            if(solver_type == MultigridCoarseGridSolver::CG)
-                            {
-                              dealii::PETScWrappers::SolverCG solver(solver_control);
-                              solver.solve(system_matrix, petsc_dst, petsc_src, amg);
-                            }
-                            else if(solver_type == MultigridCoarseGridSolver::GMRES)
-                            {
-                              dealii::PETScWrappers::SolverGMRES solver(solver_control);
-                              solver.solve(system_matrix, petsc_dst, petsc_src, amg);
-                            }
-                            else
-                            {
-                              AssertThrow(false, dealii::ExcMessage("Not implemented."));
-                            }
-                            n_iter = solver_control.last_step();
-                          });
+                              if(solver_type == MultigridCoarseGridSolver::CG)
+                              {
+                                dealii::PETScWrappers::SolverCG solver(solver_control);
+                                solver.solve(system_matrix, petsc_dst, petsc_src, amg);
+                              }
+                              else if(solver_type == MultigridCoarseGridSolver::GMRES)
+                              {
+                                dealii::PETScWrappers::SolverGMRES solver(solver_control);
+                                solver.solve(system_matrix, petsc_dst, petsc_src, amg);
+                              }
+                              else
+                              {
+                                AssertThrow(false, dealii::ExcMessage("Not implemented."));
+                              }
+                              n_iter = solver_control.last_step();
+                            });
+    }
     return n_iter;
   }
 
@@ -420,17 +428,19 @@ private:
 
       amg.initialize(system_matrix, boomer_data);
 
-      // get vector partitioner
-      dealii::LinearAlgebra::distributed::Vector<typename Operator::value_type> vector;
-      pde_operator.initialize_dof_vector(vector);
-      VecCreateMPI(system_matrix.get_mpi_communicator(),
-                   vector.get_partitioner()->locally_owned_size(),
-                   PETSC_DETERMINE,
-                   &petsc_vector_dst);
-      VecCreateMPI(system_matrix.get_mpi_communicator(),
-                   vector.get_partitioner()->locally_owned_size(),
-                   PETSC_DETERMINE,
-                   &petsc_vector_src);
+      if(petsc_vector_dst == nullptr)
+      {
+        dealii::LinearAlgebra::distributed::Vector<typename Operator::value_type> vector;
+        pde_operator.initialize_dof_vector(vector);
+        VecCreateMPI(system_matrix.get_mpi_communicator(),
+                     vector.get_partitioner()->locally_owned_size(),
+                     PETSC_DETERMINE,
+                     &petsc_vector_dst);
+        VecCreateMPI(system_matrix.get_mpi_communicator(),
+                     vector.get_partitioner()->locally_owned_size(),
+                     PETSC_DETERMINE,
+                     &petsc_vector_src);
+      }
     }
   }
 

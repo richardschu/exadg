@@ -53,6 +53,7 @@
 #include <exadg/operators/inverse_mass_operator.h>
 #include <exadg/operators/mass_operator.h>
 #include <exadg/operators/navier_stokes_calculators.h>
+#include <exadg/operators/solution_transfer.h>
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
 #include <exadg/poisson/spatial_discretization/laplace_operator.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
@@ -124,7 +125,22 @@ public:
         std::shared_ptr<MatrixFreeData<dim, Number> const>     matrix_free_data,
         std::string const &                                    dof_index_temperature = "");
 
+  void
+  setup_after_coarsening_and_refinement();
+
+  void
+  prepare_coarsening_and_refinement(std::vector<VectorType *> & vectors_u,
+                                    std::vector<VectorType *> & vectors_p) const;
+
+  void
+  interpolate_after_coarsening_and_refinement(std::vector<VectorType *> & vectors_u,
+                                              std::vector<VectorType *> & vectors_p) const;
+
 protected:
+  virtual void
+  reset_for_amr()
+  {
+  }
   /*
    * This function initializes operators, preconditioners, and solvers related to the solution of
    * (non-)linear systems of equation required for implicit formulations. It has to be extended
@@ -697,6 +713,10 @@ private:
   // object. In case this object is created, we let the above object called matrix_free point to
   // matrix_free_own_storage. This variable is needed for ALE formulations.
   std::shared_ptr<dealii::MatrixFree<dim, Number>> matrix_free_own_storage;
+  bool                                             owns_matrix_free = false;
+
+  mutable std::shared_ptr<SolutionTransfer<dim, VectorType>> solution_transfer_u;
+  mutable std::shared_ptr<SolutionTransfer<dim, VectorType>> solution_transfer_p;
 
   bool pressure_level_is_undefined;
 
@@ -824,6 +844,9 @@ private:
 
   void
   initialization_pure_dirichlet_bc();
+
+  void
+  do_setup();
 
   void
   cell_loop_empty(dealii::MatrixFree<dim, Number> const &,

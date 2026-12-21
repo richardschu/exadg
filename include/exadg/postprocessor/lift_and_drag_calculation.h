@@ -92,6 +92,18 @@ public:
         bool const                              restarted_simulation);
 
   void
+  update_matrix_free(dealii::MatrixFree<dim, Number> const & matrix_free_in,
+                     unsigned int const                      dof_index_velocity_in,
+                     unsigned int const                      dof_index_pressure_in,
+                     unsigned int const                      quad_index_in)
+  {
+    matrix_free        = &matrix_free_in;
+    dof_index_velocity = dof_index_velocity_in;
+    dof_index_pressure = dof_index_pressure_in;
+    quad_index         = quad_index_in;
+  }
+
+  void
   evaluate(VectorType const & velocity, VectorType const & pressure, double const time) const;
 
   TimeControl time_control;

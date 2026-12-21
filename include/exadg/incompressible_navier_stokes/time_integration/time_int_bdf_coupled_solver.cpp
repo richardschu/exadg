@@ -89,6 +89,56 @@ TimeIntBDFCoupled<dim, Number>::update_after_deserialization()
 
 template<int dim, typename Number>
 void
+TimeIntBDFCoupled<dim, Number>::collect_amr_vectors(std::vector<VectorType *> & vectors_velocity,
+                                                    std::vector<VectorType *> & vectors_pressure)
+{
+  vectors_velocity.push_back(&solution_np.block(0));
+  vectors_pressure.push_back(&solution_np.block(1));
+
+  for(auto & sol : solution)
+  {
+    vectors_velocity.push_back(&sol.block(0));
+    vectors_pressure.push_back(&sol.block(1));
+  }
+
+  if(solution_last_iter.n_blocks() == 2 and solution_last_iter.block(0).size() > 0)
+  {
+    vectors_velocity.push_back(&solution_last_iter.block(0));
+    vectors_pressure.push_back(&solution_last_iter.block(1));
+  }
+
+  if(velocity_penalty_last_iter.size() > 0)
+    vectors_velocity.push_back(&velocity_penalty_last_iter);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFCoupled<dim, Number>::post_amr_transfer()
+{
+  solution_np.collect_sizes();
+  for(auto & sol : solution)
+    sol.collect_sizes();
+
+  if(solution_last_iter.n_blocks() == 2 and solution_last_iter.block(0).size() > 0)
+    solution_last_iter.collect_sizes();
+
+  characteristic_element_length = pde_operator->get_characteristic_element_length();
+
+  pde_operator->set_velocity_dirichlet_normal_values(solution_np.block(0), this->get_next_time());
+
+  if(this->param.viscous_problem() and this->param.viscosity_is_variable())
+    pde_operator->update_viscosity(solution_np.block(0));
+
+  if(this->needs_vector_convective_term and not this->param.ale_formulation)
+  {
+    pde_operator->evaluate_convective_term(this->convective_term_np,
+                                           solution_np.block(0),
+                                           this->get_next_time());
+  }
+}
+
+template<int dim, typename Number>
+void
 TimeIntBDFCoupled<dim, Number>::initialize_former_multistep_dof_vectors()
 {
   // note that the loop begins with i=1! (we could also start with i=0 but this is not necessary)

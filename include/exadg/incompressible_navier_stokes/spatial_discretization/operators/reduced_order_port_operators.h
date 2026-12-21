@@ -103,9 +103,14 @@ public:
     port_ids.clear();
     port_index_map.clear();
     flux_vectors_u.clear();
-    momentum_coupling_active = false;
-    ppe_geometry_dirty       = true;
-    ppe_harmonic_dirty       = true;
+    momentum_coupling_active   = false;
+    ppe_geometry_dirty         = true;
+    ppe_harmonic_dirty         = true;
+    ppe_precond_woodbury_dirty = true;
+    ell_vectors_p.clear();
+    cp_vectors_p.clear();
+    psi_exact_p.clear();
+    ++geometry_generation;
 
     if(network == nullptr or network->n_ports() == 0)
       return;

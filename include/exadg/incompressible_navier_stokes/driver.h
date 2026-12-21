@@ -152,6 +152,16 @@ private:
   void
   ale_update() const;
 
+  void
+  mark_cells_coarsening_and_refinement(VectorType const & velocity,
+                                       VectorType const & pressure) const;
+
+  void
+  setup_after_coarsening_and_refinement(double const time) const;
+
+  bool
+  do_adaptive_refinement(double const time) const;
+
   // MPI communicator
   MPI_Comm const mpi_comm;
 

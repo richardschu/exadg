@@ -243,6 +243,81 @@ TimeIntBDFConsistentSplitting<dim, Number>::update_after_deserialization()
 
 template<int dim, typename Number>
 void
+TimeIntBDFConsistentSplitting<dim, Number>::collect_amr_vectors(
+  std::vector<VectorType *> & vectors_velocity,
+  std::vector<VectorType *> & vectors_pressure)
+{
+  vectors_velocity.push_back(&velocity_np);
+  for(auto & v : velocity)
+    vectors_velocity.push_back(&v);
+
+  if(not this->param.apply_leray_projection)
+  {
+    vectors_velocity.push_back(&velocity_dbc_np);
+    for(auto & v : velocity_dbc)
+      vectors_velocity.push_back(&v);
+  }
+
+  if(velocity_momentum_last_iter.size() > 0)
+    vectors_velocity.push_back(&velocity_momentum_last_iter);
+  if(velocity_penalty_last_iter.size() > 0)
+    vectors_velocity.push_back(&velocity_penalty_last_iter);
+  if(monolithic_r_proj_base.size() > 0)
+    vectors_velocity.push_back(&monolithic_r_proj_base);
+
+  vectors_pressure.push_back(&pressure_np);
+  for(auto & p : pressure)
+    vectors_pressure.push_back(&p);
+
+  for(auto & d : velocity_divergence)
+    vectors_pressure.push_back(&d);
+
+  for(auto & d : vec_convective_term_div)
+    vectors_pressure.push_back(&d);
+
+  if(pressure_last_iter.size() > 0)
+    vectors_pressure.push_back(&pressure_last_iter);
+  if(monolithic_ppe_nbc_base.size() > 0)
+    vectors_pressure.push_back(&monolithic_ppe_nbc_base);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::post_amr_transfer()
+{
+  pde_operator->set_velocity_dirichlet_normal_values(velocity_np, this->get_next_time());
+
+  if(not this->param.apply_leray_projection and
+     pde_operator->get_boundary_descriptor()->velocity->dirichlet_cached_bc.empty())
+  {
+    pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc_np, this->get_next_time());
+  }
+
+  if(this->param.viscous_problem() and this->param.viscosity_is_variable())
+    pde_operator->update_viscosity(velocity_np);
+
+  if(not this->param.ale_formulation)
+  {
+    for(unsigned int i = 0; i < velocity.size(); ++i)
+    {
+      if(this->param.apply_leray_projection)
+        pde_operator->apply_velocity_divergence_term(velocity_divergence[i], velocity[i]);
+
+      if(this->param.convective_problem())
+        pde_operator->apply_convective_divergence_term(vec_convective_term_div[i], velocity[i]);
+    }
+
+    if(this->needs_vector_convective_term)
+    {
+      pde_operator->evaluate_convective_term(this->convective_term_np,
+                                             velocity_np,
+                                             this->get_next_time());
+    }
+  }
+}
+
+template<int dim, typename Number>
+void
 TimeIntBDFConsistentSplitting<dim, Number>::initialize_former_multistep_dof_vectors()
 {
   // Note that the loop begins with i=1.

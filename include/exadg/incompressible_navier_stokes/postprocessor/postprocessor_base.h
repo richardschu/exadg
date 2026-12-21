@@ -54,6 +54,21 @@ public:
   // `restarted_simulation` indicates a restarted simulation, see `TimeControl::setup()`.
   virtual void
   setup(Operator const & pde_operator, bool const restarted_simulation) = 0;
+
+  virtual void
+  prepare_coarsening_and_refinement()
+  {
+  }
+
+  virtual void
+  setup_after_coarsening_and_refinement()
+  {
+  }
+
+  virtual void
+  interpolate_after_coarsening_and_refinement()
+  {
+  }
 };
 
 } // namespace IncNS

@@ -115,6 +115,31 @@ OperatorCoupled<dim, Number>::~OperatorCoupled()
 
 template<int dim, typename Number>
 void
+OperatorCoupled<dim, Number>::reset_for_amr()
+{
+  probe_mode_active = false;
+  newton_solver.reset();
+  linear_solver.reset();
+  solver_velocity_block.reset();
+  preconditioner_momentum_rows.reset();
+  woodbury_preconditioner_momentum.reset();
+  preconditioner_momentum.reset();
+  solver_pressure_block.reset();
+  laplace_operator.reset();
+  pressure_conv_diff_operator.reset();
+  mass_operator_grad_div.reset();
+  inverse_mass_preconditioner_grad_div.reset();
+  bfbt_preconditioner_schur_complement.reset();
+  inverse_mass_preconditioner_schur_complement.reset();
+  multigrid_preconditioner_schur_complement.reset();
+  block_preconditioner = Preconditioner();
+  schur_port_psi_cache.clear();
+  schur_port_basis_dirty = true;
+  schur_port_core_dirty  = true;
+}
+
+template<int dim, typename Number>
+void
 OperatorCoupled<dim, Number>::setup_derived()
 {
   this->initialize_vector_velocity(temp_vector);
@@ -294,11 +319,14 @@ OperatorCoupled<dim, Number>::solve_linear_problem(BlockVectorType &       dst,
       linear_solver->set_solver_data(adjusted);
       unsigned int const n_iter = linear_solver->solve(dst, src);
       linear_solver->set_solver_data(probe_data);
+      this->distribute_constraint_u(dst.block(0));
       return n_iter;
     }
   }
 
-  return linear_solver->solve(dst, src);
+  unsigned int const n_iter = linear_solver->solve(dst, src);
+  this->distribute_constraint_u(dst.block(0));
+  return n_iter;
 }
 
 template<int dim, typename Number>
@@ -497,6 +525,7 @@ OperatorCoupled<dim, Number>::solve_nonlinear_problem(BlockVectorType &  dst,
     this->param.update_preconditioner_coupled_krylov_growth_factor;
 
   auto const iter = newton_solver->solve(dst, update);
+  this->distribute_constraint_u(dst.block(0));
 
   return iter;
 }
@@ -811,10 +840,15 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_velocity_block()
     inverse_mass_operator_data.dof_index  = this->get_dof_index_velocity();
     inverse_mass_operator_data.quad_index = this->get_quad_index_velocity_standard();
     inverse_mass_operator_data.parameters = this->param.inverse_mass_preconditioner;
+    if(this->param.spatial_discretization == SpatialDiscretization::HDIV)
+      inverse_mass_operator_data.parameters.implementation_type =
+        InverseMassType::GlobalKrylovSolver;
 
-    preconditioner_momentum =
-      std::make_shared<InverseMassPreconditioner<dim, dim, Number>>(this->get_matrix_free(),
-                                                                    inverse_mass_operator_data);
+    preconditioner_momentum = std::make_shared<InverseMassPreconditioner<dim, dim, Number>>(
+      this->get_matrix_free(),
+      inverse_mass_operator_data,
+      this->param.spatial_discretization == SpatialDiscretization::L2 ? nullptr :
+                                                                        &this->get_constraint_u());
   }
   else if(type == MomentumPreconditioner::Multigrid)
   {

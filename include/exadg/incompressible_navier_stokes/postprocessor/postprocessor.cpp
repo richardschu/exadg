@@ -168,6 +168,76 @@ PostProcessor<dim, Number>::setup(Operator const & pde_operator, bool const rest
 
 template<int dim, typename Number>
 void
+PostProcessor<dim, Number>::prepare_coarsening_and_refinement()
+{
+  mean_velocity_transfer.reset();
+  mean_velocity_was_available = false;
+
+  if(pp_data.output_data.mean_velocity.is_active and mean_velocity.is_initialized())
+  {
+    mean_velocity_was_available = mean_velocity.has_valid_solution();
+    mean_velocity_transfer =
+      std::make_shared<SolutionTransfer<dim, VectorType>>(navier_stokes_operator->get_dof_handler_u());
+    std::vector<VectorType *> ptrs = {&mean_velocity.get_nonconst()};
+    mean_velocity_transfer->prepare_coarsening_and_refinement(ptrs);
+  }
+}
+
+template<int dim, typename Number>
+void
+PostProcessor<dim, Number>::setup_after_coarsening_and_refinement()
+{
+  initialize_derived_fields();
+
+  pointwise_output_generator.setup_after_coarsening_and_refinement();
+
+  lift_and_drag_calculator.update_matrix_free(
+    navier_stokes_operator->get_matrix_free(),
+    navier_stokes_operator->get_dof_index_velocity(),
+    navier_stokes_operator->get_dof_index_pressure(),
+    navier_stokes_operator->get_quad_index_velocity_standard());
+
+  div_and_mass_error_calculator.update_matrix_free(
+    navier_stokes_operator->get_matrix_free(),
+    navier_stokes_operator->get_dof_index_velocity(),
+    navier_stokes_operator->get_quad_index_velocity_standard());
+
+  kinetic_energy_calculator.update_matrix_free(
+    navier_stokes_operator->get_matrix_free(),
+    navier_stokes_operator->get_dof_index_velocity(),
+    navier_stokes_operator->get_quad_index_velocity_standard());
+
+  if(not windkessel_boundaries.empty())
+  {
+    windkessel_flow_rate_calculator = std::make_unique<FlowRateCalculator<dim, Number>>(
+      navier_stokes_operator->get_matrix_free(),
+      navier_stokes_operator->get_dof_index_velocity(),
+      navier_stokes_operator->get_quad_index_velocity_standard(),
+      windkessel_flow_rate_data,
+      mpi_comm);
+  }
+}
+
+template<int dim, typename Number>
+void
+PostProcessor<dim, Number>::interpolate_after_coarsening_and_refinement()
+{
+  if(mean_velocity_transfer != nullptr)
+  {
+    std::vector<VectorType *>                 ptrs            = {&mean_velocity.get_nonconst()};
+    dealii::AffineConstraints<Number> const * constraints_ptr =
+      navier_stokes_operator->get_parameters().spatial_discretization ==
+          SpatialDiscretization::HDIV ?
+        &navier_stokes_operator->get_constraint_u() :
+        nullptr;
+    mean_velocity_transfer->interpolate_after_coarsening_and_refinement(ptrs, constraints_ptr);
+    mean_velocity.set_available(mean_velocity_was_available);
+    mean_velocity_transfer.reset();
+  }
+}
+
+template<int dim, typename Number>
+void
 PostProcessor<dim, Number>::do_postprocessing(VectorType const &     velocity,
                                               VectorType const &     pressure,
                                               double const           time,

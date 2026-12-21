@@ -103,6 +103,13 @@ private:
   update_after_deserialization() final;
 
   void
+  collect_amr_vectors(std::vector<VectorType *> & vectors_velocity,
+                      std::vector<VectorType *> & vectors_pressure) final;
+
+  void
+  post_amr_transfer() final;
+
+  void
   do_timestep_solve() final;
 
   void

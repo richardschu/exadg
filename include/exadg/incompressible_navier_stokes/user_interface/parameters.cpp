@@ -101,6 +101,10 @@ Parameters::Parameters()
     degree_u(2),
     degree_p(DegreePressure::MixedOrder),
 
+    // adaptive mesh refinement
+    enable_adaptivity(false),
+    amr_data(AdaptiveMeshRefinementData()),
+
     // convective term
     upwind_factor(1.0),
     exact_linearization_upwind(false),
@@ -412,6 +416,15 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
   // SPATIAL DISCRETIZATION
 
   grid.check();
+
+  if(enable_adaptivity)
+  {
+    AssertThrow(
+      not(problem_type == ProblemType::Steady and solver_type == SolverType::Unsteady),
+      dealii::ExcMessage(
+        "Adaptive mesh refinement for steady problems requires SolverType::Steady rather than "
+        "pseudo-time stepping (SolverType::Unsteady)."));
+  }
 
   // For the coupled solution approach, degree_p = 0 is allowed in principle.
   // For projection-type methods, degree_p > 0 has to be fulfilled (the SIPG discretization
@@ -1146,6 +1159,9 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
   }
 
   print_parameter(pcout, "Polynomial degree pressure", degree_p);
+
+  if(enable_adaptivity)
+    amr_data.print(pcout, solver_type == SolverType::Unsteady);
 
   // nothing to print if we bypass the PDE solver by
   // TemporalDiscretization::InterpolateAnalyticalSolution

@@ -74,6 +74,10 @@ public:
   {
     quad_indices = quad_indices_;
 
+    map_vector_index.clear();
+    map_q_points.clear();
+    map_solution.clear();
+
     for(auto const q_index : quad_indices)
     {
       // initialize maps

@@ -120,6 +120,12 @@ TimeIntBDF<dim, Number>::setup_derived()
       }
     }
   }
+  else if(param.ale_formulation and param.restarted_simulation and
+          param.mesh_movement_type == MeshMovementType::Function)
+  {
+    helpers_ale->move_grid(this->get_time());
+    helpers_ale->update_pde_operator_after_grid_motion();
+  }
 
   if(needs_vector_convective_term)
   {
@@ -366,6 +372,108 @@ TimeIntBDF<dim, Number>::ale_update()
 
   // hand grid velocity over to spatial discretization
   operator_base->set_grid_velocity(grid_velocity);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::collect_all_amr_vectors(std::vector<VectorType *> & vectors_velocity,
+                                                 std::vector<VectorType *> & vectors_pressure)
+{
+  vectors_velocity.clear();
+  vectors_pressure.clear();
+
+  if(needs_vector_convective_term)
+  {
+    for(auto & v : vec_convective_term)
+      if(v.size() > 0)
+        vectors_velocity.push_back(&v);
+
+    if(not param.ale_formulation and convective_term_np.size() > 0)
+      vectors_velocity.push_back(&convective_term_np);
+  }
+
+  if(param.ale_formulation)
+  {
+    for(auto & v : vec_grid_coordinates)
+      if(v.size() > 0)
+        vectors_velocity.push_back(&v);
+  }
+
+  collect_amr_vectors(vectors_velocity, vectors_pressure);
+
+  for(VectorType * vec : additional_restart_vectors_velocity)
+  {
+    if(vec != nullptr and vec->size() > 0)
+      vectors_velocity.push_back(vec);
+  }
+
+  auto deduplicate = [](std::vector<VectorType *> & ptrs) {
+    std::vector<VectorType *> unique_ptrs;
+    unique_ptrs.reserve(ptrs.size());
+    for(VectorType * ptr : ptrs)
+    {
+      if(ptr != nullptr and
+         std::find(unique_ptrs.begin(), unique_ptrs.end(), ptr) == unique_ptrs.end())
+      {
+        unique_ptrs.push_back(ptr);
+      }
+    }
+    ptrs.swap(unique_ptrs);
+  };
+
+  deduplicate(vectors_velocity);
+  deduplicate(vectors_pressure);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::prepare_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors_u;
+  std::vector<VectorType *> vectors_p;
+  collect_all_amr_vectors(vectors_u, vectors_p);
+
+  operator_base->prepare_coarsening_and_refinement(vectors_u, vectors_p);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::interpolate_after_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors_u;
+  std::vector<VectorType *> vectors_p;
+  collect_all_amr_vectors(vectors_u, vectors_p);
+
+  operator_base->interpolate_after_coarsening_and_refinement(vectors_u, vectors_p);
+
+  if(needs_vector_convective_term)
+  {
+    for(auto & v : vec_convective_term)
+      if(v.size() == 0)
+        operator_base->initialize_vector_velocity(v);
+
+    if(not param.ale_formulation and convective_term_np.size() == 0)
+      operator_base->initialize_vector_velocity(convective_term_np);
+  }
+
+  if(param.ale_formulation)
+  {
+    operator_base->initialize_vector_velocity(grid_coordinates_np);
+    operator_base->initialize_vector_velocity(grid_velocity);
+
+    helpers_ale->fill_grid_coordinates_vector(grid_coordinates_np,
+                                              operator_base->get_dof_handler_u());
+    compute_bdf_time_derivative(grid_velocity,
+                                grid_coordinates_np,
+                                vec_grid_coordinates,
+                                this->bdf,
+                                this->get_time_step_size());
+    operator_base->set_grid_velocity(grid_velocity);
+
+    operator_base->update_after_grid_motion(false);
+  }
+
+  post_amr_transfer();
 }
 
 template<int dim, typename Number>

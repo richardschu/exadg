@@ -71,6 +71,13 @@ DriverSteadyProblems<dim, Number>::get_velocity() const
 }
 
 template<int dim, typename Number>
+dealii::LinearAlgebra::distributed::Vector<Number> const &
+DriverSteadyProblems<dim, Number>::get_pressure() const
+{
+  return solution.block(1);
+}
+
+template<int dim, typename Number>
 std::shared_ptr<TimerTree>
 DriverSteadyProblems<dim, Number>::get_timings() const
 {
@@ -138,6 +145,69 @@ DriverSteadyProblems<dim, Number>::solve(double const time, bool unsteady_proble
   }
 
   timer_tree->insert({"DriverSteady"}, timer.wall_time());
+}
+
+template<int dim, typename Number>
+void
+DriverSteadyProblems<dim, Number>::solve_single_cycle(bool const do_initial_postprocessing)
+{
+  dealii::Timer timer;
+  timer.restart();
+
+  if(do_initial_postprocessing)
+    postprocessing(0.0, false);
+
+  if(this->param.n_continuation_steps > 1)
+  {
+    unsigned int const n_steps = this->param.n_continuation_steps;
+    for(unsigned int i = 0; i < n_steps; ++i)
+    {
+      double const continuation_time =
+        this->param.start_time +
+        (this->param.end_time - this->param.start_time) * double(i) / double(n_steps - 1);
+
+      pcout << std::endl
+            << "Continuation step " << i + 1 << " of " << n_steps << ", time " << std::scientific
+            << std::setprecision(5) << continuation_time << ":" << std::endl;
+
+      do_solve(continuation_time, false);
+      postprocessing(continuation_time, true);
+    }
+  }
+  else
+  {
+    do_solve(0.0, false);
+    postprocessing(0.0, false);
+  }
+
+  timer_tree->insert({"DriverSteady"}, timer.wall_time());
+}
+
+template<int dim, typename Number>
+void
+DriverSteadyProblems<dim, Number>::prepare_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors_u = {&solution.block(0)};
+  std::vector<VectorType *> vectors_p = {&solution.block(1)};
+  pde_operator->prepare_coarsening_and_refinement(vectors_u, vectors_p);
+}
+
+template<int dim, typename Number>
+void
+DriverSteadyProblems<dim, Number>::interpolate_after_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors_u = {&solution.block(0)};
+  std::vector<VectorType *> vectors_p = {&solution.block(1)};
+  pde_operator->interpolate_after_coarsening_and_refinement(vectors_u, vectors_p);
+  solution.collect_sizes();
+
+  if(not this->param.nonlinear_problem_has_to_be_solved())
+    pde_operator->initialize_block_vector_velocity_pressure(rhs_vector);
+
+  pde_operator->set_velocity_dirichlet_normal_values(solution.block(0), 0.0);
+
+  if(this->param.viscous_problem() and this->param.viscosity_is_variable())
+    pde_operator->update_viscosity(solution.block(0));
 }
 
 template<int dim, typename Number>
@@ -387,6 +457,8 @@ DriverSteadyProblems<dim, Number>::postprocessing(double const time, bool unstea
 {
   dealii::Timer timer;
   timer.restart();
+
+  pde_operator->distribute_constraint_u(const_cast<VectorType &>(solution.block(0)));
 
   if(unsteady_problem)
     postprocessor->do_postprocessing(solution.block(0),

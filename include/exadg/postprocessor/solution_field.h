@@ -115,6 +115,30 @@ public:
     return type;
   }
 
+  bool
+  is_initialized() const
+  {
+    return solution_vector.size() > 0;
+  }
+
+  bool
+  has_valid_solution() const
+  {
+    return is_available;
+  }
+
+  void
+  set_available(bool const available)
+  {
+    is_available = available;
+  }
+
+  VectorType &
+  get_nonconst()
+  {
+    return solution_vector;
+  }
+
   // TODO: these element variables should not be public but instead be passed to the reinit function
   std::function<void(VectorType &)> initialize_vector;
 
