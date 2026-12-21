@@ -106,8 +106,17 @@ TimeIntExplRK<Number>::interpolate_after_coarsening_and_refinement()
 {
   this->initialize_vectors();
 
+  if(expl_rk_operator != nullptr)
+    expl_rk_operator->reinit();
+
   std::shared_ptr<std::vector<VectorType *>> vectors = get_vectors();
   pde_operator->interpolate_after_coarsening_and_refinement(*vectors);
+
+  if(this->adaptive_time_stepping and
+     param.calculation_of_time_step_size == TimeStepCalculation::CFLAndDiffusion)
+  {
+    time_step_diff = pde_operator->calculate_time_step_diffusion() * diffusion_number;
+  }
 }
 
 template<typename Number>

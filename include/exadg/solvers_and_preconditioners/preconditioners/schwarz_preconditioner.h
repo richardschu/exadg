@@ -114,6 +114,10 @@ public:
                         VertexPatchData const &  data,
                         std::string const &      name_in)
     : underlying_operator(underlying_operator_in),
+      mpi_comm(underlying_operator_in.get_matrix_free()
+                 .get_dof_handler(underlying_operator_in.get_dof_index())
+                 .get_mpi_communicator()),
+      n_dofs_cached(underlying_operator_in.m()),
       combination(data.combination),
       ordering(data.ordering),
       print_timings(data.print_timings),
@@ -209,13 +213,9 @@ public:
   {
     if(n_applications > 0)
     {
-      MPI_Comm const comm = underlying_operator.get_matrix_free()
-                              .get_dof_handler(underlying_operator.get_dof_index())
-                              .get_mpi_communicator();
       dealii::ConditionalOStream pcout(std::cout,
-                                       dealii::Utilities::MPI::this_mpi_process(comm) == 0);
-      pcout << name << " (" << underlying_operator.m() << " dofs): " << n_applications
-            << " applications";
+                                       dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0);
+      pcout << name << " (" << n_dofs_cached << " dofs): " << n_applications << " applications";
       if(combination != VertexPatchCombination::Additive)
         pcout << ", average of color steps " << double(n_patch_solves) / double(n_applications);
       if(patch_solver->is_iterative())
@@ -225,10 +225,10 @@ public:
 
       if(print_timings)
       {
-        patch_solver->print_timings(pcout, comm);
+        patch_solver->print_timings(pcout, mpi_comm);
         if(combination != VertexPatchCombination::Additive)
         {
-          double const t_matvec = dealii::Utilities::MPI::max(time_color_matvec, comm);
+          double const t_matvec = dealii::Utilities::MPI::max(time_color_matvec, mpi_comm);
           pcout << "  Schwarz color residual matvec: " << t_matvec << " s" << std::endl;
         }
       }
@@ -397,7 +397,9 @@ private:
     }
   }
 
-  Operator const & underlying_operator;
+  Operator const &                underlying_operator;
+  MPI_Comm const                  mpi_comm;
+  dealii::types::global_dof_index n_dofs_cached;
 
   VertexPatchCombination const combination;
   VertexPatchOrdering const    ordering;

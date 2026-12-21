@@ -1,0 +1,6 @@
+Steady hypercube AMR (Multigrid + VertexPatch): ok
+Steady hypercube AMR preconditioners (PointJacobi, BlockJacobi, InverseMass): ok
+Steady FullyDistributed simplex AMR (Multigrid): ok
+Unsteady FullyDistributed curved simplex ALE AMR (refine + coarsen): ok
+Unsteady FullyDistributed curved simplex ALE AMR restart: ok
+Unsteady FullyDistributed simplex ExplRK AMR: ok

@@ -154,7 +154,10 @@ Parameters::check() const
   }
 
   // PHYSICAL QUANTITIES
-  AssertThrow(end_time > start_time, dealii::ExcMessage("parameter must be defined"));
+  if(problem_type == ProblemType::Unsteady)
+  {
+    AssertThrow(end_time > start_time, dealii::ExcMessage("parameter must be defined"));
+  }
 
   // Set the diffusivity whenever the diffusive term is involved.
   if(equation_type == EquationType::Diffusion or equation_type == EquationType::ConvectionDiffusion)
@@ -262,17 +265,9 @@ Parameters::check() const
 
   if(enable_adaptivity)
   {
-    AssertThrow(not enable_adaptivity or not restarted_simulation,
-                dealii::ExcMessage("Combination of adaptive mesh refinement "
-                                   "and (de-)serialization not implemented."));
-
-    AssertThrow(not ale_formulation,
-                dealii::ExcMessage("Combination of adaptive mesh refinement "
-                                   "and ALE formulation not implemented."));
-
-    AssertThrow(grid.element_type == ElementType::Hypercube,
-                dealii::ExcMessage("Adaptive mesh refinement is currently "
-                                   "only supported for hypercube elements."));
+    AssertThrow(amr_data.maximum_refinement_level >= amr_data.minimum_refinement_level,
+                dealii::ExcMessage(
+                  "maximum_refinement_level must be >= minimum_refinement_level."));
   }
 
   AssertThrow(degree > 0, dealii::ExcMessage("Polynomial degree must be larger than zero."));
@@ -286,7 +281,7 @@ Parameters::check() const
 
 
   // SOLVER
-  if(temporal_discretization == TemporalDiscretization::BDF)
+  if(linear_system_has_to_be_solved())
   {
     AssertThrow(solver_data.linear_solver != LinearSolver::Undefined,
                 dealii::ExcMessage("parameter must be defined"));
@@ -299,7 +294,8 @@ Parameters::check() const
       AssertThrow(mg_operator_type != MultigridOperatorType::Undefined,
                   dealii::ExcMessage("parameter must be defined"));
 
-      if(treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit)
+      if(problem_type == ProblemType::Unsteady and
+         treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit)
       {
         AssertThrow(mg_operator_type != MultigridOperatorType::ReactionConvection and
                       mg_operator_type != MultigridOperatorType::ReactionConvectionDiffusion,
@@ -307,13 +303,14 @@ Parameters::check() const
                       "Invalid solver parameters. The convective term is treated explicitly."));
       }
 
-      if(treatment_of_convective_term == TreatmentOfConvectiveTerm::Implicit)
+      if(problem_type == ProblemType::Steady or
+         treatment_of_convective_term == TreatmentOfConvectiveTerm::Implicit)
       {
         if(equation_type == EquationType::Convection)
         {
           AssertThrow(mg_operator_type == MultigridOperatorType::ReactionConvection,
                       dealii::ExcMessage(
-                        "Invalid solver parameters. A purely diffusive problem is considered."));
+                        "Invalid solver parameters. A purely convective problem is considered."));
         }
       }
 
@@ -327,7 +324,8 @@ Parameters::check() const
   }
   else
   {
-    AssertThrow(temporal_discretization == TemporalDiscretization::ExplRK,
+    AssertThrow(problem_type == ProblemType::Unsteady and
+                  temporal_discretization == TemporalDiscretization::ExplRK,
                 dealii::ExcMessage("Not implemented"));
   }
 
@@ -533,7 +531,7 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
 
   if(enable_adaptivity)
   {
-    amr_data.print(pcout);
+    amr_data.print(pcout, problem_type == ProblemType::Unsteady);
   }
 
   if(equation_type == EquationType::Convection or

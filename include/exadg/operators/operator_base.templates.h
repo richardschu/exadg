@@ -22,10 +22,18 @@
 #ifndef EXADG_OPERATORS_OPERATOR_BASE_TEMPLATES_H_
 #define EXADG_OPERATORS_OPERATOR_BASE_TEMPLATES_H_
 
+// C/C++
+#include <boost/serialization/array.hpp>
+#include <boost/serialization/utility.hpp>
+#include <boost/serialization/vector.hpp>
+
 // deal.II
+#include <deal.II/base/mpi.h>
+#include <deal.II/base/mpi.templates.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_poly_tensor.h>
 #include <deal.II/fe/fe_tools.h>
+#include <deal.II/grid/cell_id.h>
 #include <deal.II/lac/sparse_matrix_tools.h>
 #include <deal.II/lac/sparsity_tools.h>
 #include <deal.II/matrix_free/tools.h>
@@ -61,6 +69,14 @@ OperatorBase<dim, Number, n_components>::reinit(
   dealii::AffineConstraints<Number> const & constraints,
   OperatorBaseData const &                  data)
 {
+  // Release any cached elementwise solvers/integrators and matrix-based state
+  // before rebinding `matrix_free`.
+  elementwise_solver.reset();
+  elementwise_preconditioner.reset();
+  elementwise_operator.reset();
+  matrices.clear();
+  system_matrix_based_been_initialized = false;
+
   // reinit data structures
   this->matrix_free.reset(matrix_free);
   this->constraint.reset(constraints);
@@ -748,13 +764,16 @@ OperatorBase<dim, Number, n_components>::add_block_diagonal_matrices(
     }
     else
     {
-      AssertThrow(
-        n_mpi_processes == 1,
-        dealii::ExcMessage(
-          "Block diagonal calculation with separate loops over cells and faces only works in serial. "
-          "Use cell based loops for parallel computations.\n"
-          "Set use_cell_based_face_loops = true in the parameters. Cell based loops require a mesh "
-          "with a single cell type and without hanging nodes."));
+      unsigned int const n_owned_padded = matrix_free->n_cell_batches() * vectorization_length;
+      unsigned int const n_total_padded =
+        (matrix_free->n_cell_batches() + matrix_free->n_ghost_cell_batches()) *
+        vectorization_length;
+      unsigned int const dofs =
+        matrix_free->get_shape_info(this->data.dof_index).dofs_per_component_on_cell * n_components;
+
+      matrices.resize(n_total_padded, LAPACKMatrix(dofs, dofs));
+      for(unsigned int c = n_owned_padded; c < n_total_padded; ++c)
+        matrices[c] = 0;
 
       matrix_free->loop(&This::cell_loop_block_diagonal,
                         &This::face_loop_block_diagonal,
@@ -762,6 +781,93 @@ OperatorBase<dim, Number, n_components>::add_block_diagonal_matrices(
                         this,
                         matrices,
                         matrices);
+
+      MPI_Comm const comm =
+        matrix_free->get_dof_handler(this->data.dof_index).get_mpi_communicator();
+      if(dealii::Utilities::MPI::n_mpi_processes(comm) > 1)
+      {
+        using BinaryCellId = typename dealii::CellId::binary_type;
+        using GhostBlock   = std::pair<BinaryCellId, std::vector<Number>>;
+
+        std::map<unsigned int, std::vector<GhostBlock>> to_send;
+        std::vector<unsigned char>                      packed(
+          n_total_padded > n_owned_padded ? n_total_padded - n_owned_padded : 0, 0);
+
+        auto const pack_if_ghost =
+          [&](unsigned int const face, unsigned int const lane, bool const interior) {
+            unsigned int const cell = interior ?
+                                        matrix_free->get_face_info(face).cells_interior[lane] :
+                                        matrix_free->get_face_info(face).cells_exterior[lane];
+            if(cell == dealii::numbers::invalid_unsigned_int or cell < n_owned_padded)
+              return;
+            unsigned int const ghost_offset = cell - n_owned_padded;
+            if(packed[ghost_offset] != 0)
+              return;
+            packed[ghost_offset] = 1;
+
+            auto const cell_it =
+              matrix_free->get_face_iterator(face, lane, interior, this->data.dof_index).first;
+            unsigned int const owner =
+              (matrix_free->get_mg_level() == dealii::numbers::invalid_unsigned_int) ?
+                cell_it->subdomain_id() :
+                cell_it->level_subdomain_id();
+
+            std::vector<Number> flat(dofs * dofs);
+            for(unsigned int i = 0; i < dofs; ++i)
+              for(unsigned int j = 0; j < dofs; ++j)
+                flat[i * dofs + j] = matrices[cell](i, j);
+
+            to_send[owner].emplace_back(cell_it->id().template to_binary<dim>(), std::move(flat));
+          };
+
+        for(unsigned int face = 0; face < matrix_free->n_inner_face_batches(); ++face)
+        {
+          unsigned int const n_filled = matrix_free->n_active_entries_per_face_batch(face);
+          for(unsigned int v = 0; v < n_filled; ++v)
+          {
+            pack_if_ghost(face, v, true);
+            pack_if_ghost(face, v, false);
+          }
+        }
+
+        matrices.resize(n_owned_padded);
+
+        auto const received = dealii::Utilities::MPI::some_to_some(comm, to_send);
+        if(not received.empty())
+        {
+          std::map<BinaryCellId, unsigned int> owned_cell_map;
+          for(unsigned int batch = 0; batch < matrix_free->n_cell_batches(); ++batch)
+          {
+            unsigned int const n_filled = matrix_free->n_active_entries_per_cell_batch(batch);
+            for(unsigned int v = 0; v < n_filled; ++v)
+            {
+              auto const cell_it = matrix_free->get_cell_iterator(batch, v, this->data.dof_index);
+              owned_cell_map.emplace(cell_it->id().template to_binary<dim>(),
+                                     batch * vectorization_length + v);
+            }
+          }
+
+          for(auto const & [sender, blocks] : received)
+          {
+            (void)sender;
+            for(auto const & [binary_id, flat] : blocks)
+            {
+              auto const it = owned_cell_map.find(binary_id);
+              AssertThrow(it != owned_cell_map.end(),
+                          dealii::ExcMessage("Received block-diagonal contribution for non-local "
+                                             "cell in OperatorBase::add_block_diagonal_matrices."));
+              unsigned int const local_cell = it->second;
+              for(unsigned int i = 0; i < dofs; ++i)
+                for(unsigned int j = 0; j < dofs; ++j)
+                  matrices[local_cell](i, j) += flat[i * dofs + j];
+            }
+          }
+        }
+      }
+      else
+      {
+        matrices.resize(n_owned_padded);
+      }
     }
   }
   else

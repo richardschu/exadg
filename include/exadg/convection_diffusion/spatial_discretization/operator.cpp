@@ -66,18 +66,18 @@ Operator<dim, Number>::Operator(
 {
   pcout << std::endl << "Construct convection-diffusion operator ..." << std::endl;
 
-  fe = create_finite_element<dim>(ElementType::Hypercube, true, 1, param.degree);
+  fe = create_finite_element<dim>(param.grid.element_type, true, 1, param.degree);
 
   if(needs_own_dof_handler_velocity())
   {
-    fe_velocity = create_finite_element<dim>(ElementType::Hypercube, true, dim, param.degree);
+    fe_velocity = create_finite_element<dim>(param.grid.element_type, true, dim, param.degree);
     dof_handler_velocity = std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
   }
 
   if(needs_dof_handler_mapping())
   {
     fe_mapping =
-      create_finite_element<dim>(ElementType::Hypercube, true, dim, param.mapping_degree);
+      create_finite_element<dim>(param.grid.element_type, true, dim, param.mapping_degree);
     dof_handler_mapping = std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
   }
 
@@ -260,7 +260,8 @@ Operator<dim, Number>::setup_operators()
   rhs_operator.initialize(*matrix_free, rhs_operator_data);
 
   // merged operator
-  if(param.temporal_discretization == TemporalDiscretization::BDF or
+  if(param.problem_type == ProblemType::Steady or
+     param.temporal_discretization == TemporalDiscretization::BDF or
      (param.temporal_discretization == TemporalDiscretization::ExplRK and
       param.use_combined_operator == true))
   {
@@ -283,7 +284,8 @@ Operator<dim, Number>::setup_operators()
         combined_operator_data.unsteady_problem = true;
 
       if(param.convective_problem() and
-         param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Implicit)
+         (param.problem_type == ProblemType::Steady or
+          param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Implicit))
         combined_operator_data.convective_problem = true;
 
       if(param.diffusive_problem())
@@ -389,6 +391,8 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::setup_after_coarsening_and_refinement()
 {
+  auto const old_matrix_free = this->matrix_free;
+
   initialize_dof_handler_and_constraints();
 
   print_parameter(pcout,
@@ -539,6 +543,7 @@ Operator<dim, Number>::project_velocity(VectorType & velocity, double const time
   InverseMassOperatorData<Number> inverse_mass_operator_data_l2_projection;
   inverse_mass_operator_data_l2_projection.dof_index  = get_dof_index_velocity();
   inverse_mass_operator_data_l2_projection.quad_index = get_quad_index();
+  inverse_mass_operator_data_l2_projection.parameters = param.inverse_mass_operator;
 
   l2_projection.apply(*matrix_free,
                       inverse_mass_operator_data_l2_projection,
@@ -549,7 +554,9 @@ Operator<dim, Number>::project_velocity(VectorType & velocity, double const time
 
 template<int dim, typename Number>
 void
-Operator<dim, Number>::serialize_vectors(std::vector<VectorType const *> const & vectors) const
+Operator<dim, Number>::serialize_vectors(
+  std::vector<VectorType const *> const & vectors,
+  std::vector<VectorType const *> const & vectors_velocity) const
 {
   // Write deserialization parameters. These do not change during the simulation, but the data are
   // small and we want to make sure to overwrite them.
@@ -563,6 +570,12 @@ Operator<dim, Number>::serialize_vectors(std::vector<VectorType const *> const &
   // Attach vectors to triangulation and serialize.
   std::vector<dealii::DoFHandler<dim> const *> dof_handlers{&dof_handler};
   std::vector<std::vector<VectorType const *>> vectors_per_dof_handler{vectors};
+  if(not vectors_velocity.empty())
+  {
+    dof_handlers.push_back(&get_dof_handler_velocity());
+    vectors_per_dof_handler.push_back(vectors_velocity);
+  }
+
   if(param.restart_data.consider_mapping_write)
   {
     store_vectors_in_triangulation_and_serialize(param.restart_data,
@@ -582,10 +595,12 @@ Operator<dim, Number>::serialize_vectors(std::vector<VectorType const *> const &
 
 template<int dim, typename Number>
 void
-Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vectors)
+Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vectors,
+                                           std::vector<VectorType *> const & vectors_velocity)
 {
   // Store ghost state to recover after deserialization.
-  std::vector<bool> const has_ghost_elements = get_ghost_state(vectors);
+  std::vector<bool> const has_ghost_elements          = get_ghost_state(vectors);
+  std::vector<bool> const has_ghost_elements_velocity = get_ghost_state(vectors_velocity);
 
   // Load the deserialization parameters.
   DeserializationParameters const deserialization_parameters =
@@ -609,15 +624,40 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vec
 
   std::vector<dealii::DoFHandler<dim> const *> checkpoint_dof_handlers{&checkpoint_dof_handler};
 
+  std::unique_ptr<dealii::DoFHandler<dim>>    checkpoint_dof_handler_velocity;
+  std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_velocity;
+  if(not vectors_velocity.empty())
+  {
+    checkpoint_dof_handler_velocity =
+      std::make_unique<dealii::DoFHandler<dim>>(*checkpoint_triangulation);
+    checkpoint_fe_velocity = create_finite_element<dim>(checkpoint_element_type,
+                                                        true,
+                                                        dim,
+                                                        deserialization_parameters.degree);
+    checkpoint_dof_handler_velocity->distribute_dofs(*checkpoint_fe_velocity);
+    checkpoint_dof_handlers.push_back(checkpoint_dof_handler_velocity.get());
+  }
+
   // Deserialize the stored vectors associated with the previous triangulation / dof handlers,
-  // in the sequence of blocks (velocity/pressure) matching the one in `this->serialize_vectors()`.
+  // in the sequence of blocks matching the one in `this->serialize_vectors()`.
   std::vector<VectorType>                checkpoint_vectors(vectors.size());
-  std::vector<std::vector<VectorType *>> checkpoint_vectors_ptr(1);
+  std::vector<VectorType>                checkpoint_vectors_velocity(vectors_velocity.size());
+  std::vector<std::vector<VectorType *>> checkpoint_vectors_ptr(vectors_velocity.empty() ? 1 : 2);
   checkpoint_vectors_ptr[0].resize(vectors.size());
   for(unsigned int i = 0; i < vectors.size(); ++i)
   {
     checkpoint_vectors[i].reinit(checkpoint_dof_handler.locally_owned_dofs(), mpi_comm);
     checkpoint_vectors_ptr[0][i] = &checkpoint_vectors[i];
+  }
+  if(not vectors_velocity.empty())
+  {
+    checkpoint_vectors_ptr[1].resize(vectors_velocity.size());
+    for(unsigned int i = 0; i < vectors_velocity.size(); ++i)
+    {
+      checkpoint_vectors_velocity[i].reinit(checkpoint_dof_handler_velocity->locally_owned_dofs(),
+                                            mpi_comm);
+      checkpoint_vectors_ptr[1][i] = &checkpoint_vectors_velocity[i];
+    }
   }
 
   if(param.restart_data.discretization_identical)
@@ -627,12 +667,24 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vec
                             checkpoint_vectors_ptr[0],
                             dof_handler,
                             vectors);
+    if(not vectors_velocity.empty())
+    {
+      copy_vectors_by_cell_id(*checkpoint_dof_handler_velocity,
+                              checkpoint_vectors_ptr[1],
+                              get_dof_handler_velocity(),
+                              vectors_velocity);
+    }
   }
   else
   {
     // Perform projection in case of a non-matching discretization.
     std::vector<dealii::DoFHandler<dim> const *> dof_handlers{&dof_handler};
     std::vector<std::vector<VectorType *>>       vectors_per_dof_handler{vectors};
+    if(not vectors_velocity.empty())
+    {
+      dof_handlers.push_back(&get_dof_handler_velocity());
+      vectors_per_dof_handler.push_back(vectors_velocity);
+    }
 
     // Deserialize mapping from vector or project on reference triangulations.
     check_mapping_deserialization(param.restart_data.consider_mapping_read_source,
@@ -686,6 +738,8 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vec
 
   // Recover ghost vector state.
   set_ghost_state(vectors, has_ghost_elements);
+  if(not vectors_velocity.empty())
+    set_ghost_state(vectors_velocity, has_ghost_elements_velocity);
 }
 
 template<int dim, typename Number>
@@ -908,19 +962,41 @@ Operator<dim, Number>::update_after_grid_motion(bool const update_matrix_free)
 
 template<int dim, typename Number>
 void
-Operator<dim, Number>::prepare_coarsening_and_refinement(std::vector<VectorType *> & vectors)
+Operator<dim, Number>::prepare_coarsening_and_refinement(
+  std::vector<VectorType *> &       vectors,
+  std::vector<VectorType *> const & vectors_velocity)
 {
   solution_transfer = std::make_shared<ExaDG::SolutionTransfer<dim, VectorType>>(dof_handler);
-
   solution_transfer->prepare_coarsening_and_refinement(vectors);
+
+  if(not vectors_velocity.empty())
+  {
+    std::vector<VectorType *> vel_ptrs = vectors_velocity;
+    solution_transfer_velocity =
+      std::make_shared<ExaDG::SolutionTransfer<dim, VectorType>>(get_dof_handler_velocity());
+    solution_transfer_velocity->prepare_coarsening_and_refinement(vel_ptrs);
+  }
+  else
+  {
+    solution_transfer_velocity.reset();
+  }
 }
 
 template<int dim, typename Number>
 void
 Operator<dim, Number>::interpolate_after_coarsening_and_refinement(
-  std::vector<VectorType *> & vectors)
+  std::vector<VectorType *> &       vectors,
+  std::vector<VectorType *> const & vectors_velocity)
 {
   solution_transfer->interpolate_after_coarsening_and_refinement(vectors);
+  solution_transfer.reset();
+
+  if(not vectors_velocity.empty() and solution_transfer_velocity != nullptr)
+  {
+    std::vector<VectorType *> vel_ptrs = vectors_velocity;
+    solution_transfer_velocity->interpolate_after_coarsening_and_refinement(vel_ptrs);
+    solution_transfer_velocity.reset();
+  }
 }
 
 template<int dim, typename Number>

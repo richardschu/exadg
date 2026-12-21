@@ -61,16 +61,48 @@ template<typename Number>
 void
 DriverSteadyProblems<Number>::solve()
 {
+  solve_single_cycle(true /* do_initial_postprocessing */);
+}
+
+template<typename Number>
+void
+DriverSteadyProblems<Number>::solve_single_cycle(bool const do_initial_postprocessing)
+{
   dealii::Timer timer;
   timer.restart();
 
-  postprocessing();
+  if(do_initial_postprocessing)
+    postprocessing();
 
   do_solve();
 
   postprocessing();
 
   timer_tree->insert({"DriverSteady"}, timer.wall_time());
+}
+
+template<typename Number>
+void
+DriverSteadyProblems<Number>::prepare_coarsening_and_refinement()
+{
+  std::vector<VectorType *> vectors = {&solution};
+  pde_operator->prepare_coarsening_and_refinement(vectors);
+}
+
+template<typename Number>
+void
+DriverSteadyProblems<Number>::interpolate_after_coarsening_and_refinement()
+{
+  initialize_vectors();
+  std::vector<VectorType *> vectors = {&solution};
+  pde_operator->interpolate_after_coarsening_and_refinement(vectors);
+}
+
+template<typename Number>
+typename DriverSteadyProblems<Number>::VectorType const &
+DriverSteadyProblems<Number>::get_solution() const
+{
+  return solution;
 }
 
 template<typename Number>

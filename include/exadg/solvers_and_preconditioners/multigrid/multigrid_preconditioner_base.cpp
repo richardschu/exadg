@@ -70,6 +70,8 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize(
 
   this->grid = grid;
 
+  this->retained_coarse_triangulations = grid->coarse_triangulations;
+
   this->multigrid_mappings = multigrid_mappings;
 
   bool const is_dg = (fe.dofs_per_vertex == 0);

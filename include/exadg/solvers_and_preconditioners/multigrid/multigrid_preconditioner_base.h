@@ -302,6 +302,11 @@ protected:
 
   std::shared_ptr<MultigridMappings<dim, Number>> multigrid_mappings;
 
+  // Retain ownership of the coarse triangulations referenced by `dof_handlers`
+  // so that regenerating `grid->coarse_triangulations` during AMR never
+  // destroys a coarse triangulation before `dof_handlers` is destroyed.
+  std::vector<std::shared_ptr<dealii::Triangulation<dim> const>> retained_coarse_triangulations;
+
   dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>>              dof_handlers;
   dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<MultigridNumber>>> constraints;
 

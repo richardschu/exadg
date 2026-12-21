@@ -28,6 +28,7 @@
 #include <exadg/convection_diffusion/driver.h>
 #include <exadg/convection_diffusion/time_integration/create_time_integrator.h>
 #include <exadg/operators/throughput_parameters.h>
+#include <exadg/time_integration/restart.h>
 #include <exadg/utilities/print_solver_results.h>
 
 namespace ExaDG
@@ -58,6 +59,20 @@ Driver<dim, Number>::setup()
   pcout << std::endl << "Setting up scalar convection-diffusion solver:" << std::endl;
 
   application->setup(grid, mapping, multigrid_mappings);
+
+  if(multigrid_mappings != nullptr and multigrid_mappings->get_mapping_dof_vector() != nullptr)
+  {
+    grid->attach_mapping_dof_vector(multigrid_mappings->get_mapping_dof_vector());
+  }
+
+  if(application->get_parameters().restarted_simulation)
+  {
+    restore_adapted_grid_for_restart(*grid,
+                                     application->get_parameters().grid,
+                                     application->get_parameters().restart_data,
+                                     application->get_parameters().involves_h_multigrid(),
+                                     mpi_comm);
+  }
 
   bool const ale = application->get_parameters().ale_formulation;
 
@@ -179,19 +194,22 @@ Driver<dim, Number>::mark_cells_coarsening_and_refinement(dealii::Triangulation<
 
 template<int dim, typename Number>
 void
-Driver<dim, Number>::setup_after_coarsening_and_refinement()
+Driver<dim, Number>::setup_after_coarsening_and_refinement(double const time)
 {
-  // Update mapping
-  AssertThrow(ale_mapping.get() == 0,
-              dealii::ExcMessage(
-                "Combination of adaptive mesh refinement and ALE not implemented."));
+  if(ale_mapping != nullptr)
+  {
+    ale_mapping->setup_after_coarsening_and_refinement(time);
+  }
 
-  std::shared_ptr<dealii::MappingQCache<dim>> mapping_q_cache =
-    std::dynamic_pointer_cast<dealii::MappingQCache<dim>>(mapping);
-  AssertThrow(
-    mapping_q_cache.get() == 0,
-    dealii::ExcMessage(
-      "Combination of adaptive mesh refinement and dealii::MappingQCache not implemented."));
+  if(multigrid_mappings == nullptr or multigrid_mappings->get_mapping_dof_vector() == nullptr)
+  {
+    std::shared_ptr<dealii::MappingQCache<dim>> mapping_q_cache =
+      std::dynamic_pointer_cast<dealii::MappingQCache<dim>>(mapping);
+    AssertThrow(mapping_q_cache.get() == nullptr,
+                dealii::ExcMessage(
+                  "Use ExaDG::MappingDoFVector registered with Grid instead of a standalone "
+                  "dealii::MappingQCache when adaptive mesh refinement is enabled."));
+  }
 
   pde_operator->setup_after_coarsening_and_refinement();
 
@@ -199,50 +217,40 @@ Driver<dim, Number>::setup_after_coarsening_and_refinement()
 }
 
 template<int dim, typename Number>
-void
-Driver<dim, Number>::do_adaptive_refinement()
+bool
+Driver<dim, Number>::do_adaptive_refinement(double const time)
 {
-  limit_coarsening_and_refinement(*grid->triangulation, application->get_parameters().amr_data);
+  limit_coarsening_and_refinement(*grid->triangulation,
+                                  application->get_parameters().amr_data,
+                                  grid->min_amr_level);
 
-  if(any_cells_flagged_for_coarsening_or_refinement(*grid->triangulation))
-  {
-    grid->triangulation->prepare_coarsening_and_refinement();
+  if(not any_cells_flagged_for_coarsening_or_refinement(*grid->triangulation))
+    return false;
 
-    if(application->get_parameters().problem_type == ProblemType::Unsteady)
-    {
-      time_integrator->prepare_coarsening_and_refinement();
-    }
-    else
-    {
-      AssertThrow(false, dealii::ExcNotImplemented());
-    }
+  GridUtilities::prepare_coarsening_and_refinement(*grid, application->get_parameters().grid);
 
-    grid->triangulation->execute_coarsening_and_refinement();
+  if(ale_mapping != nullptr)
+    ale_mapping->prepare_coarsening_and_refinement();
 
-    if(application->get_parameters().involves_h_multigrid())
-    {
-      GridUtilities::create_coarse_triangulations_after_coarsening_and_refinement(
-        *grid->triangulation,
-        grid->periodic_face_pairs,
-        grid->coarse_triangulations,
-        grid->coarse_periodic_face_pairs,
-        application->get_parameters().grid,
-        application->get_parameters().amr_data.preserve_boundary_cells);
-    }
+  if(application->get_parameters().problem_type == ProblemType::Unsteady)
+    time_integrator->prepare_coarsening_and_refinement();
+  else
+    driver_steady->prepare_coarsening_and_refinement();
 
-    setup_after_coarsening_and_refinement();
+  GridUtilities::execute_coarsening_and_refinement(
+    *grid,
+    application->get_parameters().grid,
+    application->get_parameters().involves_h_multigrid(),
+    application->get_parameters().amr_data.preserve_boundary_cells);
 
-    if(application->get_parameters().problem_type == ProblemType::Unsteady)
-    {
-      time_integrator->interpolate_after_coarsening_and_refinement();
-    }
-    else
-    {
-      AssertThrow(false,
-                  dealii::ExcMessage(
-                    "Adaptive mesh refinement available only for unsteady problems."));
-    }
-  }
+  setup_after_coarsening_and_refinement(time);
+
+  if(application->get_parameters().problem_type == ProblemType::Unsteady)
+    time_integrator->interpolate_after_coarsening_and_refinement();
+  else
+    driver_steady->interpolate_after_coarsening_and_refinement();
+
+  return true;
 }
 
 template<int dim, typename Number>
@@ -256,6 +264,9 @@ Driver<dim, Number>::solve()
       do
       {
         time_integrator->advance_one_timestep_pre_solve(true);
+
+        if(application->get_parameters().ale_formulation)
+          ale_update();
 
         time_integrator->advance_one_timestep_solve();
 
@@ -290,7 +301,7 @@ Driver<dim, Number>::solve()
                                                  bdf_time_integrator->get_solution_np());
           }
 
-          do_adaptive_refinement();
+          do_adaptive_refinement(time_integrator->get_next_time());
         }
 
         time_integrator->advance_one_timestep_post_solve();
@@ -319,7 +330,26 @@ Driver<dim, Number>::solve()
   }
   else if(application->get_parameters().problem_type == ProblemType::Steady)
   {
-    driver_steady->solve();
+    if(application->get_parameters().enable_adaptivity)
+    {
+      bool first_cycle = true;
+      run_steady_adaptive_refinement_loop(
+        true,
+        application->get_parameters().amr_data,
+        [&]() {
+          driver_steady->solve_single_cycle(first_cycle /* do_initial_postprocessing */);
+          first_cycle = false;
+        },
+        [&]() -> bool {
+          mark_cells_coarsening_and_refinement(*grid->triangulation, driver_steady->get_solution());
+          return do_adaptive_refinement(0.0 /* time */);
+        },
+        pcout);
+    }
+    else
+    {
+      driver_steady->solve();
+    }
   }
   else
   {

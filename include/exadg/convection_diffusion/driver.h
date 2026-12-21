@@ -98,10 +98,10 @@ private:
                                        VectorType const &           solution) const;
 
   void
-  setup_after_coarsening_and_refinement();
+  setup_after_coarsening_and_refinement(double const time);
 
-  void
-  do_adaptive_refinement();
+  bool
+  do_adaptive_refinement(double const time);
 
   // MPI communicator
   MPI_Comm const mpi_comm;

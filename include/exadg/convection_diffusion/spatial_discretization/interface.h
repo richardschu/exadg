@@ -82,10 +82,12 @@ public:
 
   // required for restart functionality
   virtual void
-  serialize_vectors(std::vector<VectorType const *> const & vectors) const = 0;
+  serialize_vectors(std::vector<VectorType const *> const & vectors,
+                    std::vector<VectorType const *> const & vectors_velocity = {}) const = 0;
 
   virtual void
-  deserialize_vectors(std::vector<VectorType *> const & vectors) = 0;
+  deserialize_vectors(std::vector<VectorType *> const & vectors,
+                      std::vector<VectorType *> const & vectors_velocity = {}) = 0;
 
   // time integration: prescribe initial conditions
   virtual void
@@ -114,10 +116,13 @@ public:
    * Prepare and interpolation in adaptive mesh refinement.
    */
   virtual void
-  prepare_coarsening_and_refinement(std::vector<VectorType *> & vectors) = 0;
+  prepare_coarsening_and_refinement(std::vector<VectorType *> &       vectors,
+                                    std::vector<VectorType *> const & vectors_velocity = {}) = 0;
 
   virtual void
-  interpolate_after_coarsening_and_refinement(std::vector<VectorType *> & vectors) = 0;
+  interpolate_after_coarsening_and_refinement(
+    std::vector<VectorType *> &       vectors,
+    std::vector<VectorType *> const & vectors_velocity = {}) = 0;
 };
 } // namespace Interface
 
@@ -168,6 +173,13 @@ public:
   initialize_dof_vector_velocity(VectorType & src) const
   {
     pde_operator->initialize_dof_vector_velocity(src);
+  }
+
+  void
+  reinit()
+  {
+    if(numerical_velocity_field)
+      initialize_dof_vector_velocity(velocity_interpolated);
   }
 
 private:

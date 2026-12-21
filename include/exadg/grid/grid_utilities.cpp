@@ -729,13 +729,27 @@ create_coarse_triangulations_after_coarsening_and_refinement(
 
 template<int dim>
 void
+prepare_coarsening_and_refinement(Grid<dim> & grid, GridData const & data)
+{
+  AssertThrow(grid.triangulation.get() != nullptr,
+              dealii::ExcMessage("Grid::triangulation is uninitialized."));
+
+  if(data.triangulation_type == TriangulationType::Serial or
+     data.triangulation_type == TriangulationType::Distributed)
+  {
+    grid.triangulation->prepare_coarsening_and_refinement();
+  }
+}
+
+
+template<int dim>
+void
 execute_coarsening_and_refinement(Grid<dim> &      grid,
                                   GridData const & data,
                                   bool const       involves_h_multigrid,
                                   bool const       amr_preserves_boundary_cells)
 {
-  AssertThrow(grid.triangulation.get() != nullptr,
-              dealii::ExcMessage("Grid::triangulation is uninitialized."));
+  prepare_coarsening_and_refinement(grid, data);
 
   grid.notify_prepare_coarsening_and_refinement();
 
@@ -1109,6 +1123,12 @@ create_coarse_triangulations_after_coarsening_and_refinement<3>(
   Grid<3> &        grid,
   GridData const & data,
   bool const       amr_preserves_boundary_cells);
+
+template void
+prepare_coarsening_and_refinement<2>(Grid<2> & grid, GridData const & data);
+
+template void
+prepare_coarsening_and_refinement<3>(Grid<3> & grid, GridData const & data);
 
 template void
 execute_coarsening_and_refinement<2>(Grid<2> &        grid,

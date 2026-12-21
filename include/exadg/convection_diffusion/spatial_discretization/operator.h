@@ -120,10 +120,12 @@ public:
    * De-/serialize the vectors given.
    */
   void
-  serialize_vectors(std::vector<VectorType const *> const & vectors) const final;
+  serialize_vectors(std::vector<VectorType const *> const & vectors,
+                    std::vector<VectorType const *> const & vectors_velocity = {}) const final;
 
   void
-  deserialize_vectors(std::vector<VectorType *> const & vectors) final;
+  deserialize_vectors(std::vector<VectorType *> const & vectors,
+                      std::vector<VectorType *> const & vectors_velocity = {}) final;
 
   /*
    * Prescribe initial conditions using a specified analytical function.
@@ -223,10 +225,14 @@ public:
    * Prepare and interpolation in adaptive mesh refinement.
    */
   void
-  prepare_coarsening_and_refinement(std::vector<VectorType *> & vectors) override;
+  prepare_coarsening_and_refinement(
+    std::vector<VectorType *> &       vectors,
+    std::vector<VectorType *> const & vectors_velocity = {}) override;
 
   void
-  interpolate_after_coarsening_and_refinement(std::vector<VectorType *> & vectors) override;
+  interpolate_after_coarsening_and_refinement(
+    std::vector<VectorType *> &       vectors,
+    std::vector<VectorType *> const & vectors_velocity = {}) override;
 
   /*
    * This function solves the linear system of equations in case of implicit time integration or
@@ -373,6 +379,7 @@ private:
    * SolutionTransfer for adaptive mesh refinement.
    */
   std::shared_ptr<ExaDG::SolutionTransfer<dim, VectorType>> solution_transfer;
+  std::shared_ptr<ExaDG::SolutionTransfer<dim, VectorType>> solution_transfer_velocity;
 
   /*
    * Grid motion for ALE formulations

@@ -84,8 +84,9 @@ private:
   void
   allocate_vectors() final;
 
-  std::shared_ptr<std::vector<VectorType *>>
-  get_vectors();
+  void
+  get_vectors(std::vector<VectorType *> & vectors_scalar,
+              std::vector<VectorType *> & vectors_velocity);
 
   void
   initialize_current_solution() final;

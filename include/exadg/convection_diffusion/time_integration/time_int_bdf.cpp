@@ -67,23 +67,30 @@ void
 TimeIntBDF<dim, Number>::setup_derived()
 {
   // In the case of an arbitrary Lagrangian-Eulerian formulation:
-  if(param.ale_formulation and param.restarted_simulation == false)
+  if(param.ale_formulation)
   {
-    // compute the grid coordinates at start time (and at previous times in case of
-    // start_with_low_order == false)
-
-    helpers_ale->move_grid(this->get_time());
-    helpers_ale->fill_grid_coordinates_vector(vec_grid_coordinates[0],
-                                              pde_operator->get_dof_handler_velocity());
-
-    if(this->start_with_low_order == false)
+    if(param.restarted_simulation)
     {
-      // compute grid coordinates at previous times (start with 1!)
-      for(unsigned int i = 1; i < this->order; ++i)
+      helpers_ale->move_grid(this->get_time());
+      helpers_ale->update_pde_operator_after_grid_motion();
+    }
+    else
+    {
+      // compute the grid coordinates at start time (and at previous times in case of
+      // start_with_low_order == false)
+      helpers_ale->move_grid(this->get_time());
+      helpers_ale->fill_grid_coordinates_vector(vec_grid_coordinates[0],
+                                                pde_operator->get_dof_handler_velocity());
+
+      if(this->start_with_low_order == false)
       {
-        helpers_ale->move_grid(this->get_previous_time(i));
-        helpers_ale->fill_grid_coordinates_vector(vec_grid_coordinates[i],
-                                                  pde_operator->get_dof_handler_velocity());
+        // compute grid coordinates at previous times (start with 1!)
+        for(unsigned int i = 1; i < this->order; ++i)
+        {
+          helpers_ale->move_grid(this->get_previous_time(i));
+          helpers_ale->fill_grid_coordinates_vector(vec_grid_coordinates[i],
+                                                    pde_operator->get_dof_handler_velocity());
+        }
       }
     }
   }
@@ -139,56 +146,56 @@ TimeIntBDF<dim, Number>::allocate_vectors()
 }
 
 template<int dim, typename Number>
-std::shared_ptr<std::vector<dealii::LinearAlgebra::distributed::Vector<Number> *>>
-TimeIntBDF<dim, Number>::get_vectors()
+void
+TimeIntBDF<dim, Number>::get_vectors(std::vector<VectorType *> & vectors_scalar,
+                                     std::vector<VectorType *> & vectors_velocity)
 {
-  std::shared_ptr<std::vector<VectorType *>> vectors =
-    std::make_shared<std::vector<VectorType *>>();
+  vectors_scalar.clear();
+  vectors_velocity.clear();
 
   for(unsigned int i = 0; i < this->order; i++)
   {
-    vectors->emplace_back(&solution[i]);
+    vectors_scalar.emplace_back(&solution[i]);
   }
 
-  vectors->emplace_back(&solution_np);
+  vectors_scalar.emplace_back(&solution_np);
 
-  vectors->emplace_back(&rhs_vector);
+  vectors_scalar.emplace_back(&rhs_vector);
 
   if(param.convective_problem() and
      param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit)
   {
     for(unsigned int i = 0; i < this->order; i++)
     {
-      vectors->emplace_back(&vec_convective_term[i]);
+      vectors_scalar.emplace_back(&vec_convective_term[i]);
     }
 
     if(param.ale_formulation == false)
     {
-      vectors->emplace_back(&convective_term_np);
+      vectors_scalar.emplace_back(&convective_term_np);
     }
   }
 
   if(this->param.ale_formulation)
   {
-    vectors->emplace_back(&grid_velocity);
+    vectors_velocity.emplace_back(&grid_velocity);
 
-    vectors->emplace_back(&grid_coordinates_np);
+    vectors_velocity.emplace_back(&grid_coordinates_np);
 
     for(unsigned int i = 0; i < vec_grid_coordinates.size(); i++)
     {
-      vectors->emplace_back(&vec_grid_coordinates[i]);
+      vectors_velocity.emplace_back(&vec_grid_coordinates[i]);
     }
   }
-
-  return vectors;
 }
 
 template<int dim, typename Number>
 void
 TimeIntBDF<dim, Number>::prepare_coarsening_and_refinement()
 {
-  std::shared_ptr<std::vector<VectorType *>> vectors = get_vectors();
-  pde_operator->prepare_coarsening_and_refinement(*vectors);
+  std::vector<VectorType *> vectors_scalar, vectors_velocity;
+  get_vectors(vectors_scalar, vectors_velocity);
+  pde_operator->prepare_coarsening_and_refinement(vectors_scalar, vectors_velocity);
 }
 
 template<int dim, typename Number>
@@ -197,8 +204,20 @@ TimeIntBDF<dim, Number>::interpolate_after_coarsening_and_refinement()
 {
   this->allocate_vectors();
 
-  std::shared_ptr<std::vector<VectorType *>> vectors = get_vectors();
-  pde_operator->interpolate_after_coarsening_and_refinement(*vectors);
+  std::vector<VectorType *> vectors_scalar, vectors_velocity;
+  get_vectors(vectors_scalar, vectors_velocity);
+  pde_operator->interpolate_after_coarsening_and_refinement(vectors_scalar, vectors_velocity);
+
+  if(this->param.ale_formulation)
+  {
+    helpers_ale->fill_grid_coordinates_vector(grid_coordinates_np,
+                                              pde_operator->get_dof_handler_velocity());
+    compute_bdf_time_derivative(grid_velocity,
+                                grid_coordinates_np,
+                                vec_grid_coordinates,
+                                this->bdf,
+                                this->get_time_step_size());
+  }
 }
 
 template<int dim, typename Number>
@@ -431,6 +450,7 @@ void
 TimeIntBDF<dim, Number>::read_restart_vectors()
 {
   std::vector<VectorType *> vectors;
+  std::vector<VectorType *> vectors_velocity;
 
   for(unsigned int i = 0; i < this->order; i++)
   {
@@ -453,11 +473,11 @@ TimeIntBDF<dim, Number>::read_restart_vectors()
   {
     for(unsigned int i = 0; i < vec_grid_coordinates.size(); i++)
     {
-      vectors.push_back(&vec_grid_coordinates[i]);
+      vectors_velocity.push_back(&vec_grid_coordinates[i]);
     }
   }
 
-  pde_operator->deserialize_vectors(vectors);
+  pde_operator->deserialize_vectors(vectors, vectors_velocity);
 }
 
 template<int dim, typename Number>
@@ -465,6 +485,7 @@ void
 TimeIntBDF<dim, Number>::write_restart_vectors() const
 {
   std::vector<VectorType const *> vectors;
+  std::vector<VectorType const *> vectors_velocity;
 
   for(unsigned int i = 0; i < this->order; i++)
   {
@@ -487,11 +508,11 @@ TimeIntBDF<dim, Number>::write_restart_vectors() const
   {
     for(unsigned int i = 0; i < vec_grid_coordinates.size(); i++)
     {
-      vectors.push_back(&vec_grid_coordinates[i]);
+      vectors_velocity.push_back(&vec_grid_coordinates[i]);
     }
   }
 
-  pde_operator->serialize_vectors(vectors);
+  pde_operator->serialize_vectors(vectors, vectors_velocity);
 }
 
 template<int dim, typename Number>

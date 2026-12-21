@@ -291,6 +291,8 @@ template<int dim, int n_components, typename Number>
 void
 Operator<dim, n_components, Number>::setup_after_coarsening_and_refinement()
 {
+  auto const old_matrix_free = this->matrix_free;
+
   initialize_dof_handler_and_constraints();
   setup();
 }

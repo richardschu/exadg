@@ -227,6 +227,10 @@ create_coarse_triangulations_after_coarsening_and_refinement(
  */
 template<int dim>
 void
+prepare_coarsening_and_refinement(Grid<dim> & grid, GridData const & data);
+
+template<int dim>
+void
 execute_coarsening_and_refinement(Grid<dim> &      grid,
                                   GridData const & data,
                                   bool const       involves_h_multigrid,
