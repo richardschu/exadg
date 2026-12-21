@@ -269,11 +269,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::collect_amr_vectors(
   for(auto & p : pressure)
     vectors_pressure.push_back(&p);
 
-  for(auto & d : velocity_divergence)
-    vectors_pressure.push_back(&d);
-
-  for(auto & d : vec_convective_term_div)
-    vectors_pressure.push_back(&d);
+  // The divergence terms of the velocity and of the convective term are
+  // computed again after the transfer, see post_amr_transfer() and, for ALE,
+  // pressure_step().
 
   if(pressure_last_iter.size() > 0)
     vectors_pressure.push_back(&pressure_last_iter);
@@ -285,6 +283,11 @@ template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::post_amr_transfer()
 {
+  for(auto & d : velocity_divergence)
+    pde_operator->initialize_vector_pressure(d);
+  for(auto & d : vec_convective_term_div)
+    pde_operator->initialize_vector_pressure(d);
+
   pde_operator->set_velocity_dirichlet_normal_values(velocity_np, this->get_next_time());
 
   if(not this->param.apply_leray_projection and
