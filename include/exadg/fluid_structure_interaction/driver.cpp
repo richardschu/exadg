@@ -91,7 +91,6 @@ Driver<dim, Number>::setup()
     if(parameters.traction_transfer == TractionTransfer::PointEvaluation)
     {
       fluid->pde_operator->initialize_vector_velocity(traction_fluid_n);
-      fluid->time_integrator->register_additional_amr_vector_velocity(&traction_fluid_n);
     }
 
     timer_tree.insert({"FSI", "Setup", "Fluid"}, timer_local.wall_time());
@@ -113,7 +112,6 @@ Driver<dim, Number>::setup()
        structure->time_integrator != nullptr)
     {
       structure->pde_operator->initialize_dof_vector(traction_fluid_n);
-      structure->time_integrator->register_additional_amr_vector(&traction_fluid_n);
     }
     structure->pde_operator->set_print_extended_diagnostics(parameters.print_extended_diagnostics);
 
@@ -1930,12 +1928,8 @@ Driver<dim, Number>::do_adaptive_refinement() const
                                                fluid->time_integrator->get_velocity_np(),
                                                fluid->time_integrator->get_pressure_np());
     traction_fluid_np *= -1.0;
-
-    VectorType blended(traction_fluid_np);
-    double const alpha_f = structure->time_integrator->get_alpha_f();
-    if(traction_fluid_n.size() == blended.size())
-      blended.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
-    fluid_to_structure->update_data(blended);
+    traction_fluid_n = traction_fluid_np;
+    fluid_to_structure->update_data(traction_fluid_np);
   }
   else if(parameters.traction_transfer == TractionTransfer::Residual)
   {
@@ -1944,12 +1938,8 @@ Driver<dim, Number>::do_adaptive_refinement() const
                                fluid->time_integrator->get_velocity_np(),
                                fluid->time_integrator->get_pressure_np());
     assemble_force_on_structure(traction_fluid_np, force_points);
-
-    VectorType blended(traction_fluid_np);
-    double const alpha_f = structure->time_integrator->get_alpha_f();
-    if(traction_fluid_n.size() == blended.size())
-      blended.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
-    structure->pde_operator->set_fsi_interface_force(blended);
+    traction_fluid_n = traction_fluid_np;
+    structure->pde_operator->set_fsi_interface_force(traction_fluid_np);
   }
 
   force_fluid_velocity.clear();

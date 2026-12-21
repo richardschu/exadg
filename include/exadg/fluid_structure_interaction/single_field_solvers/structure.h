@@ -224,7 +224,6 @@ SolverStructure<dim, Number>::setup(
     if(prestress.mode == FSI::PrestressMode::Read)
     {
       time_integrator->register_additional_amr_vector(&prestress_displacement);
-      time_integrator->register_additional_amr_vector(&prestress_force);
     }
 
     time_integrator->setup(application->get_parameters().restarted_simulation);
@@ -354,6 +353,8 @@ SolverStructure<dim, Number>::execute_and_setup_after_coarsening_and_refinement(
       pde_operator->update_material_fiber_directions(prestress_displacement);
     if(prestress.springs_at_imaged_geometry)
       pde_operator->set_robin_spring_rest_displacement(prestress_displacement);
+    pde_operator->initialize_dof_vector(prestress_force);
+    pde_operator->evaluate_unconstrained_internal_residual(prestress_force, prestress_displacement);
   }
 
   set_fsi_robin_parameters(application->get_boundary_descriptor()->neumann_cached_bc,

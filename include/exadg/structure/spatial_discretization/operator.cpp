@@ -2113,7 +2113,8 @@ Operator<dim, Number>::prepare_coarsening_and_refinement(std::vector<VectorType 
     all_vectors.push_back(&robin_spring_rest_displacement);
 
   solution_transfer = std::make_shared<SolutionTransfer<dim, VectorType>>(dof_handler);
-  solution_transfer->prepare_coarsening_and_refinement(all_vectors);
+  solution_transfer->prepare_coarsening_and_refinement(
+    all_vectors, &affine_constraints_periodicity_and_hanging_nodes);
 }
 
 template<int dim, typename Number>
