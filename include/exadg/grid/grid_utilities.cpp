@@ -802,6 +802,14 @@ execute_coarsening_and_refinement(Grid<dim> &      grid,
                                   bool const       involves_h_multigrid,
                                   bool const       amr_preserves_boundary_cells)
 {
+  // The fully distributed triangulation is created anew from its description,
+  // which does not contain the periodic faces.
+  AssertThrow(grid.periodic_face_pairs.empty() or
+                dynamic_cast<dealii::parallel::fullydistributed::Triangulation<dim> const *>(
+                  grid.triangulation.get()) == nullptr,
+              dealii::ExcMessage("Periodic boundaries are not supported with adaptive mesh "
+                                 "refinement on a FullyDistributed triangulation."));
+
   grid.triangulation->prepare_coarsening_and_refinement();
 
   grid.notify_prepare_coarsening_and_refinement();

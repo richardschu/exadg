@@ -187,6 +187,12 @@ template<int dim, typename Number>
 void
 PostProcessor<dim, Number>::setup_after_coarsening_and_refinement()
 {
+  // The line plots evaluate the solution at the points anew in each call.
+  AssertThrow(not pp_data.kinetic_energy_spectrum_data.time_control_data.is_active and
+                not pp_data.particle_data.time_control_data.is_active,
+              dealii::ExcMessage("The kinetic energy spectrum and the particle tracking do not "
+                                 "support adaptive mesh refinement."));
+
   initialize_derived_fields();
 
   pointwise_output_generator.setup_after_coarsening_and_refinement();
