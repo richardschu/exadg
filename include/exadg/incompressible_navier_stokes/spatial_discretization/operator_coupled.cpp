@@ -319,14 +319,11 @@ OperatorCoupled<dim, Number>::solve_linear_problem(BlockVectorType &       dst,
       linear_solver->set_solver_data(adjusted);
       unsigned int const n_iter = linear_solver->solve(dst, src);
       linear_solver->set_solver_data(probe_data);
-      this->distribute_constraint_u(dst.block(0));
       return n_iter;
     }
   }
 
-  unsigned int const n_iter = linear_solver->solve(dst, src);
-  this->distribute_constraint_u(dst.block(0));
-  return n_iter;
+  return linear_solver->solve(dst, src);
 }
 
 template<int dim, typename Number>
@@ -525,7 +522,6 @@ OperatorCoupled<dim, Number>::solve_nonlinear_problem(BlockVectorType &  dst,
     this->param.update_preconditioner_coupled_krylov_growth_factor;
 
   auto const iter = newton_solver->solve(dst, update);
-  this->distribute_constraint_u(dst.block(0));
 
   return iter;
 }

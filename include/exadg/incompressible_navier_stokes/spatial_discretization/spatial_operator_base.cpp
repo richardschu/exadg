@@ -956,8 +956,10 @@ SpatialOperatorBase<dim, Number>::prepare_coarsening_and_refinement(
 
   if(not vectors_u.empty())
   {
+    dealii::AffineConstraints<Number> const * constraints_ptr =
+      param.spatial_discretization == SpatialDiscretization::HDIV ? &constraint_u : nullptr;
     solution_transfer_u = std::make_shared<SolutionTransfer<dim, VectorType>>(dof_handler_u);
-    solution_transfer_u->prepare_coarsening_and_refinement(vectors_u);
+    solution_transfer_u->prepare_coarsening_and_refinement(vectors_u, constraints_ptr);
   }
 
   if(not vectors_p.empty())
@@ -1273,7 +1275,6 @@ SpatialOperatorBase<dim, Number>::interpolate_functions(
   AssertThrow(f_pressure, dealii::ExcMessage("Function not set"));
 
   Utilities::interpolate(*get_mapping(), dof_handler_u, *f_velocity, velocity, time);
-  this->distribute_constraint_u(velocity);
   Utilities::interpolate(*get_mapping(), dof_handler_p, *f_pressure, pressure, time);
 }
 
@@ -2106,7 +2107,6 @@ SpatialOperatorBase<dim, Number>::apply_inverse_mass_operator(VectorType &      
                                                               VectorType const & src) const
 {
   inverse_mass_velocity.apply(dst, src);
-  this->distribute_constraint_u(dst);
 
   unsigned int const n_iter = inverse_mass_velocity.get_n_iter_global_last();
   return n_iter == dealii::numbers::invalid_unsigned_int ? 0u : n_iter;
@@ -2628,7 +2628,6 @@ SpatialOperatorBase<dim, Number>::solve_projection(VectorType &       dst,
     copy_identity_rows(dst, src, dirichlet_normal_dofs_u);
 
   unsigned int n_iter = projection_solver->solve(dst, src);
-  this->distribute_constraint_u(dst);
 
   return n_iter;
 }
@@ -2887,10 +2886,7 @@ SpatialOperatorBase<dim, Number>::apply_inverse_mass_operator_dirichlet_normal(
   dst = 0.0;
   copy_identity_rows(dst, src, dirichlet_normal_dofs_u);
 
-  unsigned int const n_iter = mass_solver_rows->solve(dst, src);
-  this->distribute_constraint_u(dst);
-
-  return n_iter;
+  return mass_solver_rows->solve(dst, src);
 }
 
 template<int dim, typename Number>

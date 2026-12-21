@@ -64,7 +64,9 @@ public:
   }
 
   void
-  prepare_coarsening_and_refinement(std::vector<VectorType *> & vectors)
+  prepare_coarsening_and_refinement(
+    std::vector<VectorType *> &               vectors,
+    dealii::AffineConstraints<Number> const * constraints = nullptr)
   {
     n_prepared_vectors = vectors.size();
     if(vectors.empty())
@@ -91,6 +93,8 @@ public:
                                      locally_relevant_dofs,
                                      dof_handler->get_mpi_communicator());
         pd_ghosted_vectors[i].copy_locally_owned_data_from(*vectors[i]);
+        if(constraints != nullptr)
+          constraints->distribute(pd_ghosted_vectors[i]);
         pd_ghosted_vectors[i].update_ghost_values();
         vectors_old_grid_ptr[i] = &pd_ghosted_vectors[i];
       }
@@ -119,6 +123,8 @@ public:
                                 locally_relevant_dofs,
                                 dof_handler->get_mpi_communicator());
       ghosted_vectors[v].copy_locally_owned_data_from(*vectors[v]);
+      if(constraints != nullptr)
+        constraints->distribute(ghosted_vectors[v]);
       ghosted_vectors[v].update_ghost_values();
     }
 

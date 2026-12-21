@@ -196,8 +196,7 @@ OperatorBase<dim, Number, n_components>::vmult(
   std::function<void(const unsigned int, const unsigned int)> const & before,
   std::function<void(const unsigned int, const unsigned int)> const & after) const
 {
-  if(is_dg and not this->data.use_matrix_based_operator_level and
-     this->matrix_free->get_constrained_dofs(this->data.dof_index).empty())
+  if(is_dg and not this->data.use_matrix_based_operator_level)
   {
     this->apply_before_after(dst, src, before, after);
   }
@@ -361,14 +360,16 @@ OperatorBase<dim, Number, n_components>::apply(VectorType & dst, VectorType cons
     matrix_free->cell_loop(&This::cell_loop, this, dst, src, true /* zero_dst_vector */);
   }
 
-  // Constrained degrees of freedom (continuous elements and H(div) normal
-  // continuity / Dirichlet constraints) are not removed from the system of
-  // equations. Instead, the diagonal entries of the matrix are 1 for these
-  // constrained degrees of freedom, so we copy the constrained values to `dst`.
-  for(unsigned int const constrained_index :
-      matrix_free->get_constrained_dofs(this->data.dof_index))
+  if(not is_dg)
   {
-    dst.local_element(constrained_index) = src.local_element(constrained_index);
+    // Constrained degrees of freedom are not removed from the system of equations. Instead, we set
+    // the diagonal entries of the matrix to 1 for these constrained degrees of freedom. This means
+    // that we need to copy the constrained values to the `dst` vector.
+    for(unsigned int const constrained_index :
+        matrix_free->get_constrained_dofs(this->data.dof_index))
+    {
+      dst.local_element(constrained_index) = src.local_element(constrained_index);
+    }
   }
 }
 
@@ -580,12 +581,17 @@ OperatorBase<dim, Number, n_components>::apply_matrix_based(VectorType &       d
     AssertThrow(false, dealii::ExcMessage("not implemented."));
   }
 
-  // Constrained degrees of freedom are not removed from the system of
-  // equations; copy their values to match the unit diagonal entries.
-  for(unsigned int const constrained_index :
-      matrix_free->get_constrained_dofs(this->data.dof_index))
+  if(not is_dg)
   {
-    dst.local_element(constrained_index) = src.local_element(constrained_index);
+    // Constrained degree of freedom are not removed from the system of equations.
+    // Instead, we set the diagonal entries of the matrix to 1 for these constrained
+    // degrees of freedom. This means that we simply copy the constrained values to the
+    // dst vector.
+    for(unsigned int const constrained_index :
+        matrix_free->get_constrained_dofs(this->data.dof_index))
+    {
+      dst.local_element(constrained_index) = src.local_element(constrained_index);
+    }
   }
 }
 

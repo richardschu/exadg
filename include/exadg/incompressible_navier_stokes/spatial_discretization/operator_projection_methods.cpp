@@ -580,7 +580,6 @@ OperatorProjectionMethods<dim, Number>::solve_linear_momentum_equation(
     copy_identity_rows(solution, rhs, this->get_velocity_dirichlet_normal_dofs());
 
   auto linear_iterations = this->momentum_linear_solver->solve(solution, rhs);
-  this->distribute_constraint_u(solution);
 
   return linear_iterations;
 }
@@ -633,7 +632,6 @@ OperatorProjectionMethods<dim, Number>::solve_nonlinear_momentum_equation(
   update.update_every_newton_iter = this->param.update_preconditioner_momentum_every_newton_iter;
 
   std::tuple<unsigned int, unsigned int> iter = this->momentum_newton_solver->solve(dst, update);
-  this->distribute_constraint_u(dst);
 
   return iter;
 }
