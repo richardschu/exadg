@@ -225,9 +225,7 @@ Parameters::check() const
     AssertThrow(problem_type != ProblemType::InverseAnalysis,
                 dealii::ExcMessage(
                   "Adaptive mesh refinement is not implemented for ProblemType::InverseAnalysis."));
-    AssertThrow(amr_data.maximum_refinement_level >= amr_data.minimum_refinement_level,
-                dealii::ExcMessage(
-                  "maximum_refinement_level must be >= minimum_refinement_level."));
+    check_adaptivity(amr_data, grid);
   }
 
   AssertThrow(degree > 0, dealii::ExcMessage("Polynomial degree must be larger than zero."));

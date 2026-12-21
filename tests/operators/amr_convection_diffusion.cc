@@ -30,6 +30,8 @@
  *     coarsening, and bitwise-exact AMR restart.
  *  3. Unsteady explicit Runge-Kutta with adaptive CFL+diffusion time stepping
  *     on FullyDistributed simplices.
+ *  4. Adaptivity of simplices or FullyDistributed triangulations is rejected
+ *     and no serial triangulation is stored, unless explicitly requested.
  */
 
 // C/C++
@@ -417,6 +419,7 @@ private:
                                       TriangulationType::FullyDistributed :
                                       TriangulationType::Distributed;
     p.grid.n_refine_global        = (cfg.element_type == ElementType::Simplex) ? 1 : 2;
+    p.grid.keep_serial_triangulation = cfg.element_type == ElementType::Simplex;
     p.degree                      = 2;
     p.mapping_degree              = cfg.use_curved_mapping ? 2 : 1;
     p.mapping_degree_coarse_grids = p.mapping_degree;
@@ -768,6 +771,75 @@ test_unsteady_explicit_rk_simplex_amr(MPI_Comm const &                   mpi_com
               dealii::ExcMessage("Expected mesh adaptation during explicit RK simplex AMR."));
   pcout << "Unsteady FullyDistributed simplex ExplRK AMR: ok" << std::endl;
 }
+
+void
+test_keep_serial_triangulation(MPI_Comm const &                   mpi_comm,
+                               dealii::ConditionalOStream const & pcout)
+{
+  auto const is_accepted = [](GridData const & grid_data) {
+    try
+    {
+      check_adaptivity(AdaptiveMeshRefinementData(), grid_data);
+    }
+    catch(dealii::ExceptionBase const &)
+    {
+      return false;
+    }
+    return true;
+  };
+
+  for(auto const element_type : {ElementType::Hypercube, ElementType::Simplex})
+  {
+    for(auto const triangulation_type : {TriangulationType::Serial,
+                                         TriangulationType::Distributed,
+                                         TriangulationType::FullyDistributed})
+    {
+      GridData grid_data;
+      grid_data.element_type       = element_type;
+      grid_data.triangulation_type = triangulation_type;
+      AssertThrow(is_accepted(grid_data) ==
+                    (element_type == ElementType::Hypercube and
+                     triangulation_type != TriangulationType::FullyDistributed),
+                  dealii::ExcMessage("Wrong result of check_adaptivity()."));
+
+      grid_data.keep_serial_triangulation = true;
+      AssertThrow(is_accepted(grid_data),
+                  dealii::ExcMessage("keep_serial_triangulation has to enable adaptivity."));
+    }
+  }
+
+  for(bool const keep_serial_triangulation : {false, true})
+  {
+    GridData grid_data;
+    grid_data.element_type                 = ElementType::Simplex;
+    grid_data.triangulation_type           = TriangulationType::FullyDistributed;
+    grid_data.n_refine_global              = 2;
+    grid_data.create_coarse_triangulations = true;
+    grid_data.keep_serial_triangulation    = keep_serial_triangulation;
+
+    Grid<2> grid;
+    GridUtilities::create_triangulation_with_multigrid<2>(
+      grid,
+      mpi_comm,
+      grid_data,
+      true /* involves_h_multigrid */,
+      [](dealii::Triangulation<2> & tria,
+         GridUtilities::PeriodicFacePairs<2> &,
+         unsigned int const n_refine_global,
+         std::vector<unsigned int> const &) {
+        dealii::GridGenerator::subdivided_hyper_cube_with_simplices(tria, 2);
+        tria.refine_global(n_refine_global);
+      },
+      {});
+
+    AssertThrow((grid.serial_triangulation.get() != nullptr) == keep_serial_triangulation,
+                dealii::ExcMessage("Unexpected state of Grid::serial_triangulation."));
+    AssertThrow(grid.triangulation->n_global_active_cells() == 128 and
+                  grid.coarse_triangulations.size() == 2,
+                dealii::ExcMessage("Unexpected simplex grid."));
+  }
+  pcout << "Simplex or FullyDistributed AMR only if requested: ok" << std::endl;
+}
 } // namespace
 
 int
@@ -781,6 +853,7 @@ main(int argc, char ** argv)
   test_steady_amr_and_preconditioners(mpi_comm, pcout);
   test_unsteady_simplex_ale_coarsen_refine_and_restart(mpi_comm, pcout);
   test_unsteady_explicit_rk_simplex_amr(mpi_comm, pcout);
+  test_keep_serial_triangulation(mpi_comm, pcout);
 
   return 0;
 }

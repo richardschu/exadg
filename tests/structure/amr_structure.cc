@@ -633,6 +633,8 @@ private:
     this->param.grid.triangulation_type     = cfg.triangulation_type;
     this->param.grid.element_type           = cfg.element_type;
     this->param.grid.n_refine_global        = cfg.n_refine_global;
+    this->param.grid.keep_serial_triangulation =
+      cfg.triangulation_type == TriangulationType::FullyDistributed;
     this->param.grid.create_coarse_triangulations =
       (cfg.preconditioner == Structure::Preconditioner::Multigrid);
     this->param.degree                      = cfg.degree;

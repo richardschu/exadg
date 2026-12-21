@@ -136,7 +136,8 @@ struct GridData
       partitioning_type(PartitioningType::Metis),
       n_refine_global(0),
       file_name(),
-      create_coarse_triangulations(false)
+      create_coarse_triangulations(false),
+      keep_serial_triangulation(false)
   {
   }
 
@@ -172,6 +173,14 @@ struct GridData
   // This parameter needs to be set to true if one wants to use h-multigrid methods for
   // locally-refined hypercube meshes or non-hypercube meshes.
   bool create_coarse_triangulations;
+
+  // Adaptive mesh refinement of simplex meshes or with
+  // TriangulationType::FullyDistributed keeps a copy of the global mesh on
+  // every MPI process. This does not scale, and deal.II's serial simplex
+  // refinement might corrupt the mesh in sequences of refinement and
+  // coarsening. Hence, this parameter is meant for small tests only and needs
+  // to be set explicitly, see check_adaptivity().
+  bool keep_serial_triangulation;
 };
 
 } // namespace ExaDG

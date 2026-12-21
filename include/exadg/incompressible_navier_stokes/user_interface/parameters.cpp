@@ -419,6 +419,7 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
 
   if(enable_adaptivity)
   {
+    check_adaptivity(amr_data, grid);
     AssertThrow(
       not(problem_type == ProblemType::Steady and solver_type == SolverType::Unsteady),
       dealii::ExcMessage(

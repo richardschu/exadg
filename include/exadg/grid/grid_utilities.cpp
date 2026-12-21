@@ -239,10 +239,22 @@ create_triangulation(
   std::vector<unsigned int> const &                              vector_local_refinements,
   std::shared_ptr<dealii::Triangulation<dim>> *                  serial_triangulation_out)
 {
-  // Enforce 2:1 level balance at vertices on both hypercube and simplex meshes
-  // so hanging-node constraints do not chain across non-ghosted subdomains.
+  if(vector_local_refinements.size() != 0)
+  {
+    AssertThrow(
+      data.element_type == ElementType::Hypercube,
+      dealii::ExcMessage(
+        "Local refinements are currently only supported for meshes composed of hypercube elements."));
+  }
+
+  // The mesh used for a simulation should not depend on the preconditioner used
+  // to solve the problem (like whether multigrid is used or not). Hence, we
+  // always enforce the 2:1 level balance at vertices for
+  // ElementType::Hypercube. Simplex meshes only have hanging nodes with
+  // adaptive mesh refinement. They need the balance so hanging-node constraints
+  // do not chain across non-ghosted subdomains.
   auto mesh_smoothing = dealii::Triangulation<dim>::none;
-  if(data.element_type == ElementType::Hypercube or data.element_type == ElementType::Simplex)
+  if(data.element_type == ElementType::Hypercube or data.keep_serial_triangulation)
   {
     mesh_smoothing = dealii::Triangulation<dim>::limit_level_difference_at_vertices;
   }
@@ -543,7 +555,8 @@ create_triangulation(
                                       lambda_create_triangulation,
                                       data.n_refine_global,
                                       vector_local_refinements,
-                                      &grid.serial_triangulation);
+                                      data.keep_serial_triangulation ? &grid.serial_triangulation :
+                                                                       nullptr);
 }
 
 
@@ -580,7 +593,9 @@ create_triangulation_with_multigrid(
                                         lambda_create_triangulation,
                                         data.n_refine_global,
                                         vector_local_refinements,
-                                        &grid.serial_triangulation);
+                                        data.keep_serial_triangulation ?
+                                          &grid.serial_triangulation :
+                                          nullptr);
 
     // Make sure that we create coarse triangulations in case of meshes with
     // hanging nodes.
@@ -595,8 +610,7 @@ create_triangulation_with_multigrid(
     // create coarse triangulations
     if(data.create_coarse_triangulations)
     {
-      if(data.triangulation_type == TriangulationType::FullyDistributed and
-         grid.triangulation->has_hanging_nodes())
+      if(grid.serial_triangulation.get() != nullptr and grid.triangulation->has_hanging_nodes())
       {
         GridUtilities::create_coarse_triangulations_after_coarsening_and_refinement(
           grid, data, true /* amr_preserves_boundary_cells */);
@@ -683,8 +697,8 @@ create_coarse_triangulations_after_coarsening_and_refinement(
   AssertThrow(data.triangulation_type == TriangulationType::FullyDistributed,
               dealii::ExcMessage("Invalid parameter triangulation_type."));
   AssertThrow(grid.serial_triangulation.get() != nullptr,
-              dealii::ExcMessage("Grid::serial_triangulation is uninitialized for "
-                                 "TriangulationType::FullyDistributed."));
+              dealii::ExcMessage("TriangulationType::FullyDistributed requires "
+                                 "GridData::keep_serial_triangulation."));
 
   if(grid.periodic_face_pairs.size() > 0)
   {
@@ -743,8 +757,8 @@ prepare_coarsening_and_refinement(Grid<dim> & grid, GridData const & data)
   else if(data.triangulation_type == TriangulationType::FullyDistributed)
   {
     AssertThrow(grid.serial_triangulation.get() != nullptr,
-                dealii::ExcMessage("Grid::serial_triangulation is uninitialized for "
-                                   "TriangulationType::FullyDistributed."));
+                dealii::ExcMessage("TriangulationType::FullyDistributed requires "
+                                   "GridData::keep_serial_triangulation."));
 
     MPI_Comm const                     mpi_comm = grid.triangulation->get_mpi_communicator();
     std::vector<SerialFlagRecord<dim>> local_flags;
@@ -824,8 +838,8 @@ execute_coarsening_and_refinement(Grid<dim> &      grid,
   else if(data.triangulation_type == TriangulationType::FullyDistributed)
   {
     AssertThrow(grid.serial_triangulation.get() != nullptr,
-                dealii::ExcMessage("Grid::serial_triangulation is uninitialized for "
-                                   "TriangulationType::FullyDistributed."));
+                dealii::ExcMessage("TriangulationType::FullyDistributed requires "
+                                   "GridData::keep_serial_triangulation."));
 
     MPI_Comm const mpi_comm = grid.triangulation->get_mpi_communicator();
 
