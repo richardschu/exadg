@@ -212,6 +212,13 @@ public:
   fill_matrix_free_data(MatrixFreeData<dim, Number> & matrix_free_data) const;
 
   /**
+   * Do not set up the preconditioner and the linear solver, since the operator
+   * only postprocesses the solution of another operator. Call before setup().
+   */
+  void
+  set_postprocessing_only();
+
+  /**
    * Call this setup() function if the dealii::MatrixFree object can be set up by the present class.
    */
   void
@@ -891,6 +898,8 @@ private:
    * Solution of linear systems of equations
    */
   std::shared_ptr<PreconditionerBase<Number>> preconditioner;
+
+  bool postprocessing_only = false;
 
   std::shared_ptr<Krylov::SolverBase<VectorType>> linear_solver;
 

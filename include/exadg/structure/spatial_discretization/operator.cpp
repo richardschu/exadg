@@ -654,11 +654,21 @@ Operator<dim, Number>::setup(std::shared_ptr<dealii::MatrixFree<dim, Number> con
 
   setup_calculators_for_derived_quantities();
 
-  setup_preconditioner();
+  if(not postprocessing_only)
+  {
+    setup_preconditioner();
 
-  setup_solver();
+    setup_solver();
+  }
 
   pcout << std::endl << "... done!" << std::endl;
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::set_postprocessing_only()
+{
+  postprocessing_only = true;
 }
 
 template<int dim, typename Number>
@@ -1608,7 +1618,7 @@ Operator<dim, Number>::shift_reference_configuration(VectorType const & vector)
   }
 
   // Update the matrix-free objects' mappings on coarse multigrid levels.
-  if(param.preconditioner == Preconditioner::Multigrid)
+  if(param.preconditioner == Preconditioner::Multigrid and not postprocessing_only)
   {
     std::shared_ptr<MultigridPreconditioner<dim, Number>> mg_preconditioner =
       std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner);
@@ -1660,7 +1670,7 @@ Operator<dim, Number>::update_material_fiber_directions(VectorType const & displ
 
   elasticity_operator_nonlinear.update_material_fiber_directions(displacement_ghosted);
 
-  if(param.preconditioner == Preconditioner::Multigrid)
+  if(param.preconditioner == Preconditioner::Multigrid and not postprocessing_only)
   {
     std::shared_ptr<MultigridPreconditioner<dim, Number>> mg_preconditioner =
       std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner);
@@ -1690,7 +1700,7 @@ Operator<dim, Number>::update_material_stiffness_scaling(VectorType const & disp
 
   assemble_matrix_if_matrix_based();
 
-  if(param.preconditioner == Preconditioner::Multigrid)
+  if(param.preconditioner == Preconditioner::Multigrid and not postprocessing_only)
   {
     std::shared_ptr<MultigridPreconditioner<dim, Number>> mg_preconditioner =
       std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner);

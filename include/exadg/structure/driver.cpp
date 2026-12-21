@@ -97,6 +97,13 @@ Driver<dim, Number>::setup()
                                                          setup_vector_postprocessing_field,
                                                          mpi_comm);
 
+  // The splitting operator solves, the present operator only postprocesses.
+  if(application->get_parameters().problem_type == ProblemType::Unsteady and
+     application->get_parameters().temporal_discretization ==
+       TemporalDiscretizationScheme::BDFConsistentSplitting and
+     not is_throughput_study)
+    pde_operator->set_postprocessing_only();
+
   pde_operator->setup();
 
   if(not is_throughput_study)
