@@ -382,15 +382,8 @@ TimeIntBDF<dim, Number>::collect_all_amr_vectors(std::vector<VectorType *> & vec
   vectors_velocity.clear();
   vectors_pressure.clear();
 
-  if(needs_vector_convective_term)
-  {
-    for(auto & v : vec_convective_term)
-      if(v.size() > 0)
-        vectors_velocity.push_back(&v);
-
-    if(not param.ale_formulation and convective_term_np.size() > 0)
-      vectors_velocity.push_back(&convective_term_np);
-  }
+  // The convective terms are computed again after the transfer, see
+  // interpolate_after_coarsening_and_refinement().
 
   if(param.ale_formulation)
   {
@@ -455,10 +448,9 @@ TimeIntBDF<dim, Number>::interpolate_after_coarsening_and_refinement()
   if(needs_vector_convective_term)
   {
     for(auto & v : vec_convective_term)
-      if(v.size() == 0)
-        operator_base->initialize_vector_velocity(v);
+      operator_base->initialize_vector_velocity(v);
 
-    if(not param.ale_formulation and convective_term_np.size() == 0)
+    if(not param.ale_formulation)
       operator_base->initialize_vector_velocity(convective_term_np);
   }
 
@@ -480,6 +472,20 @@ TimeIntBDF<dim, Number>::interpolate_after_coarsening_and_refinement()
   }
 
   post_amr_transfer();
+
+  // The convective terms are integrated against the test functions and cannot
+  // be interpolated. In the ALE case, they are evaluated on the current mesh in
+  // each time step, and post_amr_transfer() computes convective_term_np.
+  if(needs_vector_convective_term and not param.ale_formulation)
+  {
+    this->operator_base->evaluate_convective_term(vec_convective_term[0],
+                                                  get_velocity(),
+                                                  this->get_time());
+    for(unsigned int i = 1; i < vec_convective_term.size(); ++i)
+      this->operator_base->evaluate_convective_term(vec_convective_term[i],
+                                                    get_velocity(i),
+                                                    this->get_previous_time(i));
+  }
 }
 
 template<int dim, typename Number>

@@ -298,6 +298,47 @@ public:
   }
 };
 
+// u = g(t) (y^2, x^2), p = 0, with g(t) = 1 + t^2: quadratic in space, such
+// that every mesh represents it exactly for degree_u >= 3 and the error is due
+// to the time discretization only. The convective term is not a gradient.
+template<int dim>
+class QuadraticVelocity : public dealii::Function<dim>
+{
+public:
+  QuadraticVelocity() : dealii::Function<dim>(dim)
+  {
+  }
+
+  double
+  value(dealii::Point<dim> const & p, unsigned int const component) const final
+  {
+    double const g = 1.0 + this->get_time() * this->get_time();
+    return component == 0 ? g * p[1] * p[1] : g * p[0] * p[0];
+  }
+};
+
+template<int dim>
+class QuadraticRightHandSide : public dealii::Function<dim>
+{
+public:
+  QuadraticRightHandSide(double const viscosity) : dealii::Function<dim>(dim), viscosity(viscosity)
+  {
+  }
+
+  // u_t + (u . grad) u - nu laplace(u)
+  double
+  value(dealii::Point<dim> const & p, unsigned int const component) const final
+  {
+    double const t = this->get_time(), g = 1.0 + t * t, dg = 2.0 * t;
+    double const x = p[0], y = p[1];
+    return component == 0 ? dg * y * y + g * g * 2.0 * x * x * y - viscosity * 2.0 * g :
+                            dg * x * x + g * g * 2.0 * x * y * y - viscosity * 2.0 * g;
+  }
+
+private:
+  double const viscosity;
+};
+
 struct AMRIncNSConfig
 {
   IncNS::ProblemType                    problem_type            = IncNS::ProblemType::Steady;
@@ -335,7 +376,26 @@ struct AMRIncNSConfig
   double                                frac_coarsen = 0.0;
   dealii::Point<2>                      c0           = dealii::Point<2>(0.35, 0.35);
   dealii::Tensor<1, 2>                  vortex_vel   = dealii::Tensor<1, 2>();
+  bool                                  quadratic    = false;
 };
+
+std::shared_ptr<dealii::Function<2>>
+create_exact_velocity(AMRIncNSConfig const & cfg)
+{
+  if(cfg.quadratic)
+    return std::make_shared<QuadraticVelocity<2>>();
+  return std::make_shared<VortexVelocitySolution<2>>(
+    cfg.c0, cfg.vortex_vel, cfg.alpha, cfg.problem_type == IncNS::ProblemType::Unsteady);
+}
+
+std::shared_ptr<dealii::Function<2>>
+create_exact_pressure(AMRIncNSConfig const & cfg)
+{
+  if(cfg.quadratic)
+    return std::make_shared<dealii::Functions::ZeroFunction<2>>(1);
+  return std::make_shared<VortexPressureSolution<2>>(
+    cfg.c0, cfg.vortex_vel, cfg.alpha, cfg.problem_type == IncNS::ProblemType::Unsteady);
+}
 
 struct AMRIncNSDiagnostics
 {
@@ -386,8 +446,11 @@ public:
     bool const unsteady = (cfg.problem_type == IncNS::ProblemType::Unsteady);
     double const eval_t = unsteady ? time : 0.0;
 
-    VortexVelocitySolution<dim> exact_u(cfg.c0, cfg.vortex_vel, cfg.alpha, unsteady);
-    VortexPressureSolution<dim> exact_p(cfg.c0, cfg.vortex_vel, cfg.alpha, unsteady);
+    VortexVelocitySolution<dim> vortex(cfg.c0, cfg.vortex_vel, cfg.alpha, unsteady);
+    auto const                  exact_u_ptr = create_exact_velocity(cfg);
+    auto const                  exact_p_ptr = create_exact_pressure(cfg);
+    auto &                      exact_u     = *exact_u_ptr;
+    auto &                      exact_p     = *exact_p_ptr;
     exact_u.set_time(eval_t);
     exact_p.set_time(eval_t);
 
@@ -433,7 +496,7 @@ public:
                       double(diff_p[cell->active_cell_index()]);
     double const err_p = std::sqrt(dealii::Utilities::MPI::sum(local_sq_p, comm));
 
-    dealii::Point<dim> const c_now   = exact_u.center(eval_t);
+    dealii::Point<dim> const c_now   = vortex.center(eval_t);
     double const             probe_r = 0.16;
     int                      near_lv = 0;
     int                      far_lv  = 0;
@@ -497,7 +560,8 @@ public:
     this->param.formulation_convective_term =
       IncNS::FormulationConvectiveTerm::ConvectiveFormulation;
     this->param.treatment_of_convective_term =
-      unsteady ? (cfg.temporal_discretization == IncNS::TemporalDiscretization::BDFDualSplitting ?
+      unsteady ? (cfg.temporal_discretization == IncNS::TemporalDiscretization::BDFDualSplitting or
+                      cfg.quadratic ?
                     IncNS::TreatmentOfConvectiveTerm::Explicit :
                     IncNS::TreatmentOfConvectiveTerm::Implicit) :
                  IncNS::TreatmentOfConvectiveTerm::Implicit;
@@ -744,11 +808,8 @@ public:
   void
   set_boundary_descriptor() override
   {
-    bool const unsteady = (cfg.problem_type == IncNS::ProblemType::Unsteady);
     this->boundary_descriptor->velocity->dirichlet_bc.insert(
-      std::make_pair(0,
-                     std::make_shared<VortexVelocitySolution<dim>>(
-                       cfg.c0, cfg.vortex_vel, cfg.alpha, unsteady)));
+      std::make_pair(0, create_exact_velocity(cfg)));
     this->boundary_descriptor->pressure->neumann_bc.insert(0);
   }
 
@@ -758,10 +819,8 @@ public:
     bool const unsteady   = (cfg.problem_type == IncNS::ProblemType::Unsteady);
     bool const convective = (cfg.equation_type == IncNS::EquationType::NavierStokes);
 
-    auto exact_u =
-      std::make_shared<VortexVelocitySolution<dim>>(cfg.c0, cfg.vortex_vel, cfg.alpha, unsteady);
-    auto exact_p =
-      std::make_shared<VortexPressureSolution<dim>>(cfg.c0, cfg.vortex_vel, cfg.alpha, unsteady);
+    auto exact_u = create_exact_velocity(cfg);
+    auto exact_p = create_exact_pressure(cfg);
 
     this->field_functions->initial_solution_velocity =
       unsteady ? std::static_pointer_cast<dealii::Function<dim>>(exact_u) :
@@ -771,8 +830,11 @@ public:
                  std::make_shared<dealii::Functions::ZeroFunction<dim>>(1);
     this->field_functions->analytical_solution_velocity = exact_u;
     this->field_functions->analytical_solution_pressure = exact_p;
-    this->field_functions->right_hand_side              = std::make_shared<VortexRightHandSide<dim>>(
-      cfg.c0, cfg.vortex_vel, cfg.alpha, cfg.viscosity, unsteady, convective);
+    this->field_functions->right_hand_side =
+      cfg.quadratic ? std::static_pointer_cast<dealii::Function<dim>>(
+                       std::make_shared<QuadraticRightHandSide<dim>>(cfg.viscosity)) :
+                     std::make_shared<VortexRightHandSide<dim>>(
+                       cfg.c0, cfg.vortex_vel, cfg.alpha, cfg.viscosity, unsteady, convective);
   }
 
   std::shared_ptr<IncNS::PostProcessorBase<dim, Number>>
@@ -1052,6 +1114,56 @@ test_unsteady_all_bdf_schemes_ale_and_restart(MPI_Comm const &                  
   pcout << "Unsteady all 4 BDF schemes, curved simplex ALE coarsening & AMR restart: OK"
         << std::endl;
 }
+
+// The explicit convective terms of former time steps are integrated against
+// the test functions. They have to be computed again after AMR, interpolating
+// them gives an error of first order in time. With a solution that every mesh
+// represents exactly, refining and coarsening in each time step must give the
+// same error as no AMR.
+void
+test_convective_history(MPI_Comm const & comm, dealii::ConditionalOStream const & pcout)
+{
+  for(auto const scheme : {IncNS::TemporalDiscretization::BDFCoupledSolution,
+                           IncNS::TemporalDiscretization::BDFDualSplitting,
+                           IncNS::TemporalDiscretization::BDFPressureCorrection,
+                           IncNS::TemporalDiscretization::BDFConsistentSplitting})
+  {
+    AMRIncNSConfig cfg;
+    cfg.problem_type            = IncNS::ProblemType::Unsteady;
+    cfg.equation_type           = IncNS::EquationType::NavierStokes;
+    cfg.temporal_discretization = scheme;
+    cfg.quadratic               = true;
+    cfg.degree_u                = 3;
+    cfg.n_refine_global         = 2;
+    cfg.min_level               = 1;
+    cfg.max_level               = 3;
+    cfg.frac_refine             = 0.3;
+    cfg.frac_coarsen            = 0.3;
+    cfg.amr_interval            = 1;
+    cfg.end_time                = 0.1;
+    cfg.dt                      = 0.02;
+    cfg.schur_prec              = IncNS::SchurComplementPreconditioner::CahouetChabard;
+    if(scheme == IncNS::TemporalDiscretization::BDFCoupledSolution)
+      cfg.vel_prec = IncNS::MomentumPreconditioner::InverseMassMatrix;
+
+    auto const with_amr = run_case(cfg, comm);
+    cfg.frac_refine     = 0.0;
+    cfg.frac_coarsen    = 0.0;
+    auto const no_amr   = run_case(cfg, comm);
+
+    bool changed = false;
+    for(auto const n : with_amr.cells)
+      changed = changed or n != with_amr.cells.front();
+    AssertThrow(changed, dealii::ExcMessage("The mesh did not change."));
+    // The splitting schemes have a small mesh dependence; interpolating the
+    // convective terms gives errors larger by orders of magnitude.
+    AssertThrow(with_amr.errors_u.back() < 1.5 * no_amr.errors_u.back(),
+                dealii::ExcMessage("Error with AMR " + dealii::Utilities::to_string(with_amr.errors_u.back()) +
+                                   ", without " + dealii::Utilities::to_string(no_amr.errors_u.back())));
+  }
+
+  pcout << "Convective terms of former time steps after AMR, all 4 BDF schemes: OK" << std::endl;
+}
 } // namespace
 
 int
@@ -1066,6 +1178,7 @@ main(int argc, char ** argv)
 
     test_steady_multi_round_and_preconditioners(comm, pcout);
     test_unsteady_all_bdf_schemes_ale_and_restart(comm, pcout);
+    test_convective_history(comm, pcout);
   }
   catch(std::exception & exc)
   {

@@ -177,6 +177,49 @@ private:
   double                            diffusivity;
 };
 
+// u = g(t) q(x) with q(x) = x^2 + x y - y^2 and g(t) = 1 + t^2: every mesh
+// represents it exactly for degree >= 2, such that the error is due to the
+// time discretization only.
+template<int dim>
+class PolynomialSolution : public dealii::Function<dim>
+{
+public:
+  PolynomialSolution() : dealii::Function<dim>(1, 0.0)
+  {
+  }
+
+  double
+  value(dealii::Point<dim> const & p, unsigned int const /*component*/ = 0) const override
+  {
+    double const t = this->get_time();
+    return (1.0 + t * t) * (p[0] * p[0] + p[0] * p[1] - p[1] * p[1]);
+  }
+};
+
+template<int dim>
+class PolynomialRHS : public dealii::Function<dim>
+{
+public:
+  PolynomialRHS(dealii::Tensor<1, dim> const & adv_vel_in, double const diffusivity_in)
+    : dealii::Function<dim>(1, 0.0), adv_vel(adv_vel_in), diffusivity(diffusivity_in)
+  {
+  }
+
+  // u_t + v . grad(u) - kappa laplace(u), laplace(q) = 0
+  double
+  value(dealii::Point<dim> const & p, unsigned int const /*component*/ = 0) const override
+  {
+    double const t = this->get_time(), x = p[0], y = p[1];
+    double const q = x * x + x * y - y * y;
+    (void)diffusivity;
+    return 2.0 * t * q + (1.0 + t * t) * (adv_vel[0] * (2.0 * x + y) + adv_vel[1] * (x - 2.0 * y));
+  }
+
+private:
+  dealii::Tensor<1, dim> adv_vel;
+  double                 diffusivity;
+};
+
 template<int dim>
 class ConstantVelocityFunction : public dealii::Function<dim>
 {
@@ -252,10 +295,11 @@ class DiagnosticPostProcessor : public ConvDiff::PostProcessorBase<dim, Number>
 public:
   using VectorType = typename ConvDiff::PostProcessorBase<dim, Number>::VectorType;
 
-  DiagnosticPostProcessor(ManufacturedGaussianSolution<dim> const & exact_in,
-                          std::shared_ptr<DiagnosticRecord> const & record_in,
-                          MPI_Comm const &                          mpi_comm_in)
-    : exact(exact_in), record(record_in), mpi_comm(mpi_comm_in)
+  DiagnosticPostProcessor(std::shared_ptr<dealii::Function<dim>> const & exact_in,
+                          dealii::Point<dim> const &                     center_in,
+                          std::shared_ptr<DiagnosticRecord> const &      record_in,
+                          MPI_Comm const &                               mpi_comm_in)
+    : exact(exact_in), center(center_in), record(record_in), mpi_comm(mpi_comm_in)
   {
   }
 
@@ -288,21 +332,20 @@ public:
     pde_operator->get_constraints().distribute(ghosted);
     ghosted.update_ghost_values();
 
-    ManufacturedGaussianSolution<dim> exact_t = exact;
-    exact_t.set_time(time);
+    exact->set_time(time);
 
     auto const quad =
       create_quadrature<dim>(get_element_type(tria), dof_handler.get_fe().degree + 2);
     dealii::Vector<double> diff_per_cell(tria.n_active_cells());
     dealii::VectorTools::integrate_difference(
-      mapping, dof_handler, ghosted, exact_t, diff_per_cell, *quad, dealii::VectorTools::L2_norm);
+      mapping, dof_handler, ghosted, *exact, diff_per_cell, *quad, dealii::VectorTools::L2_norm);
     double const l2_err =
       dealii::VectorTools::compute_global_error(tria, diff_per_cell, dealii::VectorTools::L2_norm);
 
     int local_c0_max_level = 0;
     for(auto const & cell : tria.active_cell_iterators())
     {
-      if(cell->is_locally_owned() and cell->center().distance(exact.get_initial_center()) < 0.15)
+      if(cell->is_locally_owned() and cell->center().distance(center) < 0.15)
         local_c0_max_level = std::max(local_c0_max_level, cell->level());
     }
     int const global_c0_max_level = dealii::Utilities::MPI::max(local_c0_max_level, mpi_comm);
@@ -316,7 +359,8 @@ public:
 
 private:
   ConvDiff::Operator<dim, Number> const * pde_operator = nullptr;
-  ManufacturedGaussianSolution<dim>       exact;
+  std::shared_ptr<dealii::Function<dim>> exact;
+  dealii::Point<dim>                      center;
   std::shared_ptr<DiagnosticRecord>       record;
   MPI_Comm                                mpi_comm;
 };
@@ -336,6 +380,9 @@ struct ConvDiffAMRTestConfig
   bool                             read_restart        = false;
   std::string                      restart_dir         = "";
   unsigned int                     n_steady_cycles     = 3;
+  bool                             polynomial          = false;
+  double                           fraction_refined    = 0.25;
+  double                           fraction_coarsened  = 0.45;
 };
 
 template<int dim>
@@ -414,6 +461,13 @@ private:
       }
     }
 
+    if(cfg.polynomial)
+    {
+      p.end_time                     = 0.1;
+      p.time_step_size               = 0.02;
+      p.treatment_of_convective_term = ConvDiff::TreatmentOfConvectiveTerm::Explicit;
+    }
+
     p.grid.element_type           = cfg.element_type;
     p.grid.triangulation_type     = (cfg.element_type == ElementType::Simplex) ?
                                       TriangulationType::FullyDistributed :
@@ -433,13 +487,13 @@ private:
 
     p.amr_data.n_refinement_cycles = cfg.n_steady_cycles;
     p.amr_data.trigger_every_n_time_steps =
-      (cfg.temporal == ConvDiff::TemporalDiscretization::ExplRK) ? 2 : 4;
+      cfg.polynomial ? 1 : (cfg.temporal == ConvDiff::TemporalDiscretization::ExplRK) ? 2 : 4;
     p.amr_data.minimum_refinement_level        = (cfg.element_type == ElementType::Simplex) ? 1 : 1;
     p.amr_data.maximum_refinement_level        = (cfg.element_type == ElementType::Simplex) ? 3 : 4;
     p.amr_data.preserve_boundary_cells         = false;
-    p.amr_data.fraction_of_cells_to_be_refined = 0.25;
+    p.amr_data.fraction_of_cells_to_be_refined = cfg.fraction_refined;
     p.amr_data.fraction_of_cells_to_be_coarsened =
-      (cfg.problem_type == ConvDiff::ProblemType::Steady) ? 0.05 : 0.45;
+      (cfg.problem_type == ConvDiff::ProblemType::Steady) ? 0.05 : cfg.fraction_coarsened;
 
     if(cfg.element_type == ElementType::Simplex and (cfg.use_curved_mapping or cfg.use_ale))
     {
@@ -567,26 +621,37 @@ private:
   void
   set_boundary_descriptor() override
   {
-    this->boundary_descriptor->dirichlet_bc.insert(
-      {0, std::make_shared<ManufacturedGaussianSolution<dim>>(exact_sol)});
+    this->boundary_descriptor->dirichlet_bc.insert({0, create_exact_solution()});
   }
 
   void
   set_field_functions() override
   {
-    this->field_functions->initial_solution =
-      std::make_shared<ManufacturedGaussianSolution<dim>>(exact_sol);
-    this->field_functions->right_hand_side =
-      std::make_shared<ManufacturedGaussianRHS<dim>>(exact_sol, adv_vel, diffusivity);
+    this->field_functions->initial_solution = create_exact_solution();
+    if(cfg.polynomial)
+      this->field_functions->right_hand_side =
+        std::make_shared<PolynomialRHS<dim>>(adv_vel, diffusivity);
+    else
+      this->field_functions->right_hand_side =
+        std::make_shared<ManufacturedGaussianRHS<dim>>(exact_sol, adv_vel, diffusivity);
     this->field_functions->velocity = std::make_shared<ConstantVelocityFunction<dim>>(adv_vel);
   }
 
   std::shared_ptr<ConvDiff::PostProcessorBase<dim, double>>
   create_postprocessor() override
   {
-    return std::make_shared<DiagnosticPostProcessor<dim, double>>(exact_sol,
+    return std::make_shared<DiagnosticPostProcessor<dim, double>>(create_exact_solution(),
+                                                                  exact_sol.get_initial_center(),
                                                                   record,
                                                                   this->mpi_comm);
+  }
+
+  std::shared_ptr<dealii::Function<dim>>
+  create_exact_solution() const
+  {
+    if(cfg.polynomial)
+      return std::make_shared<PolynomialSolution<dim>>();
+    return std::make_shared<ManufacturedGaussianSolution<dim>>(exact_sol);
   }
 
   ConvDiffAMRTestConfig                          cfg;
@@ -771,6 +836,36 @@ test_unsteady_explicit_rk_simplex_amr(MPI_Comm const &                   mpi_com
   pcout << "Unsteady FullyDistributed simplex ExplRK AMR: ok" << std::endl;
 }
 
+// The explicit convective terms of former time steps are integrated against
+// the test functions. They have to be computed again after AMR, interpolating
+// them gives an error of first order in time. With a solution that every mesh
+// represents exactly, refining and coarsening in each time step must give the
+// same error as no AMR.
+void
+test_convective_history(MPI_Comm const & mpi_comm, dealii::ConditionalOStream const & pcout)
+{
+  ConvDiffAMRTestConfig cfg;
+  cfg.problem_type       = ConvDiff::ProblemType::Unsteady;
+  cfg.temporal           = ConvDiff::TemporalDiscretization::BDF;
+  cfg.preconditioner     = ConvDiff::Preconditioner::BlockJacobi;
+  cfg.polynomial         = true;
+  cfg.fraction_refined   = 0.3;
+  cfg.fraction_coarsened = 0.3;
+
+  DiagnosticRecord const with_amr = run_case(cfg, mpi_comm);
+  cfg.fraction_refined            = 0.0;
+  cfg.fraction_coarsened          = 0.0;
+  DiagnosticRecord const no_amr   = run_case(cfg, mpi_comm);
+
+  AssertThrow(with_amr.cell_counts.back() != with_amr.cell_counts.front(),
+              dealii::ExcMessage("The mesh did not change."));
+  AssertThrow(with_amr.l2_errors.back() < 1.5 * no_amr.l2_errors.back(),
+              dealii::ExcMessage(
+                "Error with AMR " + dealii::Utilities::to_string(with_amr.l2_errors.back()) +
+                ", without " + dealii::Utilities::to_string(no_amr.l2_errors.back())));
+  pcout << "Convective terms of former time steps after AMR: ok" << std::endl;
+}
+
 void
 test_check_adaptivity(dealii::ConditionalOStream const & pcout)
 {
@@ -813,6 +908,7 @@ main(int argc, char ** argv)
   test_steady_amr_and_preconditioners(mpi_comm, pcout);
   test_unsteady_simplex_ale_coarsen_refine_and_restart(mpi_comm, pcout);
   test_unsteady_explicit_rk_simplex_amr(mpi_comm, pcout);
+  test_convective_history(mpi_comm, pcout);
   test_check_adaptivity(pcout);
 
   return 0;

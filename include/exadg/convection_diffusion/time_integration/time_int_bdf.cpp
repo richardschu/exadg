@@ -160,21 +160,8 @@ TimeIntBDF<dim, Number>::get_vectors(std::vector<VectorType *> & vectors_scalar,
 
   vectors_scalar.emplace_back(&solution_np);
 
-  vectors_scalar.emplace_back(&rhs_vector);
-
-  if(param.convective_problem() and
-     param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit)
-  {
-    for(unsigned int i = 0; i < this->order; i++)
-    {
-      vectors_scalar.emplace_back(&vec_convective_term[i]);
-    }
-
-    if(param.ale_formulation == false)
-    {
-      vectors_scalar.emplace_back(&convective_term_np);
-    }
-  }
+  // The right-hand side and the convective terms are computed again after the
+  // transfer, see recompute_convective_terms().
 
   if(this->param.ale_formulation)
   {
@@ -218,6 +205,43 @@ TimeIntBDF<dim, Number>::interpolate_after_coarsening_and_refinement()
                                 this->bdf,
                                 this->get_time_step_size());
   }
+
+  // In the ALE case, the convective terms of all times are evaluated on the
+  // current mesh in each time step.
+  if(param.convective_problem() and
+     param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit and
+     param.ale_formulation == false)
+  {
+    recompute_convective_terms();
+  }
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::recompute_convective_terms()
+{
+  // velocity, solution and convective term at t_{n+1} (i = -1) and t_{n-i}
+  auto const evaluate = [&](VectorType & dst, VectorType const & src, double const time) {
+    if(param.get_type_velocity_field() == TypeVelocityField::DoFVector)
+    {
+      AssertThrow(param.analytical_velocity_field,
+                  dealii::ExcMessage("The convective terms of former times cannot be computed "
+                                     "again with a velocity given as DoF vector by another "
+                                     "solver."));
+      VectorType velocity;
+      pde_operator->initialize_dof_vector_velocity(velocity);
+      pde_operator->project_velocity(velocity, time);
+      pde_operator->evaluate_convective_term(dst, src, time, &velocity);
+    }
+    else
+    {
+      pde_operator->evaluate_convective_term(dst, src, time);
+    }
+  };
+
+  evaluate(convective_term_np, solution_np, this->get_next_time());
+  for(unsigned int i = 0; i < vec_convective_term.size(); ++i)
+    evaluate(vec_convective_term[i], solution[i], this->get_previous_time(i));
 }
 
 template<int dim, typename Number>

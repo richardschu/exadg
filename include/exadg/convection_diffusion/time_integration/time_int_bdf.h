@@ -97,6 +97,14 @@ private:
   void
   initialize_vec_convective_term();
 
+  /*
+   * Evaluate the explicit convective terms of all times again, e.g., after
+   * adaptive mesh refinement: they are integrated against the test functions
+   * and cannot be interpolated to a new mesh.
+   */
+  void
+  recompute_convective_terms();
+
   double
   calculate_time_step_size() final;
 
