@@ -23,6 +23,7 @@
 #define EXADG_GRID_GRID_H_
 
 // deal.II
+#include <deal.II/distributed/repartitioning_policy_tools.h>
 #include <deal.II/grid/grid_tools.h>
 #include <deal.II/grid/tria.h>
 
@@ -47,6 +48,13 @@ public:
    * dealii::Triangulation.
    */
   std::shared_ptr<dealii::Triangulation<dim>> triangulation;
+
+  /**
+   * Partition policy attached to a dealii::parallel::fullydistributed::Triangulation, used for
+   * adaptive mesh refinement and for the coarse triangulations of multigrid. The triangulation
+   * keeps the policy alive. Empty for other triangulation types.
+   */
+  std::shared_ptr<dealii::RepartitioningPolicyTools::Base<dim> const> partition_policy;
 
   /**
    * dealii::GridTools::PeriodicFacePair's.

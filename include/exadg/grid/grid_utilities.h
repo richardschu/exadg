@@ -98,7 +98,18 @@ create_triangulation(
                      unsigned int const,
                      std::vector<unsigned int> const &)> const & lambda_create_triangulation,
   unsigned int const                                             global_refinements,
-  std::vector<unsigned int> const &                              vector_local_refinements);
+  std::vector<unsigned int> const &                              vector_local_refinements,
+  std::shared_ptr<dealii::RepartitioningPolicyTools::Base<dim> const> * partition_policy = nullptr);
+
+/**
+ * Position of each coarse cell of `tria` on a curve through the coarse cells, obtained by
+ * recursive METIS bisection of the graph of face neighbors weighted with the number of active
+ * descendants. Neighboring coarse cells get close positions, such that cutting the curve into
+ * pieces gives compact partitions also on meshes of complex shape.
+ */
+template<int dim>
+std::vector<unsigned int>
+compute_coarse_cell_positions_by_bisection(dealii::Triangulation<dim> const & tria);
 
 /**
  * Remove all manifolds from `tria` and set the flat manifold ID on the cells of
@@ -128,7 +139,8 @@ create_coarse_triangulations_automatically_from_fine_triangulation(
   PeriodicFacePairs<dim> const &                                   fine_periodic_face_pairs,
   std::vector<std::shared_ptr<dealii::Triangulation<dim> const>> & coarse_triangulations_const,
   std::vector<PeriodicFacePairs<dim>> &                            coarse_periodic_face_pairs,
-  GridData const &                                                 data);
+  GridData const &                                                 data,
+  dealii::RepartitioningPolicyTools::Base<dim> const *             partition_policy = nullptr);
 
 template<int dim>
 void
@@ -205,7 +217,8 @@ create_coarse_triangulations_after_coarsening_and_refinement(
   std::vector<std::shared_ptr<dealii::Triangulation<dim> const>> & coarse_triangulations_const,
   std::vector<PeriodicFacePairs<dim>> &                            coarse_periodic_face_pairs,
   GridData const &                                                 data,
-  bool const                                                       amr_preserves_boundary_cells);
+  bool const                                                       amr_preserves_boundary_cells,
+  dealii::RepartitioningPolicyTools::Base<dim> const *             partition_policy = nullptr);
 
 template<int dim>
 void

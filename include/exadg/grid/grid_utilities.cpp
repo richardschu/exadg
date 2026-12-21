@@ -19,6 +19,9 @@
  *  ______________________________________________________________________
  */
 
+// C/C++
+#include <numeric>
+
 // deal.II
 #include <deal.II/base/mpi.h>
 #include <deal.II/distributed/fully_distributed_tria.h>
@@ -29,6 +32,9 @@
 #include <deal.II/fe/mapping_q.h>
 #include <deal.II/grid/grid_in.h>
 #include <deal.II/grid/tria_description.h>
+#include <deal.II/lac/dynamic_sparsity_pattern.h>
+#include <deal.II/lac/sparsity_pattern.h>
+#include <deal.II/lac/sparsity_tools.h>
 #include <deal.II/multigrid/mg_transfer_global_coarsening.h>
 
 // ExaDG
@@ -93,14 +99,52 @@ partition_serial_triangulation_deterministic(dealii::Triangulation<dim> & tria_s
     dealii::GridTools::partition_multigrid_levels(tria_serial);
 }
 
+/**
+ * Deleter of a fully distributed triangulation that keeps its partition policy
+ * alive, since the triangulation only stores a pointer to the policy.
+ */
+template<int dim>
+struct DeleterKeepingPartitionPolicy
+{
+  void
+  operator()(dealii::Triangulation<dim> * triangulation) const
+  {
+    delete triangulation;
+  }
+
+  std::shared_ptr<dealii::RepartitioningPolicyTools::Base<dim> const> policy;
+};
+
 template<int dim>
 void
-build_fully_distributed_from_serial(dealii::Triangulation<dim> &                  tria_serial,
-                                    std::shared_ptr<dealii::Triangulation<dim>> & triangulation,
-                                    MPI_Comm const                                mpi_comm,
-                                    GridData const &                              data,
-                                    bool const construct_multigrid_hierarchy)
+build_fully_distributed_from_serial(
+  dealii::Triangulation<dim> &                  tria_serial,
+  std::shared_ptr<dealii::Triangulation<dim>> & triangulation,
+  MPI_Comm const                                mpi_comm,
+  GridData const &                              data,
+  bool const                                    construct_multigrid_hierarchy,
+  std::shared_ptr<dealii::RepartitioningPolicyTools::Base<dim> const> * partition_policy)
 {
+  // Partition policy for adaptive mesh refinement: the coarse cells are
+  // ordered by METIS once, the Hilbert curve is used otherwise.
+  std::shared_ptr<dealii::RepartitioningPolicyTools::Base<dim> const> policy;
+  if(partition_policy != nullptr)
+  {
+    if(data.partitioning_type == PartitioningType::Metis)
+    {
+      std::vector<unsigned int> positions;
+      if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
+        positions = compute_coarse_cell_positions_by_bisection(tria_serial);
+      positions = dealii::Utilities::MPI::broadcast(mpi_comm, positions, 0);
+      policy    = std::make_shared<dealii::RepartitioningPolicyTools::SpaceFillingCurvePolicy<dim>>(
+        std::move(positions));
+    }
+    else
+    {
+      policy = std::make_shared<dealii::RepartitioningPolicyTools::SpaceFillingCurvePolicy<dim>>();
+    }
+  }
+
   partition_serial_triangulation_deterministic(tria_serial,
                                                mpi_comm,
                                                data,
@@ -117,13 +161,36 @@ build_fully_distributed_from_serial(dealii::Triangulation<dim> &                
                                                                                        settings);
 
   if(triangulation.get() == nullptr)
-    triangulation =
-      std::make_shared<dealii::parallel::fullydistributed::Triangulation<dim>>(mpi_comm);
+  {
+    if(policy)
+      triangulation = std::shared_ptr<dealii::Triangulation<dim>>(
+        new dealii::parallel::fullydistributed::Triangulation<dim>(mpi_comm),
+        DeleterKeepingPartitionPolicy<dim>());
+    else
+      triangulation =
+        std::make_shared<dealii::parallel::fullydistributed::Triangulation<dim>>(mpi_comm);
+  }
   else
     triangulation->clear();
 
   triangulation->create_triangulation(description);
   copy_attached_manifolds(tria_serial, *triangulation);
+
+  if(partition_policy != nullptr)
+  {
+    // A triangulation not created here keeps the default policy, since the
+    // lifetime of the policy cannot be tied to it.
+    auto * const deleter = std::get_deleter<DeleterKeepingPartitionPolicy<dim>>(triangulation);
+    if(deleter == nullptr)
+      policy.reset();
+    else
+    {
+      dynamic_cast<dealii::parallel::fullydistributed::Triangulation<dim> &>(*triangulation)
+        .set_partitioner(*policy, settings);
+      deleter->policy = policy;
+    }
+    *partition_policy = policy;
+  }
 }
 } // namespace
 template<int dim>
@@ -219,8 +286,12 @@ create_triangulation(
                      unsigned int const,
                      std::vector<unsigned int> const &)> const & lambda_create_triangulation,
   unsigned int const                                             global_refinements,
-  std::vector<unsigned int> const &                              vector_local_refinements)
+  std::vector<unsigned int> const &                              vector_local_refinements,
+  std::shared_ptr<dealii::RepartitioningPolicyTools::Base<dim> const> * partition_policy)
 {
+  if(partition_policy != nullptr)
+    partition_policy->reset();
+
   if(vector_local_refinements.size() != 0)
   {
     AssertThrow(
@@ -281,7 +352,7 @@ create_triangulation(
                                 vector_local_refinements);
 
     build_fully_distributed_from_serial(
-      *tria_serial, triangulation, mpi_comm, data, construct_multigrid_hierarchy);
+      *tria_serial, triangulation, mpi_comm, data, construct_multigrid_hierarchy, partition_policy);
 
     // Locally refined simplex meshes provided by the user might not be
     // balanced.
@@ -295,6 +366,83 @@ create_triangulation(
   {
     AssertThrow(false, dealii::ExcMessage("Invalid parameter triangulation_type."));
   }
+}
+
+
+template<int dim>
+std::vector<unsigned int>
+compute_coarse_cell_positions_by_bisection(dealii::Triangulation<dim> const & tria)
+{
+  unsigned int const n_coarse_cells = tria.n_cells(0);
+
+  // weights: number of active descendants
+  std::vector<unsigned int> weights(n_coarse_cells, 0);
+  for(auto const & cell : tria.active_cell_iterators())
+  {
+    auto coarse_cell = typename dealii::Triangulation<dim>::cell_iterator(cell);
+    while(coarse_cell->level() > 0)
+      coarse_cell = coarse_cell->parent();
+    ++weights[coarse_cell->index()];
+  }
+
+  // Bisect the graph of face neighbors recursively, the coarse cells of the
+  // first half come first. Index of a coarse cell within the current part:
+  std::vector<unsigned int> local_index(n_coarse_cells, dealii::numbers::invalid_unsigned_int);
+  std::vector<unsigned int> order;
+  order.reserve(n_coarse_cells);
+
+  std::function<void(std::vector<unsigned int> const &)> bisect =
+    [&](std::vector<unsigned int> const & part) {
+      if(part.size() <= 8)
+      {
+        order.insert(order.end(), part.begin(), part.end());
+        return;
+      }
+
+      for(unsigned int i = 0; i < part.size(); ++i)
+        local_index[part[i]] = i;
+      dealii::DynamicSparsityPattern dsp(part.size(), part.size());
+      for(unsigned int i = 0; i < part.size(); ++i)
+      {
+        typename dealii::Triangulation<dim>::cell_iterator const cell(&tria, 0, part[i]);
+        for(unsigned int const f : cell->face_indices())
+          if(not cell->at_boundary(f))
+          {
+            unsigned int const j = local_index[cell->neighbor_index(f)];
+            if(j != dealii::numbers::invalid_unsigned_int)
+              dsp.add(i, j);
+          }
+      }
+      for(unsigned int const c : part)
+        local_index[c] = dealii::numbers::invalid_unsigned_int;
+      dealii::SparsityPattern sparsity;
+      sparsity.copy_from(dsp);
+
+      std::vector<unsigned int> part_weights(part.size()), half(part.size());
+      for(unsigned int i = 0; i < part.size(); ++i)
+        part_weights[i] = weights[part[i]];
+      dealii::SparsityTools::partition(sparsity, part_weights, 2, half);
+
+      std::vector<unsigned int> first, second;
+      for(unsigned int i = 0; i < part.size(); ++i)
+        (half[i] == 0 ? first : second).push_back(part[i]);
+      if(first.empty() or second.empty())
+      {
+        order.insert(order.end(), part.begin(), part.end());
+        return;
+      }
+      bisect(first);
+      bisect(second);
+    };
+
+  std::vector<unsigned int> all(n_coarse_cells);
+  std::iota(all.begin(), all.end(), 0);
+  bisect(all);
+
+  std::vector<unsigned int> positions(n_coarse_cells);
+  for(unsigned int i = 0; i < n_coarse_cells; ++i)
+    positions[order[i]] = i;
+  return positions;
 }
 
 
@@ -315,7 +463,8 @@ create_coarse_triangulations_automatically_from_fine_triangulation(
   PeriodicFacePairs<dim> const &                                   fine_periodic_face_pairs,
   std::vector<std::shared_ptr<dealii::Triangulation<dim> const>> & coarse_triangulations_const,
   std::vector<PeriodicFacePairs<dim>> &                            coarse_periodic_face_pairs,
-  GridData const &                                                 data)
+  GridData const &                                                 data,
+  dealii::RepartitioningPolicyTools::Base<dim> const *             partition_policy)
 {
   if(data.triangulation_type == TriangulationType::Serial)
   {
@@ -338,9 +487,14 @@ create_coarse_triangulations_automatically_from_fine_triangulation(
   }
   else if(data.triangulation_type == TriangulationType::FullyDistributed)
   {
-    coarse_triangulations_const =
-      dealii::MGTransferGlobalCoarseningTools::create_geometric_coarsening_sequence(
-        fine_triangulation, dealii::RepartitioningPolicyTools::SpaceFillingCurvePolicy<dim>());
+    if(partition_policy != nullptr)
+      coarse_triangulations_const =
+        dealii::MGTransferGlobalCoarseningTools::create_geometric_coarsening_sequence(
+          fine_triangulation, *partition_policy);
+    else
+      coarse_triangulations_const =
+        dealii::MGTransferGlobalCoarseningTools::create_geometric_coarsening_sequence(
+          fine_triangulation, dealii::RepartitioningPolicyTools::SpaceFillingCurvePolicy<dim>());
   }
   else
   {
@@ -516,7 +670,8 @@ create_triangulation(
                                       false /*construct_multigrid_hierarchy */,
                                       lambda_create_triangulation,
                                       data.n_refine_global,
-                                      vector_local_refinements);
+                                      vector_local_refinements,
+                                      &grid.partition_policy);
 }
 
 
@@ -552,7 +707,8 @@ create_triangulation_with_multigrid(
                                         not data.create_coarse_triangulations,
                                         lambda_create_triangulation,
                                         data.n_refine_global,
-                                        vector_local_refinements);
+                                        vector_local_refinements,
+                                        &grid.partition_policy);
 
     // Make sure that we create coarse triangulations in case of meshes with
     // hanging nodes.
@@ -602,7 +758,8 @@ create_coarse_triangulations_after_coarsening_and_refinement(
   std::vector<std::shared_ptr<dealii::Triangulation<dim> const>> & coarse_triangulations_const,
   std::vector<PeriodicFacePairs<dim>> &                            coarse_periodic_face_pairs,
   GridData const &                                                 data,
-  bool const                                                       amr_preserves_boundary_cells)
+  bool const                                                       amr_preserves_boundary_cells,
+  dealii::RepartitioningPolicyTools::Base<dim> const *             partition_policy)
 {
   // Update periodic face pairs if existent.
   if(fine_periodic_face_pairs.size() > 0)
@@ -616,7 +773,8 @@ create_coarse_triangulations_after_coarsening_and_refinement(
                                                                      fine_periodic_face_pairs,
                                                                      coarse_triangulations_const,
                                                                      coarse_periodic_face_pairs,
-                                                                     data);
+                                                                     data,
+                                                                     partition_policy);
 }
 
 
@@ -632,7 +790,8 @@ create_coarse_triangulations_after_coarsening_and_refinement(
                                                                grid.coarse_triangulations,
                                                                grid.coarse_periodic_face_pairs,
                                                                data,
-                                                               amr_preserves_boundary_cells);
+                                                               amr_preserves_boundary_cells,
+                                                               grid.partition_policy.get());
 }
 
 
@@ -762,31 +921,39 @@ transform_periodic_face_pairs_to_dof_cell_iterator<3>(
 
 template void
 create_triangulation<2>(
-  std::shared_ptr<dealii::Triangulation<2>> &                    triangulation,
-  PeriodicFacePairs<2> &                                         periodic_face_pairs,
-  MPI_Comm const &                                               mpi_comm,
-  GridData const &                                               data,
-  bool const                                                     construct_multigrid_hierarchy,
+  std::shared_ptr<dealii::Triangulation<2>> &                         triangulation,
+  PeriodicFacePairs<2> &                                              periodic_face_pairs,
+  MPI_Comm const &                                                    mpi_comm,
+  GridData const &                                                    data,
+  bool const                                                          construct_multigrid_hierarchy,
   std::function<void(dealii::Triangulation<2> &,
                      PeriodicFacePairs<2> &,
                      unsigned int const,
-                     std::vector<unsigned int> const &)> const & lambda_create_triangulation,
-  unsigned int const                                             global_refinements,
-  std::vector<unsigned int> const &                              vector_local_refinements);
+                     std::vector<unsigned int> const &)> const &      lambda_create_triangulation,
+  unsigned int const                                                  global_refinements,
+  std::vector<unsigned int> const &                                   vector_local_refinements,
+  std::shared_ptr<dealii::RepartitioningPolicyTools::Base<2> const> * partition_policy);
 
 template void
 create_triangulation<3>(
-  std::shared_ptr<dealii::Triangulation<3>> &                    triangulation,
-  PeriodicFacePairs<3> &                                         periodic_face_pairs,
-  MPI_Comm const &                                               mpi_comm,
-  GridData const &                                               data,
-  bool const                                                     construct_multigrid_hierarchy,
+  std::shared_ptr<dealii::Triangulation<3>> &                         triangulation,
+  PeriodicFacePairs<3> &                                              periodic_face_pairs,
+  MPI_Comm const &                                                    mpi_comm,
+  GridData const &                                                    data,
+  bool const                                                          construct_multigrid_hierarchy,
   std::function<void(dealii::Triangulation<3> &,
                      PeriodicFacePairs<3> &,
                      unsigned int const,
-                     std::vector<unsigned int> const &)> const & lambda_create_triangulation,
-  unsigned int const                                             global_refinements,
-  std::vector<unsigned int> const &                              vector_local_refinements);
+                     std::vector<unsigned int> const &)> const &      lambda_create_triangulation,
+  unsigned int const                                                  global_refinements,
+  std::vector<unsigned int> const &                                   vector_local_refinements,
+  std::shared_ptr<dealii::RepartitioningPolicyTools::Base<3> const> * partition_policy);
+
+template std::vector<unsigned int>
+compute_coarse_cell_positions_by_bisection<2>(dealii::Triangulation<2> const & tria);
+
+template std::vector<unsigned int>
+compute_coarse_cell_positions_by_bisection<3>(dealii::Triangulation<3> const & tria);
 
 template void
 remove_manifolds<2>(dealii::Triangulation<2> & tria);
@@ -800,7 +967,8 @@ create_coarse_triangulations_automatically_from_fine_triangulation<2>(
   PeriodicFacePairs<2> const &                                   fine_periodic_face_pairs,
   std::vector<std::shared_ptr<dealii::Triangulation<2> const>> & coarse_triangulations_const,
   std::vector<PeriodicFacePairs<2>> &                            coarse_periodic_face_pairs,
-  GridData const &                                               data);
+  GridData const &                                               data,
+  dealii::RepartitioningPolicyTools::Base<2> const *             partition_policy);
 
 template void
 create_coarse_triangulations_automatically_from_fine_triangulation<3>(
@@ -808,7 +976,8 @@ create_coarse_triangulations_automatically_from_fine_triangulation<3>(
   PeriodicFacePairs<3> const &                                   fine_periodic_face_pairs,
   std::vector<std::shared_ptr<dealii::Triangulation<3> const>> & coarse_triangulations_const,
   std::vector<PeriodicFacePairs<3>> &                            coarse_periodic_face_pairs,
-  GridData const &                                               data);
+  GridData const &                                               data,
+  dealii::RepartitioningPolicyTools::Base<3> const *             partition_policy);
 
 template void
 create_coarse_triangulations_for_fully_distributed_triangulation<2>(
@@ -913,7 +1082,8 @@ create_coarse_triangulations_after_coarsening_and_refinement<2>(
   std::vector<std::shared_ptr<dealii::Triangulation<2> const>> & coarse_triangulations_const,
   std::vector<PeriodicFacePairs<2>> &                            coarse_periodic_face_pairs,
   GridData const &                                               data,
-  bool const                                                     amr_preserves_boundary_cells);
+  bool const                                                     amr_preserves_boundary_cells,
+  dealii::RepartitioningPolicyTools::Base<2> const *             partition_policy);
 
 template void
 create_coarse_triangulations_after_coarsening_and_refinement<3>(
@@ -922,7 +1092,8 @@ create_coarse_triangulations_after_coarsening_and_refinement<3>(
   std::vector<std::shared_ptr<dealii::Triangulation<3> const>> & coarse_triangulations_const,
   std::vector<PeriodicFacePairs<3>> &                            coarse_periodic_face_pairs,
   GridData const &                                               data,
-  bool const                                                     amr_preserves_boundary_cells);
+  bool const                                                     amr_preserves_boundary_cells,
+  dealii::RepartitioningPolicyTools::Base<3> const *             partition_policy);
 
 template void
 create_coarse_triangulations_after_coarsening_and_refinement<2>(
