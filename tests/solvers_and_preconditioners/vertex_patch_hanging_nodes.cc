@@ -66,7 +66,6 @@ public:
                                      TriangulationType::Distributed;
     grid_data.partitioning_type  = PartitioningType::z_order;
     grid_data.n_refine_global    = 0;
-    grid_data.keep_serial_triangulation = element_type == ElementType::Simplex;
 
     GridUtilities::create_triangulation<dim>(grid,
                                              MPI_COMM_WORLD,
@@ -508,7 +507,6 @@ test_fully_distributed_simplex_amr_transfer(dealii::ConditionalOStream const & p
   grid_data.triangulation_type = TriangulationType::FullyDistributed;
   grid_data.partitioning_type  = PartitioningType::Metis;
   grid_data.n_refine_global    = 1;
-  grid_data.keep_serial_triangulation = true;
 
   Grid<dim> grid;
   GridUtilities::create_triangulation<dim>(

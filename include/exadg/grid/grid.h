@@ -72,14 +72,6 @@ public:
   std::vector<PeriodicFacePairs> coarse_periodic_face_pairs;
 
   /**
-   * Persistent serial triangulation replica used to perform dynamic local
-   * refinement, local coarsening, and coarse multigrid hierarchy generation
-   * when `TriangulationType::FullyDistributed` is selected. Only filled if
-   * `GridData::keep_serial_triangulation` is set.
-   */
-  std::shared_ptr<dealii::Triangulation<dim>> serial_triangulation;
-
-  /**
    * Floor on the minimum refinement level permitted during adaptive mesh
    * coarsening (e.g., raised when boundary smoothing is performed on an
    * initially refined base mesh).

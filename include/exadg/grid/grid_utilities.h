@@ -98,8 +98,7 @@ create_triangulation(
                      unsigned int const,
                      std::vector<unsigned int> const &)> const & lambda_create_triangulation,
   unsigned int const                                             global_refinements,
-  std::vector<unsigned int> const &                              vector_local_refinements,
-  std::shared_ptr<dealii::Triangulation<dim>> * serial_triangulation_out = nullptr);
+  std::vector<unsigned int> const &                              vector_local_refinements);
 
 /**
  * Remove all manifolds from `tria` and set the flat manifold ID on the cells of
@@ -110,10 +109,6 @@ create_triangulation(
 template<int dim>
 void
 remove_manifolds(dealii::Triangulation<dim> & tria);
-
-template<int dim>
-void
-remove_manifolds(Grid<dim> & grid);
 
 /**
  * Given a fine_triangulation, this function creates all the coarse triangulations required for
@@ -225,10 +220,6 @@ create_coarse_triangulations_after_coarsening_and_refinement(
  * after mesh modification, and regenerate coarse multigrid triangulations when
  * `involves_h_multigrid` is true.
  */
-template<int dim>
-void
-prepare_coarsening_and_refinement(Grid<dim> & grid, GridData const & data);
-
 template<int dim>
 void
 execute_coarsening_and_refinement(Grid<dim> &      grid,

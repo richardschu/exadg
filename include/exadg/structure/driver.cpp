@@ -261,7 +261,7 @@ Driver<dim, Number>::do_adaptive_refinement(double const load_or_time) const
   if(not any_cells_flagged_for_coarsening_or_refinement(*grid->triangulation))
     return false;
 
-  GridUtilities::prepare_coarsening_and_refinement(*grid, application->get_parameters().grid);
+  grid->triangulation->prepare_coarsening_and_refinement();
 
   ProblemType const problem_type = application->get_parameters().problem_type;
   std::vector<VectorType *> empty_vectors;

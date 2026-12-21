@@ -276,7 +276,7 @@ SolverFluid<dim, Number>::mark_cells_coarsening_and_refinement(
 
   mark_cells_from_error_estimate(*grid->triangulation, combined_error, param.amr_data);
   limit_coarsening_and_refinement(*grid->triangulation, param.amr_data, grid->min_amr_level);
-  GridUtilities::prepare_coarsening_and_refinement(*grid, param.grid);
+  grid->triangulation->prepare_coarsening_and_refinement();
 }
 
 template<int dim, typename Number>
@@ -284,7 +284,7 @@ void
 SolverFluid<dim, Number>::prepare_coarsening_and_refinement(
   std::shared_ptr<FluidFSI::ApplicationBase<dim, Number>> const & application)
 {
-  GridUtilities::prepare_coarsening_and_refinement(*grid, application->get_parameters().grid);
+  grid->triangulation->prepare_coarsening_and_refinement();
   if(ale_mapping != nullptr)
     ale_mapping->prepare_coarsening_and_refinement();
   if(postprocessor != nullptr)

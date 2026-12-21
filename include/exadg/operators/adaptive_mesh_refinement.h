@@ -114,15 +114,10 @@ check_adaptivity(AdaptiveMeshRefinementData const & amr_data, GridData const & g
   AssertThrow(amr_data.maximum_refinement_level >= amr_data.minimum_refinement_level,
               dealii::ExcMessage("maximum_refinement_level must be >= minimum_refinement_level."));
 
-  AssertThrow((grid_data.element_type == ElementType::Hypercube and
-               grid_data.triangulation_type != TriangulationType::FullyDistributed) or
-                grid_data.keep_serial_triangulation,
-              dealii::ExcMessage(
-                "Adaptive mesh refinement is only supported for hypercube meshes with "
-                "TriangulationType::Serial or TriangulationType::Distributed. For simplex "
-                "meshes or TriangulationType::FullyDistributed, the global mesh is stored on "
-                "every process and might be corrupted by deal.II's serial simplex refinement. "
-                "GridData::keep_serial_triangulation enables this for small tests."));
+  AssertThrow(grid_data.element_type == ElementType::Hypercube or
+                grid_data.triangulation_type == TriangulationType::FullyDistributed,
+              dealii::ExcMessage("Adaptive mesh refinement of simplex meshes requires "
+                                 "TriangulationType::FullyDistributed."));
 }
 
 /**

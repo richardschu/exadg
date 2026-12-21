@@ -312,7 +312,7 @@ SolverStructure<dim, Number>::mark_cells_coarsening_and_refinement(
 
   mark_cells_from_error_estimate(*grid->triangulation, estimated_error_per_cell, param.amr_data);
   limit_coarsening_and_refinement(*grid->triangulation, param.amr_data, grid->min_amr_level);
-  GridUtilities::prepare_coarsening_and_refinement(*grid, param.grid);
+  grid->triangulation->prepare_coarsening_and_refinement();
 }
 
 template<int dim, typename Number>
@@ -320,7 +320,7 @@ void
 SolverStructure<dim, Number>::prepare_coarsening_and_refinement(
   std::shared_ptr<StructureFSI::ApplicationBase<dim, Number>> const & application)
 {
-  GridUtilities::prepare_coarsening_and_refinement(*grid, application->get_parameters().grid);
+  grid->triangulation->prepare_coarsening_and_refinement();
   time_integrator->prepare_coarsening_and_refinement();
 }
 

@@ -456,8 +456,6 @@ private:
     p.grid.element_type                = opt.element_type;
     p.grid.n_refine_global             = opt.min_level;
     p.grid.create_coarse_triangulations = true;
-    p.grid.keep_serial_triangulation =
-      opt.triangulation_type == TriangulationType::FullyDistributed;
 
     p.mapping_degree              = opt.mapping_degree;
     p.mapping_degree_coarse_grids = 1;
@@ -810,8 +808,6 @@ private:
     p.grid.element_type                = opt.element_type;
     p.grid.n_refine_global             = opt.min_level;
     p.grid.create_coarse_triangulations = true;
-    p.grid.keep_serial_triangulation =
-      opt.triangulation_type == TriangulationType::FullyDistributed;
 
     p.mapping_degree              = opt.mapping_degree;
     p.mapping_degree_coarse_grids = 1;

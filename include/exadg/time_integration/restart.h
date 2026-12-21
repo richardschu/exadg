@@ -24,14 +24,17 @@
 
 // C/C++
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <fstream>
 #include <map>
+#include <set>
 #include <utility>
 #include <vector>
 
 // deal.II
 #include <deal.II/base/mpi.h>
+#include <deal.II/base/mpi_large_count.h>
 #include <deal.II/distributed/fully_distributed_tria.h>
 #include <deal.II/distributed/tria.h>
 #include <deal.II/dofs/dof_tools.h>
@@ -425,6 +428,9 @@ save_coarse_triangulation_from_level_0(RestartData const &                restar
   MPI_Barrier(triangulation.get_mpi_communicator());
 }
 
+// first entry of the file written by `save_amr_cell_ids()`
+inline constexpr std::uint64_t amr_cell_ids_magic = 0x4558414447414d52ULL;
+
 inline std::string
 generate_amr_cell_ids_filename(RestartData const & restart_data)
 {
@@ -432,9 +438,10 @@ generate_amr_cell_ids_filename(RestartData const & restart_data)
 }
 
 /**
- * Save sorted global active `CellId::binary_type` entries of `triangulation`
+ * Save the `CellId::binary_type` entries of all active cells of `triangulation`
  * so a restarted run with adaptive mesh refinement can reconstruct the exact
- * adapted mesh topology before operator setup.
+ * adapted mesh topology before operator setup. All processes write into the
+ * same file, and the order of the entries is arbitrary.
  */
 template<int dim>
 inline void
@@ -453,36 +460,99 @@ save_amr_cell_ids(RestartData const &                restart_data,
       local_ids.push_back(cell->id().template to_binary<dim>());
   }
 
-  auto const gathered = dealii::Utilities::MPI::gather(mpi_comm, local_ids, 0);
+  std::string const filename = generate_amr_cell_ids_filename(restart_data);
+  if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
+    rename_old_restart_files(filename, restart_data.n_snapshots_keep);
+  MPI_Barrier(mpi_comm);
 
+  auto const [offset, count] =
+    dealii::Utilities::MPI::partial_and_total_sum(static_cast<std::uint64_t>(local_ids.size()),
+                                                  mpi_comm);
+
+  MPI_File file;
+  int      ierr = MPI_File_open(
+    mpi_comm, filename.c_str(), MPI_MODE_CREATE | MPI_MODE_WRONLY, MPI_INFO_NULL, &file);
+  AssertThrow(ierr == MPI_SUCCESS,
+              dealii::ExcMessage("Could not open " + filename + " for writing."));
+  ierr = MPI_File_set_size(file, 0);
+  AssertThrowMPI(ierr);
+
+  std::array<std::uint64_t, 3> const header = {{amr_cell_ids_magic, 1 /* version */, count}};
   if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
   {
-    std::vector<BinaryCellId> all_ids;
-    for(auto const & rank_ids : gathered)
-      all_ids.insert(all_ids.end(), rank_ids.begin(), rank_ids.end());
-    std::sort(all_ids.begin(), all_ids.end());
-
-    std::string const filename = generate_amr_cell_ids_filename(restart_data);
-    rename_old_restart_files(filename, restart_data.n_snapshots_keep);
-
-    std::ofstream out(filename, std::ios::binary);
-    AssertThrow(static_cast<bool>(out),
-                dealii::ExcMessage("Could not open " + filename + " for writing."));
-
-    std::uint64_t const magic   = 0x4558414447414d52ULL;
-    std::uint64_t const version = 1;
-    std::uint64_t const count   = all_ids.size();
-    out.write(reinterpret_cast<char const *>(&magic), sizeof(magic));
-    out.write(reinterpret_cast<char const *>(&version), sizeof(version));
-    out.write(reinterpret_cast<char const *>(&count), sizeof(count));
-    if(count > 0)
-    {
-      out.write(reinterpret_cast<char const *>(all_ids.data()),
-                static_cast<std::streamsize>(count * sizeof(BinaryCellId)));
-    }
+    ierr = MPI_File_write_at(file, 0, header.data(), sizeof(header), MPI_BYTE, MPI_STATUS_IGNORE);
+    AssertThrowMPI(ierr);
   }
+  ierr =
+    dealii::Utilities::MPI::LargeCount::File_write_at_all_c(file,
+                                                            sizeof(header) +
+                                                              offset * sizeof(BinaryCellId),
+                                                            local_ids.data(),
+                                                            local_ids.size() * sizeof(BinaryCellId),
+                                                            MPI_BYTE,
+                                                            MPI_STATUS_IGNORE);
+  AssertThrowMPI(ierr);
+  ierr = MPI_File_close(&file);
+  AssertThrowMPI(ierr);
+}
 
-  MPI_Barrier(mpi_comm);
+/**
+ * Read an equal share of the entries written by `save_amr_cell_ids()` on each
+ * process. Returns false if the file does not exist.
+ */
+template<int dim>
+inline bool
+read_amr_cell_ids(std::vector<typename dealii::CellId::binary_type> & cell_ids,
+                  std::string const &                                 filename,
+                  MPI_Comm const &                                    mpi_comm)
+{
+  using BinaryCellId = typename dealii::CellId::binary_type;
+
+  std::array<std::uint64_t, 3> header      = {{0, 0, 0}};
+  bool                         file_exists = false;
+  if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
+  {
+    std::ifstream in(filename, std::ios::binary);
+    file_exists = static_cast<bool>(in);
+    if(file_exists)
+      in.read(reinterpret_cast<char *>(header.data()), sizeof(header));
+  }
+  file_exists = dealii::Utilities::MPI::broadcast(mpi_comm, file_exists, 0);
+  if(not file_exists)
+    return false;
+
+  header = dealii::Utilities::MPI::broadcast(mpi_comm, header, 0);
+  AssertThrow(header[0] == amr_cell_ids_magic and header[1] == 1,
+              dealii::ExcMessage("Invalid header in " + filename));
+
+  std::uint64_t const n_procs = dealii::Utilities::MPI::n_mpi_processes(mpi_comm);
+  std::uint64_t const rank    = dealii::Utilities::MPI::this_mpi_process(mpi_comm);
+  std::uint64_t const begin   = rank * header[2] / n_procs;
+  std::uint64_t const end     = (rank + 1) * header[2] / n_procs;
+  cell_ids.resize(end - begin);
+
+  MPI_File file;
+  int      ierr = MPI_File_open(mpi_comm, filename.c_str(), MPI_MODE_RDONLY, MPI_INFO_NULL, &file);
+  AssertThrowMPI(ierr);
+  MPI_Offset file_size = 0;
+  ierr                 = MPI_File_get_size(file, &file_size);
+  AssertThrowMPI(ierr);
+  AssertThrow(static_cast<std::uint64_t>(file_size) ==
+                sizeof(header) + header[2] * sizeof(BinaryCellId),
+              dealii::ExcMessage("Unexpected size of " + filename));
+  ierr =
+    dealii::Utilities::MPI::LargeCount::File_read_at_all_c(file,
+                                                           sizeof(header) +
+                                                             begin * sizeof(BinaryCellId),
+                                                           cell_ids.data(),
+                                                           cell_ids.size() * sizeof(BinaryCellId),
+                                                           MPI_BYTE,
+                                                           MPI_STATUS_IGNORE);
+  AssertThrowMPI(ierr);
+  ierr = MPI_File_close(&file);
+  AssertThrowMPI(ierr);
+
+  return true;
 }
 
 /**
@@ -505,109 +575,102 @@ restore_adapted_grid_for_restart(Grid<dim> &         grid,
   if(not restart_data.discretization_identical)
     return false;
 
-  std::string const         filename    = generate_amr_cell_ids_filename(restart_data);
-  bool                      file_exists = false;
-  std::vector<BinaryCellId> target_bin_ids;
-
-  if(dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0)
-  {
-    std::ifstream in(filename, std::ios::binary);
-    if(static_cast<bool>(in))
-    {
-      std::uint64_t magic   = 0;
-      std::uint64_t version = 0;
-      std::uint64_t count   = 0;
-      in.read(reinterpret_cast<char *>(&magic), sizeof(magic));
-      in.read(reinterpret_cast<char *>(&version), sizeof(version));
-      in.read(reinterpret_cast<char *>(&count), sizeof(count));
-      AssertThrow(magic == 0x4558414447414d52ULL and version == 1,
-                  dealii::ExcMessage("Invalid header in " + filename));
-      target_bin_ids.resize(count);
-      if(count > 0)
-      {
-        in.read(reinterpret_cast<char *>(target_bin_ids.data()),
-                static_cast<std::streamsize>(count * sizeof(BinaryCellId)));
-      }
-      file_exists = true;
-    }
-  }
-
-  file_exists = dealii::Utilities::MPI::broadcast(mpi_comm, file_exists, 0);
-  if(not file_exists)
+  std::string const         filename = generate_amr_cell_ids_filename(restart_data);
+  std::vector<BinaryCellId> cell_ids;
+  if(not read_amr_cell_ids<dim>(cell_ids, filename, mpi_comm))
     return false;
 
-  target_bin_ids = dealii::Utilities::MPI::broadcast(mpi_comm, target_bin_ids, 0);
-
-  std::map<dealii::types::coarse_cell_id, std::vector<dealii::CellId>> target_by_coarse;
-  for(auto const & bin_id : target_bin_ids)
+  // Sort the target cells by coarse cell on processes that are determined by
+  // the coarse-cell ID, such that the owners of the current cells can find them.
+  unsigned int const n_procs = dealii::Utilities::MPI::n_mpi_processes(mpi_comm);
+  std::map<dealii::types::coarse_cell_id, std::vector<BinaryCellId>> target_ids_by_coarse_cell;
   {
-    dealii::CellId const cid(bin_id);
-    target_by_coarse[cid.get_coarse_cell_id()].push_back(cid);
+    std::map<unsigned int, std::vector<BinaryCellId>> ids_to_send;
+    for(auto const & id : cell_ids)
+      ids_to_send[dealii::CellId(id).get_coarse_cell_id() % n_procs].push_back(id);
+    cell_ids.clear();
+    cell_ids.shrink_to_fit();
+    for(auto const & rank_and_ids : dealii::Utilities::MPI::some_to_some(mpi_comm, ids_to_send))
+      for(auto const & id : rank_and_ids.second)
+        target_ids_by_coarse_cell[dealii::CellId(id).get_coarse_cell_id()].push_back(id);
   }
 
-  bool         grid_modified = false;
-  unsigned int iter          = 0;
-  for(; iter < 32; ++iter)
+  // Each iteration changes the level of a cell by one at most.
+  unsigned int constexpr max_iterations = 64;
+  unsigned int iter                     = 0;
+  for(; iter < max_iterations; ++iter)
   {
-    std::vector<BinaryCellId> local_ids;
-    for(auto const & cell : grid.triangulation->active_cell_iterators())
+    // Request the target cells for the coarse cells with locally owned
+    // descendants.
+    std::set<BinaryCellId> target_ids;
     {
-      if(cell->is_locally_owned())
-        local_ids.push_back(cell->id().template to_binary<dim>());
-    }
+      std::set<dealii::types::coarse_cell_id> coarse_cells;
+      for(auto const & cell : grid.triangulation->active_cell_iterators())
+        if(cell->is_locally_owned())
+          coarse_cells.insert(cell->id().get_coarse_cell_id());
 
-    auto const all_gathered = dealii::Utilities::MPI::all_gather(mpi_comm, local_ids);
-    std::vector<BinaryCellId> current_bin_ids;
-    for(auto const & rank_ids : all_gathered)
-      current_bin_ids.insert(current_bin_ids.end(), rank_ids.begin(), rank_ids.end());
-    std::sort(current_bin_ids.begin(), current_bin_ids.end());
+      std::map<unsigned int, std::vector<dealii::types::coarse_cell_id>> requests;
+      for(auto const & coarse_cell : coarse_cells)
+        requests[coarse_cell % n_procs].push_back(coarse_cell);
 
-    if(current_bin_ids == target_bin_ids)
-      break;
-
-    bool local_flagged = false;
-    for(auto & cell : grid.triangulation->active_cell_iterators())
-    {
-      if(not cell->is_locally_owned())
-        continue;
-
-      dealii::CellId const cid = cell->id();
-      auto const           it  = target_by_coarse.find(cid.get_coarse_cell_id());
-      AssertThrow(it != target_by_coarse.end(),
-                  dealii::ExcMessage("Coarse cell mismatch while restoring adapted restart grid."));
-
-      for(auto const & tid : it->second)
+      std::map<unsigned int, std::vector<BinaryCellId>> answers;
+      for(auto const & [rank, requested_cells] :
+          dealii::Utilities::MPI::some_to_some(mpi_comm, requests))
       {
-        if(cid != tid and cid.is_ancestor_of(tid))
+        for(auto const & coarse_cell : requested_cells)
         {
-          cell->set_refine_flag();
-          local_flagged = true;
-          break;
-        }
-        if(cid != tid and tid.is_ancestor_of(cid))
-        {
-          cell->set_coarsen_flag();
-          local_flagged = true;
-          break;
+          auto const it = target_ids_by_coarse_cell.find(coarse_cell);
+          AssertThrow(it != target_ids_by_coarse_cell.end(),
+                      dealii::ExcMessage(
+                        "Coarse cell mismatch while restoring adapted restart grid."));
+          answers[rank].insert(answers[rank].end(), it->second.begin(), it->second.end());
         }
       }
+      for(auto const & rank_and_ids : dealii::Utilities::MPI::some_to_some(mpi_comm, answers))
+        target_ids.insert(rank_and_ids.second.begin(), rank_and_ids.second.end());
     }
 
-    AssertThrow(dealii::Utilities::MPI::logical_or(local_flagged, mpi_comm),
-                dealii::ExcMessage("Could not converge adapted restart grid to target CellIds."));
+    bool local_flagged = false;
+    for(auto const & cell : grid.triangulation->active_cell_iterators())
+    {
+      if(not cell->is_locally_owned() or target_ids.count(cell->id().template to_binary<dim>()) > 0)
+        continue;
 
-    GridUtilities::prepare_coarsening_and_refinement(grid, grid_data);
+      // Coarsen the cell if one of its ancestors is a target cell, otherwise
+      // the target cells are descendants.
+      bool                                               coarsen  = false;
+      typename dealii::Triangulation<dim>::cell_iterator ancestor = cell;
+      while(ancestor->level() > 0 and not coarsen)
+      {
+        ancestor = ancestor->parent();
+        coarsen  = target_ids.count(ancestor->id().template to_binary<dim>()) > 0;
+      }
+
+      if(coarsen)
+        cell->set_coarsen_flag();
+      else
+        cell->set_refine_flag();
+      local_flagged = true;
+    }
+
+    if(not dealii::Utilities::MPI::logical_or(local_flagged, mpi_comm))
+      break;
+
     GridUtilities::execute_coarsening_and_refinement(grid,
                                                      grid_data,
-                                                     involves_h_multigrid,
-                                                     false /* amr_preserves_boundary_cells */);
-    grid_modified = true;
+                                                     false /* involves_h_multigrid */);
   }
 
-  AssertThrow(iter < 32,
+  AssertThrow(iter < max_iterations,
               dealii::ExcMessage("Exceeded maximum iterations restoring adapted restart grid."));
 
-  return grid_modified;
+  if(iter > 0 and involves_h_multigrid and grid_data.create_coarse_triangulations)
+  {
+    GridUtilities::create_coarse_triangulations_after_coarsening_and_refinement(
+      grid, grid_data, false /* amr_preserves_boundary_cells */);
+  }
+
+  return iter > 0;
 }
 
 /**

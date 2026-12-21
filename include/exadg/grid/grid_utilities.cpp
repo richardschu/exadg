@@ -19,17 +19,14 @@
  *  ______________________________________________________________________
  */
 
-// C/C++
-#include <cstdint>
-
 // deal.II
 #include <deal.II/base/mpi.h>
 #include <deal.II/distributed/fully_distributed_tria.h>
+#include <deal.II/distributed/repartitioning_policy_tools.h>
 #include <deal.II/distributed/tria.h>
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/mapping_fe.h>
 #include <deal.II/fe/mapping_q.h>
-#include <deal.II/grid/cell_id.h>
 #include <deal.II/grid/grid_in.h>
 #include <deal.II/grid/tria_description.h>
 #include <deal.II/multigrid/mg_transfer_global_coarsening.h>
@@ -128,20 +125,6 @@ build_fully_distributed_from_serial(dealii::Triangulation<dim> &                
   triangulation->create_triangulation(description);
   copy_attached_manifolds(tria_serial, *triangulation);
 }
-
-template<int dim>
-struct SerialFlagRecord
-{
-  typename dealii::CellId::binary_type bin_id{};
-  std::uint8_t                         flag = 0;
-
-  template<class Archive>
-  void
-  serialize(Archive & ar, unsigned int const)
-  {
-    ar & bin_id & flag;
-  }
-};
 } // namespace
 template<int dim>
 void
@@ -236,8 +219,7 @@ create_triangulation(
                      unsigned int const,
                      std::vector<unsigned int> const &)> const & lambda_create_triangulation,
   unsigned int const                                             global_refinements,
-  std::vector<unsigned int> const &                              vector_local_refinements,
-  std::shared_ptr<dealii::Triangulation<dim>> *                  serial_triangulation_out)
+  std::vector<unsigned int> const &                              vector_local_refinements)
 {
   if(vector_local_refinements.size() != 0)
   {
@@ -251,10 +233,10 @@ create_triangulation(
   // to solve the problem (like whether multigrid is used or not). Hence, we
   // always enforce the 2:1 level balance at vertices for
   // ElementType::Hypercube. Simplex meshes only have hanging nodes with
-  // adaptive mesh refinement. They need the balance so hanging-node constraints
-  // do not chain across non-ghosted subdomains.
+  // adaptive mesh refinement, which is balanced by the fully distributed
+  // triangulation.
   auto mesh_smoothing = dealii::Triangulation<dim>::none;
-  if(data.element_type == ElementType::Hypercube or data.keep_serial_triangulation)
+  if(data.element_type == ElementType::Hypercube)
   {
     mesh_smoothing = dealii::Triangulation<dim>::limit_level_difference_at_vertices;
   }
@@ -301,8 +283,13 @@ create_triangulation(
     build_fully_distributed_from_serial(
       *tria_serial, triangulation, mpi_comm, data, construct_multigrid_hierarchy);
 
-    if(serial_triangulation_out != nullptr)
-      *serial_triangulation_out = tria_serial;
+    // Locally refined simplex meshes provided by the user might not be
+    // balanced.
+    if(data.element_type == ElementType::Simplex and triangulation->has_hanging_nodes())
+    {
+      if(triangulation->prepare_coarsening_and_refinement())
+        triangulation->execute_coarsening_and_refinement();
+    }
   }
   else
   {
@@ -323,17 +310,6 @@ remove_manifolds(dealii::Triangulation<dim> & tria)
 
 template<int dim>
 void
-remove_manifolds(Grid<dim> & grid)
-{
-  if(grid.triangulation.get() != nullptr)
-    remove_manifolds(*grid.triangulation);
-  if(grid.serial_triangulation.get() != nullptr)
-    remove_manifolds(*grid.serial_triangulation);
-}
-
-
-template<int dim>
-void
 create_coarse_triangulations_automatically_from_fine_triangulation(
   dealii::Triangulation<dim> const &                               fine_triangulation,
   PeriodicFacePairs<dim> const &                                   fine_periodic_face_pairs,
@@ -341,12 +317,6 @@ create_coarse_triangulations_automatically_from_fine_triangulation(
   std::vector<PeriodicFacePairs<dim>> &                            coarse_periodic_face_pairs,
   GridData const &                                                 data)
 {
-  // In case of a serial or distributed triangulation, deal.II can automatically
-  // generate the coarse triangulations.
-  AssertThrow(data.triangulation_type == TriangulationType::Serial or
-                data.triangulation_type == TriangulationType::Distributed,
-              dealii::ExcMessage("Invalid parameter triangulation_type."));
-
   if(data.triangulation_type == TriangulationType::Serial)
   {
     coarse_triangulations_const =
@@ -365,6 +335,12 @@ create_coarse_triangulations_automatically_from_fine_triangulation(
         fine_triangulation,
         BalancedGranularityPartitionPolicy<dim>(
           dealii::Utilities::MPI::n_mpi_processes(fine_triangulation.get_mpi_communicator())));
+  }
+  else if(data.triangulation_type == TriangulationType::FullyDistributed)
+  {
+    coarse_triangulations_const =
+      dealii::MGTransferGlobalCoarseningTools::create_geometric_coarsening_sequence(
+        fine_triangulation, dealii::RepartitioningPolicyTools::SpaceFillingCurvePolicy<dim>());
   }
   else
   {
@@ -473,21 +449,7 @@ create_coarse_triangulations_for_fully_distributed_triangulation(
       dealii::ExcMessage(
         "There occurred a logical error when creating the geometric coarsening sequence."));
 
-    // On FullyDistributed meshes where an ultra-coarse level leaves some MPI ranks
-    // without cells, deal.II's reference_cells union can spuriously mark the coarse
-    // triangulation as is_mixed_mesh() even though the fine mesh is not mixed,
-    // leaving FEFaceEvaluation face quadrature descriptors uninitialized. Skip such
-    // degenerate ultra-coarse levels cleanly.
-    bool const                          fine_is_mixed = fine_triangulation.is_mixed_mesh();
-    std::vector<PeriodicFacePairs<dim>> filtered_periodic_face_pairs;
-    for(unsigned int i = 0; i < coarse_triangulations.size(); ++i)
-    {
-      if(not fine_is_mixed and coarse_triangulations[i]->is_mixed_mesh())
-        continue;
-      coarse_triangulations_const.push_back(coarse_triangulations[i]);
-      filtered_periodic_face_pairs.push_back(std::move(coarse_periodic_face_pairs[i]));
-    }
-    coarse_periodic_face_pairs = std::move(filtered_periodic_face_pairs);
+    coarse_triangulations_const.assign(coarse_triangulations.begin(), coarse_triangulations.end());
   }
 }
 
@@ -554,9 +516,7 @@ create_triangulation(
                                       false /*construct_multigrid_hierarchy */,
                                       lambda_create_triangulation,
                                       data.n_refine_global,
-                                      vector_local_refinements,
-                                      data.keep_serial_triangulation ? &grid.serial_triangulation :
-                                                                       nullptr);
+                                      vector_local_refinements);
 }
 
 
@@ -592,10 +552,7 @@ create_triangulation_with_multigrid(
                                         not data.create_coarse_triangulations,
                                         lambda_create_triangulation,
                                         data.n_refine_global,
-                                        vector_local_refinements,
-                                        data.keep_serial_triangulation ?
-                                          &grid.serial_triangulation :
-                                          nullptr);
+                                        vector_local_refinements);
 
     // Make sure that we create coarse triangulations in case of meshes with
     // hanging nodes.
@@ -610,7 +567,7 @@ create_triangulation_with_multigrid(
     // create coarse triangulations
     if(data.create_coarse_triangulations)
     {
-      if(grid.serial_triangulation.get() != nullptr and grid.triangulation->has_hanging_nodes())
+      if(data.element_type == ElementType::Simplex and grid.triangulation->has_hanging_nodes())
       {
         GridUtilities::create_coarse_triangulations_after_coarsening_and_refinement(
           grid, data, true /* amr_preserves_boundary_cells */);
@@ -647,31 +604,19 @@ create_coarse_triangulations_after_coarsening_and_refinement(
   GridData const &                                                 data,
   bool const                                                       amr_preserves_boundary_cells)
 {
-  if(data.triangulation_type == TriangulationType::Serial or
-     data.triangulation_type == TriangulationType::Distributed)
+  // Update periodic face pairs if existent.
+  if(fine_periodic_face_pairs.size() > 0)
   {
-    // Update periodic face pairs if existent.
-    if(fine_periodic_face_pairs.size() > 0)
-    {
-      AssertThrow(amr_preserves_boundary_cells,
-                  dealii::ExcMessage(
-                    "Combination of adaptive mesh refinement and periodic face pairs"
-                    " requires boundary cells to be preserved."));
-    }
+    AssertThrow(amr_preserves_boundary_cells,
+                dealii::ExcMessage("Combination of adaptive mesh refinement and periodic face pairs"
+                                   " requires boundary cells to be preserved."));
+  }
 
-    create_coarse_triangulations_automatically_from_fine_triangulation(fine_triangulation,
-                                                                       fine_periodic_face_pairs,
-                                                                       coarse_triangulations_const,
-                                                                       coarse_periodic_face_pairs,
-                                                                       data);
-  }
-  else
-  {
-    AssertThrow(false,
-                dealii::ExcMessage(
-                  "Use create_coarse_triangulations_after_coarsening_and_refinement(grid, ...) "
-                  "for TriangulationType::FullyDistributed."));
-  }
+  create_coarse_triangulations_automatically_from_fine_triangulation(fine_triangulation,
+                                                                     fine_periodic_face_pairs,
+                                                                     coarse_triangulations_const,
+                                                                     coarse_periodic_face_pairs,
+                                                                     data);
 }
 
 
@@ -682,133 +627,12 @@ create_coarse_triangulations_after_coarsening_and_refinement(
   GridData const & data,
   bool const       amr_preserves_boundary_cells)
 {
-  if(data.triangulation_type == TriangulationType::Serial or
-     data.triangulation_type == TriangulationType::Distributed)
-  {
-    create_coarse_triangulations_after_coarsening_and_refinement(*grid.triangulation,
-                                                                 grid.periodic_face_pairs,
-                                                                 grid.coarse_triangulations,
-                                                                 grid.coarse_periodic_face_pairs,
-                                                                 data,
-                                                                 amr_preserves_boundary_cells);
-    return;
-  }
-
-  AssertThrow(data.triangulation_type == TriangulationType::FullyDistributed,
-              dealii::ExcMessage("Invalid parameter triangulation_type."));
-  AssertThrow(grid.serial_triangulation.get() != nullptr,
-              dealii::ExcMessage("TriangulationType::FullyDistributed requires "
-                                 "GridData::keep_serial_triangulation."));
-
-  if(grid.periodic_face_pairs.size() > 0)
-  {
-    AssertThrow(amr_preserves_boundary_cells,
-                dealii::ExcMessage("Combination of adaptive mesh refinement and periodic face pairs"
-                                   " requires boundary cells to be preserved."));
-  }
-
-  grid.coarse_triangulations.clear();
-  grid.coarse_periodic_face_pairs.clear();
-
-  auto serial_coarse_seq =
-    dealii::MGTransferGlobalCoarseningTools::create_geometric_coarsening_sequence(
-      *grid.serial_triangulation);
-
-  if(serial_coarse_seq.size() <= 1)
-    return;
-
-  // Remove the fine triangulation at the back of deal.II's sequence.
-  serial_coarse_seq.pop_back();
-
-  MPI_Comm const mpi_comm      = grid.triangulation->get_mpi_communicator();
-  bool const     fine_is_mixed = grid.triangulation->is_mixed_mesh();
-
-  for(auto const & serial_const_ptr : serial_coarse_seq)
-  {
-    dealii::Triangulation<dim> serial_level(grid.serial_triangulation->get_mesh_smoothing());
-    serial_level.copy_triangulation(*serial_const_ptr);
-    copy_attached_manifolds(*grid.serial_triangulation, serial_level);
-
-    std::shared_ptr<dealii::Triangulation<dim>> coarse_pft;
-    build_fully_distributed_from_serial(
-      serial_level, coarse_pft, mpi_comm, data, false /* construct_multigrid_hierarchy */);
-
-    if(not fine_is_mixed and coarse_pft->is_mixed_mesh())
-      continue;
-
-    grid.coarse_triangulations.push_back(coarse_pft);
-    grid.coarse_periodic_face_pairs.push_back(grid.periodic_face_pairs);
-  }
-}
-
-
-template<int dim>
-void
-prepare_coarsening_and_refinement(Grid<dim> & grid, GridData const & data)
-{
-  AssertThrow(grid.triangulation.get() != nullptr,
-              dealii::ExcMessage("Grid::triangulation is uninitialized."));
-
-  if(data.triangulation_type == TriangulationType::Serial or
-     data.triangulation_type == TriangulationType::Distributed)
-  {
-    grid.triangulation->prepare_coarsening_and_refinement();
-  }
-  else if(data.triangulation_type == TriangulationType::FullyDistributed)
-  {
-    AssertThrow(grid.serial_triangulation.get() != nullptr,
-                dealii::ExcMessage("TriangulationType::FullyDistributed requires "
-                                   "GridData::keep_serial_triangulation."));
-
-    MPI_Comm const                     mpi_comm = grid.triangulation->get_mpi_communicator();
-    std::vector<SerialFlagRecord<dim>> local_flags;
-    for(auto const & cell : grid.triangulation->active_cell_iterators())
-    {
-      if(not cell->is_locally_owned())
-        continue;
-
-      if(cell->refine_flag_set())
-        local_flags.push_back({cell->id().template to_binary<dim>(), 1});
-      else if(cell->coarsen_flag_set())
-        local_flags.push_back({cell->id().template to_binary<dim>(), 2});
-    }
-
-    auto const all_flags = dealii::Utilities::MPI::all_gather(mpi_comm, local_flags);
-
-    for(auto & cell : grid.serial_triangulation->active_cell_iterators())
-    {
-      cell->clear_refine_flag();
-      cell->clear_coarsen_flag();
-    }
-
-    for(auto const & rank_flags : all_flags)
-    {
-      for(auto const & rec : rank_flags)
-      {
-        auto cell = grid.serial_triangulation->create_cell_iterator(dealii::CellId(rec.bin_id));
-        if(rec.flag == 1)
-          cell->set_refine_flag();
-        else if(rec.flag == 2)
-          cell->set_coarsen_flag();
-      }
-    }
-
-    grid.serial_triangulation->prepare_coarsening_and_refinement();
-
-    for(auto & cell : grid.triangulation->active_cell_iterators())
-    {
-      if(not cell->is_locally_owned())
-        continue;
-
-      cell->clear_refine_flag();
-      cell->clear_coarsen_flag();
-      auto const s_cell = grid.serial_triangulation->create_cell_iterator(cell->id());
-      if(s_cell->refine_flag_set())
-        cell->set_refine_flag();
-      else if(s_cell->coarsen_flag_set())
-        cell->set_coarsen_flag();
-    }
-  }
+  create_coarse_triangulations_after_coarsening_and_refinement(*grid.triangulation,
+                                                               grid.periodic_face_pairs,
+                                                               grid.coarse_triangulations,
+                                                               grid.coarse_periodic_face_pairs,
+                                                               data,
+                                                               amr_preserves_boundary_cells);
 }
 
 
@@ -819,91 +643,17 @@ execute_coarsening_and_refinement(Grid<dim> &      grid,
                                   bool const       involves_h_multigrid,
                                   bool const       amr_preserves_boundary_cells)
 {
-  prepare_coarsening_and_refinement(grid, data);
+  grid.triangulation->prepare_coarsening_and_refinement();
 
   grid.notify_prepare_coarsening_and_refinement();
 
-  if(data.triangulation_type == TriangulationType::Serial or
-     data.triangulation_type == TriangulationType::Distributed)
+  grid.triangulation->execute_coarsening_and_refinement();
+
+  if(involves_h_multigrid and data.create_coarse_triangulations)
   {
-    grid.triangulation->execute_coarsening_and_refinement();
-
-    if(involves_h_multigrid and data.create_coarse_triangulations)
-    {
-      create_coarse_triangulations_after_coarsening_and_refinement(grid,
-                                                                   data,
-                                                                   amr_preserves_boundary_cells);
-    }
-  }
-  else if(data.triangulation_type == TriangulationType::FullyDistributed)
-  {
-    AssertThrow(grid.serial_triangulation.get() != nullptr,
-                dealii::ExcMessage("TriangulationType::FullyDistributed requires "
-                                   "GridData::keep_serial_triangulation."));
-
-    MPI_Comm const mpi_comm = grid.triangulation->get_mpi_communicator();
-
-    // Synchronize flat manifold removal if remove_manifolds(*grid.triangulation)
-    // was called after initial grid creation.
-    bool local_has_nonflat_manifold = false;
-    for(auto const id : grid.triangulation->get_manifold_ids())
-      if(id != dealii::numbers::flat_manifold_id)
-        local_has_nonflat_manifold = true;
-    if(not dealii::Utilities::MPI::logical_or(local_has_nonflat_manifold, mpi_comm))
-      remove_manifolds(*grid.serial_triangulation);
-
-    std::vector<SerialFlagRecord<dim>> local_flags;
-    for(auto const & cell : grid.triangulation->active_cell_iterators())
-    {
-      if(not cell->is_locally_owned())
-        continue;
-
-      if(cell->refine_flag_set())
-        local_flags.push_back({cell->id().template to_binary<dim>(), 1});
-      else if(cell->coarsen_flag_set())
-        local_flags.push_back({cell->id().template to_binary<dim>(), 2});
-    }
-
-    auto const all_flags = dealii::Utilities::MPI::all_gather(mpi_comm, local_flags);
-
-    for(auto & cell : grid.serial_triangulation->active_cell_iterators())
-    {
-      cell->clear_refine_flag();
-      cell->clear_coarsen_flag();
-    }
-
-    for(auto const & rank_flags : all_flags)
-    {
-      for(auto const & rec : rank_flags)
-      {
-        auto cell = grid.serial_triangulation->create_cell_iterator(dealii::CellId(rec.bin_id));
-        if(rec.flag == 1)
-          cell->set_refine_flag();
-        else if(rec.flag == 2)
-          cell->set_coarsen_flag();
-      }
-    }
-
-    grid.serial_triangulation->execute_coarsening_and_refinement();
-
-    bool const construct_mg_hierarchy = involves_h_multigrid and
-                                        not data.create_coarse_triangulations and
-                                        not grid.serial_triangulation->has_hanging_nodes() and
-                                        data.element_type == ElementType::Hypercube;
-
-    build_fully_distributed_from_serial(
-      *grid.serial_triangulation, grid.triangulation, mpi_comm, data, construct_mg_hierarchy);
-
-    if(involves_h_multigrid and data.create_coarse_triangulations)
-    {
-      create_coarse_triangulations_after_coarsening_and_refinement(grid,
-                                                                   data,
-                                                                   amr_preserves_boundary_cells);
-    }
-  }
-  else
-  {
-    AssertThrow(false, dealii::ExcMessage("Invalid parameter triangulation_type."));
+    create_coarse_triangulations_after_coarsening_and_refinement(grid,
+                                                                 data,
+                                                                 amr_preserves_boundary_cells);
   }
 
   grid.notify_interpolate_after_coarsening_and_refinement();
@@ -1022,8 +772,7 @@ create_triangulation<2>(
                      unsigned int const,
                      std::vector<unsigned int> const &)> const & lambda_create_triangulation,
   unsigned int const                                             global_refinements,
-  std::vector<unsigned int> const &                              vector_local_refinements,
-  std::shared_ptr<dealii::Triangulation<2>> *                    serial_triangulation_out);
+  std::vector<unsigned int> const &                              vector_local_refinements);
 
 template void
 create_triangulation<3>(
@@ -1037,20 +786,13 @@ create_triangulation<3>(
                      unsigned int const,
                      std::vector<unsigned int> const &)> const & lambda_create_triangulation,
   unsigned int const                                             global_refinements,
-  std::vector<unsigned int> const &                              vector_local_refinements,
-  std::shared_ptr<dealii::Triangulation<3>> *                    serial_triangulation_out);
+  std::vector<unsigned int> const &                              vector_local_refinements);
 
 template void
 remove_manifolds<2>(dealii::Triangulation<2> & tria);
 
 template void
 remove_manifolds<3>(dealii::Triangulation<3> & tria);
-
-template void
-remove_manifolds<2>(Grid<2> & grid);
-
-template void
-remove_manifolds<3>(Grid<3> & grid);
 
 template void
 create_coarse_triangulations_automatically_from_fine_triangulation<2>(
@@ -1193,12 +935,6 @@ create_coarse_triangulations_after_coarsening_and_refinement<3>(
   Grid<3> &        grid,
   GridData const & data,
   bool const       amr_preserves_boundary_cells);
-
-template void
-prepare_coarsening_and_refinement<2>(Grid<2> & grid, GridData const & data);
-
-template void
-prepare_coarsening_and_refinement<3>(Grid<3> & grid, GridData const & data);
 
 template void
 execute_coarsening_and_refinement<2>(Grid<2> &        grid,

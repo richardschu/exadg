@@ -228,7 +228,7 @@ Driver<dim, Number>::do_adaptive_refinement(double const time)
   if(not any_cells_flagged_for_coarsening_or_refinement(*grid->triangulation))
     return false;
 
-  GridUtilities::prepare_coarsening_and_refinement(*grid, application->get_parameters().grid);
+  grid->triangulation->prepare_coarsening_and_refinement();
 
   if(ale_mapping != nullptr)
     ale_mapping->prepare_coarsening_and_refinement();

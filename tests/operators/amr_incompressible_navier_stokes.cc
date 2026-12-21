@@ -533,8 +533,6 @@ public:
     this->param.grid.element_type       = cfg.element_type;
     this->param.grid.n_refine_global    = cfg.n_refine_global;
     this->param.grid.create_coarse_triangulations = true;
-    this->param.grid.keep_serial_triangulation =
-      cfg.triangulation_type == TriangulationType::FullyDistributed;
 
     this->param.mapping_degree              = cfg.mapping_degree;
     this->param.mapping_degree_coarse_grids = 1;
