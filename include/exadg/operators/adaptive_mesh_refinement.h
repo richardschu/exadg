@@ -27,6 +27,7 @@
 
 // C/C++
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -313,46 +314,68 @@ mark_cells_from_error_estimate(dealii::Triangulation<dim> &       tria,
       std::numeric_limits<dealii::types::global_cell_index>::max() :
       amr_data.max_n_cells;
 
-  double top_fraction    = amr_data.fraction_of_cells_to_be_refined;
-  double bottom_fraction = amr_data.fraction_of_cells_to_be_coarsened;
-
-  if(amr_data.marking_strategy == AMRMarkingStrategy::FixedFraction and
-     amr_data.max_n_cells != dealii::numbers::invalid_dof_index and
-     tria.n_global_active_cells() >= amr_data.max_n_cells)
-  {
-    top_fraction = 0.0;
-  }
+  double const top_fraction    = amr_data.fraction_of_cells_to_be_refined;
+  double const bottom_fraction = amr_data.fraction_of_cells_to_be_coarsened;
 
   bool const is_parallel =
     (dynamic_cast<dealii::parallel::TriangulationBase<dim> *>(&tria) != nullptr);
 
-  if(is_parallel)
+  auto const mark_fixed_number = [&](double const top, double const bottom) {
+    if(is_parallel)
+      dealii::parallel::distributed::GridRefinement::refine_and_coarsen_fixed_number(
+        tria, estimated_error_per_cell, top, bottom, max_cells);
+    else
+      dealii::GridRefinement::refine_and_coarsen_fixed_number(
+        tria, estimated_error_per_cell, top, bottom, max_cells);
+  };
+
+  if(amr_data.marking_strategy == AMRMarkingStrategy::FixedFraction)
   {
-    if(amr_data.marking_strategy == AMRMarkingStrategy::FixedFraction)
-    {
+    if(is_parallel)
       dealii::parallel::distributed::GridRefinement::refine_and_coarsen_fixed_fraction(
         tria, estimated_error_per_cell, top_fraction, bottom_fraction);
-    }
     else
-    {
-      dealii::parallel::distributed::GridRefinement::refine_and_coarsen_fixed_number(
-        tria, estimated_error_per_cell, top_fraction, bottom_fraction, max_cells);
-    }
-  }
-  else
-  {
-    if(amr_data.marking_strategy == AMRMarkingStrategy::FixedFraction)
-    {
       dealii::GridRefinement::refine_and_coarsen_fixed_fraction(tria,
                                                                 estimated_error_per_cell,
                                                                 top_fraction,
                                                                 bottom_fraction);
-    }
-    else
+
+    // If refining the marked cells would exceed the maximum number of cells,
+    // mark the same numbers of cells as above, but limited by the maximum
+    // number of cells.
+    if(amr_data.max_n_cells != dealii::numbers::invalid_dof_index)
     {
-      dealii::GridRefinement::refine_and_coarsen_fixed_number(
-        tria, estimated_error_per_cell, top_fraction, bottom_fraction, max_cells);
+      std::array<dealii::types::global_cell_index, 2> n_flagged = {{0, 0}};
+      for(auto const & cell : tria.active_cell_iterators())
+        if(cell->is_locally_owned())
+        {
+          if(cell->refine_flag_set())
+            ++n_flagged[0];
+          else if(cell->coarsen_flag_set())
+            ++n_flagged[1];
+        }
+      dealii::Utilities::MPI::sum(
+        dealii::ArrayView<dealii::types::global_cell_index const>(n_flagged.data(),
+                                                                  n_flagged.size()),
+        tria.get_mpi_communicator(),
+        dealii::ArrayView<dealii::types::global_cell_index>(n_flagged.data(), n_flagged.size()));
+
+      dealii::types::global_cell_index const n_cells = tria.n_global_active_cells();
+      if(n_cells + n_flagged[0] * ((1u << dim) - 1) > max_cells)
+      {
+        for(auto const & cell : tria.active_cell_iterators())
+        {
+          cell->clear_refine_flag();
+          cell->clear_coarsen_flag();
+        }
+        mark_fixed_number(static_cast<double>(n_flagged[0]) / n_cells,
+                          static_cast<double>(n_flagged[1]) / n_cells);
+      }
     }
+  }
+  else
+  {
+    mark_fixed_number(top_fraction, bottom_fraction);
   }
 }
 

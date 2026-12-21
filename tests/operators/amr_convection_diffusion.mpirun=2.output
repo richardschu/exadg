@@ -5,4 +5,5 @@ Unsteady FullyDistributed curved simplex ALE AMR (refine + coarsen): ok
 Unsteady FullyDistributed curved simplex ALE AMR restart: ok
 Unsteady FullyDistributed simplex ExplRK AMR: ok
 Convective terms of former time steps after AMR: ok
+Fixed-fraction marking respects the maximum number of cells: ok
 Simplex AMR only with FullyDistributed: ok

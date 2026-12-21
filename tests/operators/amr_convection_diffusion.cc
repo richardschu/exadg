@@ -43,6 +43,7 @@
 // deal.II
 #include <deal.II/base/function.h>
 #include <deal.II/base/mpi.h>
+#include <deal.II/distributed/tria.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/numerics/vector_tools.h>
 
@@ -359,7 +360,7 @@ public:
 
 private:
   ConvDiff::Operator<dim, Number> const * pde_operator = nullptr;
-  std::shared_ptr<dealii::Function<dim>> exact;
+  std::shared_ptr<dealii::Function<dim>>  exact;
   dealii::Point<dim>                      center;
   std::shared_ptr<DiagnosticRecord>       record;
   MPI_Comm                                mpi_comm;
@@ -487,7 +488,9 @@ private:
 
     p.amr_data.n_refinement_cycles = cfg.n_steady_cycles;
     p.amr_data.trigger_every_n_time_steps =
-      cfg.polynomial ? 1 : (cfg.temporal == ConvDiff::TemporalDiscretization::ExplRK) ? 2 : 4;
+      cfg.polynomial                                             ? 1 :
+      (cfg.temporal == ConvDiff::TemporalDiscretization::ExplRK) ? 2 :
+                                                                   4;
     p.amr_data.minimum_refinement_level        = (cfg.element_type == ElementType::Simplex) ? 1 : 1;
     p.amr_data.maximum_refinement_level        = (cfg.element_type == ElementType::Simplex) ? 3 : 4;
     p.amr_data.preserve_boundary_cells         = false;
@@ -897,6 +900,39 @@ test_check_adaptivity(dealii::ConditionalOStream const & pcout)
 }
 } // namespace
 
+/*
+ * The fixed-fraction marking with a maximum number of cells: marking a large
+ * fraction of the error must not exceed the maximum number of cells by more
+ * than the mesh balancing adds.
+ */
+void
+test_max_n_cells(MPI_Comm const & mpi_comm, dealii::ConditionalOStream const & pcout)
+{
+  dealii::parallel::distributed::Triangulation<2> tria(mpi_comm);
+  dealii::GridGenerator::hyper_cube(tria);
+  tria.refine_global(3);
+
+  AdaptiveMeshRefinementData amr_data;
+  amr_data.marking_strategy                  = AMRMarkingStrategy::FixedFraction;
+  amr_data.fraction_of_cells_to_be_refined   = 0.9;
+  amr_data.fraction_of_cells_to_be_coarsened = 0.0;
+  amr_data.max_n_cells                       = 100;
+
+  dealii::Vector<float> error(tria.n_active_cells());
+  for(auto const & cell : tria.active_cell_iterators())
+    if(cell->is_locally_owned())
+      error[cell->active_cell_index()] = 1.0f + static_cast<float>(cell->center()[0]);
+
+  mark_cells_from_error_estimate(tria, error, amr_data);
+  tria.execute_coarsening_and_refinement();
+
+  AssertThrow(tria.n_global_active_cells() > 64 and tria.n_global_active_cells() <= 115,
+              dealii::ExcMessage("Number of cells " + std::to_string(tria.n_global_active_cells()) +
+                                 " does not respect the maximum number of cells 100."));
+
+  pcout << "Fixed-fraction marking respects the maximum number of cells: ok" << std::endl;
+}
+
 int
 main(int argc, char ** argv)
 {
@@ -909,6 +945,7 @@ main(int argc, char ** argv)
   test_unsteady_simplex_ale_coarsen_refine_and_restart(mpi_comm, pcout);
   test_unsteady_explicit_rk_simplex_amr(mpi_comm, pcout);
   test_convective_history(mpi_comm, pcout);
+  test_max_n_cells(mpi_comm, pcout);
   test_check_adaptivity(pcout);
 
   return 0;
