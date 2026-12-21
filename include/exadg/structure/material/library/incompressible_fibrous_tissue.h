@@ -57,9 +57,10 @@ struct IncompressibleFibrousTissueData : public MaterialData
     std::shared_ptr<std::vector<VectorType> const> stiffness_scaling,
     std::shared_ptr<std::vector<VectorType> const> robin_k_scaling,
     std::vector<unsigned int> const                degree_per_level,
-    double const &                                 point_tolerance,
-    Type2D const &                                 type_two_dim,
-    std::shared_ptr<dealii::Function<dim>> const   shear_modulus_function = nullptr)
+    double const &                                   point_tolerance,
+    Type2D const &                                   type_two_dim,
+    std::shared_ptr<dealii::Function<dim>> const     shear_modulus_function = nullptr,
+    std::shared_ptr<std::vector<unsigned int> const> degree_per_level_ptr   = nullptr)
     : MaterialData(type),
       shear_modulus(shear_modulus),
       shear_modulus_function(shear_modulus_function),
@@ -76,6 +77,7 @@ struct IncompressibleFibrousTissueData : public MaterialData
       stiffness_scaling(stiffness_scaling),
       robin_k_scaling(robin_k_scaling),
       degree_per_level(degree_per_level),
+      degree_per_level_ptr(degree_per_level_ptr),
       point_tolerance(point_tolerance),
       type_two_dim(type_two_dim)
   {
@@ -99,12 +101,13 @@ struct IncompressibleFibrousTissueData : public MaterialData
   double fiber_k_2;
   double fiber_switch_limit;
 
-  std::shared_ptr<std::vector<VectorType> const> e1_orientations;
-  std::shared_ptr<std::vector<VectorType> const> e2_orientations;
-  std::shared_ptr<std::vector<VectorType> const> stiffness_scaling;
-  std::shared_ptr<std::vector<VectorType> const> robin_k_scaling;
-  std::vector<unsigned int> const                degree_per_level;
-  double                                         point_tolerance;
+  std::shared_ptr<std::vector<VectorType> const>   e1_orientations;
+  std::shared_ptr<std::vector<VectorType> const>   e2_orientations;
+  std::shared_ptr<std::vector<VectorType> const>   stiffness_scaling;
+  std::shared_ptr<std::vector<VectorType> const>   robin_k_scaling;
+  std::vector<unsigned int> const                  degree_per_level;
+  std::shared_ptr<std::vector<unsigned int> const> degree_per_level_ptr;
+  double                                           point_tolerance;
 
   Type2D type_two_dim;
 };

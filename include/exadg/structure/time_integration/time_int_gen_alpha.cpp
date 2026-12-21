@@ -319,6 +319,14 @@ TimeIntGenAlpha<dim, Number>::register_additional_restart_vector(VectorType * ve
 
 template<int dim, typename Number>
 void
+TimeIntGenAlpha<dim, Number>::register_additional_amr_vector(VectorType * vector)
+{
+  AssertThrow(vector != nullptr, dealii::ExcMessage("Null pointer registered for AMR."));
+  additional_amr_vectors.push_back(vector);
+}
+
+template<int dim, typename Number>
+void
 TimeIntGenAlpha<dim, Number>::get_vectors(std::vector<VectorType *> & vectors)
 {
   vectors = {&displacement_n,
@@ -334,6 +342,12 @@ TimeIntGenAlpha<dim, Number>::get_vectors(std::vector<VectorType *> & vectors)
     vectors.push_back(&velocity_fsi_interface);
 
   for(VectorType * vec : additional_restart_vectors)
+  {
+    if(vec != nullptr and vec->size() > 0)
+      vectors.push_back(vec);
+  }
+
+  for(VectorType * vec : additional_amr_vectors)
   {
     if(vec != nullptr and vec->size() > 0)
       vectors.push_back(vec);

@@ -115,6 +115,9 @@ public:
   register_additional_restart_vector(VectorType * vector);
 
   void
+  register_additional_amr_vector(VectorType * vector);
+
+  void
   prepare_coarsening_and_refinement() override;
 
   void
@@ -206,6 +209,7 @@ private:
   VectorType velocity_fsi_interface;
 
   std::vector<VectorType *> additional_restart_vectors;
+  std::vector<VectorType *> additional_amr_vectors;
 
   std::pair<
     unsigned int /* number of calls */,

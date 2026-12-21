@@ -128,7 +128,10 @@ public:
 
 private:
   void
-  setup_interface_coupling();
+  setup_interface_coupling() const;
+
+  bool
+  do_adaptive_refinement() const;
 
   void
   set_start_time() const;
@@ -258,9 +261,9 @@ private:
   std::shared_ptr<SolverFluid<dim, Number>> fluid;
 
   // interface coupling
-  std::shared_ptr<InterfaceCoupling<1 /* rank */, dim, Number>> structure_to_fluid;
-  std::shared_ptr<InterfaceCoupling<1 /* rank */, dim, Number>> structure_to_ale;
-  std::shared_ptr<InterfaceCoupling<1 /* rank */, dim, Number>> fluid_to_structure;
+  mutable std::shared_ptr<InterfaceCoupling<1 /* rank */, dim, Number>> structure_to_fluid;
+  mutable std::shared_ptr<InterfaceCoupling<1 /* rank */, dim, Number>> structure_to_ale;
+  mutable std::shared_ptr<InterfaceCoupling<1 /* rank */, dim, Number>> fluid_to_structure;
 
   // `TractionTransfer::Residual`: velocity and pressure part of the fluid force
   // in the quadrature points of the fluid interface, and whether the fluid

@@ -600,7 +600,7 @@ restore_adapted_grid_for_restart(Grid<dim> &         grid,
     GridUtilities::execute_coarsening_and_refinement(grid,
                                                      grid_data,
                                                      involves_h_multigrid,
-                                                     true /* amr_preserves_boundary_cells */);
+                                                     false /* amr_preserves_boundary_cells */);
     grid_modified = true;
   }
 

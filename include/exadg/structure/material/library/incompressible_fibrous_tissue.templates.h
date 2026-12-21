@@ -241,6 +241,9 @@ IncompressibleFibrousTissue<
 
   // The vectors created or imported from the binary files in the application
   // increase in h-level and then in p-level (ph-Multigrid expected here).
+  std::vector<unsigned int> const & degrees_per_level =
+    (data.degree_per_level_ptr != nullptr) ? *data.degree_per_level_ptr : data.degree_per_level;
+
   if(orientation_vectors_provided)
   {
     AssertThrow(data.e1_orientations != nullptr and data.e2_orientations != nullptr,
@@ -260,7 +263,7 @@ IncompressibleFibrousTissue<
                     "Provide e1 and e2 orientation DoF vectors of equal size for each level."));
     }
 
-    AssertThrow(data.e1_orientations->size() == data.degree_per_level.size(),
+    AssertThrow(data.e1_orientations->size() == degrees_per_level.size(),
                 dealii::ExcMessage("Provide degree for all levels for e1 and e2."));
 
     e1_orientation_dof_vector = std::make_shared<VectorType>();
@@ -275,7 +278,7 @@ IncompressibleFibrousTissue<
     for(unsigned int i = 0; i < data.e1_orientations->size(); ++i)
     {
       if(e1_orientation_dof_vector->size() == (*data.e1_orientations)[i].size() and
-         degree == data.degree_per_level[i])
+         degree == degrees_per_level[i])
       {
         pcout << "Filling orientation DoF vectors of size " << e1_orientation_dof_vector->size()
               << " (degree = " << degree << ").\n";
@@ -316,7 +319,7 @@ IncompressibleFibrousTissue<
     AssertThrow(data.stiffness_scaling->size() > 0,
                 dealii::ExcMessage("Provide stiffness scaling DoF vectors or `nullptr`."));
 
-    AssertThrow(data.stiffness_scaling->size() == data.degree_per_level.size(),
+    AssertThrow(data.stiffness_scaling->size() == degrees_per_level.size(),
                 dealii::ExcMessage("Provide degree for all levels for stiffness scaling."));
 
     stiffness_scaling_dof_vector = std::make_shared<VectorType>();
@@ -329,7 +332,7 @@ IncompressibleFibrousTissue<
     for(unsigned int i = 0; i < data.stiffness_scaling->size(); ++i)
     {
       if(stiffness_scaling_dof_vector->size() == (*data.stiffness_scaling)[i].size() and
-         degree == data.degree_per_level[i])
+         degree == degrees_per_level[i])
       {
         pcout << "Filling stiffness scaling DoF vector of size "
               << stiffness_scaling_dof_vector->size() << " (degree = " << degree << ").\n";
@@ -395,7 +398,7 @@ IncompressibleFibrousTissue<
     AssertThrow(data.robin_k_scaling->size() > 0,
                 dealii::ExcMessage("Provide Robin parameter scaling DoF vectors or `nullptr`."));
 
-    AssertThrow(data.robin_k_scaling->size() == data.degree_per_level.size(),
+    AssertThrow(data.robin_k_scaling->size() == degrees_per_level.size(),
                 dealii::ExcMessage("Provide degree for all levels for `robin_k_scaling`."));
 
     robin_k_scaling_dof_vector = std::make_shared<VectorType>();
@@ -408,7 +411,7 @@ IncompressibleFibrousTissue<
     for(unsigned int i = 0; i < data.robin_k_scaling->size(); ++i)
     {
       if(robin_k_scaling_dof_vector->size() == (*data.robin_k_scaling)[i].size() and
-         degree == data.degree_per_level[i])
+         degree == degrees_per_level[i])
       {
         pcout << "Filling Robin parameter scaling DoF vector of size "
               << robin_k_scaling_dof_vector->size() << " (degree = " << degree << ").\n";

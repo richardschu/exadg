@@ -86,6 +86,20 @@ public:
                        std::vector<dealii::Tensor<rank, dim, double>> const & values_dst,
                        dealii::AffineConstraints<Number> const & constraints_src) const;
 
+  unsigned long long
+  get_n_point_searches() const
+  {
+    return n_point_searches;
+  }
+
+  void
+  snapshot_before_amr();
+
+  void
+  rebind_after_amr(std::shared_ptr<ContainerInterfaceData<rank, dim, double>> interface_data_dst_,
+                   dealii::DoFHandler<dim> const &                            dof_handler_src_,
+                   dealii::Mapping<dim> const &                               mapping_src_);
+
 private:
   /*
    * dst-side
@@ -102,6 +116,15 @@ private:
    * src-side
    */
   dealii::DoFHandler<dim> const * dof_handler_src;
+
+  double             last_tolerance   = 1.e-6;
+  unsigned long long n_point_searches = 0;
+
+  using BinaryCellId = typename ContainerInterfaceData<rank, dim, double>::BinaryCellId;
+  using PointCellKey = typename ContainerInterfaceData<rank, dim, double>::PointCellKey;
+  using SrcHit       = std::pair<BinaryCellId, dealii::Point<dim>>;
+
+  std::map<quad_index, std::map<PointCellKey, std::vector<SrcHit>>> amr_snapshot_hits;
 };
 
 } // namespace ExaDG

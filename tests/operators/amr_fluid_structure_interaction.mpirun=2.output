@@ -1,0 +1,3 @@
+Analytical 2D Piston FSI AMR (Partitioned, Monolithic Mode 1 & Mode 2): OK
+Curved MappingDoFVector(2) wavy simplex FSI AMR (pulled-back match & restart): OK
+Interior-only FSI AMR non-searching CellId interface rebind: OK

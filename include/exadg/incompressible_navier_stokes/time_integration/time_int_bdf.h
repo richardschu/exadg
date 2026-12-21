@@ -105,6 +105,9 @@ public:
   register_additional_restart_vector_velocity(VectorType * vector);
 
   void
+  register_additional_amr_vector_velocity(VectorType * vector);
+
+  void
   advance_one_timestep_partitioned_solve(bool const first_coupling_iteration,
                                          bool const update_velocity,
                                          bool const update_pressure,
@@ -439,6 +442,7 @@ private:
   VectorType              grid_coordinates_np;
 
   std::vector<VectorType *> additional_restart_vectors_velocity;
+  std::vector<VectorType *> additional_amr_vectors_velocity;
 };
 
 } // namespace IncNS

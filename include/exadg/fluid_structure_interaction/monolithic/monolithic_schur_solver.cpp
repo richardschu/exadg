@@ -113,6 +113,10 @@ MonolithicSchurSolver<dim, Number>::setup(
   structure_to_fluid = structure_to_fluid_in;
   fluid_to_structure = fluid_to_structure_in;
 
+  force_fluid_velocity.clear();
+  force_fluid_pressure.clear();
+  last_initial_wall_residual = VectorType();
+
   bool const include_viscous =
     parameters.include_viscous_impedance and
     (parameters.update_method != UpdateMethod::ImplicitPressureStructure);

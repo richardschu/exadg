@@ -205,7 +205,9 @@ Operator<dim, n_components, Number>::setup_coupling_boundary_conditions()
 {
   if(not(boundary_descriptor->dirichlet_cached_bc.empty()))
   {
-    interface_data_dirichlet_cached = std::make_shared<ContainerInterfaceData<rank, dim, double>>();
+    if(interface_data_dirichlet_cached == nullptr)
+      interface_data_dirichlet_cached =
+        std::make_shared<ContainerInterfaceData<rank, dim, double>>();
     std::vector<unsigned int> quad_indices;
     if(param.spatial_discretization == SpatialDiscretization::DG)
       quad_indices.emplace_back(get_quad_index());

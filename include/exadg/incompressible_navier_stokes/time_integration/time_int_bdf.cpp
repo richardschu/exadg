@@ -407,6 +407,12 @@ TimeIntBDF<dim, Number>::collect_all_amr_vectors(std::vector<VectorType *> & vec
       vectors_velocity.push_back(vec);
   }
 
+  for(VectorType * vec : additional_amr_vectors_velocity)
+  {
+    if(vec != nullptr and vec->size() > 0)
+      vectors_velocity.push_back(vec);
+  }
+
   auto deduplicate = [](std::vector<VectorType *> & ptrs) {
     std::vector<VectorType *> unique_ptrs;
     unique_ptrs.reserve(ptrs.size());
@@ -491,6 +497,14 @@ TimeIntBDF<dim, Number>::register_additional_restart_vector_velocity(VectorType 
 {
   AssertThrow(vector != nullptr, dealii::ExcMessage("Null pointer registered for restart."));
   additional_restart_vectors_velocity.push_back(vector);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::register_additional_amr_vector_velocity(VectorType * vector)
+{
+  AssertThrow(vector != nullptr, dealii::ExcMessage("Null pointer registered for AMR."));
+  additional_amr_vectors_velocity.push_back(vector);
 }
 
 template<int dim, typename Number>

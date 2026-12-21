@@ -29,9 +29,11 @@
 // ExaDG
 #include <exadg/fluid_structure_interaction/user_interface/application_base.h>
 #include <exadg/grid/mapping_dof_vector.h>
+#include <exadg/operators/adaptive_mesh_refinement.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/structure/spatial_discretization/operator.h>
 #include <exadg/structure/time_integration/time_int_gen_alpha.h>
+#include <exadg/time_integration/restart.h>
 
 namespace ExaDG
 {
@@ -53,6 +55,19 @@ public:
   void
   set_fsi_robin_parameters(std::set<dealii::types::boundary_id> const & boundary_IDs,
                            double const &                               robin_parameter) const;
+
+  void
+  mark_cells_coarsening_and_refinement(
+    std::shared_ptr<StructureFSI::ApplicationBase<dim, Number>> const & application) const;
+
+  void
+  prepare_coarsening_and_refinement(
+    std::shared_ptr<StructureFSI::ApplicationBase<dim, Number>> const & application);
+
+  void
+  execute_and_setup_after_coarsening_and_refinement(
+    std::shared_ptr<StructureFSI::ApplicationBase<dim, Number>> const & application,
+    double const                                                        robin_parameter_in);
 
   /*
    * Read the prestress state, see `PrestressMode::Read`: the displacement
@@ -109,6 +124,11 @@ SolverStructure<dim, Number>::setup(
   // setup application
   application->setup(grid, mapping, multigrid_mappings);
 
+  if(multigrid_mappings != nullptr and multigrid_mappings->get_mapping_dof_vector() != nullptr)
+  {
+    grid->attach_mapping_dof_vector(multigrid_mappings->get_mapping_dof_vector());
+  }
+
   FSI::PrestressData const & prestress = application->get_prestress_data();
   bool const                 inverse_analysis =
     application->get_parameters().problem_type == Structure::ProblemType::InverseAnalysis;
@@ -117,6 +137,15 @@ SolverStructure<dim, Number>::setup(
   multigrid_mappings_reference = multigrid_mappings;
   if(prestress.mode == FSI::PrestressMode::Read)
     read_prestress_state(application, mpi_comm);
+
+  if(application->get_parameters().restarted_simulation)
+  {
+    restore_adapted_grid_for_restart(*grid,
+                                     application->get_parameters().grid,
+                                     application->get_parameters().restart_data,
+                                     application->get_parameters().involves_h_multigrid(),
+                                     mpi_comm);
+  }
 
   // initialize postprocessor, i.e., get user parameters
   postprocessor = application->create_postprocessor();
@@ -192,6 +221,12 @@ SolverStructure<dim, Number>::setup(
       time_integrator->register_additional_restart_vector(extra_restart_vector);
     }
 
+    if(prestress.mode == FSI::PrestressMode::Read)
+    {
+      time_integrator->register_additional_amr_vector(&prestress_displacement);
+      time_integrator->register_additional_amr_vector(&prestress_force);
+    }
+
     time_integrator->setup(application->get_parameters().restarted_simulation);
   }
 
@@ -235,6 +270,7 @@ SolverStructure<dim, Number>::read_prestress_state(
                                                                    shift,
                                                                    dof_handler);
   mapping_reference = mapping_dof_vector_reference->get_mapping();
+  grid->attach_mapping_dof_vector(mapping_dof_vector_reference);
   multigrid_mappings_reference =
     std::make_shared<MultigridMappings<dim, Number>>(mapping_dof_vector_reference,
                                                      param.mapping_degree_coarse_grids);
@@ -256,6 +292,72 @@ SolverStructure<dim, Number>::set_fsi_robin_parameters(
   double const &                               robin_parameter) const
 {
   pde_operator->set_fsi_robin_parameters(boundary_IDs, robin_parameter);
+}
+
+template<int dim, typename Number>
+void
+SolverStructure<dim, Number>::mark_cells_coarsening_and_refinement(
+  std::shared_ptr<StructureFSI::ApplicationBase<dim, Number>> const & application) const
+{
+  auto const & param = application->get_parameters();
+
+  dealii::Vector<float> estimated_error_per_cell;
+  compute_kelly_error_estimator(
+    *grid->triangulation,
+    pde_operator->get_dof_handler(),
+    pde_operator->get_affine_constraints_periodicity_and_hanging_nodes(),
+    *mapping_reference,
+    time_integrator->get_displacement_np(),
+    param.degree + 1,
+    estimated_error_per_cell);
+
+  mark_cells_from_error_estimate(*grid->triangulation, estimated_error_per_cell, param.amr_data);
+  limit_coarsening_and_refinement(*grid->triangulation, param.amr_data, grid->min_amr_level);
+  GridUtilities::prepare_coarsening_and_refinement(*grid, param.grid);
+}
+
+template<int dim, typename Number>
+void
+SolverStructure<dim, Number>::prepare_coarsening_and_refinement(
+  std::shared_ptr<StructureFSI::ApplicationBase<dim, Number>> const & application)
+{
+  GridUtilities::prepare_coarsening_and_refinement(*grid, application->get_parameters().grid);
+  time_integrator->prepare_coarsening_and_refinement();
+}
+
+template<int dim, typename Number>
+void
+SolverStructure<dim, Number>::execute_and_setup_after_coarsening_and_refinement(
+  std::shared_ptr<StructureFSI::ApplicationBase<dim, Number>> const & application,
+  double const                                                        robin_parameter_in)
+{
+  auto const &               param     = application->get_parameters();
+  FSI::PrestressData const & prestress = application->get_prestress_data();
+
+  GridUtilities::execute_coarsening_and_refinement(*grid,
+                                                   param.grid,
+                                                   param.involves_h_multigrid(),
+                                                   param.amr_data.preserve_boundary_cells);
+
+  matrix_free.reset();
+  matrix_free_data.reset();
+  pde_operator->setup_after_coarsening_and_refinement();
+
+  if(postprocessor != nullptr)
+    postprocessor->setup_after_coarsening_and_refinement();
+
+  time_integrator->interpolate_after_coarsening_and_refinement();
+
+  if(prestress.mode == FSI::PrestressMode::Read)
+  {
+    if(prestress.pull_back_fiber_directions)
+      pde_operator->update_material_fiber_directions(prestress_displacement);
+    if(prestress.springs_at_imaged_geometry)
+      pde_operator->set_robin_spring_rest_displacement(prestress_displacement);
+  }
+
+  set_fsi_robin_parameters(application->get_boundary_descriptor()->neumann_cached_bc,
+                           robin_parameter_in);
 }
 
 } // namespace FSI

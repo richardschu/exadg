@@ -287,6 +287,9 @@ public:
   get_container_interface_data();
 
   void
+  refresh_container_interface_data();
+
+  void
   set_velocity_ptr(VectorType const & velocity) const;
 
   /*

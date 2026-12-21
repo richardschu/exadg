@@ -452,6 +452,13 @@ SpatialOperatorBase<dim, Number>::fill_matrix_free_data(
 
 template<int dim, typename Number>
 void
+SpatialOperatorBase<dim, Number>::refresh_container_interface_data()
+{
+  initialize_dirichlet_cached_bc();
+}
+
+template<int dim, typename Number>
+void
 SpatialOperatorBase<dim, Number>::initialize_dirichlet_cached_bc()
 {
   // initialize data container for DirichletCached boundary conditions
@@ -1410,7 +1417,24 @@ SpatialOperatorBase<dim, Number>::deserialize_vectors(std::vector<VectorType *> 
 
   if(param.restart_data.discretization_identical)
   {
-    load_vectors(checkpoint_vectors, checkpoint_dof_handlers);
+    if(deserialization_parameters.consider_mapping_write)
+    {
+      dealii::DoFHandler<dim> checkpoint_dof_handler_mapping(*checkpoint_triangulation);
+      std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_mapping =
+        create_finite_element<dim>(checkpoint_element_type,
+                                   true /* is_dg */,
+                                   dim /* n_components */,
+                                   deserialization_parameters.mapping_degree);
+      checkpoint_dof_handler_mapping.distribute_dofs(*checkpoint_fe_mapping);
+      load_vectors(checkpoint_vectors,
+                   checkpoint_dof_handlers,
+                   &checkpoint_dof_handler_mapping,
+                   deserialization_parameters.mapping_degree);
+    }
+    else
+    {
+      load_vectors(checkpoint_vectors, checkpoint_dof_handlers);
+    }
     copy_vectors_by_cell_id(checkpoint_dof_handler_u,
                             checkpoint_vectors[0 /* velocity */],
                             this->get_dof_handler_u(),

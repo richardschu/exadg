@@ -326,7 +326,8 @@ Operator<dim, Number>::setup_coupling_boundary_conditions()
 {
   if(not(boundary_descriptor->dirichlet_cached_bc.empty()))
   {
-    interface_data_dirichlet_cached = std::make_shared<ContainerInterfaceData<1, dim, double>>();
+    if(interface_data_dirichlet_cached == nullptr)
+      interface_data_dirichlet_cached = std::make_shared<ContainerInterfaceData<1, dim, double>>();
     std::vector<unsigned int> quad_indices;
     // Quadrature rule at the support points for DirichletCached boundary conditions!
     quad_indices.emplace_back(get_quad_index_support_points());
@@ -341,7 +342,8 @@ Operator<dim, Number>::setup_coupling_boundary_conditions()
 
   if(not(boundary_descriptor->neumann_cached_bc.empty()))
   {
-    interface_data_neumann_cached = std::make_shared<ContainerInterfaceData<1, dim, double>>();
+    if(interface_data_neumann_cached == nullptr)
+      interface_data_neumann_cached = std::make_shared<ContainerInterfaceData<1, dim, double>>();
     std::vector<unsigned int> quad_indices;
     quad_indices.emplace_back(get_quad_index());
 

@@ -740,6 +740,61 @@ prepare_coarsening_and_refinement(Grid<dim> & grid, GridData const & data)
   {
     grid.triangulation->prepare_coarsening_and_refinement();
   }
+  else if(data.triangulation_type == TriangulationType::FullyDistributed)
+  {
+    AssertThrow(grid.serial_triangulation.get() != nullptr,
+                dealii::ExcMessage("Grid::serial_triangulation is uninitialized for "
+                                   "TriangulationType::FullyDistributed."));
+
+    MPI_Comm const                     mpi_comm = grid.triangulation->get_mpi_communicator();
+    std::vector<SerialFlagRecord<dim>> local_flags;
+    for(auto const & cell : grid.triangulation->active_cell_iterators())
+    {
+      if(not cell->is_locally_owned())
+        continue;
+
+      if(cell->refine_flag_set())
+        local_flags.push_back({cell->id().template to_binary<dim>(), 1});
+      else if(cell->coarsen_flag_set())
+        local_flags.push_back({cell->id().template to_binary<dim>(), 2});
+    }
+
+    auto const all_flags = dealii::Utilities::MPI::all_gather(mpi_comm, local_flags);
+
+    for(auto & cell : grid.serial_triangulation->active_cell_iterators())
+    {
+      cell->clear_refine_flag();
+      cell->clear_coarsen_flag();
+    }
+
+    for(auto const & rank_flags : all_flags)
+    {
+      for(auto const & rec : rank_flags)
+      {
+        auto cell = grid.serial_triangulation->create_cell_iterator(dealii::CellId(rec.bin_id));
+        if(rec.flag == 1)
+          cell->set_refine_flag();
+        else if(rec.flag == 2)
+          cell->set_coarsen_flag();
+      }
+    }
+
+    grid.serial_triangulation->prepare_coarsening_and_refinement();
+
+    for(auto & cell : grid.triangulation->active_cell_iterators())
+    {
+      if(not cell->is_locally_owned())
+        continue;
+
+      cell->clear_refine_flag();
+      cell->clear_coarsen_flag();
+      auto const s_cell = grid.serial_triangulation->create_cell_iterator(cell->id());
+      if(s_cell->refine_flag_set())
+        cell->set_refine_flag();
+      else if(s_cell->coarsen_flag_set())
+        cell->set_coarsen_flag();
+    }
+  }
 }
 
 

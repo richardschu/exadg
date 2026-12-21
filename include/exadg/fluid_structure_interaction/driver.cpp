@@ -88,6 +88,11 @@ Driver<dim, Number>::setup()
       (parameters.traction_transfer == TractionTransfer::PointEvaluation) ? &traction_fluid_np :
                                                                             nullptr;
     fluid->setup(application->fluid, mpi_comm, is_test, fluid_traction_restart);
+    if(parameters.traction_transfer == TractionTransfer::PointEvaluation)
+    {
+      fluid->pde_operator->initialize_vector_velocity(traction_fluid_n);
+      fluid->time_integrator->register_additional_amr_vector_velocity(&traction_fluid_n);
+    }
 
     timer_tree.insert({"FSI", "Setup", "Fluid"}, timer_local.wall_time());
   }
@@ -104,6 +109,12 @@ Driver<dim, Number>::setup()
       parameters.prestress.mode == PrestressMode::Compute ? 0.0 : compute_robin_parameter();
     structure->setup(
       application->structure, mpi_comm, is_test, robin_parameter, structure_traction_restart);
+    if(parameters.traction_transfer == TractionTransfer::Residual and
+       structure->time_integrator != nullptr)
+    {
+      structure->pde_operator->initialize_dof_vector(traction_fluid_n);
+      structure->time_integrator->register_additional_amr_vector(&traction_fluid_n);
+    }
     structure->pde_operator->set_print_extended_diagnostics(parameters.print_extended_diagnostics);
 
     timer_tree.insert({"FSI", "Setup", "Structure"}, timer_local.wall_time());
@@ -179,7 +190,7 @@ Driver<dim, Number>::setup()
 
 template<int dim, typename Number>
 void
-Driver<dim, Number>::setup_interface_coupling()
+Driver<dim, Number>::setup_interface_coupling() const
 {
   // structure to ALE
   {
@@ -195,10 +206,11 @@ Driver<dim, Number>::setup_interface_coupling()
     std::vector<bool> const marked_vertices_structure =
       get_marked_vertices_via_boundary_ids(tria, boundary_ids_interface);
 
-    if(application->fluid->get_parameters().mesh_movement_type == IncNS::MeshMovementType::Poisson)
-    {
+    if(structure_to_ale == nullptr)
       structure_to_ale = std::make_shared<InterfaceCoupling<1 /* rank */, dim, Number>>();
 
+    if(application->fluid->get_parameters().mesh_movement_type == IncNS::MeshMovementType::Poisson)
+    {
       std::shared_ptr<Poisson::DeformedMapping<dim, Number>> poisson_grid_motion =
         std::dynamic_pointer_cast<Poisson::DeformedMapping<dim, Number>>(fluid->ale_mapping);
       structure_to_ale->setup(
@@ -211,8 +223,6 @@ Driver<dim, Number>::setup_interface_coupling()
     else if(application->fluid->get_parameters().mesh_movement_type ==
             IncNS::MeshMovementType::Elasticity)
     {
-      structure_to_ale = std::make_shared<InterfaceCoupling<1 /* rank */, dim, Number>>();
-
       std::shared_ptr<Structure::DeformedMapping<dim, Number>> elasticity_grid_motion =
         std::dynamic_pointer_cast<Structure::DeformedMapping<dim, Number>>(fluid->ale_mapping);
       structure_to_ale->setup(
@@ -246,7 +256,8 @@ Driver<dim, Number>::setup_interface_coupling()
     std::vector<bool> const marked_vertices_structure =
       get_marked_vertices_via_boundary_ids(tria, boundary_ids_interface);
 
-    structure_to_fluid = std::make_shared<InterfaceCoupling<1 /* rank */, dim, Number>>();
+    if(structure_to_fluid == nullptr)
+      structure_to_fluid = std::make_shared<InterfaceCoupling<1 /* rank */, dim, Number>>();
     structure_to_fluid->setup(fluid->pde_operator->get_container_interface_data(),
                               structure->pde_operator->get_dof_handler(),
                               *structure->mapping,
@@ -274,7 +285,8 @@ Driver<dim, Number>::setup_interface_coupling()
     std::vector<bool> const marked_vertices_fluid =
       get_marked_vertices_via_boundary_ids(tria, boundary_ids_interface);
 
-    fluid_to_structure = std::make_shared<InterfaceCoupling<1 /* rank */, dim, Number>>();
+    if(fluid_to_structure == nullptr)
+      fluid_to_structure = std::make_shared<InterfaceCoupling<1 /* rank */, dim, Number>>();
     fluid_to_structure->setup(structure->pde_operator->get_container_interface_data_neumann(),
                               fluid->pde_operator->get_dof_handler_u(),
                               *fluid->mapping,
@@ -1690,12 +1702,274 @@ Driver<dim, Number>::solve() const
       }
     }
 
+    do_adaptive_refinement();
+
     fluid->time_integrator->advance_one_timestep_post_solve();
     structure->time_integrator->advance_one_timestep_post_solve();
 
     if(application->fluid->get_parameters().adaptive_time_stepping)
       synchronize_time_step_size();
   }
+}
+
+template<int dim, typename Number>
+bool
+Driver<dim, Number>::do_adaptive_refinement() const
+{
+  auto const & fl_param = application->fluid->get_parameters();
+  auto const & st_param = application->structure->get_parameters();
+
+  types::time_step const step_no = fluid->time_integrator->get_total_number_of_time_steps();
+
+  bool const trigger_fluid =
+    fl_param.enable_adaptivity and
+    trigger_coarsening_and_refinement_now(fl_param.amr_data.trigger_every_n_time_steps, step_no);
+  bool const trigger_structure =
+    st_param.enable_adaptivity and
+    trigger_coarsening_and_refinement_now(st_param.amr_data.trigger_every_n_time_steps, step_no);
+
+  if(not trigger_fluid and not trigger_structure)
+    return false;
+
+  if(trigger_fluid)
+    fluid->mark_cells_coarsening_and_refinement(application->fluid);
+  if(trigger_structure)
+    structure->mark_cells_coarsening_and_refinement(application->structure);
+
+  bool const fluid_changed =
+    trigger_fluid and any_cells_flagged_for_coarsening_or_refinement(*fluid->grid->triangulation);
+  bool const structure_changed =
+    trigger_structure and
+    any_cells_flagged_for_coarsening_or_refinement(*structure->grid->triangulation);
+
+  if(not fluid_changed and not structure_changed)
+    return false;
+
+  auto const has_flagged_interface_face =
+    [&](dealii::Triangulation<dim> const &           tria,
+        std::set<dealii::types::boundary_id> const & interface_bids) {
+      bool local_changed = false;
+      for(auto const & cell : tria.active_cell_iterators())
+      {
+        if(not cell->is_locally_owned())
+          continue;
+        if(not cell->refine_flag_set() and not cell->coarsen_flag_set())
+          continue;
+        for(unsigned int const f : cell->face_indices())
+          if(cell->face(f)->at_boundary() and
+             interface_bids.find(cell->face(f)->boundary_id()) != interface_bids.end())
+          {
+            local_changed = true;
+            break;
+          }
+        if(local_changed)
+          break;
+      }
+      return dealii::Utilities::MPI::logical_or(local_changed, mpi_comm);
+    };
+
+  auto const & fluid_interface_bids =
+    application->fluid->get_boundary_descriptor()->velocity->dirichlet_cached_bc;
+  auto const & structure_interface_bids =
+    application->structure->get_boundary_descriptor()->neumann_cached_bc;
+
+  bool const interface_face_changed =
+    (fluid_changed and
+     has_flagged_interface_face(*fluid->grid->triangulation, fluid_interface_bids)) or
+    (structure_changed and
+     has_flagged_interface_face(*structure->grid->triangulation, structure_interface_bids));
+
+  auto const get_ale_container_and_mf =
+    [&](std::shared_ptr<ContainerInterfaceData<1, dim, double>> & ale_container,
+        dealii::MatrixFree<dim, Number> const *&                  ale_mf,
+        unsigned int &                                            ale_dof_idx,
+        std::set<dealii::types::boundary_id> &                    ale_bids) {
+      if(fl_param.mesh_movement_type == IncNS::MeshMovementType::Poisson)
+      {
+        auto poisson_ale =
+          std::dynamic_pointer_cast<Poisson::DeformedMapping<dim, Number>>(fluid->ale_mapping);
+        auto const & op = *poisson_ale->get_pde_operator();
+        ale_container   = op.get_container_interface_data();
+        ale_mf          = op.get_matrix_free().get();
+        ale_dof_idx     = op.get_dof_index();
+        ale_bids = application->fluid->get_boundary_descriptor_ale_poisson()->dirichlet_cached_bc;
+      }
+      else
+      {
+        auto elast_ale =
+          std::dynamic_pointer_cast<Structure::DeformedMapping<dim, Number>>(fluid->ale_mapping);
+        auto const & op = *elast_ale->get_pde_operator();
+        ale_container   = op.get_container_interface_data_dirichlet();
+        ale_mf          = op.get_matrix_free().get();
+        ale_dof_idx     = op.get_dof_index();
+        ale_bids =
+          application->fluid->get_boundary_descriptor_ale_elasticity()->dirichlet_cached_bc;
+      }
+    };
+
+  if(not interface_face_changed)
+  {
+    std::shared_ptr<ContainerInterfaceData<1, dim, double>> ale_container;
+    dealii::MatrixFree<dim, Number> const *                 ale_mf      = nullptr;
+    unsigned int                                            ale_dof_idx = 0;
+    std::set<dealii::types::boundary_id>                    ale_bids;
+    get_ale_container_and_mf(ale_container, ale_mf, ale_dof_idx, ale_bids);
+
+    ale_container->snapshot_before_amr(*ale_mf, ale_bids);
+    fluid->pde_operator->get_container_interface_data()->snapshot_before_amr(
+      fluid->pde_operator->get_matrix_free(), fluid_interface_bids);
+    if(parameters.traction_transfer == TractionTransfer::PointEvaluation)
+    {
+      structure->pde_operator->get_container_interface_data_neumann()->snapshot_before_amr(
+        *structure->pde_operator->get_matrix_free(), structure_interface_bids);
+    }
+
+    structure_to_ale->snapshot_before_amr();
+    structure_to_fluid->snapshot_before_amr();
+    if(parameters.traction_transfer == TractionTransfer::PointEvaluation)
+      fluid_to_structure->snapshot_before_amr();
+  }
+
+  double const next_time       = fluid->time_integrator->get_next_time();
+  double const robin_parameter = compute_robin_parameter();
+
+  if(fluid_changed)
+    fluid->prepare_coarsening_and_refinement(application->fluid);
+  if(structure_changed)
+    structure->prepare_coarsening_and_refinement(application->structure);
+
+  if(fluid_changed)
+    fluid->execute_and_setup_after_coarsening_and_refinement(application->fluid, next_time);
+  if(structure_changed)
+    structure->execute_and_setup_after_coarsening_and_refinement(application->structure,
+                                                                 robin_parameter);
+
+  if(interface_face_changed)
+  {
+    // Pull the fluid ALE mesh back to its undeformed (potentially higher-order
+    // mapped) reference configuration, refresh the fluid interface quadrature
+    // points, match interface points on the pulled-back mapped grids, update
+    // interface data immediately after point search, and push the fluid ALE
+    // mesh forward to the current deformation.
+    fluid->ale_mapping->pull_back_to_undeformed(*fluid->grid->triangulation);
+    fluid->pde_operator->update_after_grid_motion(true /* update_matrix_free */);
+    fluid->pde_operator->refresh_container_interface_data();
+
+    setup_interface_coupling();
+
+    coupling_structure_to_ale(structure->time_integrator->get_displacement_np());
+    structure_to_fluid->update_data(structure->time_integrator->get_velocity_np());
+    structure->time_integrator->set_velocity_fsi_interface(
+      structure->time_integrator->get_velocity_np());
+
+    fluid->ale_mapping->update(next_time,
+                               false /* print_solver_info */,
+                               fluid->time_integrator->get_number_of_time_steps());
+    application->fluid->update_after_grid_motion(next_time);
+    fluid->pde_operator->update_after_grid_motion(true /* update_matrix_free */);
+    fluid->time_integrator->ale_update();
+  }
+  else
+  {
+    std::shared_ptr<ContainerInterfaceData<1, dim, double>> ale_container;
+    dealii::MatrixFree<dim, Number> const *                 ale_mf      = nullptr;
+    unsigned int                                            ale_dof_idx = 0;
+    std::set<dealii::types::boundary_id>                    ale_bids;
+    get_ale_container_and_mf(ale_container, ale_mf, ale_dof_idx, ale_bids);
+
+    if(fluid_changed)
+    {
+      ale_container->rebind_after_amr(*ale_mf, ale_dof_idx, ale_bids, mpi_comm);
+
+      fluid->pde_operator->get_container_interface_data()->rebind_after_amr(
+        fluid->pde_operator->get_matrix_free(),
+        fluid->pde_operator->get_dof_index_velocity(),
+        fluid_interface_bids,
+        mpi_comm);
+    }
+
+    if(structure_changed and parameters.traction_transfer == TractionTransfer::PointEvaluation)
+    {
+      structure->pde_operator->get_container_interface_data_neumann()->rebind_after_amr(
+        *structure->pde_operator->get_matrix_free(),
+        structure->pde_operator->get_dof_index(),
+        structure_interface_bids,
+        mpi_comm);
+    }
+
+    structure_to_ale->rebind_after_amr(
+      ale_container, structure->pde_operator->get_dof_handler(), *structure->mapping);
+    structure_to_fluid->rebind_after_amr(fluid->pde_operator->get_container_interface_data(),
+                                         structure->pde_operator->get_dof_handler(),
+                                         *structure->mapping);
+    if(parameters.traction_transfer == TractionTransfer::PointEvaluation)
+    {
+      fluid_to_structure->rebind_after_amr(
+        structure->pde_operator->get_container_interface_data_neumann(),
+        fluid->pde_operator->get_dof_handler_u(),
+        *fluid->mapping);
+    }
+
+    ale_container->clear_amr_snapshot();
+    fluid->pde_operator->get_container_interface_data()->clear_amr_snapshot();
+    if(parameters.traction_transfer == TractionTransfer::PointEvaluation)
+      structure->pde_operator->get_container_interface_data_neumann()->clear_amr_snapshot();
+
+    coupling_structure_to_ale(structure->time_integrator->get_displacement_np());
+    structure_to_fluid->update_data(structure->time_integrator->get_velocity_np());
+    structure->time_integrator->set_velocity_fsi_interface(
+      structure->time_integrator->get_velocity_np());
+  }
+
+  // Recompute end-of-step fluid traction on the adapted meshes so nodal force
+  // scaling (TractionTransfer::Residual) and stress caches remain exact.
+  if(parameters.traction_transfer == TractionTransfer::PointEvaluation)
+  {
+    fluid->pde_operator->initialize_vector_velocity(traction_fluid_np);
+    fluid->pde_operator->interpolate_stress_bc(traction_fluid_np,
+                                               fluid->time_integrator->get_velocity_np(),
+                                               fluid->time_integrator->get_pressure_np());
+    traction_fluid_np *= -1.0;
+
+    VectorType blended(traction_fluid_np);
+    double const alpha_f = structure->time_integrator->get_alpha_f();
+    if(traction_fluid_n.size() == blended.size())
+      blended.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
+    fluid_to_structure->update_data(blended);
+  }
+  else if(parameters.traction_transfer == TractionTransfer::Residual)
+  {
+    std::vector<dealii::Tensor<1, dim, double>> force_points;
+    compute_fluid_force_points(force_points,
+                               fluid->time_integrator->get_velocity_np(),
+                               fluid->time_integrator->get_pressure_np());
+    assemble_force_on_structure(traction_fluid_np, force_points);
+
+    VectorType blended(traction_fluid_np);
+    double const alpha_f = structure->time_integrator->get_alpha_f();
+    if(traction_fluid_n.size() == blended.size())
+      blended.sadd(1.0 - alpha_f, alpha_f, traction_fluid_n);
+    structure->pde_operator->set_fsi_interface_force(blended);
+  }
+
+  force_fluid_velocity.clear();
+  force_fluid_pressure.clear();
+  fluid_velocity_updated = true;
+  fluid_pressure_updated = true;
+  part_net_vol_c_gamma   = VectorType();
+  part_net_vol_z_gamma   = VectorType();
+
+  if(partitioned_solver != nullptr)
+    partitioned_solver->setup(fluid, structure);
+  if(pressure_structure_monolithic_solver != nullptr)
+  {
+    pressure_structure_monolithic_solver->setup(
+      fluid, structure, structure_to_fluid, fluid_to_structure);
+  }
+  if(monolithic_schur_solver != nullptr)
+    monolithic_schur_solver->setup(fluid, structure, structure_to_fluid, fluid_to_structure);
+
+  return true;
 }
 
 template<int dim, typename Number>

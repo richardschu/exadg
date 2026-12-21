@@ -95,6 +95,8 @@ public:
 
     // parameters
     set_parameters();
+    if(param.enable_adaptivity)
+      param.grid.create_coarse_triangulations = true;
     apply_prestress_parameters();
     param.check();
     // Some FSI specific Asserts
@@ -323,6 +325,8 @@ public:
 
     // parameters
     set_parameters();
+    if(param.enable_adaptivity)
+      param.grid.create_coarse_triangulations = true;
     apply_prestress_parameters();
     param.check(pcout);
     param.print(pcout, "List of parameters for incompressible flow solver:");
