@@ -1048,9 +1048,7 @@ run_fsi_case(AMRFSIOptions const & opt, std::string const & work_dir, MPI_Comm c
   diag.fluid_cells.push_back(fl.grid->triangulation->n_global_active_cells());
   diag.structure_cells.push_back(st.grid->triangulation->n_global_active_cells());
   diag.searches_s2f   = driver->get_structure_to_fluid()->get_n_point_searches();
-  diag.searches_s2ale = (driver->get_fluid_to_structure() != nullptr) ?
-                          driver->get_fluid_to_structure()->get_n_point_searches() :
-                          diag.searches_s2f;
+  diag.searches_s2ale = driver->get_structure_to_ale()->get_n_point_searches();
 
   double const t_end  = fl.time_integrator->get_time();
   auto const & u_end  = fl.time_integrator->get_velocity();

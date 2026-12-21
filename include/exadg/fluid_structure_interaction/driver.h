@@ -92,6 +92,12 @@ public:
     return fluid_to_structure;
   }
 
+  std::shared_ptr<InterfaceCoupling<1, dim, Number>>
+  get_structure_to_ale() const
+  {
+    return structure_to_ale;
+  }
+
   Parameters const &
   get_parameters() const
   {

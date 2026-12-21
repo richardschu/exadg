@@ -1743,27 +1743,36 @@ Driver<dim, Number>::do_adaptive_refinement() const
   if(not fluid_changed and not structure_changed)
     return false;
 
-  auto const has_flagged_interface_face =
+  // Count and order-independent hash of the active cells with a face on the
+  // interface, over all processes. The flags cannot decide whether the
+  // interface changes, since the balancing during execute can still refine or
+  // coarsen interface cells.
+  auto const interface_signature =
     [&](dealii::Triangulation<dim> const &           tria,
         std::set<dealii::types::boundary_id> const & interface_bids) {
-      bool local_changed = false;
+      std::vector<std::uint64_t> signature = {0, 0};
       for(auto const & cell : tria.active_cell_iterators())
-      {
-        if(not cell->is_locally_owned())
-          continue;
-        if(not cell->refine_flag_set() and not cell->coarsen_flag_set())
-          continue;
-        for(unsigned int const f : cell->face_indices())
-          if(cell->face(f)->at_boundary() and
-             interface_bids.find(cell->face(f)->boundary_id()) != interface_bids.end())
-          {
-            local_changed = true;
-            break;
-          }
-        if(local_changed)
-          break;
-      }
-      return dealii::Utilities::MPI::logical_or(local_changed, mpi_comm);
+        if(cell->is_locally_owned())
+          for(unsigned int const f : cell->face_indices())
+            if(cell->face(f)->at_boundary() and
+               interface_bids.find(cell->face(f)->boundary_id()) != interface_bids.end())
+            {
+              std::uint64_t h = 14695981039346656037ULL;
+              for(auto const v : cell->id().template to_binary<dim>())
+                h = (h ^ static_cast<std::uint64_t>(v)) * 1099511628211ULL;
+              h = (h ^ f) * 1099511628211ULL;
+              // mix the bits, since the hashes are summed
+              h ^= h >> 31;
+              h *= 0x9E3779B97F4A7C15ULL;
+              h ^= h >> 29;
+              signature[0] += 1;
+              signature[1] += h;
+            }
+      dealii::Utilities::MPI::sum(
+        dealii::ArrayView<std::uint64_t const>(signature.data(), signature.size()),
+        mpi_comm,
+        dealii::ArrayView<std::uint64_t>(signature.data(), signature.size()));
+      return signature;
     };
 
   auto const & fluid_interface_bids =
@@ -1771,11 +1780,12 @@ Driver<dim, Number>::do_adaptive_refinement() const
   auto const & structure_interface_bids =
     application->structure->get_boundary_descriptor()->neumann_cached_bc;
 
-  bool const interface_face_changed =
-    (fluid_changed and
-     has_flagged_interface_face(*fluid->grid->triangulation, fluid_interface_bids)) or
-    (structure_changed and
-     has_flagged_interface_face(*structure->grid->triangulation, structure_interface_bids));
+  std::vector<std::uint64_t> fluid_signature_before, structure_signature_before;
+  if(fluid_changed)
+    fluid_signature_before = interface_signature(*fluid->grid->triangulation, fluid_interface_bids);
+  if(structure_changed)
+    structure_signature_before =
+      interface_signature(*structure->grid->triangulation, structure_interface_bids);
 
   auto const get_ale_container_and_mf =
     [&](std::shared_ptr<ContainerInterfaceData<1, dim, double>> & ale_container,
@@ -1805,7 +1815,8 @@ Driver<dim, Number>::do_adaptive_refinement() const
       }
     };
 
-  if(not interface_face_changed)
+  // Whether the interface changes is known only after execute, so the data
+  // for rebinding the coupling is always kept.
   {
     std::shared_ptr<ContainerInterfaceData<1, dim, double>> ale_container;
     dealii::MatrixFree<dim, Number> const *                 ale_mf      = nullptr;
@@ -1842,8 +1853,27 @@ Driver<dim, Number>::do_adaptive_refinement() const
     structure->execute_and_setup_after_coarsening_and_refinement(application->structure,
                                                                  robin_parameter);
 
+  bool const interface_face_changed =
+    (fluid_changed and interface_signature(*fluid->grid->triangulation, fluid_interface_bids) !=
+                         fluid_signature_before) or
+    (structure_changed and
+     interface_signature(*structure->grid->triangulation, structure_interface_bids) !=
+       structure_signature_before);
+
   if(interface_face_changed)
   {
+    {
+      std::shared_ptr<ContainerInterfaceData<1, dim, double>> ale_container;
+      dealii::MatrixFree<dim, Number> const *                 ale_mf      = nullptr;
+      unsigned int                                            ale_dof_idx = 0;
+      std::set<dealii::types::boundary_id>                    ale_bids;
+      get_ale_container_and_mf(ale_container, ale_mf, ale_dof_idx, ale_bids);
+      ale_container->clear_amr_snapshot();
+      fluid->pde_operator->get_container_interface_data()->clear_amr_snapshot();
+      if(parameters.traction_transfer == TractionTransfer::PointEvaluation)
+        structure->pde_operator->get_container_interface_data_neumann()->clear_amr_snapshot();
+    }
+
     // Pull the fluid ALE mesh back to its undeformed (potentially higher-order
     // mapped) reference configuration, refresh the fluid interface quadrature
     // points, match interface points on the pulled-back mapped grids, update
@@ -1865,7 +1895,7 @@ Driver<dim, Number>::do_adaptive_refinement() const
                                fluid->time_integrator->get_number_of_time_steps());
     application->fluid->update_after_grid_motion(next_time);
     fluid->pde_operator->update_after_grid_motion(true /* update_matrix_free */);
-    fluid->time_integrator->ale_update();
+    fluid->time_integrator->ale_update_after_remeshing();
   }
   else
   {
