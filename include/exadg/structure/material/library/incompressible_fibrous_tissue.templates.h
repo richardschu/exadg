@@ -291,22 +291,16 @@ IncompressibleFibrousTissue<
     e1_orientation_dof_vector->update_ghost_values();
     e2_orientation_dof_vector->update_ghost_values();
 
-    if(not found_match)
-    {
-      // We cannot set individual components, but we want them non-random and non-zero.
-      (*e1_orientation_dof_vector) = 0.0;
-      e1_orientation_dof_vector->add(1.0);
-      (*e2_orientation_dof_vector) = 0.0;
-      e2_orientation_dof_vector->add(1.0);
+    // Dummy data would give wrong results silently or, for orientations, NaN.
+    AssertThrow(found_match,
+                dealii::ExcMessage("None of the orientation vectors matches size " +
+                                   std::to_string(e1_orientation_dof_vector->size()) +
+                                   " and degree " + std::to_string(degree) +
+                                   ". With adaptive mesh refinement, the vectors of all "
+                                   "multigrid levels have to be transferred to the new mesh."));
 
-      pcout << "Overwritten orientation DoF vectors of size " << e1_orientation_dof_vector->size()
-            << " with dummy data.\n\n\n";
-    }
-    else
-    {
-      pcout << "|E1|_2 = " << e1_orientation_dof_vector->l2_norm() << "\n"
-            << "|E2|_2 = " << e2_orientation_dof_vector->l2_norm() << "\n\n";
-    }
+    pcout << "|E1|_2 = " << e1_orientation_dof_vector->l2_norm() << "\n"
+          << "|E2|_2 = " << e2_orientation_dof_vector->l2_norm() << "\n\n";
 #else
     AssertThrow(false,
                 dealii::ExcMessage("You must link against ExaDG-Bio to enable "
@@ -343,15 +337,14 @@ IncompressibleFibrousTissue<
 
     stiffness_scaling_dof_vector->update_ghost_values();
 
-    if(not found_match)
-    {
-      (*stiffness_scaling_dof_vector) = 0.0;
-      stiffness_scaling_dof_vector->add(1.0);
+    // Dummy data would give wrong results silently or, for orientations, NaN.
+    AssertThrow(found_match,
+                dealii::ExcMessage("None of the stiffness scaling vectors matches size " +
+                                   std::to_string(stiffness_scaling_dof_vector->size()) +
+                                   " and degree " + std::to_string(degree) +
+                                   ". With adaptive mesh refinement, the vectors of all "
+                                   "multigrid levels have to be transferred to the new mesh."));
 
-      pcout << "Overwritten stiffness scaling DoF vector of size "
-            << stiffness_scaling_dof_vector->size() << " with dummy data.\n\n\n";
-    }
-    else
     {
       // Compute min, max and mean values of shear modulus.
       Number       min               = 1.0e20;
@@ -422,15 +415,14 @@ IncompressibleFibrousTissue<
 
     robin_k_scaling_dof_vector->update_ghost_values();
 
-    if(not found_match)
-    {
-      (*robin_k_scaling_dof_vector) = 0.0;
-      robin_k_scaling_dof_vector->add(1.0);
+    // Dummy data would give wrong results silently or, for orientations, NaN.
+    AssertThrow(found_match,
+                dealii::ExcMessage("None of the Robin parameter scaling vectors matches size " +
+                                   std::to_string(robin_k_scaling_dof_vector->size()) +
+                                   " and degree " + std::to_string(degree) +
+                                   ". With adaptive mesh refinement, the vectors of all "
+                                   "multigrid levels have to be transferred to the new mesh."));
 
-      pcout << "Overwritten Robin parameter scaling DoF vector of size "
-            << robin_k_scaling_dof_vector->size() << " with dummy data.\n\n\n";
-    }
-    else
     {
       // Compute min, max and mean values of shear modulus.
       Number       min               = 1.0e20;
