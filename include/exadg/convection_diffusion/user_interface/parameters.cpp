@@ -266,6 +266,16 @@ Parameters::check() const
   if(enable_adaptivity)
   {
     check_adaptivity(amr_data, grid);
+    // the CFL condition of the initial mesh does not hold after refinement
+    if(problem_type == ProblemType::Unsteady and
+       temporal_discretization == TemporalDiscretization::BDF and
+       treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit)
+      AssertThrow(adaptive_time_stepping or
+                    calculation_of_time_step_size == TimeStepCalculation::UserSpecified,
+                  dealii::ExcMessage(
+                    "A time step size computed from the CFL condition on the initial mesh is "
+                    "unstable after refinement. Use adaptive_time_stepping with adaptive mesh "
+                    "refinement and an explicit convective term."));
   }
 
   AssertThrow(degree > 0, dealii::ExcMessage("Polynomial degree must be larger than zero."));

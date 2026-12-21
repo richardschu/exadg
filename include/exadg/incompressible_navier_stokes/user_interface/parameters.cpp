@@ -425,6 +425,15 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
       dealii::ExcMessage(
         "Adaptive mesh refinement for steady problems requires SolverType::Steady rather than "
         "pseudo-time stepping (SolverType::Unsteady)."));
+    // the CFL condition of the initial mesh does not hold after refinement
+    if(solver_type == SolverType::Unsteady and
+       treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit)
+      AssertThrow(adaptive_time_stepping or
+                    calculation_of_time_step_size == TimeStepCalculation::UserSpecified,
+                  dealii::ExcMessage(
+                    "A time step size computed from the CFL condition on the initial mesh is "
+                    "unstable after refinement. Use adaptive_time_stepping with adaptive mesh "
+                    "refinement and an explicit convective term."));
   }
 
   // For the coupled solution approach, degree_p = 0 is allowed in principle.
