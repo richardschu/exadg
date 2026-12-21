@@ -138,6 +138,18 @@ public:
   void
   print_performance_results(double const total_time) const;
 
+  std::shared_ptr<Grid<dim> const>
+  get_grid() const
+  {
+    return grid;
+  }
+
+  std::shared_ptr<TimeIntBDF<dim, Number> const>
+  get_time_integrator() const
+  {
+    return time_integrator;
+  }
+
   /*
    * Throughput study
    */

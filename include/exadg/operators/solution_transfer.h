@@ -80,11 +80,19 @@ public:
 
     if(not use_cell_id_transfer)
     {
+      dealii::IndexSet const locally_relevant_dofs =
+        dealii::DoFTools::extract_locally_relevant_dofs(*dof_handler);
+      pd_ghosted_vectors.clear();
+      pd_ghosted_vectors.resize(vectors.size());
       std::vector<VectorType const *> vectors_old_grid_ptr(vectors.size());
       for(unsigned int i = 0; i < vectors.size(); ++i)
       {
-        vectors[i]->update_ghost_values();
-        vectors_old_grid_ptr[i] = vectors[i];
+        pd_ghosted_vectors[i].reinit(dof_handler->locally_owned_dofs(),
+                                     locally_relevant_dofs,
+                                     dof_handler->get_mpi_communicator());
+        pd_ghosted_vectors[i].copy_locally_owned_data_from(*vectors[i]);
+        pd_ghosted_vectors[i].update_ghost_values();
+        vectors_old_grid_ptr[i] = &pd_ghosted_vectors[i];
       }
 
       pd_solution_transfer =
@@ -168,7 +176,10 @@ public:
 
     if(not use_cell_id_transfer)
     {
+      for(auto * vec : vectors)
+        vec->zero_out_ghost_values();
       pd_solution_transfer->interpolate(vectors);
+      pd_ghosted_vectors.clear();
       if(constraints != nullptr)
       {
         for(auto * vec : vectors)
@@ -578,6 +589,7 @@ private:
   }
 
   std::shared_ptr<dealii::SolutionTransfer<dim, VectorType>> pd_solution_transfer;
+  std::vector<VectorType>                                    pd_ghosted_vectors;
 
   dealii::ObserverPointer<dealii::DoFHandler<dim> const> dof_handler;
 

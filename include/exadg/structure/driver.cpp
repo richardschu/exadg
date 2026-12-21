@@ -230,7 +230,8 @@ template<int dim, typename Number>
 void
 Driver<dim, Number>::setup_after_coarsening_and_refinement() const
 {
-  if(multigrid_mappings == nullptr or multigrid_mappings->get_mapping_dof_vector() == nullptr)
+  if(not grid->has_mapping_dof_vector() and
+     (multigrid_mappings == nullptr or multigrid_mappings->get_mapping_dof_vector() == nullptr))
   {
     std::shared_ptr<dealii::MappingQCache<dim>> const mapping_q_cache =
       std::dynamic_pointer_cast<dealii::MappingQCache<dim>>(mapping);

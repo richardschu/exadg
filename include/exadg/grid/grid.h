@@ -116,7 +116,14 @@ public:
       return;
 
     mapping->set_amr_grid(this);
+    attached_mapping_dof_vector = mapping;
     attach_transfer_listener(mapping);
+  }
+
+  bool
+  has_mapping_dof_vector() const
+  {
+    return not attached_mapping_dof_vector.expired();
   }
 
   void
@@ -155,6 +162,7 @@ public:
 
 private:
   mutable std::vector<std::weak_ptr<GridTransferListener>> transfer_listeners;
+  mutable std::weak_ptr<GridTransferListener>              attached_mapping_dof_vector;
 };
 
 /**

@@ -201,7 +201,8 @@ Driver<dim, Number>::setup_after_coarsening_and_refinement(double const time)
     ale_mapping->setup_after_coarsening_and_refinement(time);
   }
 
-  if(multigrid_mappings == nullptr or multigrid_mappings->get_mapping_dof_vector() == nullptr)
+  if(not grid->has_mapping_dof_vector() and
+     (multigrid_mappings == nullptr or multigrid_mappings->get_mapping_dof_vector() == nullptr))
   {
     std::shared_ptr<dealii::MappingQCache<dim>> mapping_q_cache =
       std::dynamic_pointer_cast<dealii::MappingQCache<dim>>(mapping);
