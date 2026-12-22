@@ -34,7 +34,8 @@
  *     FSI AMR restart.
  *  3. Interior-only AMR (preserve_boundary_cells = true), verifying that no
  *     extra geometric point searches or ALE pull-backs occur when no face on
- *     the FSI interface changes.
+ *     the FSI interface changes, and that the interface coupling rebound by
+ *     CellId gives the same points and values as a fresh point search.
  */
 
 // C/C++
@@ -55,6 +56,9 @@
 // ExaDG
 #include <exadg/fluid_structure_interaction/driver.h>
 #include <exadg/fluid_structure_interaction/user_interface/application_base.h>
+#include <exadg/functions_and_boundary_conditions/container_interface_data.h>
+#include <exadg/functions_and_boundary_conditions/interface_coupling.h>
+#include <exadg/grid/mapping_deformation_poisson.h>
 #include <exadg/grid/mapping_dof_vector.h>
 #include <exadg/operators/quadrature.h>
 
@@ -341,6 +345,10 @@ struct AMRFSIDiagnostics
   double                                        max_disp_inf      = 0.0;
   unsigned long long                            searches_s2f      = 0;
   unsigned long long                            searches_s2ale    = 0;
+  // maximum difference between the rebound interface coupling and a fresh one
+  double                          rebind_point_diff = 0.0;
+  double                          rebind_value_diff = 0.0;
+  dealii::types::global_dof_index rebind_n_points   = 0;
 };
 
 template<int dim>
@@ -1022,6 +1030,122 @@ write_fsi_parameter_json(AMRFSIOptions const & opt,
   return json_path;
 }
 
+// A non-uniform vector field on the structure, such that interface points
+// bound to wrong cells give wrong values.
+class InterfaceCheckField : public dealii::Function<2>
+{
+public:
+  InterfaceCheckField() : dealii::Function<2>(2)
+  {
+  }
+
+  double
+  value(dealii::Point<2> const & p, unsigned int const component) const override
+  {
+    return component == 0 ? std::sin(3.0 * p[0]) + p[1] * p[1] : p[0] * p[1] - 2.0 * p[1];
+  }
+};
+
+// Compares the interface coupling after AMR, rebound by CellId without a
+// point search, with a fresh one: the values of a structure field in the
+// interface points of the fluid and of the ALE problem found by a new point
+// search, and the interface points with those of new containers. Changes the
+// state of the driver, so it is called at the end of a run.
+void
+compare_rebound_with_fresh_coupling(FSI::Driver<2, double> const & driver,
+                                    TestFSIApp<2, double> const &  app,
+                                    AMRFSIOptions const &          opt,
+                                    AMRFSIDiagnostics &            diag,
+                                    MPI_Comm const &               comm)
+{
+  using VectorType = dealii::LinearAlgebra::distributed::Vector<double>;
+  using Container  = ContainerInterfaceData<1, 2, double>;
+
+  auto const & fl = *driver.get_fluid();
+  auto const & st = *driver.get_structure();
+
+  VectorType field;
+  st.pde_operator->initialize_dof_vector(field);
+  dealii::VectorTools::interpolate(*st.mapping,
+                                   st.pde_operator->get_dof_handler(),
+                                   InterfaceCheckField(),
+                                   field);
+
+  double                          value_diff = 0.0, point_diff = 0.0;
+  dealii::types::global_dof_index n_points = 0;
+
+  auto const compare_values = [&](InterfaceCoupling<1, 2, double> &  rebound,
+                                  std::shared_ptr<Container> const & container) {
+    rebound.update_data(field);
+    std::map<unsigned int, std::vector<dealii::Tensor<1, 2>>> rebound_values;
+    for(auto const q : container->get_quad_indices())
+      rebound_values[q] = container->get_array_solution(q);
+
+    InterfaceCoupling<1, 2, double> fresh;
+    fresh.setup(container,
+                st.pde_operator->get_dof_handler(),
+                *st.mapping,
+                std::vector<bool>(),
+                opt.geometric_tolerance);
+    fresh.update_data(field);
+    for(auto const q : container->get_quad_indices())
+    {
+      auto const & values = container->get_array_solution(q);
+      AssertThrow(values.size() == rebound_values[q].size(),
+                  dealii::ExcMessage("Different numbers of interface points."));
+      n_points += values.size();
+      for(unsigned int i = 0; i < values.size(); ++i)
+        value_diff = std::max(value_diff, (values[i] - rebound_values[q][i]).norm());
+    }
+  };
+
+  auto const compare_points = [&](std::vector<dealii::Point<2>> const & a,
+                                  std::vector<dealii::Point<2>> const & b) {
+    AssertThrow(a.size() == b.size(), dealii::ExcMessage("Different numbers of interface points."));
+    for(unsigned int i = 0; i < a.size(); ++i)
+      point_diff = std::max(point_diff, a[i].distance(b[i]));
+  };
+
+  // structure to ALE: Poisson mesh motion on the undeformed fluid mesh
+  {
+    auto const poisson_ale =
+      std::dynamic_pointer_cast<Poisson::DeformedMapping<2, double>>(fl.ale_mapping);
+    AssertThrow(poisson_ale, dealii::ExcMessage("Expected Poisson mesh motion."));
+    auto const & op        = *poisson_ale->get_pde_operator();
+    auto const   container = op.get_container_interface_data();
+
+    compare_values(*driver.get_structure_to_ale(), container);
+
+    Container fresh;
+    fresh.setup(*op.get_matrix_free(),
+                op.get_dof_index(),
+                container->get_quad_indices(),
+                app.fluid->get_boundary_descriptor_ale_poisson()->dirichlet_cached_bc);
+    for(auto const q : container->get_quad_indices())
+      compare_points(fresh.get_array_q_points(q), container->get_array_q_points(q));
+  }
+
+  // structure to fluid: points of the fluid interface on the undeformed mesh
+  {
+    auto const container = fl.pde_operator->get_container_interface_data();
+
+    compare_values(*driver.get_structure_to_fluid(), container);
+
+    std::map<unsigned int, std::vector<dealii::Point<2>>> rebound_points;
+    for(auto const q : container->get_quad_indices())
+      rebound_points[q] = container->get_array_q_points(q);
+    fl.ale_mapping->pull_back_to_undeformed(*fl.grid->triangulation);
+    fl.pde_operator->update_after_grid_motion(true);
+    fl.pde_operator->refresh_container_interface_data();
+    for(auto const q : container->get_quad_indices())
+      compare_points(container->get_array_q_points(q), rebound_points[q]);
+  }
+
+  diag.rebind_value_diff = dealii::Utilities::MPI::max(value_diff, comm);
+  diag.rebind_point_diff = dealii::Utilities::MPI::max(point_diff, comm);
+  diag.rebind_n_points   = dealii::Utilities::MPI::sum(n_points, comm);
+}
+
 AMRFSIDiagnostics
 run_fsi_case(AMRFSIOptions const & opt, std::string const & work_dir, MPI_Comm const & comm)
 {
@@ -1071,6 +1195,9 @@ run_fsi_case(AMRFSIOptions const & opt, std::string const & work_dir, MPI_Comm c
   }
   diag.fluid_wake_level  = dealii::Utilities::MPI::max(wake_lv, comm);
   diag.fluid_front_level = dealii::Utilities::MPI::max(front_lv, comm);
+
+  if(opt.scenario == FSIScenario::InteriorOnlyRebind)
+    compare_rebound_with_fresh_coupling(*driver, *app, opt, diag, comm);
 
   if(opt.scenario == FSIScenario::AnalyticalPiston)
   {
@@ -1293,6 +1420,12 @@ test_interior_only_amr_skips_point_search(std::string const &                wor
   AssertThrow(d.searches_s2f == 1 and d.searches_s2ale == 1,
               dealii::ExcMessage(
                 "Expected zero extra geometric point searches when no FSI interface face changed."));
+  AssertThrow(d.rebind_n_points > 0, dealii::ExcMessage("No interface points compared."));
+  AssertThrow(d.rebind_point_diff < 1.e-12 and d.rebind_value_diff < 1.e-12,
+              dealii::ExcMessage("Rebound interface coupling differs from a fresh one: points " +
+                                 std::to_string(d.rebind_point_diff) + ", values " +
+                                 std::to_string(d.rebind_value_diff) + "."));
+
 
   pcout << "Interior-only FSI AMR non-searching CellId interface rebind: OK" << std::endl;
 }
