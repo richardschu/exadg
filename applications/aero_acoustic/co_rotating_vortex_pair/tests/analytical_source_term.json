@@ -1,0 +1,42 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolutionAcoustics": {
+        "Degree": "3",
+        "RefineSpace": "2"
+    },
+    "SpatialResolutionFluid": {
+        "Degree": "3",
+        "RefineSpace": "2"
+    },
+    "AeroAcoustic": {
+        "Density": "2.0",
+        "SourceTermWithConvection": "true",
+        "BlendInSourceTerm": "true",
+        "FluidToAcousticCouplingStrategy": "ConservativeInterpolation",
+        "AcousticSourceTermComputation": "FromAnalyticSourceTerm"
+    },
+    "Application": {
+        "StartTimeAcousticsInVortexRotations": "0.0",
+        "EndTimeInVortexRotations": "0.02",
+        "CFLFluid": "0.5",
+        "TemporalDiscretizationFluid": "InterpolateAnalyticalSolution",
+        "CFLAcoustics": "0.25",
+        "AdditionalCFDRefinementsAroundSource": "4",
+        "AdditionalAcousticRefinementsAroundSource": "0",
+        "DomainRadiusFluid": "10.0",
+        "DomainRadiusAcoustics": "20.0",
+        "SpeedOfSound": "12.0",
+        "Intensity": "7.54",
+        "VortexRadius": "1.0",
+        "VortexCoreRadius": "1.0"
+    },
+    "Output": {
+        "OutputDirectory": "output/co_rotating_vortex_pair/",
+        "OutputName": "co_rotating_vortex_pair",
+        "WriteOutput": "false"
+    }
+}

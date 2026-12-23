@@ -130,7 +130,8 @@ OperatorProjectionMethods<dim, Number>::initialize_laplace_operator()
    */
   if(this->param.temporal_discretization == TemporalDiscretization::BDFDualSplitting or
      this->param.temporal_discretization == TemporalDiscretization::BDFConsistentSplitting or
-     this->param.temporal_discretization == TemporalDiscretization::BDFPressureCorrection)
+     this->param.temporal_discretization == TemporalDiscretization::BDFPressureCorrection or
+     this->param.temporal_discretization == TemporalDiscretization::InterpolateAnalyticalSolution)
   {
     /*
      * For the dual splitting and the consistent splitting scheme, a Krylov subspace projection is
