@@ -448,8 +448,10 @@ run(MPI_Comm const & mpi_comm)
               << ")" << std::endl;
 
       // The scaling of the stiffness depends on the mesh. The tangent does not
-      // contain the derivative of the body force with respect to J, and is an
-      // approximation for some materials irrespective of the type of cells.
+      // contain the derivative of the body force with respect to J. Powers of J
+      // are approximated in the tangent if they are not stored.
+      double const tolerance_tangent =
+        config.cache_level == Structure::CacheLevel::None ? 1.0e-3 : 1.0e-6;
       if(type == ElementType::Mixed)
         pcout << "    virtual work: "
               << (config.stiffness_scaling ? "-" : (work < 1.0e-3 ? "ok" : "FAILED"))
@@ -458,7 +460,7 @@ run(MPI_Comm const & mpi_comm)
               << ", tangent: "
               << (config.pull_back_body_force ?
                     "-" :
-                    (results.tangent < std::max(1.0e-6, 1.1 * reference.tangent) ? "ok" : "FAILED"))
+                    (results.tangent < tolerance_tangent ? "ok" : "FAILED"))
               << ", matrix: " << (results.matrix < 1.0e-10 ? "ok" : "FAILED")
               << ", Jacobian: " << (jacobian < 1.0e-9 ? "ok" : "FAILED") << ", principal stress: "
               << (config.stiffness_scaling ? "-" : (stress < 1.0e-4 ? "ok" : "FAILED"))

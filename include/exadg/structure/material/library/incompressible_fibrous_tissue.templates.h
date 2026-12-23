@@ -156,8 +156,8 @@ IncompressibleFibrousTissue<
         kirchhoff_stress_coefficients.initialize(matrix_free, quad_index, false, false);
         kirchhoff_stress_coefficients.set_coefficients(get_zero_symmetric_tensor<dim, Number>());
 
-        C_coefficients.initialize(matrix_free, quad_index, false, false);
-        C_coefficients.set_coefficients(get_identity_symmetric_tensor<dim, Number>());
+        b_coefficients.initialize(matrix_free, quad_index, false, false);
+        b_coefficients.set_coefficients(get_identity_symmetric_tensor<dim, Number>());
 
         // Set tensorial linearization data for fiber contribution initially.
         // Note that these have to be corrected in cell_loop_set_coefficients().
@@ -1373,8 +1373,8 @@ IncompressibleFibrousTissue<dim,
       // Set all but the fiber and stress linearization data.
       if(spatial_integration)
       {
-        symmetric_tensor const C = compute_HT_times_H(F);
-        C_coefficients.set_coefficient_cell(cell, q, C);
+        symmetric_tensor const b = compute_H_times_HT(F);
+        b_coefficients.set_coefficient_cell(cell, q, b);
         if(force_material_residual)
         {
           gradient_displacement_coefficients.set_coefficient_cell(cell, q, Grad_d_lin);
@@ -2177,19 +2177,19 @@ IncompressibleFibrousTissue<
         gradient_displacement, jacobian_tolerance);
     symmetric_tensor const E =
       compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
-    symmetric_tensor C = 2.0 * E;
-    add_scaled_identity<dim, Number, Number>(C, 1.0);
-    scalar const J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
-    scalar const c1 =
+    symmetric_tensor const b     = compute_H_times_HT(F);
+    scalar const           J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
+    scalar const           c1 =
       get_c1<false /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
     scalar const c2 =
       get_c2<false /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
 
     symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    result += ((-4.0 * ONE_THIRD) * material_parameters_stored * J_pow *
-               trace(symmetric_gradient_increment)) *
-              C;
-    add_scaled_identity(result, c2 * trace(symmetric_gradient_increment));
+    scalar const     c_iso  = -TWO_THIRDS * material_parameters_stored * J_pow;
+    result += (c_iso * trace(symmetric_gradient_increment)) * b;
+    add_scaled_identity(result,
+                        c2 * trace(symmetric_gradient_increment) +
+                          c_iso * scalar_product(b, symmetric_gradient_increment));
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
     {
@@ -2215,16 +2215,17 @@ IncompressibleFibrousTissue<
     tensor const F =
       compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
         gradient_displacement, jacobian_tolerance);
-    symmetric_tensor const C     = compute_HT_times_H(F);
+    symmetric_tensor const b     = compute_H_times_HT(F);
     scalar const           J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
     scalar const           c1    = c1_coefficients.get_coefficient_cell(cell, q);
     scalar const           c2    = c2_coefficients.get_coefficient_cell(cell, q);
 
     symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    result += ((-4.0 * ONE_THIRD) * material_parameters_stored * J_pow *
-               trace(symmetric_gradient_increment)) *
-              C;
-    add_scaled_identity(result, c2 * trace(symmetric_gradient_increment));
+    scalar const     c_iso  = -TWO_THIRDS * material_parameters_stored * J_pow;
+    result += (c_iso * trace(symmetric_gradient_increment)) * b;
+    add_scaled_identity(result,
+                        c2 * trace(symmetric_gradient_increment) +
+                          c_iso * scalar_product(b, symmetric_gradient_increment));
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
     {
@@ -2286,16 +2287,17 @@ IncompressibleFibrousTissue<dim,
   }
   else
   {
-    symmetric_tensor const C     = C_coefficients.get_coefficient_cell(cell, q);
+    symmetric_tensor const b     = b_coefficients.get_coefficient_cell(cell, q);
     scalar const           J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
     scalar const           c1    = c1_coefficients.get_coefficient_cell(cell, q);
     scalar const           c2    = c2_coefficients.get_coefficient_cell(cell, q);
 
     symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    result += ((-4.0 * ONE_THIRD) * material_parameters_stored * J_pow *
-               trace(symmetric_gradient_increment)) *
-              C;
-    add_scaled_identity(result, c2 * trace(symmetric_gradient_increment));
+    scalar const     c_iso  = -TWO_THIRDS * material_parameters_stored * J_pow;
+    result += (c_iso * trace(symmetric_gradient_increment)) * b;
+    add_scaled_identity(result,
+                        c2 * trace(symmetric_gradient_increment) +
+                          c_iso * scalar_product(b, symmetric_gradient_increment));
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
     {

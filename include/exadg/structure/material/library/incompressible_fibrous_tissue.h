@@ -490,7 +490,7 @@ private:
 
   // tensor cache level
   mutable VariableCoefficients<symmetric_tensor> kirchhoff_stress_coefficients;
-  mutable VariableCoefficients<symmetric_tensor> C_coefficients;
+  mutable VariableCoefficients<symmetric_tensor> b_coefficients;
 
   mutable VariableCoefficients<symmetric_tensor> second_piola_kirchhoff_stress_coefficients;
   mutable VariableCoefficients<tensor>           F_inv_coefficients;

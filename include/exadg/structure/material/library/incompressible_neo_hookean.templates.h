@@ -105,8 +105,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
         kirchhoff_stress_coefficients.initialize(matrix_free, quad_index, false, false);
         kirchhoff_stress_coefficients.set_coefficients(get_zero_symmetric_tensor<dim, Number>());
 
-        C_coefficients.initialize(matrix_free, quad_index, false, false);
-        C_coefficients.set_coefficients(get_identity_symmetric_tensor<dim, Number>());
+        b_coefficients.initialize(matrix_free, quad_index, false, false);
+        b_coefficients.set_coefficients(get_identity_symmetric_tensor<dim, Number>());
 
         if(force_material_residual)
         {
@@ -342,8 +342,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
       // Set all but the fiber and stress linearization data.
       if(spatial_integration)
       {
-        symmetric_tensor const C = compute_HT_times_H(F);
-        C_coefficients.set_coefficient_cell(cell, q, C);
+        symmetric_tensor const b = compute_H_times_HT(F);
+        b_coefficients.set_coefficient_cell(cell, q, b);
         if(force_material_residual)
         {
           gradient_displacement_coefficients.set_coefficient_cell(cell, q, Grad_d_lin);
@@ -946,11 +946,14 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     scalar const c2 = get_c2<false /* force_evaluation */>(
       Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
 
+    symmetric_tensor const b = compute_H_times_HT(F);
+
     symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    result +=
-      ((-4.0 * ONE_THIRD) * shear_modulus_stored * J_pow * trace(symmetric_gradient_increment)) *
-      compute_HT_times_H(F);
-    add_scaled_identity(result, c2 * trace(symmetric_gradient_increment));
+    scalar const     c_iso  = -TWO_THIRDS * shear_modulus_stored * J_pow;
+    result += (c_iso * trace(symmetric_gradient_increment)) * b;
+    add_scaled_identity(result,
+                        c2 * trace(symmetric_gradient_increment) +
+                          c_iso * scalar_product(b, symmetric_gradient_increment));
 
     return result;
   }
@@ -963,11 +966,14 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     scalar const c1    = c1_coefficients.get_coefficient_cell(cell, q);
     scalar const c2    = c2_coefficients.get_coefficient_cell(cell, q);
 
+    symmetric_tensor const b = compute_H_times_HT(F);
+
     symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    result +=
-      ((-4.0 * ONE_THIRD) * shear_modulus_stored * J_pow * trace(symmetric_gradient_increment)) *
-      compute_HT_times_H(F);
-    add_scaled_identity(result, c2 * trace(symmetric_gradient_increment));
+    scalar const     c_iso  = -TWO_THIRDS * shear_modulus_stored * J_pow;
+    result += (c_iso * trace(symmetric_gradient_increment)) * b;
+    add_scaled_identity(result,
+                        c2 * trace(symmetric_gradient_increment) +
+                          c_iso * scalar_product(b, symmetric_gradient_increment));
 
     return result;
   }
@@ -1008,15 +1014,17 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
   }
   else
   {
-    symmetric_tensor const C     = C_coefficients.get_coefficient_cell(cell, q);
+    symmetric_tensor const b     = b_coefficients.get_coefficient_cell(cell, q);
     scalar const           J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
     scalar const           c1    = c1_coefficients.get_coefficient_cell(cell, q);
     scalar const           c2    = c2_coefficients.get_coefficient_cell(cell, q);
 
     symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    result +=
-      ((-4.0 * ONE_THIRD) * shear_modulus_stored * J_pow * trace(symmetric_gradient_increment)) * C;
-    add_scaled_identity(result, c2 * trace(symmetric_gradient_increment));
+    scalar const     c_iso  = -TWO_THIRDS * shear_modulus_stored * J_pow;
+    result += (c_iso * trace(symmetric_gradient_increment)) * b;
+    add_scaled_identity(result,
+                        c2 * trace(symmetric_gradient_increment) +
+                          c_iso * scalar_product(b, symmetric_gradient_increment));
 
     return result;
   }
