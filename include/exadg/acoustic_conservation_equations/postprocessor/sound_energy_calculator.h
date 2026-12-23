@@ -202,8 +202,8 @@ private:
             std::pair<VectorType const *, VectorType const *> const & src_pressure_velocity,
             std::pair<unsigned int, unsigned int> const &             cell_range) const
   {
-    CellIntegratorP pressure(matrix_free_in, dof_index_pressure, quad_index);
-    CellIntegratorU velocity(matrix_free_in, dof_index_velocity, quad_index);
+    CellIntegratorP pressure(matrix_free_in, cell_range, dof_index_pressure, quad_index);
+    CellIntegratorU velocity(matrix_free_in, cell_range, dof_index_velocity, quad_index);
 
     Number const rho_inv = static_cast<Number>(1.0 / data.density);
     Number const rhocc_inv =

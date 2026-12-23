@@ -402,8 +402,8 @@ private:
             BlockVectorType const &                 src,
             Range const &                           cell_range) const
   {
-    CellIntegratorP pressure(matrix_free_in, data.dof_index_pressure, data.quad_index);
-    CellIntegratorU velocity(matrix_free_in, data.dof_index_velocity, data.quad_index);
+    CellIntegratorP pressure(matrix_free_in, cell_range, data.dof_index_pressure, data.quad_index);
+    CellIntegratorU velocity(matrix_free_in, cell_range, data.dof_index_velocity, data.quad_index);
 
     for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
     {
@@ -430,11 +430,15 @@ private:
             BlockVectorType const &                 src,
             Range const &                           face_range) const
   {
-    FaceIntegratorP pressure_m(matrix_free_in, true, data.dof_index_pressure, data.quad_index);
-    FaceIntegratorP pressure_p(matrix_free_in, false, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorP pressure_m(
+      matrix_free_in, face_range, true, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorP pressure_p(
+      matrix_free_in, face_range, false, data.dof_index_pressure, data.quad_index);
 
-    FaceIntegratorU velocity_m(matrix_free_in, true, data.dof_index_velocity, data.quad_index);
-    FaceIntegratorU velocity_p(matrix_free_in, false, data.dof_index_velocity, data.quad_index);
+    FaceIntegratorU velocity_m(
+      matrix_free_in, face_range, true, data.dof_index_velocity, data.quad_index);
+    FaceIntegratorU velocity_p(
+      matrix_free_in, face_range, false, data.dof_index_velocity, data.quad_index);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -472,10 +476,12 @@ private:
                      BlockVectorType const &                 src,
                      Range const &                           face_range) const
   {
-    FaceIntegratorP pressure_m(matrix_free_in, true, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorP pressure_m(
+      matrix_free_in, face_range, true, data.dof_index_pressure, data.quad_index);
     BoundaryFaceIntegratorP<dim, Number> pressure_p(pressure_m, *data.bc);
 
-    FaceIntegratorU velocity_m(matrix_free_in, true, data.dof_index_velocity, data.quad_index);
+    FaceIntegratorU velocity_m(
+      matrix_free_in, face_range, true, data.dof_index_velocity, data.quad_index);
     BoundaryFaceIntegratorU<dim, Number> velocity_p(velocity_m,
                                                     pressure_m,
                                                     data.speed_of_sound,

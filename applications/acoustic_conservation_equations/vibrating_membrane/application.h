@@ -27,6 +27,7 @@
 #include <deal.II/grid/grid_generator.h>
 
 #include <exadg/grid/grid_utilities.h>
+#include <exadg/grid/hyper_rectangle.h>
 
 namespace ExaDG
 {
@@ -149,6 +150,20 @@ public:
                         "Order of time integration.",
                         dealii::Patterns::Integer(1));
 
+      // SPATIAL DISCRETIZATION
+      prm.add_parameter("ElementType", element_type, "Element type: Hypercube, Simplex, or Mixed.");
+
+      prm.add_parameter("TriangulationType", triangulation_type, "Type of triangulation used.");
+
+      // RESTART
+      prm.add_parameter("WriteRestart", write_restart, "Should restart files be written?");
+
+      prm.add_parameter("ReadRestart", read_restart, "Is this a restarted simulation?");
+
+      prm.add_parameter("RestartIdenticalDiscretization",
+                        restart_identical_discretization,
+                        "Is the discretization the same as in the restart files?");
+
       // APPLICATION SPECIFIC
       prm.add_parameter("RuntimeInNumberOfPeriods",
                         number_of_periods,
@@ -175,10 +190,21 @@ private:
     this->param.solver_info_data.interval_time = (this->param.end_time - this->param.start_time);
 
     // SPATIAL DISCRETIZATION
-    this->param.grid.triangulation_type = TriangulationType::Distributed;
+    this->param.grid.triangulation_type = triangulation_type;
+    this->param.grid.element_type       = element_type;
     this->param.mapping_degree          = 1;
     this->param.degree_p                = this->param.degree_u;
     this->param.degree_u                = this->param.degree_p;
+
+    // restart
+    this->param.restarted_simulation       = read_restart;
+    this->param.restart_data.write_restart = write_restart;
+    // write restart after 80% of the simulation time
+    this->param.restart_data.interval_time = (this->param.end_time - this->param.start_time) * 0.8;
+    this->param.restart_data.directory_coarse_triangulation = this->output_parameters.directory;
+    this->param.restart_data.directory                      = this->output_parameters.directory;
+    this->param.restart_data.filename = this->output_parameters.filename + "_restart";
+    this->param.restart_data.discretization_identical = restart_identical_discretization;
   }
 
   void
@@ -190,7 +216,24 @@ private:
             typename dealii::Triangulation<dim>::cell_iterator>> & /*periodic_face_pairs*/,
           unsigned int const global_refinements,
           std::vector<unsigned int> const & /* vector_local_refinements*/) {
-        dealii::GridGenerator::hyper_cube(tria, left, right);
+        if(element_type == ElementType::Hypercube)
+        {
+          dealii::GridGenerator::hyper_cube(tria, left, right);
+        }
+        else
+        {
+          dealii::Point<dim> p1, p2;
+          for(unsigned int d = 0; d < dim; ++d)
+          {
+            p1[d] = left;
+            p2[d] = right;
+          }
+          // four layers in the last direction contain all types of cells in 3d
+          std::vector<unsigned int> repetitions(dim, 2);
+          if(element_type == ElementType::Mixed and dim == 3)
+            repetitions[dim - 1] = 4;
+          create_subdivided_hyper_rectangle(tria, repetitions, p1, p2, element_type);
+        }
 
         for(const auto & face : tria.active_face_iterators())
           if(face->at_boundary())
@@ -237,12 +280,14 @@ private:
     pp_data.output_data.time_control_data.start_time = start_time;
     pp_data.output_data.time_control_data.trigger_interval =
       (this->param.end_time - start_time) / 20.0;
-    pp_data.output_data.directory          = this->output_parameters.directory + "vtu/";
-    pp_data.output_data.filename           = this->output_parameters.filename;
-    pp_data.output_data.write_pressure     = true;
-    pp_data.output_data.write_velocity     = true;
-    pp_data.output_data.write_higher_order = true;
-    pp_data.output_data.degree             = this->param.degree_u;
+    pp_data.output_data.directory      = this->output_parameters.directory + "vtu/";
+    pp_data.output_data.filename       = this->output_parameters.filename;
+    pp_data.output_data.write_pressure = true;
+    pp_data.output_data.write_velocity = true;
+    // Higher-order output is not available for 3D simplices and mixed meshes.
+    pp_data.output_data.write_higher_order = not(
+      (element_type == ElementType::Simplex and dim == 3) or element_type == ElementType::Mixed);
+    pp_data.output_data.degree = this->param.degree_u;
 
     // pointwise output
     pp_data.pointwise_output_data.time_control_data.is_active  = false;
@@ -307,6 +352,13 @@ private:
   double const right = 1.0;
 
   double const start_time = 0.0;
+
+  ElementType       element_type       = ElementType::Hypercube;
+  TriangulationType triangulation_type = TriangulationType::Distributed;
+
+  bool write_restart                    = false;
+  bool read_restart                     = false;
+  bool restart_identical_discretization = false;
 };
 
 } // namespace Acoustics

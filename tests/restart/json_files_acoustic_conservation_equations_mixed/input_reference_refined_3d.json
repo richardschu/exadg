@@ -1,0 +1,36 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "0",
+        "RefineSpaceMax": "0"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "Formulation": "SkewSymmetric",
+        "SpeedOfSound": "1.0",
+        "TimeIntegrationScheme": "CFL",
+        "CFL": "0.1",
+        "OrderTimeIntegrator": "2",
+        "RuntimeInNumberOfPeriods": "0.5",
+        "Modes": "1.0",
+        "ElementType": "Mixed",
+        "TriangulationType": "FullyDistributed",
+        "ReadRestart": "false",
+        "WriteRestart": "true",
+        "RestartIdenticalDiscretization": "false"
+    },
+    "Output": {
+        "OutputDirectory": "output_test/acoustic_conservation_equations_mixed_refined_3d/",
+        "OutputName": "test",
+        "WriteOutput": "false"
+    }
+}
