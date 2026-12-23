@@ -194,6 +194,18 @@ public:
     if(additional_data.operator_is_singular)
       dealii::VectorTools::subtract_mean_value(r);
 
+    // The coarse solution must depend on src only and not on the solution of the previous call.
+    dst = 0.0;
+
+    // Use a relative tolerance only, since the outer Krylov solver breaks down if the coarse solver
+    // returns zero for a small, but non-zero src.
+    double const r_norm = r.l2_norm();
+    if(r_norm == 0.0)
+      return;
+
+    SolverData solver_data = additional_data.solver_data;
+    solver_data.abs_tol    = std::min(solver_data.abs_tol, solver_data.rel_tol * r_norm);
+
     if(additional_data.preconditioner == MultigridCoarseGridPreconditioner::AMG)
     {
       std::shared_ptr<PreconditionerAMG<Operator, Number>> preconditioner_amg =
@@ -204,7 +216,7 @@ public:
                                      "PreconditionerAMG<Operator, Number>."));
 
       unsigned int const n_iter = preconditioner_amg->apply_krylov_solver_with_amg_preconditioner(
-        dst, r, additional_data.solver_type, additional_data.solver_data);
+        dst, r, additional_data.solver_type, solver_data);
       ++this->coarse_solve_calls;
       this->coarse_solver_iterations += n_iter;
     }
@@ -214,7 +226,6 @@ public:
       // stops at rel_tol/abs_tol or cleanly at max_iter without throwing, and uses FGMRES so
       // both linear (Wood0) and iterative (Wood>0) patch solvers are supported with 1 patch apply
       // per iteration.
-      double const r_norm = r.l2_norm();
       double const tol =
         std::max(additional_data.solver_data.abs_tol, additional_data.solver_data.rel_tol * r_norm);
       dealii::IterationNumberControl control(additional_data.solver_data.max_iter,
@@ -224,7 +235,6 @@ public:
       typename dealii::SolverFGMRES<VectorType>::AdditionalData fgmres_data(
         additional_data.solver_data.max_krylov_size);
       dealii::SolverFGMRES<VectorType> solver(control, fgmres_data);
-      dst = 0.0;
       solver.solve(pde_operator, dst, r, *preconditioner);
       ++this->coarse_solve_calls;
       this->coarse_solver_iterations += control.last_step();
@@ -232,7 +242,6 @@ public:
     else
     {
       // Overwrite `linear_solver` as enum also enables non-Krylov coarse grid solvers.
-      SolverData solver_data = additional_data.solver_data;
       if(additional_data.solver_type == MultigridCoarseGridSolver::CG)
       {
         solver_data.linear_solver = LinearSolver::CG;
