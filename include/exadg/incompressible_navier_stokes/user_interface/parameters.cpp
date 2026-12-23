@@ -302,15 +302,16 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
       dealii::ExcMessage(
         "ALE formulation is currently not implemented for a linearly implicit convective term."));
 
-    // The matrix-free cell-wise inverse mass operator on simplex elements requires affine cells,
-    // which do not remain affine on a moving mesh.
-    if(grid.element_type == ElementType::Simplex)
+    // The matrix-free cell-wise inverse mass operator on non-hypercube elements requires affine
+    // cells, which do not remain affine on a moving mesh.
+    if(grid.element_type != ElementType::Hypercube)
     {
-      AssertThrow(inverse_mass_operator.implementation_type != InverseMassType::MatrixfreeOperator,
-                  dealii::ExcMessage(
-                    "InverseMassType::MatrixfreeOperator requires affine simplex elements and "
-                    "can not be used for inverse_mass_operator with ALE formulation. Use "
-                    "InverseMassType::BlockMatrices or InverseMassType::ElementwiseKrylovSolver."));
+      AssertThrow(
+        inverse_mass_operator.implementation_type != InverseMassType::MatrixfreeOperator,
+        dealii::ExcMessage(
+          "InverseMassType::MatrixfreeOperator requires affine non-hypercube elements and "
+          "can not be used for inverse_mass_operator with ALE formulation. Use "
+          "InverseMassType::BlockMatrices or InverseMassType::ElementwiseKrylovSolver."));
 
       bool const coupled = temporal_discretization == TemporalDiscretization::BDFCoupledSolution;
       bool const inverse_mass_preconditioner_used =
@@ -327,7 +328,7 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
         AssertThrow(
           inverse_mass_preconditioner.implementation_type != InverseMassType::MatrixfreeOperator,
           dealii::ExcMessage(
-            "InverseMassType::MatrixfreeOperator requires affine simplex elements and can not "
+            "InverseMassType::MatrixfreeOperator requires affine non-hypercube elements and can not "
             "be used for inverse_mass_preconditioner with ALE formulation. Use "
             "InverseMassType::BlockMatrices or InverseMassType::ElementwiseKrylovSolver."));
       }

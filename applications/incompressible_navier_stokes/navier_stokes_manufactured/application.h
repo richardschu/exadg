@@ -23,9 +23,10 @@
 #define APPLICATIONS_INCOMPRESSIBLE_NAVIER_STOKES_NAVIER_STOKES_MANUFACTURED_APPLICATION_H_
 
 // ExaDG
+#include <exadg/grid/hyper_rectangle.h>
 #include <exadg/grid/mesh_movement_functions.h>
 #include <exadg/grid/periodic_box.h>
-#include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 
 namespace ExaDG
 {
@@ -79,7 +80,135 @@ enum class BoundaryCondition
  * nu := nu_oo + (nu_0 - nu_oo) * [kappa + (lambda*shear_rate)^a]^[(n-1)/a]
  *
  * to derive a suitable body force vector f from the momentum balance equation.
+ *
+ * In 3D, we set
+ *
+ * u1 =      sin(x) * cos(y) * cos(z) * cos(t)
+ * u2 =      cos(x) * sin(y) * cos(z) * cos(t)
+ * u3 = -2 * cos(x) * cos(y) * sin(z) * cos(t)
+ *
+ * p  = cos(x) * cos(y) * cos(z) * cos(t)
+ *
+ * and obtain f in the same way.
  */
+
+/*
+ * Products of sine and cosine functions in the solution in 3D.
+ */
+template<int dim>
+class ManufacturedSolution3D
+{
+public:
+  ManufacturedSolution3D(dealii::Point<dim> const & p, double const time) : p(p), time(time)
+  {
+  }
+
+  // partial derivative of a velocity component, where `derivatives` contains
+  // the order of the derivative in each direction
+  double
+  velocity(unsigned int const component, std::array<unsigned int, dim> const & derivatives) const
+  {
+    double result = (component == 2) ? -2.0 : 1.0;
+    for(unsigned int d = 0; d < dim; ++d)
+      result *= derivative(p[d], d == component, derivatives[d]);
+    return result * std::cos(time);
+  }
+
+  double
+  velocity(unsigned int const component) const
+  {
+    return velocity(component, {});
+  }
+
+  double
+  velocity_time_derivative(unsigned int const component) const
+  {
+    double result = (component == 2) ? -2.0 : 1.0;
+    for(unsigned int d = 0; d < dim; ++d)
+      result *= derivative(p[d], d == component, 0);
+    return -result * std::sin(time);
+  }
+
+  dealii::Tensor<2, dim>
+  velocity_gradient() const
+  {
+    dealii::Tensor<2, dim> gradient;
+    for(unsigned int c = 0; c < dim; ++c)
+    {
+      for(unsigned int d = 0; d < dim; ++d)
+      {
+        std::array<unsigned int, dim> derivatives = {};
+        derivatives[d] += 1;
+        gradient[c][d] = velocity(c, derivatives);
+      }
+    }
+    return gradient;
+  }
+
+  // hessian[c][d][e] is the derivative of component c in directions d and e
+  dealii::Tensor<3, dim>
+  velocity_hessian() const
+  {
+    dealii::Tensor<3, dim> hessian;
+    for(unsigned int c = 0; c < dim; ++c)
+    {
+      for(unsigned int d = 0; d < dim; ++d)
+      {
+        for(unsigned int e = 0; e < dim; ++e)
+        {
+          std::array<unsigned int, dim> derivatives = {};
+          derivatives[d] += 1;
+          derivatives[e] += 1;
+          hessian[c][d][e] = velocity(c, derivatives);
+        }
+      }
+    }
+    return hessian;
+  }
+
+  double
+  pressure() const
+  {
+    double result = std::cos(time);
+    for(unsigned int d = 0; d < dim; ++d)
+      result *= std::cos(p[d]);
+    return result;
+  }
+
+  dealii::Tensor<1, dim>
+  pressure_gradient() const
+  {
+    dealii::Tensor<1, dim> gradient;
+    for(unsigned int i = 0; i < dim; ++i)
+    {
+      gradient[i] = std::cos(time);
+      for(unsigned int d = 0; d < dim; ++d)
+        gradient[i] *= derivative(p[d], false, d == i ? 1 : 0);
+    }
+    return gradient;
+  }
+
+private:
+  // derivative of the given order of sin(x) or cos(x)
+  static double
+  derivative(double const x, bool const is_sine, unsigned int const order)
+  {
+    switch((order + (is_sine ? 0 : 1)) % 4)
+    {
+      case 0:
+        return std::sin(x);
+      case 1:
+        return std::cos(x);
+      case 2:
+        return -std::sin(x);
+      default:
+        return -std::cos(x);
+    }
+  }
+
+  dealii::Point<dim> const p;
+  double const             time;
+};
 
 template<int dim>
 class AnalyticalSolutionVelocity : public dealii::Function<dim>
@@ -92,6 +221,9 @@ public:
   double
   value(dealii::Point<dim> const & p, unsigned int const component = 0) const final
   {
+    if(dim == 3)
+      return ManufacturedSolution3D<dim>(p, this->get_time()).velocity(component);
+
     double const t     = this->get_time();
     double const x     = p[0];
     double const y     = p[1];
@@ -125,6 +257,9 @@ public:
   double
   value(dealii::Point<dim> const & p, unsigned int const /*component*/) const final
   {
+    if(dim == 3)
+      return ManufacturedSolution3D<dim>(p, this->get_time()).pressure();
+
     double const t     = this->get_time();
     double const x     = p[0];
     double const y     = p[1];
@@ -179,10 +314,17 @@ public:
     double const du2_dy = -cos_t * cos_x * cos_y;
 
     dealii::Tensor<2, dim> grad_u;
-    grad_u[0][0] = du1_dx;
-    grad_u[0][1] = du1_dy;
-    grad_u[1][0] = du2_dx;
-    grad_u[1][1] = du2_dy;
+    if(dim == 3)
+    {
+      grad_u = ManufacturedSolution3D<dim>(p, t).velocity_gradient();
+    }
+    else
+    {
+      grad_u[0][0] = du1_dx;
+      grad_u[0][1] = du1_dy;
+      grad_u[1][0] = du2_dx;
+      grad_u[1][1] = du2_dy;
+    }
 
     dealii::Tensor<1, dim> const normal = this->get_normal_vector();
 
@@ -192,8 +334,6 @@ public:
     {
       traction += transpose(grad_u) * normal;
     }
-
-    AssertThrow(component < 2, dealii::ExcMessage("Manufactured solution only valid for 2D."));
 
     return traction[component];
   }
@@ -219,6 +359,9 @@ public:
   double
   value(dealii::Point<dim> const & p, unsigned int const component = 0) const final
   {
+    if(dim == 3)
+      return value_3d(p)[component];
+
     /*
      * The solution laid out above is inserted into the momentum balance
      * equation to derive the vector f on the right-hand side.
@@ -308,6 +451,57 @@ public:
   }
 
 private:
+  dealii::Tensor<1, dim>
+  value_3d(dealii::Point<dim> const & p) const
+  {
+    ManufacturedSolution3D<dim> const solution(p, this->get_time());
+
+    dealii::Tensor<2, dim> const grad_u  = solution.velocity_gradient();
+    dealii::Tensor<3, dim> const hessian = solution.velocity_hessian();
+
+    dealii::Tensor<1, dim> u, div_grad_u, rhs;
+    for(unsigned int c = 0; c < dim; ++c)
+    {
+      u[c]   = solution.velocity(c);
+      rhs[c] = solution.velocity_time_derivative(c);
+      for(unsigned int d = 0; d < dim; ++d)
+        div_grad_u[c] += hessian[c][d][d];
+    }
+
+    if(include_convective_term)
+      rhs += grad_u * u;
+
+    rhs += solution.pressure_gradient();
+
+    // shear_rate = sqrt(2 * sym_grad(u) : sym_grad(u))
+    dealii::Tensor<2, dim> const sym_grad_u = 0.5 * (grad_u + transpose(grad_u));
+    double const                 shear_rate = std::sqrt(2.0) * sym_grad_u.norm();
+
+    double const factor = data.kappa + std::pow(data.lambda * shear_rate, data.a);
+    double const kinematic_viscosity =
+      nu_oo + data.viscosity_margin * std::pow(factor, (data.n - 1.0) / data.a);
+    rhs -= kinematic_viscosity * div_grad_u;
+
+    // viscous term from variable viscosity
+    if(data.viscosity_margin != 0.0 and shear_rate > 0.0)
+    {
+      dealii::Tensor<1, dim> grad_nu;
+      for(unsigned int k = 0; k < dim; ++k)
+      {
+        for(unsigned int c = 0; c < dim; ++c)
+          for(unsigned int d = 0; d < dim; ++d)
+            grad_nu[k] += 2.0 * sym_grad_u[c][d] * hessian[c][d][k] / shear_rate;
+      }
+      grad_nu *= data.viscosity_margin * (data.n - 1.0) * data.lambda *
+                 std::pow(data.lambda * shear_rate, data.a - 1.0) *
+                 std::pow(factor, (data.n - 1.0 - data.a) / data.a);
+
+      rhs -= 2.0 * sym_grad_u * grad_nu;
+    }
+
+    return rhs;
+  }
+
   bool const                    include_convective_term;
   double const                  nu_oo;
   GeneralizedNewtonianModelData data;
@@ -360,11 +554,12 @@ public:
     u_gh.copy_locally_owned_data_from(velocity);
     u_gh.update_ghost_values();
 
-    CellIntegrator<dim, dim, Number> cell_eval(mf, dof_idx, quad_idx);
-    double                           div_sq = 0.0;
+    CellIntegratorMixed<dim, dim, Number> cell_eval_mixed(mf, dof_idx, quad_idx);
+    double                                div_sq = 0.0;
     for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
     {
-      cell_eval.reinit(cell);
+      cell_eval_mixed.reinit(cell);
+      CellIntegrator<dim, dim, Number> & cell_eval = cell_eval_mixed.get();
       cell_eval.read_dof_values(u_gh);
       cell_eval.evaluate(dealii::EvaluationFlags::gradients);
       auto acc = dealii::make_vectorized_array<Number>(0.0);
@@ -377,13 +572,15 @@ public:
         div_sq += static_cast<double>(acc[v]);
     }
 
-    FaceIntegrator<dim, dim, Number> face_m(mf, true, dof_idx, quad_idx);
-    FaceIntegrator<dim, dim, Number> face_p(mf, false, dof_idx, quad_idx);
-    double                           jump_sq = 0.0;
+    FaceIntegratorMixed<dim, dim, Number> face_m_mixed(mf, true, dof_idx, quad_idx);
+    FaceIntegratorMixed<dim, dim, Number> face_p_mixed(mf, false, dof_idx, quad_idx);
+    double                                jump_sq = 0.0;
     for(unsigned int face = 0; face < mf.n_inner_face_batches(); ++face)
     {
-      face_m.reinit(face);
-      face_p.reinit(face);
+      face_m_mixed.reinit(face);
+      face_p_mixed.reinit(face);
+      FaceIntegrator<dim, dim, Number> & face_m = face_m_mixed.get();
+      FaceIntegrator<dim, dim, Number> & face_p = face_p_mixed.get();
       face_m.read_dof_values(u_gh);
       face_p.read_dof_values(u_gh);
       face_m.evaluate(dealii::EvaluationFlags::values);
@@ -432,11 +629,17 @@ public:
     {
       // clang-format off
       prm.add_parameter("TriangulationType",                   triangulation_type,                                "Type of triangulation.");
+      prm.add_parameter("ElementType",                         element_type,                                      "Element type: Hypercube, Simplex, or Mixed.");
       prm.add_parameter("SpatialDiscretization",               spatial_discretization,                            "Spatial discretization: L2 or HDIV.");
       prm.add_parameter("DegreePressure",                      degree_pressure,                                   "Pressure degree: MixedOrder (k - 1) or EqualOrder (k).");
       prm.add_parameter("MoveGrid",                            move_grid,                                         "Should the grid be deformed over time?");
       prm.add_parameter("WriteRestart",                        write_restart,                                     "Should restart files be written?");
       prm.add_parameter("ReadRestart",                         read_restart,                                      "Is this a restarted simulation?");
+      prm.add_parameter("RestartIdenticalDiscretization",      restart_identical_discretization,                  "Is the discretization the same as in the restart files?", dealii::Patterns::Bool());
+      prm.add_parameter("InverseMassType",                     inverse_mass_type,                                 "Implementation of the inverse mass operators.");
+      prm.add_parameter("MultigridCoarseGridAMG",              multigrid_coarse_grid_amg,                         "Use AMG as coarse grid solver of all multigrid preconditioners.", dealii::Patterns::Bool());
+      prm.add_parameter("PreconditionerPressureBlock",         preconditioner_pressure_block,                     "Schur-complement preconditioner of the coupled solver, None for the default.");
+      prm.add_parameter("TurbulenceModel",                     turbulence_model,                                  "Turbulence model, Undefined for none.");
       prm.add_parameter("IncludeConvectiveTerm",               include_convective_term,                           "Include the nonlinear convective term.",          dealii::Patterns::Bool());
       prm.add_parameter("BoundaryCondition",                   boundary_condition,                                "Boundary conditions enforced.");
       prm.add_parameter("StartTime",                           start_time,                                        "Simulation start time.",                          dealii::Patterns::Double());
@@ -523,6 +726,9 @@ private:
     // SPATIAL DISCRETIZATION
     this->param.spatial_discretization      = spatial_discretization;
     this->param.grid.triangulation_type     = triangulation_type;
+    this->param.grid.element_type           = element_type;
+    if(element_type != ElementType::Hypercube)
+      this->param.grid.create_coarse_triangulations = true;
     this->param.mapping_degree              = this->param.degree_u;
     this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
     this->param.degree_p                    = degree_pressure;
@@ -560,13 +766,14 @@ private:
     this->param.apply_penalty_terms_in_postprocessing_step = true;
 
     // TURBULENCE
-    this->param.turbulence_model_data.is_active        = use_turbulence_model;
-    this->param.turbulence_model_data.turbulence_model = TurbulenceEddyViscosityModel::Sigma;
-    // Smagorinsky: 0.165
-    // Vreman: 0.28
-    // WALE: 0.50
-    // Sigma: 1.35
-    this->param.turbulence_model_data.constant = 1.35;
+    this->param.turbulence_model_data.is_active =
+      turbulence_model != TurbulenceEddyViscosityModel::Undefined;
+    this->param.turbulence_model_data.turbulence_model = turbulence_model;
+    this->param.turbulence_model_data.constant =
+      turbulence_model == TurbulenceEddyViscosityModel::Smagorinsky ? 0.165 :
+      turbulence_model == TurbulenceEddyViscosityModel::Vreman      ? 0.28 :
+      turbulence_model == TurbulenceEddyViscosityModel::WALE        ? 0.50 :
+                                                                      1.35;
 
     this->param.treatment_of_variable_viscosity = treatment_of_variable_viscosity;
 
@@ -575,7 +782,7 @@ private:
       GeneralizedNewtonianViscosityModel::GeneralizedCarreauYasuda;
     this->param.generalized_newtonian_model_data = generalized_newtonian_model_data;
 
-    if(use_turbulence_model || generalized_newtonian_model_data.is_active)
+    if(this->param.turbulence_model_data.is_active || generalized_newtonian_model_data.is_active)
     {
       this->param.use_cell_based_face_loops = false;
       this->param.quad_rule_linearization   = QuadratureRuleLinearization::Standard;
@@ -597,7 +804,7 @@ private:
     this->param.restart_data.interval_wall_time  = 1.e6;
     this->param.restart_data.interval_time_steps = 1e8;
 
-    this->param.restart_data.discretization_identical                        = false;
+    this->param.restart_data.discretization_identical                        = restart_identical_discretization;
     this->param.restart_data.consider_mapping_write                          = move_grid;
     this->param.restart_data.consider_mapping_read_source                    = move_grid;
     this->param.restart_data.consider_restart_time_in_mesh_movement_function = true;
@@ -781,6 +988,29 @@ private:
     this->param.multigrid_data_pressure_block.coarse_problem.solver =
       MultigridCoarseGridSolver::GMRES;
 
+    if(preconditioner_pressure_block != SchurComplementPreconditioner::None)
+      this->param.preconditioner_pressure_block = preconditioner_pressure_block;
+
+    if(inverse_mass_type != InverseMassType::MatrixfreeOperator)
+    {
+      this->param.inverse_mass_operator.implementation_type       = inverse_mass_type;
+      this->param.inverse_mass_preconditioner.implementation_type = inverse_mass_type;
+    }
+
+    if(multigrid_coarse_grid_amg)
+    {
+      for(MultigridData * mg_data : {&this->param.multigrid_data_pressure_poisson,
+                                     &this->param.multigrid_data_projection,
+                                     &this->param.multigrid_data_momentum,
+                                     &this->param.multigrid_data_velocity_block,
+                                     &this->param.multigrid_data_pressure_block})
+      {
+        mg_data->type                          = MultigridType::cphMG;
+        mg_data->coarse_problem.solver         = MultigridCoarseGridSolver::AMG;
+        mg_data->coarse_problem.preconditioner = MultigridCoarseGridPreconditioner::AMG;
+      }
+    }
+
     // INITIAL GUESSES AND RELATIVE TOLERANCES
 
     // after all `SolverData` above, since assigning a new `SolverData` resets
@@ -839,7 +1069,25 @@ private:
       }
       else
       {
-        dealii::GridGenerator::hyper_cube(tria, interval_start, interval_end, true);
+        if(element_type == ElementType::Hypercube)
+        {
+          dealii::GridGenerator::hyper_cube(tria, interval_start, interval_end, true);
+        }
+        else
+        {
+          dealii::Point<dim> p1, p2;
+          for(unsigned int d = 0; d < dim; ++d)
+          {
+            p1[d] = interval_start;
+            p2[d] = interval_end;
+          }
+          // four layers in the last direction contain all types of cells in 3d
+          std::vector<unsigned int> repetitions(dim, 2);
+          if(element_type == ElementType::Mixed and dim == 3)
+            repetitions[dim - 1] = 4;
+          create_subdivided_hyper_rectangle(
+            tria, repetitions, p1, p2, element_type, true /* colorize */);
+        }
       }
 
       // Save the *coarse* triangulation for later deserialization.
@@ -876,11 +1124,11 @@ private:
     if(move_grid)
     {
       MeshMovementData<dim> data;
-      data.temporal      = MeshMovementAdvanceInTime::Sin;
-      data.shape         = MeshMovementShape::Sin;
-      data.dimensions[0] = std::abs(interval_end - interval_start);
-      data.dimensions[1] = std::abs(interval_end - interval_start);
-      data.amplitude     = std::abs(interval_end - interval_start) / 15.0;
+      data.temporal = MeshMovementAdvanceInTime::Sin;
+      data.shape    = MeshMovementShape::Sin;
+      for(unsigned int d = 0; d < dim; ++d)
+        data.dimensions[d] = std::abs(interval_end - interval_start);
+      data.amplitude = std::abs(interval_end - interval_start) / 15.0;
       // time period chosen independently to avoid large convective ALE velocities
       data.period                         = 0.4;
       data.t_start                        = start_time;
@@ -894,9 +1142,6 @@ private:
   void
   set_boundary_descriptor() final
   {
-    AssertThrow(dim == 2,
-                dealii::ExcMessage("Manufactured solution for dim == 2 implemented only."));
-
     if(boundary_condition == BoundaryCondition::Periodic)
     {
       // periodic boundary conditions are handled in `create_grid()`.
@@ -935,9 +1180,6 @@ private:
   void
   set_field_functions() final
   {
-    AssertThrow(dim == 2,
-                dealii::ExcMessage("Manufactured solution for dim == 2 implemented only."));
-
     this->field_functions->initial_solution_velocity.reset(new AnalyticalSolutionVelocity<dim>());
     this->field_functions->initial_solution_pressure.reset(new AnalyticalSolutionPressure<dim>());
     this->field_functions->analytical_solution_pressure.reset(
@@ -957,13 +1199,15 @@ private:
     pp_data.output_data.time_control_data.is_active        = this->output_parameters.write;
     pp_data.output_data.time_control_data.start_time       = start_time;
     pp_data.output_data.time_control_data.trigger_interval = (end_time - start_time) / 100.0;
-    pp_data.output_data.directory          = this->output_parameters.directory + "vtu/";
-    pp_data.output_data.filename           = this->output_parameters.filename;
-    pp_data.output_data.write_divergence   = true;
-    pp_data.output_data.write_shear_rate   = true;
-    pp_data.output_data.write_viscosity    = true;
-    pp_data.output_data.degree             = this->param.degree_u;
-    pp_data.output_data.write_higher_order = true;
+    pp_data.output_data.directory        = this->output_parameters.directory + "vtu/";
+    pp_data.output_data.filename         = this->output_parameters.filename;
+    pp_data.output_data.write_divergence = true;
+    pp_data.output_data.write_shear_rate = true;
+    pp_data.output_data.write_viscosity  = true;
+    pp_data.output_data.degree           = this->param.degree_u;
+    // Higher-order output is not available for 3D simplices and mixed meshes.
+    pp_data.output_data.write_higher_order = not(
+      (element_type == ElementType::Simplex and dim == 3) or element_type == ElementType::Mixed);
 
     // calculation of velocity error
     pp_data.error_data_u.compute_convergence_table          = compute_convergence_table;
@@ -997,6 +1241,12 @@ private:
   bool write_restart = false;
   bool move_grid     = false;
 
+  bool restart_identical_discretization = false;
+
+  InverseMassType               inverse_mass_type             = InverseMassType::MatrixfreeOperator;
+  bool                          multigrid_coarse_grid_amg     = false;
+  SchurComplementPreconditioner preconditioner_pressure_block = SchurComplementPreconditioner::None;
+
   bool            apply_leray_projection                            = true;
   bool            rotational_formulation                            = true;
   bool            use_divergence_penalty_hdiv                       = false;
@@ -1006,17 +1256,18 @@ private:
   VertexPatchData patch_data_projection;
   bool            calculate_mass_conservation = false;
 
+  ElementType           element_type           = ElementType::Hypercube;
   TriangulationType     triangulation_type     = TriangulationType::Distributed;
   SpatialDiscretization spatial_discretization = SpatialDiscretization::L2;
   DegreePressure        degree_pressure        = DegreePressure::MixedOrder;
 
-  bool              include_convective_term = true;
-  BoundaryCondition boundary_condition      = BoundaryCondition::PureDirichlet;
-  double            start_time              = 0.0;
-  double            end_time                = 0.1;
-  double            density                 = 1000.0;
-  double            kinematic_viscosity     = 5e-6;
-  bool              use_turbulence_model    = false;
+  bool                         include_convective_term = true;
+  BoundaryCondition            boundary_condition      = BoundaryCondition::PureDirichlet;
+  double                       start_time              = 0.0;
+  double                       end_time                = 0.1;
+  double                       density                 = 1000.0;
+  double                       kinematic_viscosity     = 5e-6;
+  TurbulenceEddyViscosityModel turbulence_model        = TurbulenceEddyViscosityModel::Undefined;
 
   // time step size, values <= 0 use (end_time - start_time) / 20
   double       time_step_size        = -1.0;

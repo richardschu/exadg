@@ -102,27 +102,67 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
     matrix_free->get_dof_handler(data.divergence_data.dof_index_velocity);
   auto const & dof_handler_p =
     matrix_free->get_dof_handler(data.divergence_data.dof_index_pressure);
-  auto const &   fe_u = dof_handler_u.get_fe();
-  auto const &   fe_p = dof_handler_p.get_fe();
-  MPI_Comm const comm = dof_handler_u.get_mpi_communicator();
+  auto const &   fe_collection_u = dof_handler_u.get_fe_collection();
+  auto const &   fe_collection_p = dof_handler_p.get_fe_collection();
+  auto const &   fe_u            = fe_collection_u[0];
+  auto const &   fe_p            = fe_collection_p[0];
+  bool const     is_mixed        = fe_collection_u.size() > 1;
+  MPI_Comm const comm            = dof_handler_u.get_mpi_communicator();
 
   AssertThrow(fe_p.conforms(dealii::FiniteElementData<dim>::L2) and fe_p.n_dofs_per_face() == 0,
               dealii::ExcMessage("BFBT requires a discontinuous pressure space."));
 
-  dealii::Quadrature<dim> const & quadrature =
-    matrix_free->get_quadrature(data.divergence_data.quad_index);
   dealii::Quadrature<dim - 1> const & face_quadrature =
     matrix_free->get_face_quadrature(data.divergence_data.quad_index);
 
-  dealii::FEValues<dim>          fe_values_u(*mapping,
-                                    fe_u,
-                                    quadrature,
-                                    dealii::update_values | dealii::update_gradients |
-                                      dealii::update_JxW_values);
-  dealii::FEValues<dim>          fe_values_p(*mapping,
-                                    fe_p,
-                                    quadrature,
-                                    dealii::update_values | dealii::update_gradients);
+  // one object per type of cell
+  std::vector<std::unique_ptr<dealii::FEValues<dim>>> fe_values_u_collection;
+  std::vector<std::unique_ptr<dealii::FEValues<dim>>> fe_values_p_collection;
+  for(unsigned int i = 0; i < fe_collection_u.size(); ++i)
+  {
+    dealii::Quadrature<dim> const & cell_quadrature =
+      matrix_free->get_quadrature(data.divergence_data.quad_index, i);
+    fe_values_u_collection.push_back(
+      std::make_unique<dealii::FEValues<dim>>(*mapping,
+                                              fe_collection_u[i],
+                                              cell_quadrature,
+                                              dealii::update_values | dealii::update_gradients |
+                                                dealii::update_JxW_values));
+    fe_values_p_collection.push_back(
+      std::make_unique<dealii::FEValues<dim>>(*mapping,
+                                              fe_collection_p[i],
+                                              cell_quadrature,
+                                              dealii::update_values | dealii::update_gradients));
+  }
+
+  // On mixed meshes, the two cells of a face might have different finite
+  // elements, which are evaluated separately.
+  std::vector<std::unique_ptr<dealii::FEFaceValues<dim>>> fe_face_u_m, fe_face_u_p, fe_face_p_m;
+  if(is_mixed)
+  {
+    for(unsigned int i = 0; i < fe_collection_u.size(); ++i)
+    {
+      auto const reference_cell = fe_collection_u[i].reference_cell();
+
+      dealii::hp::QCollection<dim - 1> face_quadratures;
+      for(unsigned int const f : reference_cell.face_indices())
+        face_quadratures.push_back(
+          reference_cell.face_reference_cell(f).get_gauss_type_quadrature(fe_u.degree + 1));
+      if(reference_cell.is_hyper_cube() or reference_cell.is_simplex())
+        face_quadratures = dealii::hp::QCollection<dim - 1>(face_quadratures[0]);
+
+      fe_face_u_m.push_back(std::make_unique<dealii::FEFaceValues<dim>>(
+        *mapping,
+        fe_collection_u[i],
+        face_quadratures,
+        dealii::update_values | dealii::update_JxW_values | dealii::update_normal_vectors));
+      fe_face_u_p.push_back(std::make_unique<dealii::FEFaceValues<dim>>(
+        *mapping, fe_collection_u[i], face_quadratures, dealii::update_values));
+      fe_face_p_m.push_back(std::make_unique<dealii::FEFaceValues<dim>>(
+        *mapping, fe_collection_p[i], face_quadratures, dealii::update_values));
+    }
+  }
+
   dealii::FEInterfaceValues<dim> fe_interface_u(*mapping,
                                                 fe_u,
                                                 face_quadrature,
@@ -134,10 +174,7 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
                                             face_quadrature,
                                             dealii::update_values);
 
-  unsigned int const n_dofs_u = fe_u.n_dofs_per_cell();
-  unsigned int const n_dofs_p = fe_p.n_dofs_per_cell();
-
-  std::vector<dealii::types::global_dof_index> dof_indices_u(n_dofs_u), dof_indices_p(n_dofs_p);
+  std::vector<dealii::types::global_dof_index> dof_indices_u, dof_indices_p;
 
   dealii::IndexSet const relevant_u =
     dealii::DoFTools::extract_locally_relevant_dofs(dof_handler_u);
@@ -153,6 +190,14 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
     data.divergence_data.integration_by_parts and
     data.divergence_data.formulation == FormulationVelocityDivergenceTerm::Weak;
 
+  // the mapping only knows the type of the cell on mixed meshes
+  auto const reinit = [&](auto & fe_values, auto const & cell, auto const &... face) {
+    if(is_mixed)
+      fe_values.reinit(typename dealii::Triangulation<dim>::cell_iterator(cell), face...);
+    else
+      fe_values.reinit(cell, face...);
+  };
+
   auto const loop = [&](bool const assemble) {
     dealii::FullMatrix<double> local_matrix;
     for(auto const & cell_u : dof_handler_u.active_cell_iterators())
@@ -162,16 +207,25 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
 
       typename dealii::DoFHandler<dim>::active_cell_iterator const cell_p(
         &dof_handler_p.get_triangulation(), cell_u->level(), cell_u->index(), &dof_handler_p);
+
+      unsigned int const fe_index = is_mixed ? cell_u->active_fe_index() : 0;
+      unsigned int const n_dofs_u = fe_collection_u[fe_index].n_dofs_per_cell();
+      unsigned int const n_dofs_p = fe_collection_p[fe_index].n_dofs_per_cell();
+
+      dof_indices_p.resize(n_dofs_p);
       cell_p->get_dof_indices(dof_indices_p);
 
       // cell integral
+      dof_indices_u.resize(n_dofs_u);
       cell_u->get_dof_indices(dof_indices_u);
       local_matrix.reinit(n_dofs_u, n_dofs_p);
       if(assemble)
       {
-        fe_values_u.reinit(cell_u);
-        fe_values_p.reinit(cell_p);
-        for(unsigned int q = 0; q < quadrature.size(); ++q)
+        dealii::FEValues<dim> & fe_values_u = *fe_values_u_collection[fe_index];
+        dealii::FEValues<dim> & fe_values_p = *fe_values_p_collection[fe_index];
+        reinit(fe_values_u, cell_u);
+        reinit(fe_values_p, cell_p);
+        for(unsigned int const q : fe_values_u.quadrature_point_indices())
           for(unsigned int i = 0; i < n_dofs_u; ++i)
           {
             dealii::Tensor<1, dim> u;
@@ -228,26 +282,29 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
             continue;
         }
 
-        auto const assemble_single_facet =
-          [&](dealii::FEFaceValuesBase<dim> const & fe_face_values_p) {
-            std::vector<dealii::types::global_dof_index> const interface_dofs =
-              fe_interface_u.get_interface_dof_indices();
+        // The function shape_value_u(is_interior, i, q, d) returns the values of
+        // the velocity shape functions, `fe_face_values_u` normals and weights.
+        auto const assemble_facet =
+          [&](std::vector<dealii::types::global_dof_index> const & interface_dofs,
+              auto const &                                         shape_value_u,
+              auto const &                                         fe_face_values_u,
+              dealii::FEFaceValuesBase<dim> const &                fe_face_values_p) {
             unsigned int const n_interface_dofs = interface_dofs.size();
             local_matrix.reinit(n_interface_dofs, n_dofs_p);
 
             if(assemble)
             {
-              for(unsigned int q = 0; q < face_quadrature.size(); ++q)
+              for(unsigned int const q : fe_face_values_p.quadrature_point_indices())
               {
-                dealii::Tensor<1, dim> const normal = fe_interface_u.normal_vector(q);
+                dealii::Tensor<1, dim> const normal = fe_face_values_u.normal_vector(q);
                 for(unsigned int i = 0; i < n_interface_dofs; ++i)
                 {
                   dealii::Tensor<1, dim> u_m, u_p;
                   for(unsigned int d = 0; d < dim; ++d)
                   {
-                    u_m[d] = fe_interface_u.shape_value(true, i, q, d);
+                    u_m[d] = shape_value_u(true, i, q, d);
                     if(not at_boundary)
-                      u_p[d] = fe_interface_u.shape_value(false, i, q, d);
+                      u_p[d] = shape_value_u(false, i, q, d);
                   }
                   if(at_boundary)
                   {
@@ -267,7 +324,7 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
                       (flux - u_m) * normal;
                   for(unsigned int j = 0; j < n_dofs_p; ++j)
                     local_matrix(i, j) +=
-                      flux_normal * fe_face_values_p.shape_value(j, q) * fe_interface_u.JxW(q);
+                      flux_normal * fe_face_values_p.shape_value(j, q) * fe_face_values_u.JxW(q);
                 }
               }
             }
@@ -283,7 +340,63 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
                                                         sparsity);
           };
 
-        if(at_boundary)
+        auto const assemble_single_facet =
+          [&](dealii::FEFaceValuesBase<dim> const & fe_face_values_p) {
+            assemble_facet(
+              fe_interface_u.get_interface_dof_indices(),
+              [&](bool const         is_interior,
+                  unsigned int const i,
+                  unsigned int const q,
+                  unsigned int const d) {
+                return fe_interface_u.shape_value(is_interior, i, q, d);
+              },
+              fe_interface_u,
+              fe_face_values_p);
+          };
+
+        if(is_mixed)
+        {
+          dealii::FEFaceValues<dim> & fe_u_m = *fe_face_u_m[fe_index];
+          reinit(fe_u_m, cell_u, f);
+          reinit(*fe_face_p_m[fe_index], cell_p, f);
+
+          std::vector<dealii::types::global_dof_index> interface_dofs = dof_indices_u;
+
+          dealii::FEFaceValues<dim> * fe_u_p = nullptr;
+          if(not at_boundary)
+          {
+            bool const is_periodic = cell_u->has_periodic_neighbor(f);
+            auto const neighbor    = cell_u->neighbor_or_periodic_neighbor(f);
+            AssertThrow(neighbor->is_active() and neighbor->level() == cell_u->level(),
+                        dealii::ExcMessage("BFBT does not support hanging nodes on mixed meshes."));
+
+            fe_u_p = fe_face_u_p[neighbor->active_fe_index()].get();
+            reinit(*fe_u_p,
+                   neighbor,
+                   is_periodic ? cell_u->periodic_neighbor_face_no(f) :
+                                 cell_u->neighbor_of_neighbor(f));
+
+            std::vector<dealii::types::global_dof_index> neighbor_dofs(
+              neighbor->get_fe().n_dofs_per_cell());
+            neighbor->get_dof_indices(neighbor_dofs);
+            interface_dofs.insert(interface_dofs.end(), neighbor_dofs.begin(), neighbor_dofs.end());
+          }
+
+          assemble_facet(
+            interface_dofs,
+            [&](bool const         is_interior,
+                unsigned int const i,
+                unsigned int const q,
+                unsigned int const d) {
+              if(is_interior)
+                return i < n_dofs_u ? fe_u_m.shape_value_component(i, q, d) : 0.0;
+              else
+                return i < n_dofs_u ? 0.0 : fe_u_p->shape_value_component(i - n_dofs_u, q, d);
+            },
+            fe_u_m,
+            *fe_face_p_m[fe_index]);
+        }
+        else if(at_boundary)
         {
           fe_interface_u.reinit(cell_u, f, dealii::numbers::invalid_unsigned_int);
           fe_face_p.reinit(cell_p, f);

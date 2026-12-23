@@ -229,7 +229,7 @@ OperatorPressureCorrection<dim, Number>::local_interpolate_pressure_dirichlet_bc
   unsigned int const dof_index  = this->get_dof_index_pressure();
   unsigned int const quad_index = this->get_quad_index_pressure_nodal_points();
 
-  FaceIntegratorP integrator(matrix_free, true, dof_index, quad_index);
+  FaceIntegratorP integrator(matrix_free, face_range, true, dof_index, quad_index);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -247,8 +247,8 @@ OperatorPressureCorrection<dim, Number>::local_interpolate_pressure_dirichlet_bc
       {
         unsigned int const local_face_number = matrix_free.get_face_info(face).interior_face_no;
 
-        unsigned int const index = matrix_free.get_shape_info(dof_index, quad_index)
-                                     .face_to_cell_index_nodal[local_face_number][q];
+        unsigned int const index =
+          integrator.get_shape_info().face_to_cell_index_nodal[local_face_number][q];
 
         auto bc       = this->boundary_descriptor->pressure->dirichlet_bc.find(boundary_id)->second;
         auto q_points = integrator.quadrature_point(q);

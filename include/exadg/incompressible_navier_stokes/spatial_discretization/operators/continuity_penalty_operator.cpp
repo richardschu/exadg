@@ -167,8 +167,8 @@ ContinuityPenaltyOperator<dim, Number>::face_loop(
   VectorType const &                      src,
   Range const &                           face_range) const
 {
-  IntegratorFace integrator_m(matrix_free, true, data.dof_index, data.quad_index);
-  IntegratorFace integrator_p(matrix_free, false, data.dof_index, data.quad_index);
+  IntegratorFace integrator_m(matrix_free, face_range, true, data.dof_index, data.quad_index);
+  IntegratorFace integrator_p(matrix_free, face_range, false, data.dof_index, data.quad_index);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -211,7 +211,7 @@ ContinuityPenaltyOperator<dim, Number>::boundary_face_loop_hom(
 {
   if(data.use_boundary_data)
   {
-    IntegratorFace integrator_m(matrix_free, true, data.dof_index, data.quad_index);
+    IntegratorFace integrator_m(matrix_free, face_range, true, data.dof_index, data.quad_index);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -240,7 +240,7 @@ ContinuityPenaltyOperator<dim, Number>::boundary_face_loop_full(
 {
   if(data.use_boundary_data)
   {
-    IntegratorFace integrator_m(matrix_free, true, data.dof_index, data.quad_index);
+    IntegratorFace integrator_m(matrix_free, face_range, true, data.dof_index, data.quad_index);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -269,7 +269,7 @@ ContinuityPenaltyOperator<dim, Number>::boundary_face_loop_inhom(
 
   if(data.use_boundary_data)
   {
-    IntegratorFace integrator_m(matrix_free, true, data.dof_index, data.quad_index);
+    IntegratorFace integrator_m(matrix_free, face_range, true, data.dof_index, data.quad_index);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {

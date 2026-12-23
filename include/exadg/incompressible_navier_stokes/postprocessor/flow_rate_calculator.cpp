@@ -24,6 +24,7 @@
 
 // ExaDG
 #include <exadg/incompressible_navier_stokes/postprocessor/flow_rate_calculator.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/utilities/create_directories.h>
 
 namespace ExaDG
@@ -118,7 +119,7 @@ FlowRateCalculator<dim, Number>::do_calculate_flow_rates(
     iterator->second = 0.0;
   }
 
-  FaceIntegratorU integrator(matrix_free, true, dof_index, quad_index);
+  FaceIntegratorMixed<dim, dim, Number> integrator_mixed(matrix_free, true, dof_index, quad_index);
 
   for(unsigned int face = matrix_free.n_inner_face_batches();
       face < (matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches());
@@ -130,7 +131,8 @@ FlowRateCalculator<dim, Number>::do_calculate_flow_rates(
     it = flow_rates.find(boundary_id);
     if(it != flow_rates.end())
     {
-      integrator.reinit(face);
+      integrator_mixed.reinit(face);
+      FaceIntegratorU & integrator = integrator_mixed.get();
       integrator.read_dof_values(velocity);
       integrator.evaluate(dealii::EvaluationFlags::values);
 

@@ -27,6 +27,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/weak_boundary_conditions.h>
 #include <exadg/incompressible_navier_stokes/user_interface/parameters.h>
 #include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/interior_penalty_parameter.h>
 #include <exadg/operators/operator_base.h>
 #include <exadg/operators/variable_coefficients.h>
@@ -610,11 +611,12 @@ evaluate_prescribed_viscosity(dealii::MatrixFree<dim, Number> const & matrix_fre
 
   // Cells
   {
-    IntegratorCell integrator(matrix_free, dof_index_u, quad_index);
+    CellIntegratorMixed<dim, dim, Number> integrator_mixed(matrix_free, dof_index_u, quad_index);
     for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
     {
-      integrator.reinit(cell);
-      unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(cell);
+      integrator_mixed.reinit(cell);
+      IntegratorCell &   integrator = integrator_mixed.get();
+      unsigned int const n_filled   = matrix_free.n_active_entries_per_cell_batch(cell);
       for(unsigned int q = 0; q < integrator.n_q_points; ++q)
       {
         auto const qp = integrator.quadrature_point(q);
@@ -642,11 +644,15 @@ evaluate_prescribed_viscosity(dealii::MatrixFree<dim, Number> const & matrix_fre
 
   // Interior faces and ghost interior faces
   auto process_inner_faces = [&](unsigned int const begin_face, unsigned int const end_face) {
-    IntegratorFace integrator_m(matrix_free, true, dof_index_u, quad_index);
+    FaceIntegratorMixed<dim, dim, Number> integrator_mixed(matrix_free,
+                                                           true,
+                                                           dof_index_u,
+                                                           quad_index);
     for(unsigned int face = begin_face; face < end_face; ++face)
     {
-      integrator_m.reinit(face);
-      unsigned int const n_filled = matrix_free.n_active_entries_per_face_batch(face);
+      integrator_mixed.reinit(face);
+      IntegratorFace &   integrator_m = integrator_mixed.get();
+      unsigned int const n_filled     = matrix_free.n_active_entries_per_face_batch(face);
       for(unsigned int q = 0; q < integrator_m.n_q_points; ++q)
       {
         auto const qp     = integrator_m.quadrature_point(q);
@@ -685,11 +691,15 @@ evaluate_prescribed_viscosity(dealii::MatrixFree<dim, Number> const & matrix_fre
 
   // Boundary faces
   {
-    IntegratorFace integrator(matrix_free, true, dof_index_u, quad_index);
+    FaceIntegratorMixed<dim, dim, Number> integrator_mixed(matrix_free,
+                                                           true,
+                                                           dof_index_u,
+                                                           quad_index);
     for(unsigned int face = n_inner; face < n_inner + n_boundary; ++face)
     {
-      integrator.reinit(face);
-      unsigned int const n_filled = matrix_free.n_active_entries_per_face_batch(face);
+      integrator_mixed.reinit(face);
+      IntegratorFace &   integrator = integrator_mixed.get();
+      unsigned int const n_filled   = matrix_free.n_active_entries_per_face_batch(face);
       for(unsigned int q = 0; q < integrator.n_q_points; ++q)
       {
         auto const qp     = integrator.quadrature_point(q);
@@ -733,8 +743,10 @@ evaluate_material_viscosity(
   typedef dealii::VectorizedArray<Number> scalar;
   constexpr unsigned int                  n_lanes    = scalar::size();
   unsigned int const                      quad_index = viscous_kernel.get_quad_index();
-  unsigned int const                      n_q_cell   = matrix_free.get_n_q_points(quad_index);
-  unsigned int const                      n_q_face   = matrix_free.get_n_q_points_face(quad_index);
+
+  // the number of quadrature points depends on the type of the cell or face
+  CellIntegratorMixed<dim, dim, Number> integrator_cell(matrix_free, dof_index_u, quad_index);
+  FaceIntegratorMixed<dim, dim, Number> integrator_face(matrix_free, true, dof_index_u, quad_index);
 
   auto lookup_cell_slot = [&](unsigned int const slot) -> Number {
     auto const cell_it = matrix_free.get_cell_iterator(slot / n_lanes, slot % n_lanes, dof_index_u);
@@ -754,7 +766,8 @@ evaluate_material_viscosity(
     if(n_filled > 0)
       for(unsigned int v = n_filled; v < n_lanes; ++v)
         nu[v] = nu[0];
-    for(unsigned int q = 0; q < n_q_cell; ++q)
+    integrator_cell.reinit(cell);
+    for(unsigned int q = 0; q < integrator_cell.get().n_q_points; ++q)
       viscous_kernel.set_coefficient_cell(cell, q, nu);
   }
 
@@ -781,7 +794,8 @@ evaluate_material_viscosity(
           nu_m[v] = nu_m[0];
           nu_p[v] = nu_p[0];
         }
-      for(unsigned int q = 0; q < n_q_face; ++q)
+      integrator_face.reinit(face);
+      for(unsigned int q = 0; q < integrator_face.get().n_q_points; ++q)
       {
         viscous_kernel.set_coefficient_face(face, q, nu_m);
         viscous_kernel.set_coefficient_face_neighbor(face, q, nu_p);
@@ -803,7 +817,8 @@ evaluate_material_viscosity(
     if(n_filled > 0)
       for(unsigned int v = n_filled; v < n_lanes; ++v)
         nu_m[v] = nu_m[0];
-    for(unsigned int q = 0; q < n_q_face; ++q)
+    integrator_face.reinit(face);
+    for(unsigned int q = 0; q < integrator_face.get().n_q_points; ++q)
       viscous_kernel.set_coefficient_face(face, q, nu_m);
   }
 }

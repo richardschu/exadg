@@ -24,6 +24,7 @@
 
 // ExaDG
 #include <exadg/incompressible_navier_stokes/postprocessor/mean_velocity_calculator.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/utilities/create_directories.h>
 
 namespace ExaDG
@@ -182,7 +183,7 @@ template<int dim, typename Number>
 Number
 MeanVelocityCalculator<dim, Number>::calculate_area() const
 {
-  FaceIntegratorU integrator(matrix_free, true, dof_index, quad_index);
+  FaceIntegratorMixed<dim, dim, Number> integrator_mixed(matrix_free, true, dof_index, quad_index);
 
   Number area = 0.0;
 
@@ -196,7 +197,8 @@ MeanVelocityCalculator<dim, Number>::calculate_area() const
     it = data.boundary_IDs.find(boundary_id);
     if(it != data.boundary_IDs.end())
     {
-      integrator.reinit(face);
+      integrator_mixed.reinit(face);
+      FaceIntegratorU & integrator = integrator_mixed.get();
 
       scalar area_local = dealii::make_vectorized_array<Number>(0.0);
 
@@ -240,7 +242,7 @@ MeanVelocityCalculator<dim, Number>::local_calculate_volume(
   VectorType const &,
   std::pair<unsigned int, unsigned int> const & cell_range) const
 {
-  CellIntegratorU integrator(data, dof_index, quad_index);
+  CellIntegratorU integrator(data, cell_range, dof_index, quad_index);
 
   Number volume = 0.;
 
@@ -270,7 +272,7 @@ template<int dim, typename Number>
 Number
 MeanVelocityCalculator<dim, Number>::do_calculate_flow_rate_area(VectorType const & velocity) const
 {
-  FaceIntegratorU integrator(matrix_free, true, dof_index, quad_index);
+  FaceIntegratorMixed<dim, dim, Number> integrator_mixed(matrix_free, true, dof_index, quad_index);
 
   // initialize with zero since we accumulate into this variable
   Number flow_rate = 0.0;
@@ -285,7 +287,8 @@ MeanVelocityCalculator<dim, Number>::do_calculate_flow_rate_area(VectorType cons
     it = data.boundary_IDs.find(boundary_id);
     if(it != data.boundary_IDs.end())
     {
-      integrator.reinit(face);
+      integrator_mixed.reinit(face);
+      FaceIntegratorU & integrator = integrator_mixed.get();
       integrator.read_dof_values(velocity);
       integrator.evaluate(dealii::EvaluationFlags::values);
 
@@ -349,7 +352,7 @@ MeanVelocityCalculator<dim, Number>::local_calculate_flow_rate_volume(
   VectorType const &                            src,
   std::pair<unsigned int, unsigned int> const & cell_range) const
 {
-  CellIntegratorU integrator(data, dof_index, quad_index);
+  CellIntegratorU integrator(data, cell_range, dof_index, quad_index);
 
   Number flow_rate = 0.;
 

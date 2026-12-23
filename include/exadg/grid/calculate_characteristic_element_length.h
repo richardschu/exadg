@@ -25,6 +25,7 @@
 // deal.II
 #include <deal.II/base/mpi.h>
 #include <deal.II/fe/mapping.h>
+#include <deal.II/grid/reference_cell.h>
 #include <deal.II/grid/tria.h>
 
 // ExaDG
@@ -95,6 +96,33 @@ calculate_characteristic_element_length(Number const        element_volume,
                 dealii::ExcMessage("This function is not implemented for the given ElementType."));
     return std::exp(std::log(element_volume) / (double)dim);
   }
+}
+
+/**
+ * Same as above for a given type of cell.
+ */
+template<int dim, typename Number>
+inline Number
+calculate_characteristic_element_length(Number const &                     element_volume,
+                                        dealii::ReferenceCell<dim> const & reference_cell)
+{
+  if(reference_cell.is_hyper_cube())
+    return calculate_characteristic_element_length(element_volume, dim, ElementType::Hypercube);
+  else if(reference_cell.is_simplex())
+    return calculate_characteristic_element_length(element_volume, dim, ElementType::Simplex);
+
+  // calculate the length h of a wedge/pyramid with edges of equal length that has the volume
+  // "element_volume" (V = h^3 / factor).
+  if constexpr(dim == 3)
+  {
+    double const factor =
+      reference_cell == dealii::ReferenceCells::Wedge ? 4.0 / std::sqrt(3.0) : 3.0 * std::sqrt(2.0);
+
+    return std::exp(std::log(element_volume * factor) / (double)dim);
+  }
+
+  AssertThrow(false, dealii::ExcMessage("This function is not implemented for the given cell."));
+  return element_volume;
 }
 
 /**

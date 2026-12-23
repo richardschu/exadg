@@ -20,6 +20,7 @@
  */
 
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_projection_methods.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/utilities/check_multigrid.h>
@@ -462,14 +463,14 @@ OperatorProjectionMethods<dim, Number>::rhs_ppe_laplace_add_viscous_stress(
   // operator
   unsigned int const quad_index = this->get_quad_index_pressure();
 
-  FaceIntegratorU integrator_velocity(this->get_matrix_free(),
-                                      true,
-                                      this->get_dof_index_velocity(),
-                                      quad_index);
-  FaceIntegratorP integrator_viscosity(this->get_matrix_free(),
-                                       true,
-                                       this->get_dof_index_velocity_scalar(),
-                                       quad_index);
+  FaceIntegratorMixed<dim, dim, Number> integrator_velocity_mixed(this->get_matrix_free(),
+                                                                  true,
+                                                                  this->get_dof_index_velocity(),
+                                                                  quad_index);
+  FaceIntegratorMixed<dim, 1, Number>   integrator_viscosity(this->get_matrix_free(),
+                                                           true,
+                                                           this->get_dof_index_velocity_scalar(),
+                                                           quad_index);
 
   bool const divergence_formulation =
     this->param.formulation_viscous_term == FormulationViscousTerm::DivergenceFormulation;
@@ -487,7 +488,8 @@ OperatorProjectionMethods<dim, Number>::rhs_ppe_laplace_add_viscous_stress(
     if(boundary_type != BoundaryTypeP::Dirichlet)
       return;
 
-    integrator_velocity.reinit(face);
+    integrator_velocity_mixed.reinit(face);
+    FaceIntegratorU & integrator_velocity = integrator_velocity_mixed.get();
     integrator_velocity.gather_evaluate(velocity, dealii::EvaluationFlags::gradients);
 
     integrator_viscosity.reinit(face);
@@ -773,8 +775,10 @@ OperatorProjectionMethods<dim, Number>::
   unsigned int dof_index_pressure  = this->get_dof_index_pressure();
   unsigned int quad_index_velocity = this->get_quad_index_velocity_standard();
 
-  FaceIntegratorU integrator_velocity(data, true, dof_index_velocity, quad_index_velocity);
-  FaceIntegratorP integrator_pressure(data, true, dof_index_pressure, quad_index_velocity);
+  FaceIntegratorU integrator_velocity(
+    data, face_range, true, dof_index_velocity, quad_index_velocity);
+  FaceIntegratorP integrator_pressure(
+    data, face_range, true, dof_index_pressure, quad_index_velocity);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -849,7 +853,7 @@ OperatorProjectionMethods<dim, Number>::local_interpolate_velocity_dirichlet_bc_
   unsigned int const dof_index  = this->get_dof_index_velocity();
   unsigned int const quad_index = this->get_quad_index_velocity_nodal_points();
 
-  FaceIntegratorU integrator(matrix_free, true, dof_index, quad_index);
+  FaceIntegratorU integrator(matrix_free, face_range, true, dof_index, quad_index);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -867,8 +871,8 @@ OperatorProjectionMethods<dim, Number>::local_interpolate_velocity_dirichlet_bc_
       {
         unsigned int const local_face_number = matrix_free.get_face_info(face).interior_face_no;
 
-        unsigned int const index = matrix_free.get_shape_info(dof_index, quad_index)
-                                     .face_to_cell_index_nodal[local_face_number][q];
+        unsigned int const index =
+          integrator.get_shape_info().face_to_cell_index_nodal[local_face_number][q];
 
         vector g = vector();
 

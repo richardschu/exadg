@@ -1,0 +1,46 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "0",
+        "RefineSpaceMax": "1"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "TriangulationType": "FullyDistributed",
+        "ElementType": "Mixed",
+        "SpatialDiscretization": "L2",
+        "StartTime": "0.0",
+        "EndTime": "0.025",
+        "TimeStepSize": "2.5e-3",
+        "OrderTimeIntegrator": "2",
+        "IntervalStart": "0.0",
+        "IntervalEnd": "1.0",
+        "Density": "1.0",
+        "KinematicViscosity": "5e-2",
+        "FormulationViscousTerm": "DivergenceFormulation",
+        "TreatmentOfVariableViscosity": "Explicit",
+        "GeneralizedNewtonianViscosityMargin": "0.0",
+        "GeneralizedNewtonianKappa": "1.0",
+        "GeneralizedNewtonianLambda": "1.0",
+        "GeneralizedNewtonianA": "2.0",
+        "GeneralizedNewtonianN": "0.5",
+        "TemporalDiscretization": "BDFDualSplitting",
+        "TreatmentOfConvectiveTerm": "Explicit",
+        "BoundaryCondition": "MixedDirichletNeumann",
+        "MultigridCoarseGridAMG": "true"
+    },
+    "Output": {
+        "OutputDirectory": "output_test_navier_stokes_manufactured/",
+        "OutputName": "mixed_dual_splitting_3d_AMG",
+        "WriteOutput": "false"
+    }
+}

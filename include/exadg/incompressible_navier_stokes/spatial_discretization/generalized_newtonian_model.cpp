@@ -102,6 +102,7 @@ GeneralizedNewtonianModel<dim, Number>::cell_loop_set_coefficients(
   Range const &      cell_range) const
 {
   CellIntegratorU integrator(matrix_free,
+                             cell_range,
                              this->dof_index_velocity,
                              this->viscous_kernel->get_quad_index());
 
@@ -140,10 +141,12 @@ GeneralizedNewtonianModel<dim, Number>::face_loop_set_coefficients(
   Range const &      face_range) const
 {
   FaceIntegratorU integrator_m(matrix_free,
+                               face_range,
                                true,
                                this->dof_index_velocity,
                                this->viscous_kernel->get_quad_index());
   FaceIntegratorU integrator_p(matrix_free,
+                               face_range,
                                false,
                                this->dof_index_velocity,
                                this->viscous_kernel->get_quad_index());
@@ -193,6 +196,7 @@ GeneralizedNewtonianModel<dim, Number>::boundary_face_loop_set_coefficients(
   Range const &      face_range) const
 {
   FaceIntegratorU integrator(matrix_free,
+                             face_range,
                              true,
                              this->dof_index_velocity,
                              this->viscous_kernel->get_quad_index());

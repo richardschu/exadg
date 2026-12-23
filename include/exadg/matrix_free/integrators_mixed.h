@@ -98,6 +98,13 @@ public:
     return active->get_value(q);
   }
 
+  inline DEAL_II_ALWAYS_INLINE //
+    auto
+    get_gradient(unsigned int const q) const
+  {
+    return active->get_gradient(q);
+  }
+
 private:
   dealii::MatrixFree<dim, Number> const * matrix_free;
 

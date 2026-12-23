@@ -24,6 +24,7 @@
 
 // ExaDG
 #include <exadg/matrix_free/cell_and_face_ranges.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/poisson/spatial_discretization/laplace_operator.h>
 #include <exadg/poisson/spatial_discretization/weak_boundary_conditions.h>
 
@@ -101,8 +102,10 @@ LaplaceOperator<dim, Number, n_components>::rhs_add_dirichlet_bc_from_face_value
   VectorType tmp;
   tmp.reinit(dst, false /* init with 0 */);
 
-  IntegratorFace integrator_m =
-    IntegratorFace(*this->matrix_free, true, operator_data.dof_index, operator_data.quad_index);
+  FaceIntegratorMixed<dim, n_components, Number> integrator_m_mixed(*this->matrix_free,
+                                                                    true,
+                                                                    operator_data.dof_index,
+                                                                    operator_data.quad_index);
 
   dealii::AlignedVector<value> boundary_values;
 
@@ -111,6 +114,8 @@ LaplaceOperator<dim, Number, n_components>::rhs_add_dirichlet_bc_from_face_value
   unsigned int const end   = begin + this->matrix_free->n_boundary_face_batches();
   for(unsigned int face = begin; face < end; ++face)
   {
+    integrator_m_mixed.reinit(face);
+    IntegratorFace & integrator_m = integrator_m_mixed.get();
     this->reinit_boundary_face(integrator_m, face);
 
     boundary_values.resize(integrator_m.n_q_points);

@@ -112,7 +112,7 @@ DivergenceAndMassErrorCalculator<dim, Number>::local_compute_div(
   VectorType const &                            source,
   const std::pair<unsigned int, unsigned int> & cell_range)
 {
-  CellIntegratorU integrator(matrix_free, dof_index, quad_index);
+  CellIntegratorU integrator(matrix_free, cell_range, dof_index, quad_index);
 
   Number div    = 0.;
   Number ref    = 0.;
@@ -159,8 +159,8 @@ DivergenceAndMassErrorCalculator<dim, Number>::local_compute_div_face(
   VectorType const &                            source,
   const std::pair<unsigned int, unsigned int> & face_range)
 {
-  FaceIntegratorU integrator_m(matrix_free, true, dof_index, quad_index);
-  FaceIntegratorU integrator_p(matrix_free, false, dof_index, quad_index);
+  FaceIntegratorU integrator_m(matrix_free, face_range, true, dof_index, quad_index);
+  FaceIntegratorU integrator_p(matrix_free, face_range, false, dof_index, quad_index);
 
   Number diff_mass_flux    = 0.;
   Number mean_mass_flux    = 0.;

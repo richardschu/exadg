@@ -25,6 +25,7 @@
 #include <exadg/grid/mapping_dof_vector.h>
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_projection.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/constraints.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/grid_related_time_step_restrictions.h>
@@ -321,17 +322,17 @@ SpatialOperatorBase<dim, Number>::initialization_pure_dirichlet_bc()
         AssertThrow(processor_has_active_cells == true,
                     dealii::ExcMessage("No active cells on Processor with ID=0"));
 
+        dealii::FiniteElement<dim> const & fe = first_cell->get_fe();
+
         dealii::FEValues<dim> fe_values(*get_mapping(),
-                                        dof_handler_p.get_fe(),
-                                        dealii::Quadrature<dim>(
-                                          dof_handler_p.get_fe().get_unit_support_points()),
+                                        fe,
+                                        dealii::Quadrature<dim>(fe.get_unit_support_points()),
                                         dealii::update_quadrature_points);
 
-        fe_values.reinit(first_cell);
+        fe_values.reinit(typename dealii::Triangulation<dim>::cell_iterator(first_cell));
 
         first_point = fe_values.quadrature_point(0);
-        std::vector<dealii::types::global_dof_index> dof_indices(
-          dof_handler_p.get_fe().dofs_per_cell);
+        std::vector<dealii::types::global_dof_index> dof_indices(fe.dofs_per_cell);
         first_cell->get_dof_indices(dof_indices);
         dof_index_first_point = dof_indices[0];
       }
@@ -414,12 +415,14 @@ SpatialOperatorBase<dim, Number>::fill_matrix_free_data(
   // dealii::MatrixFree supports dealii::QGaussSimplex up to 4 points and
   // dealii::QWitherdenVincentSimplex up to 5 points, see
   // dealii::internal::MatrixFreeFunctions::get_unique_face_quadratures()
-  AssertThrow(param.grid.element_type != ElementType::Simplex or n_q_points_1d_overintegration <= 5,
-              dealii::ExcMessage("The over-integration quadrature for simplex elements requires " +
-                                 std::to_string(n_q_points_1d_overintegration) +
-                                 " points, but dealii::MatrixFree supports simplex face "
-                                 "quadratures with at most 5 points. Use a velocity degree of at "
-                                 "most 3."));
+  AssertThrow(param.grid.element_type == ElementType::Hypercube or
+                n_q_points_1d_overintegration <= 5,
+              dealii::ExcMessage(
+                "The over-integration quadrature for non-hypercube elements requires " +
+                std::to_string(n_q_points_1d_overintegration) +
+                " points, but dealii::MatrixFree supports face "
+                "quadratures of simplices with at most 5 points. Use a velocity degree of at "
+                "most 3."));
   std::shared_ptr<dealii::hp::QCollection<dim>> quadrature_u_overintegration;
   if(param.grid.element_type == ElementType::Simplex and n_q_points_1d_overintegration == 5)
     quadrature_u_overintegration = std::make_shared<dealii::hp::QCollection<dim>>(
@@ -447,6 +450,17 @@ SpatialOperatorBase<dim, Number>::fill_matrix_free_data(
     matrix_free_data.insert_quadrature(dealii::Quadrature<dim>(
                                          dof_handler_p.get_fe().get_unit_support_points()),
                                        field + quad_index_p_nodal_points);
+  }
+  else
+  {
+    matrix_free_data.insert_quadrature(*create_quadrature_at_support_points<dim>(
+                                         param.grid.element_type, param.degree_u, true /* is_dg */),
+                                       field + quad_index_u_nodal_points);
+    matrix_free_data.insert_quadrature(
+      *create_quadrature_at_support_points<dim>(param.grid.element_type,
+                                                param.get_degree_p(param.degree_u),
+                                                true /* is_dg */),
+      field + quad_index_p_nodal_points);
   }
 }
 
@@ -1576,8 +1590,11 @@ SpatialOperatorBase<dim, Number>::compute_interface_force(
   velocity.update_ghost_values();
   pressure.update_ghost_values();
 
-  FaceIntegratorU integrator_u(*matrix_free, true, dof_index_u, quad_index);
-  FaceIntegratorP integrator_p(*matrix_free, true, dof_index_p, quad_index);
+  FaceIntegratorMixed<dim, dim, Number> integrator_u_mixed(*matrix_free,
+                                                           true,
+                                                           dof_index_u,
+                                                           quad_index);
+  FaceIntegratorMixed<dim, 1, Number>   integrator_p(*matrix_free, true, dof_index_p, quad_index);
 
   // terms of the velocity part in addition to the viscous term
   bool const add_convective_flux         = param.convective_problem();
@@ -1586,7 +1603,10 @@ SpatialOperatorBase<dim, Number>::compute_interface_force(
                                            param.continuity_penalty_use_boundary_data;
   bool const evaluate_grid_velocity = add_convective_flux and param.ale_formulation;
 
-  FaceIntegratorU integrator_grid_velocity(*matrix_free, true, dof_index_u, quad_index);
+  FaceIntegratorMixed<dim, dim, Number> integrator_grid_velocity(*matrix_free,
+                                                                 true,
+                                                                 dof_index_u,
+                                                                 quad_index);
   if(evaluate_grid_velocity)
     convective_kernel->update_ghost_values_grid_velocity();
 
@@ -1602,7 +1622,8 @@ SpatialOperatorBase<dim, Number>::compute_interface_force(
     if(boundary_type != BoundaryTypeU::DirichletCached)
       continue;
 
-    integrator_u.reinit(face);
+    integrator_u_mixed.reinit(face);
+    FaceIntegratorU & integrator_u = integrator_u_mixed.get();
     integrator_u.gather_evaluate(velocity,
                                  dealii::EvaluationFlags::values |
                                    dealii::EvaluationFlags::gradients);
@@ -2644,8 +2665,8 @@ SpatialOperatorBase<dim, Number>::local_interpolate_stress_bc_boundary_face(
   unsigned int const dof_index_p = this->get_dof_index_pressure();
   unsigned int const quad_index  = this->get_quad_index_velocity_nodal_points();
 
-  FaceIntegratorU integrator_u(matrix_free, true, dof_index_u, quad_index);
-  FaceIntegratorP integrator_p(matrix_free, true, dof_index_p, quad_index);
+  FaceIntegratorU integrator_u(matrix_free, face_range, true, dof_index_u, quad_index);
+  FaceIntegratorP integrator_p(matrix_free, face_range, true, dof_index_p, quad_index);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -2667,8 +2688,8 @@ SpatialOperatorBase<dim, Number>::local_interpolate_stress_bc_boundary_face(
       {
         unsigned int const local_face_number = matrix_free.get_face_info(face).interior_face_no;
 
-        unsigned int const index = matrix_free.get_shape_info(dof_index_u, quad_index)
-                                     .face_to_cell_index_nodal[local_face_number][q];
+        unsigned int const index =
+          integrator_u.get_shape_info().face_to_cell_index_nodal[local_face_number][q];
 
         // Compute traction vector based on unit *outward* normal.
         vector const normal = integrator_u.normal_vector(q);

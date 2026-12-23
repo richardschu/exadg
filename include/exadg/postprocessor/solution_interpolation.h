@@ -32,6 +32,41 @@
 
 namespace ExaDG
 {
+/**
+ * Moves a point that is slightly outside of the reference cell, e.g., due to
+ * round-off errors, to the reference cell.
+ */
+template<int dim>
+inline dealii::Point<dim>
+project_to_reference_cell(dealii::Point<dim> const &         point,
+                          dealii::ReferenceCell<dim> const & reference_cell)
+{
+  if(reference_cell.is_hyper_cube())
+    return dealii::GeometryInfo<dim>::project_to_unit_cell(point);
+  else
+    return reference_cell.closest_point(point);
+}
+
+/**
+ * Returns the finite element with the given number of degrees of freedom, which
+ * differs between the types of cells.
+ */
+template<int dim>
+inline dealii::FiniteElement<dim> const &
+get_fe(dealii::DoFHandler<dim> const & dof_handler, unsigned int const dofs_per_cell)
+{
+  dealii::hp::FECollection<dim> const & fe_collection = dof_handler.get_fe_collection();
+
+  unsigned int index = 0;
+  while(index + 1 < fe_collection.size() and fe_collection[index].dofs_per_cell != dofs_per_cell)
+    ++index;
+
+  Assert(fe_collection[index].dofs_per_cell == dofs_per_cell,
+         dealii::ExcMessage("There is no finite element with this number of degrees of freedom."));
+
+  return fe_collection[index];
+}
+
 template<int dim, typename Number>
 void
 my_point_value(dealii::Vector<Number> &                                       result,
@@ -41,24 +76,22 @@ my_point_value(dealii::Vector<Number> &                                       re
                typename dealii::DoFHandler<dim>::active_cell_iterator const & cell,
                dealii::Point<dim> const &                                     point_in_ref_coord)
 {
-  AssertThrow(
-    dof_handler.get_triangulation().all_reference_cells_are_hyper_cube(),
-    dealii::ExcMessage(
-      "This functionality is only available for meshes consisting of hypercube elements."));
-
-  Assert(dealii::GeometryInfo<dim>::distance_to_unit_cell(point_in_ref_coord) < 1e-10,
+  Assert(cell->reference_cell().contains_point(point_in_ref_coord, 1e-10),
          dealii::ExcInternalError());
 
   dealii::Quadrature<dim> const quadrature(
-    dealii::GeometryInfo<dim>::project_to_unit_cell(point_in_ref_coord));
+    project_to_reference_cell(point_in_ref_coord, cell->reference_cell()));
 
-  dealii::FiniteElement<dim> const & fe = dof_handler.get_fe();
+  (void)dof_handler;
+  dealii::FiniteElement<dim> const & fe = cell->get_fe();
   dealii::FEValues<dim>              fe_values(mapping, fe, quadrature, dealii::update_values);
-  fe_values.reinit(cell);
+  fe_values.reinit(typename dealii::Triangulation<dim>::cell_iterator(cell));
 
   // then use this to get the values of the given fe_function at this point
+  std::vector<dealii::types::global_dof_index> dof_indices(fe.dofs_per_cell);
+  cell->get_dof_indices(dof_indices);
   std::vector<dealii::Vector<Number>> solution_vector(1, dealii::Vector<Number>(fe.n_components()));
-  fe_values.get_function_values(dof_vector, solution_vector);
+  fe_values.get_function_values(dof_vector, dof_indices, solution_vector);
   result = solution_vector[0];
 }
 
@@ -165,11 +198,6 @@ get_dof_indices_and_shape_values(
   dealii::Mapping<dim> const &                               mapping,
   dealii::LinearAlgebra::distributed::Vector<Number> const & solution)
 {
-  AssertThrow(
-    dof_handler.get_triangulation().all_reference_cells_are_hyper_cube(),
-    dealii::ExcMessage(
-      "This functionality is only available for meshes consisting of hypercube elements."));
-
   // fill dof_indices_and_shape_values
   std::vector<std::pair<std::vector<dealii::types::global_dof_index>, std::vector<Number>>>
     dof_indices_and_shape_values;
@@ -192,11 +220,11 @@ get_dof_indices_and_shape_values(
     if(cell_and_point.first->is_locally_owned())
     {
       const dealii::Quadrature<dim> quadrature(
-        dealii::GeometryInfo<dim>::project_to_unit_cell(cell_and_point.second));
+        project_to_reference_cell(cell_and_point.second, cell_and_point.first->reference_cell()));
 
-      const dealii::FiniteElement<dim> & fe = dof_handler.get_fe();
+      const dealii::FiniteElement<dim> & fe = cell_and_point.first->get_fe();
       dealii::FEValues<dim>              fe_values(mapping, fe, quadrature, dealii::update_values);
-      fe_values.reinit(cell_and_point.first);
+      fe_values.reinit(typename dealii::Triangulation<dim>::cell_iterator(cell_and_point.first));
       std::vector<dealii::types::global_dof_index> dof_indices(fe.dofs_per_cell);
       cell_and_point.first->get_dof_indices(dof_indices);
 
@@ -253,12 +281,9 @@ struct Interpolator<0, dim, Number>
           std::vector<dealii::types::global_dof_index> const &       dof_indices,
           std::vector<Number> const &                                fe_shape_values)
   {
-    Assert(dof_handler.get_fe().dofs_per_cell == fe_shape_values.size(),
-           dealii::ExcMessage("Vector fe_shape_values has wrong size."));
-
     Number result = Number(0.0);
 
-    dealii::FiniteElement<dim> const & fe = dof_handler.get_fe();
+    dealii::FiniteElement<dim> const & fe = get_fe(dof_handler, fe_shape_values.size());
     for(unsigned int i = 0; i < fe.dofs_per_cell; ++i)
       result += solution.local_element(dof_indices[i]) * fe_shape_values[i];
 
@@ -281,12 +306,9 @@ struct Interpolator<1, dim, Number>
           std::vector<dealii::types::global_dof_index> const &       dof_indices,
           std::vector<Number> const &                                fe_shape_values)
   {
-    Assert(dof_handler.get_fe().dofs_per_cell == fe_shape_values.size(),
-           dealii::ExcMessage("Vector fe_shape_values has wrong size."));
-
     dealii::Tensor<1, dim, Number> result;
 
-    dealii::FiniteElement<dim> const & fe = dof_handler.get_fe();
+    dealii::FiniteElement<dim> const & fe = get_fe(dof_handler, fe_shape_values.size());
     for(unsigned int i = 0; i < fe.dofs_per_cell; ++i)
       result[fe.system_to_component_index(i).first] +=
         solution.local_element(dof_indices[i]) * fe_shape_values[i];

@@ -43,6 +43,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/gradient_operator.h>
 #include <exadg/incompressible_navier_stokes/user_interface/reduced_order_network.h>
 #include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/inverse_mass_operator.h>
 #include <exadg/poisson/spatial_discretization/laplace_operator.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
@@ -230,10 +231,10 @@ public:
 
     std::vector<double> local_buf(2 * m, 0.0);
 
-    FaceIntegrator<dim, 1, Number> integrator_p(*matrix_free,
-                                                true,
-                                                dof_index_p,
-                                                quad_index_u_standard);
+    FaceIntegratorMixed<dim, 1, Number> integrator_p_mixed(*matrix_free,
+                                                           true,
+                                                           dof_index_p,
+                                                           quad_index_u_standard);
 
     unsigned int const first_bface = matrix_free->n_inner_face_batches();
     unsigned int const end_bface   = first_bface + matrix_free->n_boundary_face_batches();
@@ -246,7 +247,8 @@ public:
         continue;
 
       unsigned int const k = it->second;
-      integrator_p.reinit(face);
+      integrator_p_mixed.reinit(face);
+      FaceIntegrator<dim, 1, Number> & integrator_p = integrator_p_mixed.get();
       integrator_p.gather_evaluate(pressure, dealii::EvaluationFlags::values);
       unsigned int const n_lanes = matrix_free->n_active_entries_per_face_batch(face);
 
@@ -783,10 +785,10 @@ private:
     for(unsigned int k = 0; k < m; ++k)
       flux_vectors_u[k] = 0.0;
 
-    FaceIntegrator<dim, dim, Number> integrator_u(*matrix_free,
-                                                  true,
-                                                  dof_index_u,
-                                                  quad_index_u_standard);
+    FaceIntegratorMixed<dim, dim, Number> integrator_u_mixed(*matrix_free,
+                                                             true,
+                                                             dof_index_u,
+                                                             quad_index_u_standard);
 
     unsigned int const first_bface = matrix_free->n_inner_face_batches();
     unsigned int const end_bface   = first_bface + matrix_free->n_boundary_face_batches();
@@ -799,7 +801,8 @@ private:
         continue;
 
       unsigned int const k = it->second;
-      integrator_u.reinit(face);
+      integrator_u_mixed.reinit(face);
+      FaceIntegrator<dim, dim, Number> & integrator_u = integrator_u_mixed.get();
       for(unsigned int q = 0; q < integrator_u.n_q_points; ++q)
         integrator_u.submit_value(integrator_u.normal_vector(q), q);
 
@@ -827,13 +830,19 @@ private:
       src_u.update_ghost_values();
 
     // 1. Cell integrals
-    CellIntegrator<dim, dim, Number> cell_u(*matrix_free, dof_index_u, gradient_data.quad_index);
-    CellIntegrator<dim, 1, Number>   cell_p(*matrix_free, dof_index_p, gradient_data.quad_index);
+    CellIntegratorMixed<dim, dim, Number> cell_u_mixed(*matrix_free,
+                                                       dof_index_u,
+                                                       gradient_data.quad_index);
+    CellIntegratorMixed<dim, 1, Number>   cell_p_mixed(*matrix_free,
+                                                     dof_index_p,
+                                                     gradient_data.quad_index);
 
     for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
     {
-      cell_u.reinit(cell);
-      cell_p.reinit(cell);
+      cell_u_mixed.reinit(cell);
+      CellIntegrator<dim, dim, Number> & cell_u = cell_u_mixed.get();
+      cell_p_mixed.reinit(cell);
+      CellIntegrator<dim, 1, Number> & cell_p = cell_p_mixed.get();
 
       if(gradient_data.integration_by_parts and
          gradient_data.formulation == FormulationPressureGradientTerm::Weak)
@@ -855,32 +864,36 @@ private:
     if(gradient_data.integration_by_parts)
     {
       // 2. Interior face integrals
-      FaceIntegrator<dim, dim, Number> face_u_m(*matrix_free,
-                                                true,
-                                                dof_index_u,
-                                                gradient_data.quad_index);
-      FaceIntegrator<dim, dim, Number> face_u_p(*matrix_free,
-                                                false,
-                                                dof_index_u,
-                                                gradient_data.quad_index);
-      FaceIntegrator<dim, 1, Number>   face_p_m(*matrix_free,
-                                              true,
-                                              dof_index_p,
-                                              gradient_data.quad_index);
-      FaceIntegrator<dim, 1, Number>   face_p_p(*matrix_free,
-                                              false,
-                                              dof_index_p,
-                                              gradient_data.quad_index);
+      FaceIntegratorMixed<dim, dim, Number> face_u_m_mixed(*matrix_free,
+                                                           true,
+                                                           dof_index_u,
+                                                           gradient_data.quad_index);
+      FaceIntegratorMixed<dim, dim, Number> face_u_p_mixed(*matrix_free,
+                                                           false,
+                                                           dof_index_u,
+                                                           gradient_data.quad_index);
+      FaceIntegratorMixed<dim, 1, Number>   face_p_m_mixed(*matrix_free,
+                                                         true,
+                                                         dof_index_p,
+                                                         gradient_data.quad_index);
+      FaceIntegratorMixed<dim, 1, Number>   face_p_p_mixed(*matrix_free,
+                                                         false,
+                                                         dof_index_p,
+                                                         gradient_data.quad_index);
 
       for(unsigned int face = 0; face < matrix_free->n_inner_face_batches(); ++face)
       {
-        face_u_m.reinit(face);
-        face_u_p.reinit(face);
+        face_u_m_mixed.reinit(face);
+        FaceIntegrator<dim, dim, Number> & face_u_m = face_u_m_mixed.get();
+        face_u_p_mixed.reinit(face);
+        FaceIntegrator<dim, dim, Number> & face_u_p = face_u_p_mixed.get();
         face_u_m.gather_evaluate(src_u, dealii::EvaluationFlags::values);
         face_u_p.gather_evaluate(src_u, dealii::EvaluationFlags::values);
 
-        face_p_m.reinit(face);
-        face_p_p.reinit(face);
+        face_p_m_mixed.reinit(face);
+        FaceIntegrator<dim, 1, Number> & face_p_m = face_p_m_mixed.get();
+        face_p_p_mixed.reinit(face);
+        FaceIntegrator<dim, 1, Number> & face_p_p = face_p_p_mixed.get();
 
         for(unsigned int q = 0; q < face_u_m.n_q_points; ++q)
         {
@@ -920,9 +933,11 @@ private:
 
         if(gradient_data.formulation == FormulationPressureGradientTerm::Weak and not mirror_zero)
         {
-          face_u_m.reinit(face);
+          face_u_m_mixed.reinit(face);
+          FaceIntegrator<dim, dim, Number> & face_u_m = face_u_m_mixed.get();
           face_u_m.gather_evaluate(src_u, dealii::EvaluationFlags::values);
-          face_p_m.reinit(face);
+          face_p_m_mixed.reinit(face);
+          FaceIntegrator<dim, 1, Number> & face_p_m = face_p_m_mixed.get();
           for(unsigned int q = 0; q < face_u_m.n_q_points; ++q)
             face_p_m.submit_value(face_u_m.get_value(q) * face_u_m.normal_vector(q), q);
           face_p_m.integrate_scatter(dealii::EvaluationFlags::values, dst_p);
@@ -930,9 +945,11 @@ private:
         else if(gradient_data.formulation == FormulationPressureGradientTerm::Strong and
                 mirror_zero)
         {
-          face_u_m.reinit(face);
+          face_u_m_mixed.reinit(face);
+          FaceIntegrator<dim, dim, Number> & face_u_m = face_u_m_mixed.get();
           face_u_m.gather_evaluate(src_u, dealii::EvaluationFlags::values);
-          face_p_m.reinit(face);
+          face_p_m_mixed.reinit(face);
+          FaceIntegrator<dim, 1, Number> & face_p_m = face_p_m_mixed.get();
           for(unsigned int q = 0; q < face_u_m.n_q_points; ++q)
             face_p_m.submit_value(-(face_u_m.get_value(q) * face_u_m.normal_vector(q)), q);
           face_p_m.integrate_scatter(dealii::EvaluationFlags::values, dst_p);

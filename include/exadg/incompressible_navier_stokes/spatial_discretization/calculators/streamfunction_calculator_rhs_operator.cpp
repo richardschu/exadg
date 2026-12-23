@@ -65,8 +65,8 @@ StreamfunctionCalculatorRHSOperator<dim, Number>::cell_loop(
   VectorType const &                      src,
   Range const &                           cell_range) const
 {
-  IntegratorVector integrator_vector(matrix_free, dof_index_u, quad_index);
-  IntegratorScalar integrator_scalar(matrix_free, dof_index_u_scalar, quad_index);
+  IntegratorVector integrator_vector(matrix_free, cell_range, dof_index_u, quad_index);
+  IntegratorScalar integrator_scalar(matrix_free, cell_range, dof_index_u_scalar, quad_index);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {

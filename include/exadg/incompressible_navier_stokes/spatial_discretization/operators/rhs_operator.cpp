@@ -88,9 +88,12 @@ RHSOperator<dim, Number>::cell_loop(dealii::MatrixFree<dim, Number> const & matr
 {
   (void)src;
 
-  Integrator integrator(matrix_free, data.dof_index, data.quad_index);
+  Integrator integrator(matrix_free, cell_range, data.dof_index, data.quad_index);
 
-  IntegratorScalar integrator_temperature(matrix_free, data.dof_index_scalar, data.quad_index);
+  IntegratorScalar integrator_temperature(matrix_free,
+                                          cell_range,
+                                          data.dof_index_scalar,
+                                          data.quad_index);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {

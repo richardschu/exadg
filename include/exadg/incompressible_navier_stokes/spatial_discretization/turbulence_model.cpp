@@ -87,6 +87,7 @@ TurbulenceModel<dim, Number>::cell_loop_set_coefficients(
   Range const &      cell_range) const
 {
   CellIntegratorU integrator(matrix_free,
+                             cell_range,
                              this->dof_index_velocity,
                              this->viscous_kernel->get_quad_index());
 
@@ -131,10 +132,12 @@ TurbulenceModel<dim, Number>::face_loop_set_coefficients(
   Range const &      face_range) const
 {
   FaceIntegratorU integrator_m(matrix_free,
+                               face_range,
                                true,
                                this->dof_index_velocity,
                                this->viscous_kernel->get_quad_index());
   FaceIntegratorU integrator_p(matrix_free,
+                               face_range,
                                false,
                                this->dof_index_velocity,
                                this->viscous_kernel->get_quad_index());
@@ -193,6 +196,7 @@ TurbulenceModel<dim, Number>::boundary_face_loop_set_coefficients(
   Range const &      face_range) const
 {
   FaceIntegratorU integrator(matrix_free,
+                             face_range,
                              true,
                              this->dof_index_velocity,
                              this->viscous_kernel->get_quad_index());
@@ -244,10 +248,11 @@ TurbulenceModel<dim, Number>::calculate_filter_width(dealii::Mapping<dim> const 
   std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(element_type, this->viscous_kernel->get_degree() + 1);
 
-  dealii::FEValues<dim> fe_values(mapping,
-                                  dof_handler.get_fe(),
-                                  *quadrature,
-                                  dealii::update_JxW_values);
+  // one object per type of cell
+  std::vector<std::unique_ptr<dealii::FEValues<dim>>> fe_values_collection;
+  for(unsigned int i = 0; i < quadrature->size(); ++i)
+    fe_values_collection.push_back(std::make_unique<dealii::FEValues<dim>>(
+      mapping, dof_handler.get_fe(i), (*quadrature)[i], dealii::update_JxW_values));
 
   // loop over all cells
   for(unsigned int i = 0; i < n_cells; ++i)
@@ -256,7 +261,10 @@ TurbulenceModel<dim, Number>::calculate_filter_width(dealii::Mapping<dim> const 
     {
       typename dealii::DoFHandler<dim>::cell_iterator cell =
         this->matrix_free->get_cell_iterator(i, v, this->dof_index_velocity);
-      fe_values.reinit(cell);
+
+      dealii::FEValues<dim> & fe_values =
+        *fe_values_collection[fe_values_collection.size() > 1 ? cell->active_fe_index() : 0];
+      fe_values.reinit(typename dealii::Triangulation<dim>::cell_iterator(cell));
 
       filter_width_vector[i][v] =
         ViscosityModels::compute_filter_width(fe_values, this->viscous_kernel->get_degree());

@@ -71,11 +71,13 @@ create_quadrature(ElementType const & element_type, unsigned int const n_q_point
 
 /**
  * Same as above, but with the points at the support points of the continuous
- * finite elements returned by create_finite_element().
+ * or discontinuous finite elements returned by create_finite_element().
  */
 template<int dim>
 std::shared_ptr<dealii::hp::QCollection<dim>>
-create_quadrature_at_support_points(ElementType const & element_type, unsigned int const degree)
+create_quadrature_at_support_points(ElementType const & element_type,
+                                    unsigned int const  degree,
+                                    bool const          is_dg = false)
 {
   AssertThrow(element_type == ElementType::Hypercube or degree <= 3,
               dealii::ExcMessage("The quadrature at the support points of non-hypercube elements "
@@ -87,7 +89,7 @@ create_quadrature_at_support_points(ElementType const & element_type, unsigned i
   {
     if(reference_cell.is_hyper_cube())
     {
-      if(element_type == ElementType::Mixed)
+      if(element_type == ElementType::Mixed and not is_dg)
         quadrature->push_back(dealii::QIterated<dim>(dealii::QTrapezoid<1>(), degree));
       else
         quadrature->push_back(dealii::QGaussLobatto<dim>(degree + 1));

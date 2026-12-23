@@ -26,6 +26,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/weak_boundary_conditions.h>
 #include <exadg/incompressible_navier_stokes/user_interface/parameters.h>
 #include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/operator_base.h>
 
 namespace ExaDG
@@ -87,8 +88,8 @@ private:
 
   typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
 
-  typedef CellIntegrator<dim, dim, Number> IntegratorCell;
-  typedef FaceIntegrator<dim, dim, Number> IntegratorFace;
+  typedef CellIntegratorMixed<dim, dim, Number> IntegratorCell;
+  typedef FaceIntegratorMixed<dim, dim, Number> IntegratorFace;
 
 public:
   void

@@ -26,6 +26,7 @@
 #include <exadg/grid/calculate_characteristic_element_length.h>
 #include <exadg/incompressible_navier_stokes/user_interface/parameters.h>
 #include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/integrator_flags.h>
 #include <exadg/operators/mapping_flags.h>
 
@@ -151,12 +152,7 @@ public:
     if(update_ghosts)
       velocity.update_ghost_values();
 
-    IntegratorCell integrator(*matrix_free, dof_index, quad_index);
-
-    dealii::AlignedVector<scalar> JxW_values(integrator.n_q_points);
-
-    ElementType const element_type =
-      get_element_type(matrix_free->get_dof_handler(dof_index).get_triangulation());
+    CellIntegratorMixed<dim, dim, Number> integrator_mixed(*matrix_free, dof_index, quad_index);
 
     unsigned int n_cells = matrix_free->n_cell_batches() + matrix_free->n_ghost_cell_batches();
     for(unsigned int cell = 0; cell < n_cells; ++cell)
@@ -167,7 +163,8 @@ public:
       if(data.type_penalty_parameter == TypePenaltyParameter::ConvectiveTerm or
          data.type_penalty_parameter == TypePenaltyParameter::ViscousAndConvectiveTerms)
       {
-        integrator.reinit(cell);
+        integrator_mixed.reinit(cell);
+        IntegratorCell & integrator = integrator_mixed.get();
         integrator.read_dof_values(velocity);
         integrator.evaluate(dealii::EvaluationFlags::values);
 
@@ -183,7 +180,12 @@ public:
           volume[v] = Number(1.0);
         norm_U_mean /= volume;
 
-        scalar h     = calculate_characteristic_element_length(volume, dim, element_type);
+        dealii::ReferenceCell<dim> const reference_cell =
+          matrix_free->get_dof_handler(dof_index)
+            .get_fe(matrix_free->get_cell_active_fe_index({cell, cell + 1}, dof_index))
+            .reference_cell();
+
+        scalar h     = calculate_characteristic_element_length(volume, reference_cell);
         scalar h_eff = calculate_high_order_element_length(h, data.degree, true);
 
         tau_convective = norm_U_mean * h_eff;

@@ -1,0 +1,45 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "1",
+        "RefineSpaceMax": "2"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "TriangulationType": "FullyDistributed",
+        "ElementType": "Mixed",
+        "SpatialDiscretization": "L2",
+        "StartTime": "0.0",
+        "EndTime": "0.05",
+        "TimeStepSize": "2.5e-3",
+        "OrderTimeIntegrator": "2",
+        "IntervalStart": "0.0",
+        "IntervalEnd": "1.0",
+        "Density": "1.0",
+        "KinematicViscosity": "5e-2",
+        "FormulationViscousTerm": "DivergenceFormulation",
+        "TreatmentOfVariableViscosity": "Explicit",
+        "GeneralizedNewtonianViscosityMargin": "0.0",
+        "GeneralizedNewtonianKappa": "1.0",
+        "GeneralizedNewtonianLambda": "1.0",
+        "GeneralizedNewtonianA": "2.0",
+        "GeneralizedNewtonianN": "0.5",
+        "TemporalDiscretization": "BDFPressureCorrection",
+        "TreatmentOfConvectiveTerm": "Implicit",
+        "BoundaryCondition": "PureDirichlet"
+    },
+    "Output": {
+        "OutputDirectory": "output_test_navier_stokes_manufactured/",
+        "OutputName": "mixed_pressure_correction_conv_implicit",
+        "WriteOutput": "false"
+    }
+}

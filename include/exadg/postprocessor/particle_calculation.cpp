@@ -73,9 +73,6 @@ ParticleCalculator<dim, Number>::setup(dealii::DoFHandler<dim> const & dof_handl
     else if constexpr(dim == 3)
       particle_handler.insert_global_particles(data.starting_points_3d, global_bounding_boxes);
 
-    // reserve space for the velocities in the cell
-    solution_values.reinit(dof_handler->get_fe().n_dofs_per_cell());
-
     // deal with lost particles
     particle_handler.signals.particle_lost.connect(
       [this](const typename dealii::Particles::ParticleIterator<dim> &         particle,
@@ -106,9 +103,11 @@ ParticleCalculator<dim, Number>::evaluate(VectorType const & velocity,
   double const dt = time - old_time;
   old_time        = time;
 
-  dealii::FEPointEvaluation<dim, dim, dim, Number> evaluator(*mapping,
-                                                             dof_handler->get_fe(),
-                                                             dealii::update_values);
+  // one evaluator per type of cell
+  std::vector<std::unique_ptr<dealii::FEPointEvaluation<dim, dim, dim, Number>>> evaluators;
+  for(unsigned int i = 0; i < dof_handler->get_fe_collection().size(); ++i)
+    evaluators.push_back(std::make_unique<dealii::FEPointEvaluation<dim, dim, dim, Number>>(
+      *mapping, dof_handler->get_fe(i), dealii::update_values));
 
   // go over all particles
   auto particle = particle_handler.begin();
@@ -119,7 +118,7 @@ ParticleCalculator<dim, Number>::evaluate(VectorType const & velocity,
     auto const dh_cell = typename dealii::DoFHandler<dim>::cell_iterator(*cell, dof_handler);
 
     // get velocity in the cell
-    solution_values = 0.;
+    solution_values.reinit(dh_cell->get_fe().n_dofs_per_cell());
     dh_cell->get_dof_values(velocity, solution_values);
 
     // collect all particles in the cell
@@ -131,6 +130,8 @@ ParticleCalculator<dim, Number>::evaluate(VectorType const & velocity,
       particle_positions.push_back(p.get_reference_location());
 
     // evaluate the velocities at the positions of the particles
+    dealii::FEPointEvaluation<dim, dim, dim, Number> & evaluator =
+      *evaluators[evaluators.size() > 1 ? dh_cell->active_fe_index() : 0];
     evaluator.reinit(cell, particle_positions);
     evaluator.evaluate(make_array_view(solution_values), dealii::EvaluationFlags::values);
 

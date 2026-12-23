@@ -149,9 +149,11 @@ ConvectiveOperator<dim, Number>::cell_loop_nonlinear_operator(
   Range const &                           cell_range) const
 {
   IntegratorCell integrator(matrix_free,
+                            cell_range,
                             operator_data.dof_index,
                             operator_data.quad_index_nonlinear);
   IntegratorCell integrator_grid_velocity(matrix_free,
+                                          cell_range,
                                           operator_data.dof_index,
                                           operator_data.quad_index_nonlinear);
 
@@ -184,19 +186,13 @@ ConvectiveOperator<dim, Number>::face_loop_nonlinear_operator(
   VectorType const &                      src,
   Range const &                           face_range) const
 {
-  IntegratorFace integrator_m(matrix_free,
-                              true,
-                              operator_data.dof_index,
-                              operator_data.quad_index_nonlinear);
-  IntegratorFace integrator_p(matrix_free,
-                              false,
-                              operator_data.dof_index,
-                              operator_data.quad_index_nonlinear);
+  IntegratorFace integrator_m(
+    matrix_free, face_range, true, operator_data.dof_index, operator_data.quad_index_nonlinear);
+  IntegratorFace integrator_p(
+    matrix_free, face_range, false, operator_data.dof_index, operator_data.quad_index_nonlinear);
 
-  IntegratorFace integrator_grid_velocity(matrix_free,
-                                          true,
-                                          operator_data.dof_index,
-                                          operator_data.quad_index_nonlinear);
+  IntegratorFace integrator_grid_velocity(
+    matrix_free, face_range, true, operator_data.dof_index, operator_data.quad_index_nonlinear);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -232,15 +228,11 @@ ConvectiveOperator<dim, Number>::boundary_face_loop_nonlinear_operator(
   VectorType const &                      src,
   Range const &                           face_range) const
 {
-  IntegratorFace integrator_m(matrix_free,
-                              true,
-                              operator_data.dof_index,
-                              operator_data.quad_index_nonlinear);
+  IntegratorFace integrator_m(
+    matrix_free, face_range, true, operator_data.dof_index, operator_data.quad_index_nonlinear);
 
-  IntegratorFace integrator_grid_velocity(matrix_free,
-                                          true,
-                                          operator_data.dof_index,
-                                          operator_data.quad_index_nonlinear);
+  IntegratorFace integrator_grid_velocity(
+    matrix_free, face_range, true, operator_data.dof_index, operator_data.quad_index_nonlinear);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {

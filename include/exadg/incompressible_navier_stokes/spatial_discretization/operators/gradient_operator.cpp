@@ -346,8 +346,8 @@ GradientOperator<dim, Number>::cell_loop(dealii::MatrixFree<dim, Number> const &
                                          VectorType const &                      src,
                                          Range const &                           cell_range) const
 {
-  CellIntegratorU velocity(matrix_free, data.dof_index_velocity, data.quad_index);
-  CellIntegratorP pressure(matrix_free, data.dof_index_pressure, data.quad_index);
+  CellIntegratorU velocity(matrix_free, cell_range, data.dof_index_velocity, data.quad_index);
+  CellIntegratorP pressure(matrix_free, cell_range, data.dof_index_pressure, data.quad_index);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {
@@ -383,11 +383,15 @@ GradientOperator<dim, Number>::face_loop(dealii::MatrixFree<dim, Number> const &
 {
   if(data.integration_by_parts == true)
   {
-    FaceIntegratorU velocity_m(matrix_free, true, data.dof_index_velocity, data.quad_index);
-    FaceIntegratorU velocity_p(matrix_free, false, data.dof_index_velocity, data.quad_index);
+    FaceIntegratorU velocity_m(
+      matrix_free, face_range, true, data.dof_index_velocity, data.quad_index);
+    FaceIntegratorU velocity_p(
+      matrix_free, face_range, false, data.dof_index_velocity, data.quad_index);
 
-    FaceIntegratorP pressure_m(matrix_free, true, data.dof_index_pressure, data.quad_index);
-    FaceIntegratorP pressure_p(matrix_free, false, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorP pressure_m(
+      matrix_free, face_range, true, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorP pressure_p(
+      matrix_free, face_range, false, data.dof_index_pressure, data.quad_index);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -418,8 +422,10 @@ GradientOperator<dim, Number>::boundary_face_loop_hom_operator(
 {
   if(data.integration_by_parts == true)
   {
-    FaceIntegratorU velocity(matrix_free, true, data.dof_index_velocity, data.quad_index);
-    FaceIntegratorP pressure(matrix_free, true, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorU velocity(
+      matrix_free, face_range, true, data.dof_index_velocity, data.quad_index);
+    FaceIntegratorP pressure(
+      matrix_free, face_range, true, data.dof_index_pressure, data.quad_index);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -448,8 +454,10 @@ GradientOperator<dim, Number>::boundary_face_loop_full_operator(
 {
   if(data.integration_by_parts == true)
   {
-    FaceIntegratorU velocity(matrix_free, true, data.dof_index_velocity, data.quad_index);
-    FaceIntegratorP pressure(matrix_free, true, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorU velocity(
+      matrix_free, face_range, true, data.dof_index_velocity, data.quad_index);
+    FaceIntegratorP pressure(
+      matrix_free, face_range, true, data.dof_index_pressure, data.quad_index);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -498,8 +506,10 @@ GradientOperator<dim, Number>::boundary_face_loop_inhom_operator(
 
   if(data.integration_by_parts == true and data.use_boundary_data == true)
   {
-    FaceIntegratorU velocity(matrix_free, true, data.dof_index_velocity, data.quad_index);
-    FaceIntegratorP pressure(matrix_free, true, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorU velocity(
+      matrix_free, face_range, true, data.dof_index_velocity, data.quad_index);
+    FaceIntegratorP pressure(
+      matrix_free, face_range, true, data.dof_index_pressure, data.quad_index);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -526,9 +536,12 @@ GradientOperator<dim, Number>::boundary_face_loop_inhom_operator_bc_from_dof_vec
 {
   if(data.integration_by_parts == true and data.use_boundary_data == true)
   {
-    FaceIntegratorU velocity(matrix_free, true, data.dof_index_velocity, data.quad_index);
-    FaceIntegratorP pressure(matrix_free, true, data.dof_index_pressure, data.quad_index);
-    FaceIntegratorP pressure_ext(matrix_free, true, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorU velocity(
+      matrix_free, face_range, true, data.dof_index_velocity, data.quad_index);
+    FaceIntegratorP pressure(
+      matrix_free, face_range, true, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorP pressure_ext(
+      matrix_free, face_range, true, data.dof_index_pressure, data.quad_index);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -560,9 +573,12 @@ GradientOperator<dim, Number>::boundary_face_loop_full_operator_bc_from_dof_vect
 {
   if(data.integration_by_parts == true)
   {
-    FaceIntegratorU velocity(matrix_free, true, data.dof_index_velocity, data.quad_index);
-    FaceIntegratorP pressure(matrix_free, true, data.dof_index_pressure, data.quad_index);
-    FaceIntegratorP pressure_ext(matrix_free, true, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorU velocity(
+      matrix_free, face_range, true, data.dof_index_velocity, data.quad_index);
+    FaceIntegratorP pressure(
+      matrix_free, face_range, true, data.dof_index_pressure, data.quad_index);
+    FaceIntegratorP pressure_ext(
+      matrix_free, face_range, true, data.dof_index_pressure, data.quad_index);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {

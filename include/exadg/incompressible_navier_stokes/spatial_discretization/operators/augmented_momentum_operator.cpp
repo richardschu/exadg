@@ -35,6 +35,7 @@
 
 // ExaDG
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/augmented_momentum_operator.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 
 namespace ExaDG
 {
@@ -723,9 +724,8 @@ AugmentedMomentumOperator<dim, Number>::add_additional_sparsity(
 {
   dealii::DoFHandler<dim> const & dof_handler_u =
     this->get_matrix_free().get_dof_handler(this->get_dof_index());
-  unsigned int const dofs_per_cell_u = dof_handler_u.get_fe().n_dofs_per_cell();
 
-  std::vector<dealii::types::global_dof_index> cell_dofs(dofs_per_cell_u);
+  std::vector<dealii::types::global_dof_index> cell_dofs;
   std::vector<dealii::types::global_dof_index> clique_dofs;
 
   for(auto const & cell : dof_handler_u.active_cell_iterators())
@@ -734,6 +734,7 @@ AugmentedMomentumOperator<dim, Number>::add_additional_sparsity(
       continue;
 
     clique_dofs.clear();
+    cell_dofs.resize(cell->get_fe().n_dofs_per_cell());
     cell->get_dof_indices(cell_dofs);
     clique_dofs.insert(clique_dofs.end(), cell_dofs.begin(), cell_dofs.end());
 
@@ -743,6 +744,7 @@ AugmentedMomentumOperator<dim, Number>::add_additional_sparsity(
       {
         auto const neighbor = cell->neighbor(f);
         Assert(not neighbor->has_children(), dealii::ExcNotImplemented());
+        cell_dofs.resize(neighbor->get_fe().n_dofs_per_cell());
         neighbor->get_dof_indices(cell_dofs);
         clique_dofs.insert(clique_dofs.end(), cell_dofs.begin(), cell_dofs.end());
       }
@@ -772,7 +774,6 @@ AugmentedMomentumOperator<dim, Number>::compute_local_inverse_mass_only(
   constexpr unsigned int n_lanes   = dealii::VectorizedArray<Number>::size();
   unsigned int const     n_batches = matrix_free.n_cell_batches();
   unsigned int const     n_cells   = n_batches * n_lanes;
-  unsigned int const n_p_cell = matrix_free.get_dof_handler(dof_index_p).get_fe().n_dofs_per_cell();
 
   cell_valid.assign(n_cells, false);
   for(unsigned int batch = 0; batch < n_batches; ++batch)
@@ -782,28 +783,39 @@ AugmentedMomentumOperator<dim, Number>::compute_local_inverse_mass_only(
       cell_valid[batch * n_lanes + v] = true;
   }
 
-  std::vector<unsigned int> const & lex_p_div =
-    matrix_free.get_shape_info(dof_index_p, quad_div).lexicographic_numbering;
-  std::vector<unsigned int> const & lex_p_mass =
-    matrix_free.get_shape_info(dof_index_p, quad_p).lexicographic_numbering;
-  Assert(lex_p_div == lex_p_mass, dealii::ExcInternalError());
-  (void)lex_p_div;
-  (void)lex_p_mass;
+  dealii::DoFHandler<dim> const & dof_handler_p = matrix_free.get_dof_handler(dof_index_p);
+  for(unsigned int i = 0; i < dof_handler_p.get_fe_collection().size(); ++i)
+  {
+    std::vector<unsigned int> const & lex_p_div =
+      matrix_free.get_shape_info(dof_index_p, quad_div, 0, i, i).lexicographic_numbering;
+    std::vector<unsigned int> const & lex_p_mass =
+      matrix_free.get_shape_info(dof_index_p, quad_p, 0, i, i).lexicographic_numbering;
+    Assert(lex_p_div == lex_p_mass, dealii::ExcInternalError());
+    (void)lex_p_div;
+    (void)lex_p_mass;
+  }
 
   M_inv.clear();
   M_inv.resize(n_cells);
   for(unsigned int Q = 0; Q < n_cells; ++Q)
     if(cell_valid[Q])
+    {
+      unsigned int const batch    = Q / n_lanes;
+      unsigned int const n_p_cell = matrix_free.get_dofs_per_cell(
+        dof_index_p, matrix_free.get_cell_active_fe_index({batch, batch + 1}, dof_index_p));
       M_inv[Q].reinit(n_p_cell, n_p_cell);
+    }
 
-  CellIntegrator<dim, 1, Number> pressure_mass(matrix_free, dof_index_p, quad_p);
-  for(unsigned int j = 0; j < n_p_cell; ++j)
+  CellIntegratorMixed<dim, 1, Number> pressure_mass_mixed(matrix_free, dof_index_p, quad_p);
+  unsigned int const max_n_p_cell = dof_handler_p.get_fe_collection().max_dofs_per_cell();
+  for(unsigned int j = 0; j < max_n_p_cell; ++j)
   {
     tmp_pressure = 0.0;
     for(unsigned int batch = 0; batch < n_batches; ++batch)
     {
-      pressure_mass.reinit(batch);
-      for(unsigned int i = 0; i < n_p_cell; ++i)
+      pressure_mass_mixed.reinit(batch);
+      CellIntegrator<dim, 1, Number> & pressure_mass = pressure_mass_mixed.get();
+      for(unsigned int i = 0; i < pressure_mass.dofs_per_cell; ++i)
         pressure_mass.begin_dof_values()[i] = (i == j) ?
                                                 dealii::make_vectorized_array<Number>(1.0) :
                                                 dealii::make_vectorized_array<Number>(0.0);
@@ -815,12 +827,15 @@ AugmentedMomentumOperator<dim, Number>::compute_local_inverse_mass_only(
     for(unsigned int batch = 0; batch < n_batches; ++batch)
     {
       unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(batch);
-      pressure_mass.reinit(batch);
+      pressure_mass_mixed.reinit(batch);
+      CellIntegrator<dim, 1, Number> & pressure_mass = pressure_mass_mixed.get();
+      if(j >= pressure_mass.dofs_per_cell)
+        continue;
       pressure_mass.read_dof_values(tmp_pressure_2);
       for(unsigned int v = 0; v < n_filled; ++v)
       {
         unsigned int const Q = batch * n_lanes + v;
-        for(unsigned int i = 0; i < n_p_cell; ++i)
+        for(unsigned int i = 0; i < pressure_mass.dofs_per_cell; ++i)
           M_inv[Q](i, j) = double(pressure_mass.begin_dof_values()[i][v]);
       }
     }
@@ -828,8 +843,8 @@ AugmentedMomentumOperator<dim, Number>::compute_local_inverse_mass_only(
 
   for(unsigned int Q = 0; Q < n_cells; ++Q)
     if(cell_valid[Q])
-      for(unsigned int i = 0; i < n_p_cell; ++i)
-        for(unsigned int j = i + 1; j < n_p_cell; ++j)
+      for(unsigned int i = 0; i < M_inv[Q].m(); ++i)
+        for(unsigned int j = i + 1; j < M_inv[Q].m(); ++j)
         {
           double const sym = 0.5 * (M_inv[Q](i, j) + M_inv[Q](j, i));
           M_inv[Q](i, j)   = sym;
@@ -852,8 +867,12 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
   unsigned int const     n_batches = matrix_free.n_cell_batches();
   unsigned int const     n_cells   = n_batches * n_lanes;
 
-  unsigned int const n_u_cell = matrix_free.get_dof_handler(dof_index_u).get_fe().n_dofs_per_cell();
-  unsigned int const n_p_cell = matrix_free.get_dof_handler(dof_index_p).get_fe().n_dofs_per_cell();
+  auto const get_n_dofs = [&](unsigned int const slot, unsigned int const dof_index) {
+    unsigned int const batch = slot / n_lanes;
+    return matrix_free.get_dofs_per_cell(dof_index,
+                                         matrix_free.get_cell_active_fe_index({batch, batch + 1},
+                                                                              dof_index));
+  };
 
   cell_valid.assign(n_cells, false);
   B_Q.clear();
@@ -865,7 +884,9 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
     {
       unsigned int const Q = batch * n_lanes + v;
       cell_valid[Q]        = true;
-      B_Q[Q].emplace_back(Q, dealii::FullMatrix<double>(n_p_cell, n_u_cell));
+      B_Q[Q].emplace_back(Q,
+                          dealii::FullMatrix<double>(get_n_dofs(Q, dof_index_p),
+                                                     get_n_dofs(Q, dof_index_u)));
     }
   }
 
@@ -874,25 +895,29 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
     for(auto & entry : B_Q[Q])
       if(entry.first == u_slot)
         return entry.second;
-    B_Q[Q].emplace_back(u_slot, dealii::FullMatrix<double>(n_p_cell, n_u_cell));
+    B_Q[Q].emplace_back(u_slot,
+                        dealii::FullMatrix<double>(get_n_dofs(Q, dof_index_p),
+                                                   get_n_dofs(u_slot, dof_index_u)));
     return B_Q[Q].back().second;
   };
 
   // 3) Volume integrals of DivergenceOperator on locally owned cells.
   DivergenceOperatorData<dim> const & div_data = divergence_operator.get_operator_data();
   {
-    CellIntegrator<dim, dim, Number> velocity(matrix_free, dof_index_u, quad_div);
-    CellIntegrator<dim, 1, Number>   pressure(matrix_free, dof_index_p, quad_div);
+    CellIntegratorMixed<dim, dim, Number> velocity_mixed(matrix_free, dof_index_u, quad_div);
+    CellIntegratorMixed<dim, 1, Number>   pressure_mixed(matrix_free, dof_index_p, quad_div);
 
     for(unsigned int batch = 0; batch < n_batches; ++batch)
     {
       unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(batch);
-      pressure.reinit(batch);
-      velocity.reinit(batch);
+      pressure_mixed.reinit(batch);
+      CellIntegrator<dim, 1, Number> & pressure = pressure_mixed.get();
+      velocity_mixed.reinit(batch);
+      CellIntegrator<dim, dim, Number> & velocity = velocity_mixed.get();
 
-      for(unsigned int j = 0; j < n_u_cell; ++j)
+      for(unsigned int j = 0; j < velocity.dofs_per_cell; ++j)
       {
-        for(unsigned int i = 0; i < n_u_cell; ++i)
+        for(unsigned int i = 0; i < velocity.dofs_per_cell; ++i)
           velocity.begin_dof_values()[i] = (i == j) ? dealii::make_vectorized_array<Number>(1.0) :
                                                       dealii::make_vectorized_array<Number>(0.0);
 
@@ -914,7 +939,7 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
         {
           unsigned int const           Q     = batch * n_lanes + v;
           dealii::FullMatrix<double> & block = B_Q[Q][0].second;
-          for(unsigned int i = 0; i < n_p_cell; ++i)
+          for(unsigned int i = 0; i < pressure.dofs_per_cell; ++i)
             block(i, j) += double(pressure.begin_dof_values()[i][v]);
         }
       }
@@ -929,10 +954,16 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
     unsigned int const n_boundary    = matrix_free.n_boundary_face_batches();
     unsigned int const n_ghost_inner = matrix_free.n_ghost_inner_face_batches();
 
-    FaceIntegrator<dim, dim, Number> velocity_m(matrix_free, true, dof_index_u, quad_div);
-    FaceIntegrator<dim, dim, Number> velocity_p(matrix_free, false, dof_index_u, quad_div);
-    FaceIntegrator<dim, 1, Number>   pressure_m(matrix_free, true, dof_index_p, quad_div);
-    FaceIntegrator<dim, 1, Number>   pressure_p(matrix_free, false, dof_index_p, quad_div);
+    FaceIntegratorMixed<dim, dim, Number> velocity_m_mixed(matrix_free,
+                                                           true,
+                                                           dof_index_u,
+                                                           quad_div);
+    FaceIntegratorMixed<dim, dim, Number> velocity_p_mixed(matrix_free,
+                                                           false,
+                                                           dof_index_u,
+                                                           quad_div);
+    FaceIntegratorMixed<dim, 1, Number> pressure_m_mixed(matrix_free, true, dof_index_p, quad_div);
+    FaceIntegratorMixed<dim, 1, Number> pressure_p_mixed(matrix_free, false, dof_index_p, quad_div);
 
     auto process_inner_face_range = [&](unsigned int const begin_face,
                                         unsigned int const end_face) {
@@ -941,19 +972,23 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
         unsigned int const n_filled  = matrix_free.n_active_entries_per_face_batch(face);
         auto const &       face_info = matrix_free.get_face_info(face);
 
-        pressure_m.reinit(face);
-        pressure_p.reinit(face);
-        velocity_m.reinit(face);
-        velocity_p.reinit(face);
+        pressure_m_mixed.reinit(face);
+        FaceIntegrator<dim, 1, Number> & pressure_m = pressure_m_mixed.get();
+        pressure_p_mixed.reinit(face);
+        FaceIntegrator<dim, 1, Number> & pressure_p = pressure_p_mixed.get();
+        velocity_m_mixed.reinit(face);
+        FaceIntegrator<dim, dim, Number> & velocity_m = velocity_m_mixed.get();
+        velocity_p_mixed.reinit(face);
+        FaceIntegrator<dim, dim, Number> & velocity_p = velocity_p_mixed.get();
 
         // unit basis vectors on interior velocity cell c_m
-        for(unsigned int i = 0; i < n_u_cell; ++i)
+        for(unsigned int i = 0; i < velocity_p.dofs_per_cell; ++i)
           velocity_p.begin_dof_values()[i] = dealii::make_vectorized_array<Number>(0.0);
         velocity_p.evaluate(dealii::EvaluationFlags::values);
 
-        for(unsigned int j = 0; j < n_u_cell; ++j)
+        for(unsigned int j = 0; j < velocity_m.dofs_per_cell; ++j)
         {
-          for(unsigned int i = 0; i < n_u_cell; ++i)
+          for(unsigned int i = 0; i < velocity_m.dofs_per_cell; ++i)
             velocity_m.begin_dof_values()[i] = (i == j) ?
                                                  dealii::make_vectorized_array<Number>(1.0) :
                                                  dealii::make_vectorized_array<Number>(0.0);
@@ -973,27 +1008,27 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
             {
               Assert(cell_valid[c_m], dealii::ExcInternalError());
               dealii::FullMatrix<double> & block = get_or_add_block(c_m, c_m);
-              for(unsigned int i = 0; i < n_p_cell; ++i)
+              for(unsigned int i = 0; i < pressure_m.dofs_per_cell; ++i)
                 block(i, j) += double(pressure_m.begin_dof_values()[i][v]);
             }
             if(c_p < n_cells)
             {
               Assert(cell_valid[c_p], dealii::ExcInternalError());
               dealii::FullMatrix<double> & block = get_or_add_block(c_p, c_m);
-              for(unsigned int i = 0; i < n_p_cell; ++i)
+              for(unsigned int i = 0; i < pressure_p.dofs_per_cell; ++i)
                 block(i, j) += double(pressure_p.begin_dof_values()[i][v]);
             }
           }
         }
 
         // unit basis vectors on exterior velocity cell c_p
-        for(unsigned int i = 0; i < n_u_cell; ++i)
+        for(unsigned int i = 0; i < velocity_m.dofs_per_cell; ++i)
           velocity_m.begin_dof_values()[i] = dealii::make_vectorized_array<Number>(0.0);
         velocity_m.evaluate(dealii::EvaluationFlags::values);
 
-        for(unsigned int j = 0; j < n_u_cell; ++j)
+        for(unsigned int j = 0; j < velocity_p.dofs_per_cell; ++j)
         {
-          for(unsigned int i = 0; i < n_u_cell; ++i)
+          for(unsigned int i = 0; i < velocity_p.dofs_per_cell; ++i)
             velocity_p.begin_dof_values()[i] = (i == j) ?
                                                  dealii::make_vectorized_array<Number>(1.0) :
                                                  dealii::make_vectorized_array<Number>(0.0);
@@ -1013,14 +1048,14 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
             {
               Assert(cell_valid[c_m], dealii::ExcInternalError());
               dealii::FullMatrix<double> & block = get_or_add_block(c_m, c_p);
-              for(unsigned int i = 0; i < n_p_cell; ++i)
+              for(unsigned int i = 0; i < pressure_m.dofs_per_cell; ++i)
                 block(i, j) += double(pressure_m.begin_dof_values()[i][v]);
             }
             if(c_p < n_cells)
             {
               Assert(cell_valid[c_p], dealii::ExcInternalError());
               dealii::FullMatrix<double> & block = get_or_add_block(c_p, c_p);
-              for(unsigned int i = 0; i < n_p_cell; ++i)
+              for(unsigned int i = 0; i < pressure_p.dofs_per_cell; ++i)
                 block(i, j) += double(pressure_p.begin_dof_values()[i][v]);
             }
           }
@@ -1038,12 +1073,14 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
       auto const &       face_info = matrix_free.get_face_info(face);
       auto const         bid       = matrix_free.get_boundary_id(face);
 
-      pressure_m.reinit(face);
-      velocity_m.reinit(face);
+      pressure_m_mixed.reinit(face);
+      FaceIntegrator<dim, 1, Number> & pressure_m = pressure_m_mixed.get();
+      velocity_m_mixed.reinit(face);
+      FaceIntegrator<dim, dim, Number> & velocity_m = velocity_m_mixed.get();
 
-      for(unsigned int j = 0; j < n_u_cell; ++j)
+      for(unsigned int j = 0; j < velocity_m.dofs_per_cell; ++j)
       {
-        for(unsigned int i = 0; i < n_u_cell; ++i)
+        for(unsigned int i = 0; i < velocity_m.dofs_per_cell; ++i)
           velocity_m.begin_dof_values()[i] = (i == j) ? dealii::make_vectorized_array<Number>(1.0) :
                                                         dealii::make_vectorized_array<Number>(0.0);
         velocity_m.evaluate(dealii::EvaluationFlags::values);
@@ -1059,7 +1096,7 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_only(
         {
           unsigned int const           c_m   = face_info.cells_interior[v];
           dealii::FullMatrix<double> & block = B_Q[c_m][0].second;
-          for(unsigned int i = 0; i < n_p_cell; ++i)
+          for(unsigned int i = 0; i < pressure_m.dofs_per_cell; ++i)
             block(i, j) += double(pressure_m.begin_dof_values()[i][v]);
         }
       }
@@ -1088,19 +1125,12 @@ AugmentedMomentumOperator<dim, Number>::assemble_augmented_matrix(
 {
   dealii::MatrixFree<dim, Number> const & matrix_free = this->get_matrix_free();
   unsigned int const                      dof_index_u = this->get_dof_index();
-  unsigned int const                      dof_index_p = augmentation_data.dof_index_pressure;
   unsigned int const                      quad_div    = augmentation_data.quad_index_velocity;
 
   this->internal_init_system_matrix(matrix, dsp, mpi_comm);
   matrix = 0.0;
 
   constexpr unsigned int n_lanes = dealii::VectorizedArray<Number>::size();
-  unsigned int const n_u_cell = matrix_free.get_dof_handler(dof_index_u).get_fe().n_dofs_per_cell();
-  unsigned int const n_p_cell = matrix_free.get_dof_handler(dof_index_p).get_fe().n_dofs_per_cell();
-
-  std::vector<unsigned int> const & lex_u =
-    matrix_free.get_shape_info(dof_index_u, quad_div).lexicographic_numbering;
-  AssertDimension(lex_u.size(), n_u_cell);
 
   std::vector<bool>                                                             cell_valid;
   std::vector<dealii::FullMatrix<double>>                                       M_inv;
@@ -1109,7 +1139,7 @@ AugmentedMomentumOperator<dim, Number>::assemble_augmented_matrix(
 
   unsigned int const n_cells = cell_valid.size();
 
-  std::vector<dealii::types::global_dof_index> raw_u_dofs(n_u_cell);
+  std::vector<dealii::types::global_dof_index> raw_u_dofs;
   std::vector<dealii::types::global_dof_index> global_u_dofs;
   dealii::FullMatrix<double>                   B_dense;
   dealii::FullMatrix<double>                   M_inv_B;
@@ -1121,22 +1151,37 @@ AugmentedMomentumOperator<dim, Number>::assemble_augmented_matrix(
       continue;
 
     unsigned int const n_blocks = B_Q[Q].size();
-    unsigned int const m_Q      = n_blocks * n_u_cell;
+    unsigned int const n_p_cell = M_inv[Q].m();
+
+    unsigned int m_Q = 0;
+    for(unsigned int b = 0; b < n_blocks; ++b)
+      m_Q += B_Q[Q][b].second.n();
 
     global_u_dofs.resize(m_Q);
     B_dense.reinit(n_p_cell, m_Q);
 
-    for(unsigned int b = 0; b < n_blocks; ++b)
+    for(unsigned int b = 0, offset = 0; b < n_blocks; offset += B_Q[Q][b].second.n(), ++b)
     {
-      unsigned int const u_slot = B_Q[Q][b].first;
-      auto const         cell_it =
+      unsigned int const u_slot   = B_Q[Q][b].first;
+      unsigned int const n_u_cell = B_Q[Q][b].second.n();
+      unsigned int const batch    = u_slot / n_lanes;
+      unsigned int const fe_index =
+        matrix_free.get_cell_active_fe_index({batch, batch + 1}, dof_index_u);
+
+      std::vector<unsigned int> const & lex_u =
+        matrix_free.get_shape_info(dof_index_u, quad_div, 0, fe_index, fe_index)
+          .lexicographic_numbering;
+      AssertDimension(lex_u.size(), n_u_cell);
+
+      auto const cell_it =
         matrix_free.get_cell_iterator(u_slot / n_lanes, u_slot % n_lanes, dof_index_u);
+      raw_u_dofs.resize(n_u_cell);
       cell_it->get_dof_indices(raw_u_dofs);
       for(unsigned int j = 0; j < n_u_cell; ++j)
       {
-        global_u_dofs[b * n_u_cell + j] = raw_u_dofs[lex_u[j]];
+        global_u_dofs[offset + j] = raw_u_dofs[lex_u[j]];
         for(unsigned int i = 0; i < n_p_cell; ++i)
-          B_dense(i, b * n_u_cell + j) = B_Q[Q][b].second(i, j);
+          B_dense(i, offset + j) = B_Q[Q][b].second(i, j);
       }
     }
 
@@ -1177,6 +1222,9 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   auto const &                    tria          = dof_handler_u.get_triangulation();
   MPI_Comm const                  mpi_comm      = dof_handler_u.get_mpi_communicator();
   unsigned int const              this_rank = dealii::Utilities::MPI::this_mpi_process(mpi_comm);
+
+  AssertThrow(dof_handler_u.get_fe_collection().size() == 1,
+              dealii::ExcMessage("Vertex patches are not available for mixed meshes."));
 
   unsigned int const n_u_cell = dof_handler_u.get_fe().n_dofs_per_cell();
   unsigned int const n_p_cell = matrix_free.get_dof_handler(dof_index_p).get_fe().n_dofs_per_cell();

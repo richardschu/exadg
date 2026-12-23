@@ -105,12 +105,15 @@ OperatorConsistentSplitting<dim, Number>::local_rhs_ppe_div_term_convective_cell
   unsigned int quad_index_overintegration = this->get_quad_index_velocity_overintegration();
 
   CellIntegrator<dim, 1, Number>   pressure(matrix_free,
+                                          cell_range,
                                           dof_index_pressure,
                                           quad_index_overintegration);
   CellIntegrator<dim, dim, Number> velocity(matrix_free,
+                                            cell_range,
                                             dof_index_velocity,
                                             quad_index_overintegration);
   CellIntegrator<dim, dim, Number> grid_velocity(matrix_free,
+                                                 cell_range,
                                                  dof_index_velocity,
                                                  quad_index_overintegration);
 
@@ -158,18 +161,18 @@ OperatorConsistentSplitting<dim, Number>::local_rhs_ppe_div_term_convective_inne
   unsigned int dof_index_velocity         = this->get_dof_index_velocity();
   unsigned int quad_index_overintegration = this->get_quad_index_velocity_overintegration();
 
-  FaceIntegratorP pressure_minus(matrix_free, true, dof_index_pressure, quad_index_overintegration);
-  FaceIntegratorP pressure_plus(matrix_free, false, dof_index_pressure, quad_index_overintegration);
-  FaceIntegratorU velocity_minus(matrix_free, true, dof_index_velocity, quad_index_overintegration);
-  FaceIntegratorU velocity_plus(matrix_free, false, dof_index_velocity, quad_index_overintegration);
-  FaceIntegratorU grid_velocity_minus(matrix_free,
-                                      true,
-                                      dof_index_velocity,
-                                      quad_index_overintegration);
-  FaceIntegratorU grid_velocity_plus(matrix_free,
-                                     false,
-                                     dof_index_velocity,
-                                     quad_index_overintegration);
+  FaceIntegratorP pressure_minus(
+    matrix_free, face_range, true, dof_index_pressure, quad_index_overintegration);
+  FaceIntegratorP pressure_plus(
+    matrix_free, face_range, false, dof_index_pressure, quad_index_overintegration);
+  FaceIntegratorU velocity_minus(
+    matrix_free, face_range, true, dof_index_velocity, quad_index_overintegration);
+  FaceIntegratorU velocity_plus(
+    matrix_free, face_range, false, dof_index_velocity, quad_index_overintegration);
+  FaceIntegratorU grid_velocity_minus(
+    matrix_free, face_range, true, dof_index_velocity, quad_index_overintegration);
+  FaceIntegratorU grid_velocity_plus(
+    matrix_free, face_range, false, dof_index_velocity, quad_index_overintegration);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -234,9 +237,12 @@ OperatorConsistentSplitting<dim, Number>::local_rhs_ppe_div_term_convective_boun
   unsigned int dof_index_pressure         = this->get_dof_index_pressure();
   unsigned int quad_index_overintegration = this->get_quad_index_velocity_overintegration();
 
-  FaceIntegratorP pressure_minus(matrix_free, true, dof_index_pressure, quad_index_overintegration);
-  FaceIntegratorU velocity_minus(matrix_free, true, dof_index_velocity, quad_index_overintegration);
-  FaceIntegratorU grid_velocity(matrix_free, true, dof_index_velocity, quad_index_overintegration);
+  FaceIntegratorP pressure_minus(
+    matrix_free, face_range, true, dof_index_pressure, quad_index_overintegration);
+  FaceIntegratorU velocity_minus(
+    matrix_free, face_range, true, dof_index_velocity, quad_index_overintegration);
+  FaceIntegratorU grid_velocity(
+    matrix_free, face_range, true, dof_index_velocity, quad_index_overintegration);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -343,7 +349,10 @@ OperatorConsistentSplitting<dim, Number>::local_rhs_ppe_div_term_body_forces_cel
   unsigned int dof_index_pressure  = this->get_dof_index_pressure();
   unsigned int quad_index_pressure = this->get_quad_index_pressure();
 
-  CellIntegrator<dim, 1, Number> integrator(matrix_free, dof_index_pressure, quad_index_pressure);
+  CellIntegrator<dim, 1, Number> integrator(matrix_free,
+                                            cell_range,
+                                            dof_index_pressure,
+                                            quad_index_pressure);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; cell++)
   {
@@ -378,8 +387,10 @@ OperatorConsistentSplitting<dim, Number>::local_rhs_ppe_div_term_body_forces_inn
   unsigned int dof_index_pressure  = this->get_dof_index_pressure();
   unsigned int quad_index_pressure = this->get_quad_index_pressure();
 
-  FaceIntegratorP pressure_minus(matrix_free, true, dof_index_pressure, quad_index_pressure);
-  FaceIntegratorP pressure_plus(matrix_free, false, dof_index_pressure, quad_index_pressure);
+  FaceIntegratorP pressure_minus(
+    matrix_free, face_range, true, dof_index_pressure, quad_index_pressure);
+  FaceIntegratorP pressure_plus(
+    matrix_free, face_range, false, dof_index_pressure, quad_index_pressure);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -418,7 +429,8 @@ OperatorConsistentSplitting<dim, Number>::local_rhs_ppe_div_term_body_forces_bou
   unsigned int dof_index_pressure  = this->get_dof_index_pressure();
   unsigned int quad_index_pressure = this->get_quad_index_pressure();
 
-  FaceIntegratorP integrator(matrix_free, true, dof_index_pressure, quad_index_pressure);
+  FaceIntegratorP integrator(
+    matrix_free, face_range, true, dof_index_pressure, quad_index_pressure);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -486,8 +498,9 @@ OperatorConsistentSplitting<dim, Number>::local_rhs_ppe_nbc_add_boundary_face(
   unsigned int dof_index_pressure  = this->get_dof_index_pressure();
   unsigned int quad_index_velocity = this->get_quad_index_velocity_standard();
 
-  FaceIntegratorU omega(data, true, dof_index_velocity, quad_index_velocity);
-  FaceIntegratorP integrator_pressure(data, true, dof_index_pressure, quad_index_velocity);
+  FaceIntegratorU omega(data, face_range, true, dof_index_velocity, quad_index_velocity);
+  FaceIntegratorP integrator_pressure(
+    data, face_range, true, dof_index_pressure, quad_index_velocity);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -604,9 +617,13 @@ OperatorConsistentSplitting<dim, Number>::local_rhs_ppe_variable_viscosity_cell(
   unsigned int const dof_index_pressure        = this->get_dof_index_pressure();
   unsigned int const quad_index                = this->get_quad_index_velocity_standard();
 
-  CellIntegrator<dim, 1, Number>   pressure(matrix_free, dof_index_pressure, quad_index);
-  CellIntegrator<dim, dim, Number> velocity(matrix_free, dof_index_velocity, quad_index);
+  CellIntegrator<dim, 1, Number> pressure(matrix_free, cell_range, dof_index_pressure, quad_index);
+  CellIntegrator<dim, dim, Number> velocity(matrix_free,
+                                            cell_range,
+                                            dof_index_velocity,
+                                            quad_index);
   CellIntegrator<dim, 1, Number>   viscosity_integrator(matrix_free,
+                                                      cell_range,
                                                       dof_index_velocity_scalar,
                                                       quad_index);
 
@@ -642,12 +659,14 @@ OperatorConsistentSplitting<dim, Number>::local_rhs_ppe_variable_viscosity_inner
   unsigned int const dof_index_pressure        = this->get_dof_index_pressure();
   unsigned int const quad_index                = this->get_quad_index_velocity_standard();
 
-  FaceIntegratorP pressure_minus(matrix_free, true, dof_index_pressure, quad_index);
-  FaceIntegratorP pressure_plus(matrix_free, false, dof_index_pressure, quad_index);
-  FaceIntegratorU velocity_minus(matrix_free, true, dof_index_velocity, quad_index);
-  FaceIntegratorU velocity_plus(matrix_free, false, dof_index_velocity, quad_index);
-  FaceIntegratorP viscosity_minus(matrix_free, true, dof_index_velocity_scalar, quad_index);
-  FaceIntegratorP viscosity_plus(matrix_free, false, dof_index_velocity_scalar, quad_index);
+  FaceIntegratorP pressure_minus(matrix_free, face_range, true, dof_index_pressure, quad_index);
+  FaceIntegratorP pressure_plus(matrix_free, face_range, false, dof_index_pressure, quad_index);
+  FaceIntegratorU velocity_minus(matrix_free, face_range, true, dof_index_velocity, quad_index);
+  FaceIntegratorU velocity_plus(matrix_free, face_range, false, dof_index_velocity, quad_index);
+  FaceIntegratorP viscosity_minus(
+    matrix_free, face_range, true, dof_index_velocity_scalar, quad_index);
+  FaceIntegratorP viscosity_plus(
+    matrix_free, face_range, false, dof_index_velocity_scalar, quad_index);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {
@@ -694,9 +713,10 @@ OperatorConsistentSplitting<dim, Number>::local_rhs_ppe_variable_viscosity_bound
   unsigned int const dof_index_pressure        = this->get_dof_index_pressure();
   unsigned int const quad_index                = this->get_quad_index_velocity_standard();
 
-  FaceIntegratorP pressure(matrix_free, true, dof_index_pressure, quad_index);
-  FaceIntegratorU velocity(matrix_free, true, dof_index_velocity, quad_index);
-  FaceIntegratorP viscosity_integrator(matrix_free, true, dof_index_velocity_scalar, quad_index);
+  FaceIntegratorP pressure(matrix_free, face_range, true, dof_index_pressure, quad_index);
+  FaceIntegratorU velocity(matrix_free, face_range, true, dof_index_velocity, quad_index);
+  FaceIntegratorP viscosity_integrator(
+    matrix_free, face_range, true, dof_index_velocity_scalar, quad_index);
 
   for(unsigned int face = face_range.first; face < face_range.second; face++)
   {

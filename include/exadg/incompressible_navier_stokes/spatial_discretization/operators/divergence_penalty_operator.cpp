@@ -71,7 +71,7 @@ DivergencePenaltyOperator<dim, Number>::cell_loop(
   VectorType const &                      src,
   Range const &                           range) const
 {
-  IntegratorCell integrator(matrix_free, data.dof_index, data.quad_index);
+  IntegratorCell integrator(matrix_free, range, data.dof_index, data.quad_index);
 
   for(unsigned int cell = range.first; cell < range.second; ++cell)
   {
