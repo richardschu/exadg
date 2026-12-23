@@ -378,6 +378,12 @@ OperatorCoupled<dim, Number>::rhs_linear_problem(BlockVectorType &  dst,
   // scale by scaling_factor_continuity
   dst.block(1) *= -scaling_factor_continuity;
 
+  // The continuity equation can only be fulfilled for zero net flux over the
+  // boundary if the pressure level is undefined. The net flux of the Dirichlet
+  // data is zero up to the quadrature error only.
+  if(this->is_pressure_level_undefined())
+    dealii::VectorTools::subtract_mean_value(dst.block(1));
+
   if(this->param.grad_div_augmentation())
     add_grad_div_augmentation(dst.block(0), dst.block(1));
 }
@@ -593,6 +599,12 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual(BlockVectorType &     
   // with respect to pressure gradient term and velocity divergence term
   // scale by scaling_factor_continuity
   dst.block(1) *= -scaling_factor_continuity;
+
+  // The continuity equation can only be fulfilled for zero net flux over the
+  // boundary if the pressure level is undefined. The net flux of the Dirichlet
+  // data is zero up to the quadrature error only.
+  if(this->is_pressure_level_undefined())
+    dealii::VectorTools::subtract_mean_value(dst.block(1));
 
   if(this->param.grad_div_augmentation())
     add_grad_div_augmentation(dst.block(0), dst.block(1));
