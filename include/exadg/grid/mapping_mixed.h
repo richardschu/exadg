@@ -202,13 +202,15 @@ protected:
     {
       this->update_each = update_flags;
 
-      create = [update_flags, quadrature](Base const & mapping) {
-        return (mapping.*(&Access::get_data))(update_flags, quadrature);
+      dealii::UpdateFlags const flags = get_cell_update_flags(update_flags);
+
+      create = [flags, quadrature](Base const & mapping) {
+        return (mapping.*(&Access::get_data))(flags, quadrature);
       };
 
       for(auto const & internal_data : data)
         if(internal_data != nullptr)
-          internal_data->reinit(update_flags, quadrature);
+          internal_data->reinit(flags, quadrature);
     }
 
     // creates the internal data of one mapping
@@ -223,9 +225,14 @@ protected:
   dealii::UpdateFlags
   requires_update_flags(dealii::UpdateFlags const update_flags) const override
   {
-    dealii::UpdateFlags flags = update_flags;
-    for(auto const & mapping : mappings)
-      flags |= ((*mapping).*(&Access::requires_update_flags))(update_flags);
+    // The flags added by one mapping may require additional flags for another one.
+    dealii::UpdateFlags flags = update_flags, previous_flags;
+    do
+    {
+      previous_flags = flags;
+      for(auto const & mapping : mappings)
+        flags |= ((*mapping).*(&Access::requires_update_flags))(flags);
+    } while(flags != previous_flags);
     return flags;
   }
 
@@ -233,8 +240,10 @@ protected:
   get_data(dealii::UpdateFlags const       update_flags,
            dealii::Quadrature<dim> const & quadrature) const override
   {
-    return create_internal_data(update_flags, [update_flags, quadrature](Base const & mapping) {
-      return (mapping.*(&Access::get_data))(update_flags, quadrature);
+    dealii::UpdateFlags const flags = get_cell_update_flags(update_flags);
+
+    return create_internal_data(update_flags, [flags, quadrature](Base const & mapping) {
+      return (mapping.*(&Access::get_data))(flags, quadrature);
     });
   }
 
@@ -320,6 +329,18 @@ protected:
   }
 
 private:
+  /**
+   * Some mappings request the boundary forms also in the interior of cells,
+   * where they are not defined, and other mappings do not ignore this request.
+   */
+  static dealii::UpdateFlags
+  get_cell_update_flags(dealii::UpdateFlags const update_flags)
+  {
+    return static_cast<dealii::UpdateFlags>(
+      static_cast<unsigned int>(update_flags) &
+      ~static_cast<unsigned int>(dealii::update_boundary_forms | dealii::update_normal_vectors));
+  }
+
   unsigned int
   get_index(CellIterator const & cell) const
   {
