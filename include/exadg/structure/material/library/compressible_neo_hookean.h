@@ -216,6 +216,14 @@ private:
                        scalar const & shear_modulus,
                        scalar const & lambda) const;
 
+  /*
+   * Contraction of the spatial tangent with the symmetric gradient increment,
+   * i.e., J * c : (X).
+   */
+  DEAL_II_ALWAYS_INLINE symmetric_tensor
+  compute_J_times_C_contraction(symmetric_tensor const & symmetric_gradient_increment,
+                                scalar const &           log_J) const;
+
   unsigned int dof_index;
   unsigned int quad_index;
 

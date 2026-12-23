@@ -45,6 +45,7 @@
 #include <exadg/structure/material/library/incompressible_neo_hookean.h>
 #include <exadg/structure/material/library/st_venant_kirchhoff.h>
 #include <exadg/structure/material/material.h>
+#include <exadg/structure/material/template_parameters.h>
 #include <exadg/utilities/enum_utilities.h>
 
 namespace ExaDG
@@ -52,6 +53,32 @@ namespace ExaDG
 namespace StabilityTest
 {
 using namespace ExaDG::Structure;
+
+template<template<int, typename, InvalidJacobianTreatment, bool, CacheLevel> class MaterialModel,
+         int dim,
+         typename Number,
+         typename MaterialModelData>
+std::shared_ptr<Material<dim, Number>>
+create_nonlinear_material(dealii::MatrixFree<dim, Number> const & matrix_free,
+                          MaterialModelData const &               data,
+                          bool const                              spatial_integration,
+                          bool const                              stable_formulation,
+                          CacheLevel const                        cache_level)
+{
+  return with_constants(
+    [&](auto stable, auto level) -> std::shared_ptr<Material<dim, Number>> {
+      return std::make_shared<
+        MaterialModel<dim, Number, InvalidJacobianTreatment::None, stable.value, level.value>>(
+        matrix_free,
+        0 /* dof_index */,
+        0 /* quad_index */,
+        data,
+        spatial_integration,
+        false /* force_material_residual */);
+    },
+    stable_formulation,
+    cache_level);
+}
 
 template<int dim, typename Number>
 std::shared_ptr<Material<dim, Number>>
@@ -61,14 +88,13 @@ setup_material(MaterialType                            material_type,
                dealii::MatrixFree<dim, Number> const & matrix_free,
                CacheLevel const                        cache_level)
 {
-  // Construct Material objects.
+  // Construct Material objects, which refer to the static `data` objects.
   std::shared_ptr<Material<dim, Number>> material;
 
   // Dummy objects for initialization.
-  unsigned int constexpr dof_index                              = 0;
-  unsigned int constexpr quad_index                             = 0;
-  bool constexpr large_deformation                              = true;
-  InvalidJacobianTreatment constexpr invalid_jacobian_treatment = InvalidJacobianTreatment::None;
+  unsigned int constexpr dof_index  = 0;
+  unsigned int constexpr quad_index = 0;
+  bool constexpr large_deformation  = true;
 
   if(material_type == MaterialType::StVenantKirchhoff)
   {
@@ -77,10 +103,10 @@ setup_material(MaterialType                            material_type,
     double const nu           = 0.3;
     double const E_modul      = 200.0;
 
-    StVenantKirchhoffData<dim> const data(MaterialType::StVenantKirchhoff,
-                                          E_modul,
-                                          nu,
-                                          two_dim_type);
+    static StVenantKirchhoffData<dim> const data(MaterialType::StVenantKirchhoff,
+                                                 E_modul,
+                                                 nu,
+                                                 two_dim_type);
 
     material = std::make_shared<StVenantKirchhoff<dim, Number>>(
       matrix_free, dof_index, quad_index, data, large_deformation);
@@ -90,8 +116,7 @@ setup_material(MaterialType                            material_type,
     AssertThrow(dim == 3,
                 dealii::ExcMessage("These material models are implemented for dim == 3 only."));
 
-    Type2D constexpr two_dim_type          = Type2D::Undefined;
-    bool constexpr force_material_residual = false;
+    Type2D constexpr two_dim_type = Type2D::Undefined;
 
     if(material_type == MaterialType::CompressibleNeoHookean)
     {
@@ -100,118 +125,13 @@ setup_material(MaterialType                            material_type,
       double const nu            = 0.3;
       double const lambda        = shear_modulus * 2.0 * nu / (1.0 - 2.0 * nu);
 
-      CompressibleNeoHookeanData<dim> const data(MaterialType::CompressibleNeoHookean,
-                                                 shear_modulus,
-                                                 lambda,
-                                                 two_dim_type);
+      static CompressibleNeoHookeanData<dim> const data(MaterialType::CompressibleNeoHookean,
+                                                        shear_modulus,
+                                                        lambda,
+                                                        two_dim_type);
 
-      if(invalid_jacobian_treatment == InvalidJacobianTreatment::None)
-      {
-        if(stable_formulation)
-        {
-          if(cache_level == CacheLevel::None)
-          {
-            material =
-              std::make_shared<CompressibleNeoHookean<dim,
-                                                      Number,
-                                                      InvalidJacobianTreatment::None,
-                                                      true /* stable_formulation */,
-                                                      CacheLevel::None>>(matrix_free,
-                                                                         dof_index,
-                                                                         quad_index,
-                                                                         data,
-                                                                         spatial_integration,
-                                                                         force_material_residual);
-          }
-          else if(cache_level == CacheLevel::Scalars)
-          {
-            material = std::make_shared<CompressibleNeoHookean<dim,
-                                                               Number,
-                                                               InvalidJacobianTreatment::None,
-                                                               true /* stable_formulation */,
-                                                               CacheLevel::Scalars>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else if(cache_level == CacheLevel::ScalarsAndTensors)
-          {
-            material = std::make_shared<CompressibleNeoHookean<dim,
-                                                               Number,
-                                                               InvalidJacobianTreatment::None,
-                                                               true /* stable_formulation */,
-                                                               CacheLevel::ScalarsAndTensors>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else
-          {
-            AssertThrow(false, dealii::ExcMessage("This CacheLevel is not implemented."));
-          }
-        }
-        else
-        {
-          if(cache_level == CacheLevel::None)
-          {
-            material =
-              std::make_shared<CompressibleNeoHookean<dim,
-                                                      Number,
-                                                      InvalidJacobianTreatment::None,
-                                                      false /* stable_formulation */,
-                                                      CacheLevel::None>>(matrix_free,
-                                                                         dof_index,
-                                                                         quad_index,
-                                                                         data,
-                                                                         spatial_integration,
-                                                                         force_material_residual);
-          }
-          else if(cache_level == CacheLevel::Scalars)
-          {
-            material = std::make_shared<CompressibleNeoHookean<dim,
-                                                               Number,
-                                                               InvalidJacobianTreatment::None,
-                                                               false /* stable_formulation */,
-                                                               CacheLevel::Scalars>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else if(cache_level == CacheLevel::ScalarsAndTensors)
-          {
-            material = std::make_shared<CompressibleNeoHookean<dim,
-                                                               Number,
-                                                               InvalidJacobianTreatment::None,
-                                                               false /* stable_formulation */,
-                                                               CacheLevel::ScalarsAndTensors>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else
-          {
-            AssertThrow(false, dealii::ExcMessage("This CacheLevel is not implemented."));
-          }
-        }
-      }
-      else
-      {
-        AssertThrow(invalid_jacobian_treatment == InvalidJacobianTreatment::None,
-                    dealii::ExcMessage(
-                      "Templates only for InvalidJacobianTreatment::None implemented."));
-      }
+      material = create_nonlinear_material<CompressibleNeoHookean, dim, Number>(
+        matrix_free, data, spatial_integration, stable_formulation, cache_level);
     }
     else if(material_type == MaterialType::IncompressibleNeoHookean)
     {
@@ -220,118 +140,13 @@ setup_material(MaterialType                            material_type,
       double constexpr nu            = 0.49;
       double constexpr bulk_modulus  = shear_modulus * 2.0 * (1.0 + nu) / (3.0 * (1.0 - 2.0 * nu));
 
-      IncompressibleNeoHookeanData<dim> const data(MaterialType::IncompressibleNeoHookean,
-                                                   shear_modulus,
-                                                   bulk_modulus,
-                                                   two_dim_type);
+      static IncompressibleNeoHookeanData<dim> const data(MaterialType::IncompressibleNeoHookean,
+                                                          shear_modulus,
+                                                          bulk_modulus,
+                                                          two_dim_type);
 
-      if(invalid_jacobian_treatment == InvalidJacobianTreatment::None)
-      {
-        if(stable_formulation)
-        {
-          if(cache_level == CacheLevel::None)
-          {
-            material =
-              std::make_shared<IncompressibleNeoHookean<dim,
-                                                        Number,
-                                                        InvalidJacobianTreatment::None,
-                                                        true /* stable_formulation */,
-                                                        CacheLevel::None>>(matrix_free,
-                                                                           dof_index,
-                                                                           quad_index,
-                                                                           data,
-                                                                           spatial_integration,
-                                                                           force_material_residual);
-          }
-          else if(cache_level == CacheLevel::Scalars)
-          {
-            material = std::make_shared<IncompressibleNeoHookean<dim,
-                                                                 Number,
-                                                                 InvalidJacobianTreatment::None,
-                                                                 true /* stable_formulation */,
-                                                                 CacheLevel::Scalars>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else if(cache_level == CacheLevel::ScalarsAndTensors)
-          {
-            material = std::make_shared<IncompressibleNeoHookean<dim,
-                                                                 Number,
-                                                                 InvalidJacobianTreatment::None,
-                                                                 true /* stable_formulation */,
-                                                                 CacheLevel::ScalarsAndTensors>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else
-          {
-            AssertThrow(false, dealii::ExcMessage("This CacheLevel is not implemented."));
-          }
-        }
-        else
-        {
-          if(cache_level == CacheLevel::None)
-          {
-            material =
-              std::make_shared<IncompressibleNeoHookean<dim,
-                                                        Number,
-                                                        InvalidJacobianTreatment::None,
-                                                        false /* stable_formulation */,
-                                                        CacheLevel::None>>(matrix_free,
-                                                                           dof_index,
-                                                                           quad_index,
-                                                                           data,
-                                                                           spatial_integration,
-                                                                           force_material_residual);
-          }
-          else if(cache_level == CacheLevel::Scalars)
-          {
-            material = std::make_shared<IncompressibleNeoHookean<dim,
-                                                                 Number,
-                                                                 InvalidJacobianTreatment::None,
-                                                                 false /* stable_formulation */,
-                                                                 CacheLevel::Scalars>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else if(cache_level == CacheLevel::ScalarsAndTensors)
-          {
-            material = std::make_shared<IncompressibleNeoHookean<dim,
-                                                                 Number,
-                                                                 InvalidJacobianTreatment::None,
-                                                                 false /* stable_formulation */,
-                                                                 CacheLevel::ScalarsAndTensors>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else
-          {
-            AssertThrow(false, dealii::ExcMessage("This CacheLevel is not implemented."));
-          }
-        }
-      }
-      else
-      {
-        AssertThrow(invalid_jacobian_treatment == InvalidJacobianTreatment::None,
-                    dealii::ExcMessage(
-                      "Templates only for InvalidJacobianTreatment::None implemented."));
-      }
+      material = create_nonlinear_material<IncompressibleNeoHookean, dim, Number>(
+        matrix_free, data, spatial_integration, stable_formulation, cache_level);
     }
     else if(material_type == MaterialType::IncompressibleFibrousTissue)
     {
@@ -365,131 +180,27 @@ setup_material(MaterialType                            material_type,
       e1_ori = std::make_shared<std::vector<VectorType> const>(e1_orientation);
       e2_ori = std::make_shared<std::vector<VectorType> const>(e2_orientation);
 
-      IncompressibleFibrousTissueData<dim> const data(MaterialType::IncompressibleFibrousTissue,
-                                                      shear_modulus,
-                                                      bulk_modulus,
-                                                      fiber_angle_phi_in_degree,
-                                                      fiber_H_11,
-                                                      fiber_H_22,
-                                                      fiber_H_33,
-                                                      fiber_k_1,
-                                                      fiber_k_2,
-                                                      fiber_switch_limit,
-                                                      nullptr /* e1_ori */,
-                                                      nullptr /* e2_ori */,
-                                                      nullptr /* stiffness_scaling */,
-                                                      nullptr /* robin_k_scaling */,
-                                                      {} /* degree_per_level */,
-                                                      0.0 /* point_match_tol */,
-                                                      two_dim_type);
+      static IncompressibleFibrousTissueData<dim> const data(
+        MaterialType::IncompressibleFibrousTissue,
+        shear_modulus,
+        bulk_modulus,
+        fiber_angle_phi_in_degree,
+        fiber_H_11,
+        fiber_H_22,
+        fiber_H_33,
+        fiber_k_1,
+        fiber_k_2,
+        fiber_switch_limit,
+        nullptr /* e1_ori */,
+        nullptr /* e2_ori */,
+        nullptr /* stiffness_scaling */,
+        nullptr /* robin_k_scaling */,
+        {} /* degree_per_level */,
+        0.0 /* point_match_tol */,
+        two_dim_type);
 
-      if(invalid_jacobian_treatment == InvalidJacobianTreatment::None)
-      {
-        if(stable_formulation)
-        {
-          if(cache_level == CacheLevel::None)
-          {
-            material = std::make_shared<IncompressibleFibrousTissue<dim,
-                                                                    Number,
-                                                                    InvalidJacobianTreatment::None,
-                                                                    true /* stable_formulation */,
-                                                                    CacheLevel::None>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else if(cache_level == CacheLevel::Scalars)
-          {
-            material = std::make_shared<IncompressibleFibrousTissue<dim,
-                                                                    Number,
-                                                                    InvalidJacobianTreatment::None,
-                                                                    true /* stable_formulation */,
-                                                                    CacheLevel::Scalars>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else if(cache_level == CacheLevel::ScalarsAndTensors)
-          {
-            material = std::make_shared<IncompressibleFibrousTissue<dim,
-                                                                    Number,
-                                                                    InvalidJacobianTreatment::None,
-                                                                    true /* stable_formulation */,
-                                                                    CacheLevel::ScalarsAndTensors>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else
-          {
-            AssertThrow(false, dealii::ExcMessage("This CacheLevel is not implemented."));
-          }
-        }
-        else
-        {
-          if(cache_level == CacheLevel::None)
-          {
-            material = std::make_shared<IncompressibleFibrousTissue<dim,
-                                                                    Number,
-                                                                    InvalidJacobianTreatment::None,
-                                                                    false /* stable_formulation */,
-                                                                    CacheLevel::None>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else if(cache_level == CacheLevel::Scalars)
-          {
-            material = std::make_shared<IncompressibleFibrousTissue<dim,
-                                                                    Number,
-                                                                    InvalidJacobianTreatment::None,
-                                                                    false /* stable_formulation */,
-                                                                    CacheLevel::Scalars>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else if(cache_level == CacheLevel::ScalarsAndTensors)
-          {
-            material = std::make_shared<IncompressibleFibrousTissue<dim,
-                                                                    Number,
-                                                                    InvalidJacobianTreatment::None,
-                                                                    false /* stable_formulation */,
-                                                                    CacheLevel::ScalarsAndTensors>>(
-              matrix_free,
-              dof_index,
-              quad_index,
-              data,
-              spatial_integration,
-              force_material_residual);
-          }
-          else
-          {
-            AssertThrow(false, dealii::ExcMessage("This CacheLevel is not implemented."));
-          }
-        }
-      }
-      else
-      {
-        AssertThrow(invalid_jacobian_treatment == InvalidJacobianTreatment::None,
-                    dealii::ExcMessage(
-                      "Templates only for InvalidJacobianTreatment::None implemented."));
-      }
+      material = create_nonlinear_material<IncompressibleFibrousTissue, dim, Number>(
+        matrix_free, data, spatial_integration, stable_formulation, cache_level);
     }
     else
     {

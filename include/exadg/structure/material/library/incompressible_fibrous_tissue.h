@@ -432,6 +432,59 @@ private:
                        scalar const &           c1,
                        scalar const &           shear_modulus) const;
 
+  /*
+   * Data required to evaluate the tangent, loaded or computed depending on the
+   * `cache_level`.
+   */
+  struct TangentData
+  {
+    tensor           F;
+    symmetric_tensor E; // only for CacheLevel::None
+    scalar           J_pow;
+    scalar           c1;
+    scalar           c2;
+  };
+
+  DEAL_II_ALWAYS_INLINE TangentData
+  get_tangent_data(tensor const &     gradient_displacement,
+                   unsigned int const cell,
+                   unsigned int const q) const;
+
+  /*
+   * Structure tensor, strain-like quantity and coefficient of fiber family `i`,
+   * loaded or computed depending on the `cache_level`. The Green-Lagrange
+   * strain `E` is only used for CacheLevel::None.
+   */
+  struct FiberData
+  {
+    symmetric_tensor H_i;
+    scalar           E_i;
+    scalar           c3;
+  };
+
+  DEAL_II_ALWAYS_INLINE FiberData
+  get_fiber_data(symmetric_tensor const & E,
+                 unsigned int const       i,
+                 unsigned int const       cell,
+                 unsigned int const       q) const;
+
+  /*
+   * Contraction of the spatial tangent of the ground matrix with the symmetric gradient increment,
+   * i.e., J * c : (X), with the left Cauchy-Green tensor b = F * F^T.
+   */
+  DEAL_II_ALWAYS_INLINE symmetric_tensor
+  compute_J_times_C_contraction_ground_matrix(symmetric_tensor const & symmetric_gradient_increment,
+                                              symmetric_tensor const & b,
+                                              scalar const &           J_pow,
+                                              scalar const &           c1,
+                                              scalar const &           c2) const;
+
+  DEAL_II_ALWAYS_INLINE symmetric_tensor
+  compute_J_times_C_contraction_fiber_i(symmetric_tensor const & symmetric_gradient_increment,
+                                        symmetric_tensor const & F_times_H_i_times_FT,
+                                        scalar const &           E_i,
+                                        scalar const &           c3) const;
+
   unsigned int dof_index;
   unsigned int quad_index;
 

@@ -680,78 +680,33 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
   }
 
-  if constexpr(cache_level == CacheLevel::None)
+  // Note that we could load F, but F is needed in the nonlinear operator regardless,
+  // so we pass it in and use it here instead of loading it twice and not passing it.
+  auto const [F, J_pow, c1, c2] = get_tangent_data(gradient_displacement, cell, q);
+
+  tensor           F_inv;
+  symmetric_tensor C_inv;
+  if constexpr(store_tensors(cache_level))
   {
-    auto const [F, Jm1] =
-      compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement, jacobian_tolerance);
-    symmetric_tensor const E =
-      compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
-    scalar const J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
-    scalar const c1    = get_c1<false /* force_evaluation */>(
-      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
-    scalar const c2 = get_c2<false /* force_evaluation */>(
-      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
-    tensor const           F_inv                          = invert(F);
-    symmetric_tensor const C_inv                          = compute_C_inv(F_inv);
-    tensor const           F_inv_times_gradient_increment = F_inv * gradient_increment;
-    scalar const           one_over_J_times_Dd_J          = trace(F_inv_times_gradient_increment);
-
-    symmetric_tensor Dd_S =
-      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * shear_modulus_stored * J_pow) *
-                                              trace(transpose(gradient_increment) * F));
-    Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
-    add_scaled_identity(Dd_S, -shear_modulus_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
-
-    return Dd_S;
-  }
-  else if constexpr(cache_level == CacheLevel::Scalars)
-  {
-    tensor const F =
-      compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement, jacobian_tolerance);
-    scalar const J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
-    scalar const c1    = c1_coefficients.get_coefficient_cell(cell, q);
-    scalar const c2    = c2_coefficients.get_coefficient_cell(cell, q);
-
-    tensor const           F_inv = invert(F);
-    symmetric_tensor const C_inv = compute_C_inv(F_inv);
-
-    tensor const F_inv_times_gradient_increment = F_inv * gradient_increment;
-    scalar const one_over_J_times_Dd_J          = trace(F_inv_times_gradient_increment);
-
-    symmetric_tensor Dd_S =
-      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * shear_modulus_stored * J_pow) *
-                                              trace(transpose(gradient_increment) * F));
-    Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
-    add_scaled_identity(Dd_S, -shear_modulus_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
-
-    return Dd_S;
+    F_inv = F_inv_coefficients.get_coefficient_cell(cell, q);
+    C_inv = C_inv_coefficients.get_coefficient_cell(cell, q);
   }
   else
   {
-    // Note that we could load F, but F is needed in the nonlinear operator regardless,
-    // so we pass it in and use it here instead of loading it twice and not passing it.
-    tensor const F =
-      compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement, jacobian_tolerance);
-    scalar const           J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
-    scalar const           c1    = c1_coefficients.get_coefficient_cell(cell, q);
-    scalar const           c2    = c2_coefficients.get_coefficient_cell(cell, q);
-    tensor const           F_inv = F_inv_coefficients.get_coefficient_cell(cell, q);
-    symmetric_tensor const C_inv = C_inv_coefficients.get_coefficient_cell(cell, q);
-
-    tensor const F_inv_times_gradient_increment = F_inv * gradient_increment;
-    scalar const one_over_J_times_Dd_J          = trace(F_inv_times_gradient_increment);
-
-    symmetric_tensor Dd_S =
-      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * shear_modulus_stored * J_pow) *
-                                              trace(transpose(gradient_increment) * F));
-    Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
-    add_scaled_identity(Dd_S, -shear_modulus_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
-
-    return Dd_S;
+    F_inv = invert(F);
+    C_inv = compute_C_inv(F_inv);
   }
+
+  tensor const F_inv_times_gradient_increment = F_inv * gradient_increment;
+  scalar const one_over_J_times_Dd_J          = trace(F_inv_times_gradient_increment);
+
+  symmetric_tensor Dd_S =
+    C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * shear_modulus_stored * J_pow) *
+                                            trace(transpose(gradient_increment) * F));
+  Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
+  add_scaled_identity(Dd_S, -shear_modulus_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
+
+  return Dd_S;
 }
 
 template<int dim,
@@ -927,63 +882,26 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
                           unsigned int const       cell,
                           unsigned int const       q) const
 {
-  if(parameters_are_variable)
-  {
-    shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
-    bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
-  }
-
-  if constexpr(cache_level == CacheLevel::None)
-  {
-    auto const [F, Jm1] =
-      compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement, jacobian_tolerance);
-    symmetric_tensor const E =
-      compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
-    scalar const J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
-    scalar const c1    = get_c1<false /* force_evaluation */>(
-      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
-    scalar const c2 = get_c2<false /* force_evaluation */>(
-      Jm1, J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
-
-    symmetric_tensor const b = compute_H_times_HT(F);
-
-    symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    scalar const     c_iso  = -TWO_THIRDS * shear_modulus_stored * J_pow;
-    result += (c_iso * trace(symmetric_gradient_increment)) * b;
-    add_scaled_identity(result,
-                        c2 * trace(symmetric_gradient_increment) +
-                          c_iso * scalar_product(b, symmetric_gradient_increment));
-
-    return result;
-  }
-  else if constexpr(cache_level == CacheLevel::Scalars)
-  {
-    tensor const F =
-      compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement, jacobian_tolerance);
-    scalar const J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
-    scalar const c1    = c1_coefficients.get_coefficient_cell(cell, q);
-    scalar const c2    = c2_coefficients.get_coefficient_cell(cell, q);
-
-    symmetric_tensor const b = compute_H_times_HT(F);
-
-    symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    scalar const     c_iso  = -TWO_THIRDS * shear_modulus_stored * J_pow;
-    result += (c_iso * trace(symmetric_gradient_increment)) * b;
-    add_scaled_identity(result,
-                        c2 * trace(symmetric_gradient_increment) +
-                          c_iso * scalar_product(b, symmetric_gradient_increment));
-
-    return result;
-  }
-  else
+  if constexpr(store_tensors(cache_level))
   {
     AssertThrow(not store_tensors(cache_level),
                 dealii::ExcMessage(
                   "This function is not the optimal choice for CacheLevel::ScalarsAndTensors."));
 
     return contract_with_J_times_C(symmetric_gradient_increment, cell, q);
+  }
+  else
+  {
+    if(parameters_are_variable)
+    {
+      shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+      bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
+    }
+
+    auto const [F, J_pow, c1, c2] = get_tangent_data(gradient_displacement, cell, q);
+
+    return compute_J_times_C_contraction(
+      symmetric_gradient_increment, compute_H_times_HT(F), J_pow, c1, c2);
   }
 }
 
@@ -1019,15 +937,76 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     scalar const           c1    = c1_coefficients.get_coefficient_cell(cell, q);
     scalar const           c2    = c2_coefficients.get_coefficient_cell(cell, q);
 
-    symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    scalar const     c_iso  = -TWO_THIRDS * shear_modulus_stored * J_pow;
-    result += (c_iso * trace(symmetric_gradient_increment)) * b;
-    add_scaled_identity(result,
-                        c2 * trace(symmetric_gradient_increment) +
-                          c_iso * scalar_product(b, symmetric_gradient_increment));
-
-    return result;
+    return compute_J_times_C_contraction(symmetric_gradient_increment, b, J_pow, c1, c2);
   }
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+inline typename IncompressibleNeoHookean<dim,
+                                         Number,
+                                         invalid_jacobian_treatment,
+                                         stable_formulation,
+                                         cache_level>::TangentData
+IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulation, cache_level>::
+  get_tangent_data(tensor const &     gradient_displacement,
+                   unsigned int const cell,
+                   unsigned int const q) const
+{
+  TangentData data;
+  if constexpr(store_scalars(cache_level))
+  {
+    data.F = compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
+      gradient_displacement, jacobian_tolerance);
+    data.J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
+    data.c1    = c1_coefficients.get_coefficient_cell(cell, q);
+    data.c2    = c2_coefficients.get_coefficient_cell(cell, q);
+  }
+  else
+  {
+    auto const [F, Jm1] =
+      compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
+        gradient_displacement, jacobian_tolerance);
+    symmetric_tensor const E =
+      compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
+
+    data.F     = F;
+    data.J_pow = get_J_pow<true /* force_evaluation */>(Jm1, cell, q);
+    data.c1    = get_c1<true /* force_evaluation */>(
+      Jm1, data.J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
+    data.c2 = get_c2<true /* force_evaluation */>(
+      Jm1, data.J_pow, E, shear_modulus_stored, bulk_modulus_stored, cell, q);
+  }
+
+  return data;
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+inline dealii::SymmetricTensor<2, dim, dealii::VectorizedArray<Number>>
+IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulation, cache_level>::
+  compute_J_times_C_contraction(symmetric_tensor const & symmetric_gradient_increment,
+                                symmetric_tensor const & b,
+                                scalar const &           J_pow,
+                                scalar const &           c1,
+                                scalar const &           c2) const
+{
+  scalar const trace_increment = trace(symmetric_gradient_increment);
+  scalar const c_iso           = -TWO_THIRDS * shear_modulus_stored * J_pow;
+
+  symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
+  result += (c_iso * trace_increment) * b;
+  add_scaled_identity(result,
+                      c2 * trace_increment +
+                        c_iso * scalar_product(b, symmetric_gradient_increment));
+
+  return result;
 }
 
 template<int dim,
@@ -1062,12 +1041,6 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
 
   return (gradient_displacement_coefficients.get_coefficient_cell(cell, q));
 }
-
-// clang-format off
-// InvalidJacobianTreatment::GlobalQuasiNewton uses the instances with
-// InvalidJacobianTreatment::None, since the integration points are treated
-// identically. InvalidJacobianTreatment::LocalQuasiNewton requires
-// stable_formulation == false and CacheLevel::ScalarsAndTensors.
 
 } // namespace Structure
 } // namespace ExaDG

@@ -26,7 +26,6 @@
 #include <map>
 #include <memory>
 #include <set>
-#include <type_traits>
 
 // deal.II
 #include <deal.II/matrix_free/matrix_free.h>
@@ -37,6 +36,7 @@
 #include <exadg/structure/material/library/incompressible_neo_hookean.h>
 #include <exadg/structure/material/library/st_venant_kirchhoff.h>
 #include <exadg/structure/material/material.h>
+#include <exadg/structure/material/template_parameters.h>
 #include <exadg/structure/user_interface/material_descriptor.h>
 
 namespace ExaDG
@@ -282,91 +282,42 @@ private:
                             CacheLevel const                        cache_level,
                             double const                            jacobian_tolerance)
   {
-    // Create the material model for template arguments given as
-    // std::integral_constant.
-    auto const create = [&](auto treatment, auto stable, auto level) {
-      return std::static_pointer_cast<Material<dim, Number>>(
-        std::make_shared<MaterialModel<dim,
-                                       Number,
-                                       decltype(treatment)::value,
-                                       decltype(stable)::value,
-                                       decltype(level)::value>>(matrix_free,
-                                                                dof_index,
-                                                                quad_index,
-                                                                data,
-                                                                spatial_integration,
-                                                                force_material_residual,
-                                                                static_cast<Number>(
-                                                                  jacobian_tolerance)));
-    };
-
-    // Convert `stable_formulation` and `cache_level`.
-    auto const create_any_stable_and_level = [&](auto treatment) {
-      auto const create_any_level = [&](auto stable) {
-        switch(cache_level)
-        {
-          case CacheLevel::None:
-            return create(treatment,
-                          stable,
-                          std::integral_constant<CacheLevel, CacheLevel::None>());
-          case CacheLevel::Scalars:
-            return create(treatment,
-                          stable,
-                          std::integral_constant<CacheLevel, CacheLevel::Scalars>());
-          case CacheLevel::ScalarsAndTensors:
-            return create(treatment,
-                          stable,
-                          std::integral_constant<CacheLevel, CacheLevel::ScalarsAndTensors>());
-        }
-        AssertThrow(false, dealii::ExcMessage("This CacheLevel is not implemented."));
-        return std::shared_ptr<Material<dim, Number>>();
-      };
-
-      if(stable_formulation)
-        return create_any_level(std::true_type());
-      else
-        return create_any_level(std::false_type());
-    };
-
-    switch(invalid_jacobian_treatment)
-    {
-      // The global quasi-Newton variant is implemented in the NonLinearOperator,
-      // the integration points are treated as without modification.
-      case InvalidJacobianTreatment::None:
-      case InvalidJacobianTreatment::GlobalQuasiNewton:
-        return create_any_stable_and_level(
-          std::integral_constant<InvalidJacobianTreatment, InvalidJacobianTreatment::None>());
-      case InvalidJacobianTreatment::LocalQuasiNewton:
-      {
+    return with_constants(
+      [&](auto treatment, auto stable, auto level) -> std::shared_ptr<Material<dim, Number>> {
         // The stored gradient of the last admissible linearization is required
         // and J has to be recomputed from F.
-        AssertThrow(not stable_formulation,
-                    dealii::ExcMessage("InvalidJacobianTreatment::LocalQuasiNewton requires "
-                                       "stable_formulation == false."));
-        AssertThrow(cache_level == CacheLevel::ScalarsAndTensors and
-                      ((not spatial_integration) or force_material_residual),
-                    dealii::ExcMessage("InvalidJacobianTreatment::LocalQuasiNewton requires "
-                                       "CacheLevel::ScalarsAndTensors and the residual "
-                                       "evaluated in the material configuration, i.e., "
-                                       "spatial_integration == false or "
-                                       "force_material_residual == true."));
-        return create(std::integral_constant<InvalidJacobianTreatment,
-                                             InvalidJacobianTreatment::LocalQuasiNewton>(),
-                      std::false_type(),
-                      std::integral_constant<CacheLevel, CacheLevel::ScalarsAndTensors>());
-      }
-      case InvalidJacobianTreatment::ClampJacobian:
-        return create_any_stable_and_level(
-          std::integral_constant<InvalidJacobianTreatment,
-                                 InvalidJacobianTreatment::ClampJacobian>());
-      case InvalidJacobianTreatment::IdentityShift:
-        return create_any_stable_and_level(
-          std::integral_constant<InvalidJacobianTreatment,
-                                 InvalidJacobianTreatment::IdentityShift>());
-    }
+        if constexpr(treatment.value == InvalidJacobianTreatment::LocalQuasiNewton and
+                     (stable.value or not store_tensors(level.value)))
+        {
+          AssertThrow(false,
+                      dealii::ExcMessage("InvalidJacobianTreatment::LocalQuasiNewton requires "
+                                         "stable_formulation == false and "
+                                         "CacheLevel::ScalarsAndTensors."));
+          return nullptr;
+        }
+        else
+        {
+          AssertThrow(treatment.value != InvalidJacobianTreatment::LocalQuasiNewton or
+                        not spatial_integration or force_material_residual,
+                      dealii::ExcMessage("InvalidJacobianTreatment::LocalQuasiNewton requires the "
+                                         "residual evaluated in the material configuration, i.e., "
+                                         "spatial_integration == false or "
+                                         "force_material_residual == true."));
 
-    AssertThrow(false, dealii::ExcMessage("This InvalidJacobianTreatment is not implemented."));
-    return std::shared_ptr<Material<dim, Number>>();
+          return std::make_shared<
+            MaterialModel<dim, Number, treatment.value, stable.value, level.value>>(
+            matrix_free,
+            dof_index,
+            quad_index,
+            data,
+            spatial_integration,
+            force_material_residual,
+            static_cast<Number>(jacobian_tolerance));
+        }
+      },
+      invalid_jacobian_treatment,
+      stable_formulation,
+      cache_level);
   }
 
   unsigned int dof_index;

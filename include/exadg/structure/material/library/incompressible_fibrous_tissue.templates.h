@@ -1482,44 +1482,26 @@ IncompressibleFibrousTissue<dim,
     symmetric_tensor const C_inv = compute_C_inv(F_inv);
     scalar const           J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
 
+    symmetric_tensor S;
     if constexpr(stable_formulation)
     {
-      symmetric_tensor S = compute_S_ground_matrix_stable(
+      S = compute_S_ground_matrix_stable(
         gradient_displacement, C_inv, J_pow, Jm1, material_parameters_stored, cell, q);
-
-      for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
-      {
-        vector const           M_1 = fiber_direction_M_1[i].get_coefficient_cell(cell, q);
-        vector const           M_2 = fiber_direction_M_2[i].get_coefficient_cell(cell, q);
-        symmetric_tensor const H_i = compute_structure_tensor(M_1, M_2);
-        scalar const           E_i = E_i_coefficients[i].get_coefficient_cell(cell, q);
-        scalar const           c3  = c3_coefficients[i].get_coefficient_cell(cell, q);
-
-        S += compute_S_fiber_i(c3, E_i, H_i);
-      }
-
-      return S;
     }
     else
     {
       scalar const c1 = c1_coefficients.get_coefficient_cell(cell, q);
-
-      symmetric_tensor S =
-        compute_S_ground_matrix_unstable(C_inv, J_pow, c1, material_parameters_stored);
-
-      for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
-      {
-        vector const           M_1 = fiber_direction_M_1[i].get_coefficient_cell(cell, q);
-        vector const           M_2 = fiber_direction_M_2[i].get_coefficient_cell(cell, q);
-        symmetric_tensor const H_i = compute_structure_tensor(M_1, M_2);
-        scalar const           E_i = E_i_coefficients[i].get_coefficient_cell(cell, q);
-        scalar const           c3  = c3_coefficients[i].get_coefficient_cell(cell, q);
-
-        S += compute_S_fiber_i(c3, E_i, H_i);
-      }
-
-      return S;
+      S = compute_S_ground_matrix_unstable(C_inv, J_pow, c1, material_parameters_stored);
     }
+
+    for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
+    {
+      auto const [H_i, E_i, c3] = get_fiber_data(symmetric_tensor() /* not used */, i, cell, q);
+
+      S += compute_S_fiber_i(c3, E_i, H_i);
+    }
+
+    return S;
   }
   else
   {
@@ -1795,118 +1777,43 @@ IncompressibleFibrousTissue<dim,
       stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
   }
 
-  if constexpr(cache_level == CacheLevel::None)
+  // Note that we could load F, but F is needed in the nonlinear operator regardless,
+  // so we pass it in and use it here instead of loading it twice and not passing it.
+  auto const [F, E, J_pow, c1, c2] = get_tangent_data(gradient_displacement, cell, q);
+
+  tensor           F_inv;
+  symmetric_tensor C_inv;
+  if constexpr(store_tensors(cache_level))
   {
-    auto const [F, Jm1] =
-      compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement, jacobian_tolerance);
-    symmetric_tensor const E =
-      compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
-    scalar const J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
-    scalar const c1 =
-      get_c1<false /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
-    scalar const c2 =
-      get_c2<false /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
-    tensor const           F_inv = invert(F);
-    symmetric_tensor const C_inv = compute_C_inv(F_inv);
-
-    tensor const F_inv_times_gradient_increment       = F_inv * gradient_increment;
-    scalar const one_over_J_times_Dd_J                = trace(F_inv_times_gradient_increment);
-    tensor const transpose_gradient_increment_times_F = transpose(gradient_increment) * F;
-
-    symmetric_tensor Dd_S =
-      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * material_parameters_stored * J_pow) *
-                                              trace(transpose_gradient_increment_times_F));
-    Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
-    add_scaled_identity(Dd_S,
-                        -material_parameters_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
-
-    for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
-    {
-      vector const           M_1 = fiber_direction_M_1[i].get_coefficient_cell(cell, q);
-      vector const           M_2 = fiber_direction_M_2[i].get_coefficient_cell(cell, q);
-      symmetric_tensor const H_i = compute_structure_tensor(M_1, M_2);
-      scalar const           E_i = get_E_i<false /* force_evaluation */>(H_i, E, i, cell, q);
-      scalar const           c3  = get_c3<false /* force_evaluation */>(M_1, E, E_i, i, cell, q);
-
-      Dd_S += H_i * (c3 * ((2.0 * fiber_k_2) * E_i * E_i + 1.0) *
-                     scalar_product(H_i, compute_H_plus_HT(transpose_gradient_increment_times_F)));
-    }
-
-    return Dd_S;
-  }
-  else if constexpr(cache_level == CacheLevel::Scalars)
-  {
-    tensor const F =
-      compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement, jacobian_tolerance);
-    scalar const           J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
-    scalar const           c1    = c1_coefficients.get_coefficient_cell(cell, q);
-    scalar const           c2    = c2_coefficients.get_coefficient_cell(cell, q);
-    tensor const           F_inv = invert(F);
-    symmetric_tensor const C_inv = compute_C_inv(F_inv);
-
-    tensor const F_inv_times_gradient_increment       = F_inv * gradient_increment;
-    scalar const one_over_J_times_Dd_J                = trace(F_inv_times_gradient_increment);
-    tensor const transpose_gradient_increment_times_F = transpose(gradient_increment) * F;
-
-    symmetric_tensor Dd_S =
-      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * material_parameters_stored * J_pow) *
-                                              trace(transpose_gradient_increment_times_F));
-    Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
-    add_scaled_identity(Dd_S,
-                        -material_parameters_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
-
-    for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
-    {
-      vector const           M_1 = fiber_direction_M_1[i].get_coefficient_cell(cell, q);
-      vector const           M_2 = fiber_direction_M_2[i].get_coefficient_cell(cell, q);
-      symmetric_tensor const H_i = compute_structure_tensor(M_1, M_2);
-      scalar const           E_i = E_i_coefficients[i].get_coefficient_cell(cell, q);
-      scalar const           c3  = c3_coefficients[i].get_coefficient_cell(cell, q);
-
-      Dd_S += H_i * (c3 * ((2.0 * fiber_k_2) * E_i * E_i + 1.0) *
-                     scalar_product(H_i, compute_H_plus_HT(transpose_gradient_increment_times_F)));
-    }
-
-    return Dd_S;
+    F_inv = F_inv_coefficients.get_coefficient_cell(cell, q);
+    C_inv = C_inv_coefficients.get_coefficient_cell(cell, q);
   }
   else
   {
-    // Note that we could load F, but F is needed in the nonlinear operator regardless,
-    // so we pass it in and use it here instead of loading it twice and not passing it.
-    tensor const F =
-      compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement, jacobian_tolerance);
-    scalar const           J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
-    scalar const           c1    = c1_coefficients.get_coefficient_cell(cell, q);
-    scalar const           c2    = c2_coefficients.get_coefficient_cell(cell, q);
-    tensor const           F_inv = F_inv_coefficients.get_coefficient_cell(cell, q);
-    symmetric_tensor const C_inv = C_inv_coefficients.get_coefficient_cell(cell, q);
-
-    tensor const F_inv_times_gradient_increment       = F_inv * gradient_increment;
-    scalar const one_over_J_times_Dd_J                = trace(F_inv_times_gradient_increment);
-    tensor const transpose_gradient_increment_times_F = transpose(gradient_increment) * F;
-
-    symmetric_tensor Dd_S =
-      C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * material_parameters_stored * J_pow) *
-                                              trace(transpose_gradient_increment_times_F));
-    Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
-    add_scaled_identity(Dd_S,
-                        -material_parameters_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
-
-    for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
-    {
-      symmetric_tensor const H_i = fiber_structure_tensor[i].get_coefficient_cell(cell, q);
-      scalar const           E_i = E_i_coefficients[i].get_coefficient_cell(cell, q);
-      scalar const           c3  = c3_coefficients[i].get_coefficient_cell(cell, q);
-
-      Dd_S += H_i * (c3 * ((2.0 * fiber_k_2) * E_i * E_i + 1.0) *
-                     scalar_product(H_i, compute_H_plus_HT(transpose_gradient_increment_times_F)));
-    }
-
-    return Dd_S;
+    F_inv = invert(F);
+    C_inv = compute_C_inv(F_inv);
   }
+
+  tensor const F_inv_times_gradient_increment       = F_inv * gradient_increment;
+  scalar const one_over_J_times_Dd_J                = trace(F_inv_times_gradient_increment);
+  tensor const transpose_gradient_increment_times_F = transpose(gradient_increment) * F;
+
+  symmetric_tensor Dd_S =
+    C_inv * (c2 * one_over_J_times_Dd_J - (TWO_THIRDS * material_parameters_stored * J_pow) *
+                                            trace(transpose_gradient_increment_times_F));
+  Dd_S += c1 * compute_H_plus_HT(-F_inv_times_gradient_increment * C_inv);
+  add_scaled_identity(Dd_S,
+                      -material_parameters_stored * TWO_THIRDS * J_pow * one_over_J_times_Dd_J);
+
+  for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
+  {
+    auto const [H_i, E_i, c3] = get_fiber_data(E, i, cell, q);
+
+    Dd_S += H_i * (c3 * ((2.0 * fiber_k_2) * E_i * E_i + 1.0) *
+                   scalar_product(H_i, compute_H_plus_HT(transpose_gradient_increment_times_F)));
+  }
+
+  return Dd_S;
 }
 
 template<int dim,
@@ -1938,39 +1845,30 @@ IncompressibleFibrousTissue<dim,
     symmetric_tensor tau;
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
     {
-      vector const           M_1 = fiber_direction_M_1[i].get_coefficient_cell(cell, q);
-      vector const           M_2 = fiber_direction_M_2[i].get_coefficient_cell(cell, q);
-      symmetric_tensor const H_i = compute_structure_tensor(M_1, M_2);
-      scalar const           E_i = E_i_coefficients[i].get_coefficient_cell(cell, q);
-      scalar const           c3  = c3_coefficients[i].get_coefficient_cell(cell, q);
+      auto const [H_i, E_i, c3] = get_fiber_data(symmetric_tensor() /* not used */, i, cell, q);
 
       tau += compute_S_fiber_i(c3, E_i, H_i);
     }
 
+    tensor const F =
+      compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
+        gradient_displacement, jacobian_tolerance);
+    scalar const J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
+
     if constexpr(stable_formulation)
     {
-      tensor const F =
-        compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-          gradient_displacement, jacobian_tolerance);
-      scalar const           Jm1   = Jm1_coefficients.get_coefficient_cell(cell, q);
-      scalar const           J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
+      scalar const           Jm1 = Jm1_coefficients.get_coefficient_cell(cell, q);
       symmetric_tensor const e =
         compute_e_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
 
-      tau = compute_tau_stable(tau, F, e, Jm1, J_pow, material_parameters_stored, cell, q);
+      return compute_tau_stable(tau, F, e, Jm1, J_pow, material_parameters_stored, cell, q);
     }
     else
     {
-      tensor const F =
-        compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-          gradient_displacement, jacobian_tolerance);
-      scalar const J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
-      scalar const c1    = c1_coefficients.get_coefficient_cell(cell, q);
+      scalar const c1 = c1_coefficients.get_coefficient_cell(cell, q);
 
-      tau = compute_tau_unstable(tau, F, J_pow, c1, material_parameters_stored);
+      return compute_tau_unstable(tau, F, J_pow, c1, material_parameters_stored);
     }
-
-    return tau;
   }
   else
   {
@@ -2164,95 +2062,41 @@ IncompressibleFibrousTissue<
                                         unsigned int const       cell,
                                         unsigned int const       q) const
 {
-  if(material_parameters_are_variable)
-  {
-    material_parameters_stored =
-      stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
-  }
-
-  if constexpr(cache_level == CacheLevel::None)
-  {
-    auto const [F, Jm1] =
-      compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement, jacobian_tolerance);
-    symmetric_tensor const E =
-      compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
-    symmetric_tensor const b     = compute_H_times_HT(F);
-    scalar const           J_pow = get_J_pow<false /* force_evaluation */>(Jm1, cell, q);
-    scalar const           c1 =
-      get_c1<false /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
-    scalar const c2 =
-      get_c2<false /* force_evaluation */>(Jm1, J_pow, E, material_parameters_stored, cell, q);
-
-    symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    scalar const     c_iso  = -TWO_THIRDS * material_parameters_stored * J_pow;
-    result += (c_iso * trace(symmetric_gradient_increment)) * b;
-    add_scaled_identity(result,
-                        c2 * trace(symmetric_gradient_increment) +
-                          c_iso * scalar_product(b, symmetric_gradient_increment));
-
-    for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
-    {
-      vector const           M_1 = fiber_direction_M_1[i].get_coefficient_cell(cell, q);
-      vector const           M_2 = fiber_direction_M_2[i].get_coefficient_cell(cell, q);
-      symmetric_tensor const H_i = compute_structure_tensor(M_1, M_2);
-      scalar const           E_i = get_E_i<false /* force_evaluation */>(H_i, E, i, cell, q);
-      scalar const           c3  = get_c3<false /* force_evaluation */>(M_1, E, E_i, i, cell, q);
-      symmetric_tensor const F_times_H_i_times_FT = compute_push_forward(H_i, F);
-
-      result += (c3 * ((4.0 * fiber_k_2) * E_i * E_i + 2.0) *
-                 scalar_product(F_times_H_i_times_FT, symmetric_gradient_increment)) *
-                F_times_H_i_times_FT;
-    }
-
-    bound_tensor(result,
-                 compute_numerical_upper_bound(
-                   fiber_k_1 /* does not account for varying parameter */));
-    return result;
-  }
-  else if constexpr(cache_level == CacheLevel::Scalars)
-  {
-    tensor const F =
-      compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
-        gradient_displacement, jacobian_tolerance);
-    symmetric_tensor const b     = compute_H_times_HT(F);
-    scalar const           J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
-    scalar const           c1    = c1_coefficients.get_coefficient_cell(cell, q);
-    scalar const           c2    = c2_coefficients.get_coefficient_cell(cell, q);
-
-    symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    scalar const     c_iso  = -TWO_THIRDS * material_parameters_stored * J_pow;
-    result += (c_iso * trace(symmetric_gradient_increment)) * b;
-    add_scaled_identity(result,
-                        c2 * trace(symmetric_gradient_increment) +
-                          c_iso * scalar_product(b, symmetric_gradient_increment));
-
-    for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
-    {
-      vector const           M_1 = fiber_direction_M_1[i].get_coefficient_cell(cell, q);
-      vector const           M_2 = fiber_direction_M_2[i].get_coefficient_cell(cell, q);
-      symmetric_tensor const H_i = compute_structure_tensor(M_1, M_2);
-      scalar const           E_i = E_i_coefficients[i].get_coefficient_cell(cell, q);
-      scalar const           c3  = c3_coefficients[i].get_coefficient_cell(cell, q);
-      symmetric_tensor const F_times_H_i_times_FT = compute_push_forward(H_i, F);
-
-      result += (c3 * ((4.0 * fiber_k_2) * E_i * E_i + 2.0) *
-                 scalar_product(F_times_H_i_times_FT, symmetric_gradient_increment)) *
-                F_times_H_i_times_FT;
-    }
-
-    bound_tensor(result,
-                 compute_numerical_upper_bound(
-                   fiber_k_1 /* does not account for varying parameter */));
-    return result;
-  }
-  else
+  if constexpr(store_tensors(cache_level))
   {
     AssertThrow(not store_tensors(cache_level),
                 dealii::ExcMessage(
                   "This function is not the optimal choice for CacheLevel::ScalarsAndTensors."));
 
     return contract_with_J_times_C(symmetric_gradient_increment, cell, q);
+  }
+  else
+  {
+    if(material_parameters_are_variable)
+    {
+      material_parameters_stored =
+        stiffness_scaling_coefficients.get_coefficient_cell(cell, q) * shear_modulus;
+    }
+
+    auto const [F, E, J_pow, c1, c2] = get_tangent_data(gradient_displacement, cell, q);
+
+    symmetric_tensor result = compute_J_times_C_contraction_ground_matrix(
+      symmetric_gradient_increment, compute_H_times_HT(F), J_pow, c1, c2);
+
+    for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
+    {
+      auto const [H_i, E_i, c3] = get_fiber_data(E, i, cell, q);
+
+      result += compute_J_times_C_contraction_fiber_i(symmetric_gradient_increment,
+                                                      compute_push_forward(H_i, F),
+                                                      E_i,
+                                                      c3);
+    }
+
+    bound_tensor(result,
+                 compute_numerical_upper_bound(
+                   fiber_k_1 /* does not account for varying parameter */));
+    return result;
   }
 }
 
@@ -2292,23 +2136,16 @@ IncompressibleFibrousTissue<dim,
     scalar const           c1    = c1_coefficients.get_coefficient_cell(cell, q);
     scalar const           c2    = c2_coefficients.get_coefficient_cell(cell, q);
 
-    symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
-    scalar const     c_iso  = -TWO_THIRDS * material_parameters_stored * J_pow;
-    result += (c_iso * trace(symmetric_gradient_increment)) * b;
-    add_scaled_identity(result,
-                        c2 * trace(symmetric_gradient_increment) +
-                          c_iso * scalar_product(b, symmetric_gradient_increment));
+    symmetric_tensor result =
+      compute_J_times_C_contraction_ground_matrix(symmetric_gradient_increment, b, J_pow, c1, c2);
 
     for(unsigned int i = 0; i < N_FIBER_FAMILIES; ++i)
     {
-      scalar const           E_i = E_i_coefficients[i].get_coefficient_cell(cell, q);
-      scalar const           c3  = c3_coefficients[i].get_coefficient_cell(cell, q);
-      symmetric_tensor const F_times_H_i_times_FT =
-        F_times_H_i_times_FT_coefficients[i].get_coefficient_cell(cell, q);
-
-      result += (c3 * ((4.0 * fiber_k_2) * E_i * E_i + 2.0) *
-                 scalar_product(F_times_H_i_times_FT, symmetric_gradient_increment)) *
-                F_times_H_i_times_FT;
+      result += compute_J_times_C_contraction_fiber_i(
+        symmetric_gradient_increment,
+        F_times_H_i_times_FT_coefficients[i].get_coefficient_cell(cell, q),
+        E_i_coefficients[i].get_coefficient_cell(cell, q),
+        c3_coefficients[i].get_coefficient_cell(cell, q));
     }
 
     bound_tensor(result,
@@ -2316,6 +2153,147 @@ IncompressibleFibrousTissue<dim,
                    fiber_k_1 /* does not account for varying parameter */));
     return result;
   }
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+inline typename IncompressibleFibrousTissue<dim,
+                                            Number,
+                                            invalid_jacobian_treatment,
+                                            stable_formulation,
+                                            cache_level>::TangentData
+IncompressibleFibrousTissue<dim,
+                            Number,
+                            invalid_jacobian_treatment,
+                            stable_formulation,
+                            cache_level>::get_tangent_data(tensor const &     gradient_displacement,
+                                                           unsigned int const cell,
+                                                           unsigned int const q) const
+{
+  TangentData data;
+  if constexpr(store_scalars(cache_level))
+  {
+    data.F = compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(
+      gradient_displacement, jacobian_tolerance);
+    data.J_pow = J_pow_coefficients.get_coefficient_cell(cell, q);
+    data.c1    = c1_coefficients.get_coefficient_cell(cell, q);
+    data.c2    = c2_coefficients.get_coefficient_cell(cell, q);
+  }
+  else
+  {
+    auto const [F, Jm1] =
+      compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
+        gradient_displacement, jacobian_tolerance);
+
+    data.F = F;
+    data.E = compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
+    data.J_pow = get_J_pow<true /* force_evaluation */>(Jm1, cell, q);
+    data.c1    = get_c1<true /* force_evaluation */>(
+      Jm1, data.J_pow, data.E, material_parameters_stored, cell, q);
+    data.c2 = get_c2<true /* force_evaluation */>(
+      Jm1, data.J_pow, data.E, material_parameters_stored, cell, q);
+  }
+
+  return data;
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+inline typename IncompressibleFibrousTissue<dim,
+                                            Number,
+                                            invalid_jacobian_treatment,
+                                            stable_formulation,
+                                            cache_level>::FiberData
+IncompressibleFibrousTissue<dim,
+                            Number,
+                            invalid_jacobian_treatment,
+                            stable_formulation,
+                            cache_level>::get_fiber_data(symmetric_tensor const & E,
+                                                         unsigned int const       i,
+                                                         unsigned int const       cell,
+                                                         unsigned int const       q) const
+{
+  FiberData fiber;
+  if constexpr(store_tensors(cache_level))
+  {
+    fiber.H_i = fiber_structure_tensor[i].get_coefficient_cell(cell, q);
+  }
+  else
+  {
+    fiber.H_i = compute_structure_tensor(fiber_direction_M_1[i].get_coefficient_cell(cell, q),
+                                         fiber_direction_M_2[i].get_coefficient_cell(cell, q));
+  }
+
+  if constexpr(store_scalars(cache_level))
+  {
+    (void)E;
+    fiber.E_i = E_i_coefficients[i].get_coefficient_cell(cell, q);
+    fiber.c3  = c3_coefficients[i].get_coefficient_cell(cell, q);
+  }
+  else
+  {
+    fiber.E_i = get_E_i<true /* force_evaluation */>(fiber.H_i, E, i, cell, q);
+    fiber.c3  = get_c3<true /* force_evaluation */>(
+      fiber_direction_M_1[i].get_coefficient_cell(cell, q), E, fiber.E_i, i, cell, q);
+  }
+
+  return fiber;
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+inline dealii::SymmetricTensor<2, dim, dealii::VectorizedArray<Number>>
+IncompressibleFibrousTissue<dim,
+                            Number,
+                            invalid_jacobian_treatment,
+                            stable_formulation,
+                            cache_level>::
+  compute_J_times_C_contraction_ground_matrix(symmetric_tensor const & symmetric_gradient_increment,
+                                              symmetric_tensor const & b,
+                                              scalar const &           J_pow,
+                                              scalar const &           c1,
+                                              scalar const &           c2) const
+{
+  scalar const trace_increment = trace(symmetric_gradient_increment);
+  scalar const c_iso           = -TWO_THIRDS * material_parameters_stored * J_pow;
+
+  symmetric_tensor result = symmetric_gradient_increment * (-2.0 * c1);
+  result += (c_iso * trace_increment) * b;
+  add_scaled_identity(result,
+                      c2 * trace_increment +
+                        c_iso * scalar_product(b, symmetric_gradient_increment));
+
+  return result;
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+inline dealii::SymmetricTensor<2, dim, dealii::VectorizedArray<Number>>
+IncompressibleFibrousTissue<dim,
+                            Number,
+                            invalid_jacobian_treatment,
+                            stable_formulation,
+                            cache_level>::
+  compute_J_times_C_contraction_fiber_i(symmetric_tensor const & symmetric_gradient_increment,
+                                        symmetric_tensor const & F_times_H_i_times_FT,
+                                        scalar const &           E_i,
+                                        scalar const &           c3) const
+{
+  return (c3 * ((4.0 * fiber_k_2) * E_i * E_i + 2.0) *
+          scalar_product(F_times_H_i_times_FT, symmetric_gradient_increment)) *
+         F_times_H_i_times_FT;
 }
 
 template<int dim,
@@ -2567,12 +2545,6 @@ IncompressibleFibrousTissue<dim,
 {
   std::fill(fiber_switch_mask.begin(), fiber_switch_mask.end(), static_cast<unsigned char>(0xFFu));
 }
-
-// clang-format off
-// InvalidJacobianTreatment::GlobalQuasiNewton uses the instances with
-// InvalidJacobianTreatment::None, since the integration points are treated
-// identically. InvalidJacobianTreatment::LocalQuasiNewton requires
-// stable_formulation == false and CacheLevel::ScalarsAndTensors.
 
 } // namespace Structure
 } // namespace ExaDG

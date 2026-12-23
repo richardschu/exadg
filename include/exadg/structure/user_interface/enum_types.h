@@ -184,6 +184,17 @@ modify_F_and_J_in_place(InvalidJacobianTreatment const invalid_jacobian_treatmen
 }
 
 /*
+ *  Returns the treatment to be used in the integration points outside of the
+ *  material models, where only the variants modifying F and J in place matter.
+ */
+constexpr InvalidJacobianTreatment
+get_in_place_treatment(InvalidJacobianTreatment const invalid_jacobian_treatment)
+{
+  return modify_F_and_J_in_place(invalid_jacobian_treatment) ? invalid_jacobian_treatment :
+                                                               InvalidJacobianTreatment::None;
+}
+
+/*
  *  Data of the nonlinear material models stored in the integration points to
  *  avoid recomputing it in each evaluation, the implementation depends on the
  *  material model:

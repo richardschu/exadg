@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/grid/mapping_mixed.h>
 #include <exadg/postprocessor/write_output.h>
+#include <exadg/structure/material/template_parameters.h>
 #include <exadg/structure/spatial_discretization/operators/boundary_conditions.h>
 #include <exadg/structure/spatial_discretization/operators/continuum_mechanics.h>
 #include <exadg/structure/spatial_discretization/operators/nonlinear_operator.h>
@@ -1580,147 +1581,79 @@ NonLinearOperator<dim, Number>::do_cell_integral_nonlinear(
   IntegratorCell &             integrator,
   IntegratorCell const * const integrator_material) const
 {
-  // Only the variants modifying F and J in place change the evaluation in the
-  // integration points.
-  switch(this->operator_data.invalid_jacobian_treatment)
-  {
-    case InvalidJacobianTreatment::None:
-    case InvalidJacobianTreatment::GlobalQuasiNewton:
-    case InvalidJacobianTreatment::LocalQuasiNewton:
-      do_cell_integral_nonlinear_templated<InvalidJacobianTreatment::None>(integrator,
-                                                                           integrator_material);
-      return;
-    case InvalidJacobianTreatment::ClampJacobian:
-      do_cell_integral_nonlinear_templated<InvalidJacobianTreatment::ClampJacobian>(
-        integrator, integrator_material);
-      return;
-    case InvalidJacobianTreatment::IdentityShift:
-      do_cell_integral_nonlinear_templated<InvalidJacobianTreatment::IdentityShift>(
-        integrator, integrator_material);
-      return;
-  }
-
-  AssertThrow(false, dealii::ExcMessage("This InvalidJacobianTreatment is not implemented."));
+  with_constants(
+    [&](auto treatment, auto stable, auto spatial_integration_residual) {
+      do_cell_integral_nonlinear_templated<get_in_place_treatment(treatment.value),
+                                           stable.value,
+                                           spatial_integration_residual.value>(integrator,
+                                                                               integrator_material);
+    },
+    this->operator_data.invalid_jacobian_treatment,
+    this->operator_data.stable_formulation,
+    this->operator_data.spatial_integration and (not this->operator_data.force_material_residual));
 }
 
 template<int dim, typename Number>
-template<InvalidJacobianTreatment invalid_jacobian_treatment>
+template<InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         bool                     spatial_integration_residual>
 void
 NonLinearOperator<dim, Number>::do_cell_integral_nonlinear_templated(
   IntegratorCell &             integrator,
   IntegratorCell const * const integrator_material) const
 {
   std::shared_ptr<Material<dim, Number>> material = this->material_handler.get_material();
-  Number const tol = static_cast<Number>(this->operator_data.jacobian_tolerance);
+  Number const       tol  = static_cast<Number>(this->operator_data.jacobian_tolerance);
+  unsigned int const cell = integrator.get_current_cell_index();
 
-  if(this->operator_data.spatial_integration and (not this->operator_data.force_material_residual))
+  if constexpr(spatial_integration_residual)
   {
     Assert(integrator_material != nullptr,
            dealii::ExcMessage("Material-configuration integrator required for spatial residual."));
-
-    // Evaluate the residual operator in the spatial configuration.
-    if(this->operator_data.stable_formulation)
-    {
-      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
-      {
-        tensor const Grad_d_eval = integrator_material->get_gradient(q);
-        scalar const Jm1_eval =
-          compute_modified_Jm1<dim,
-                               Number,
-                               invalid_jacobian_treatment,
-                               true /* stable_formulation */>(Grad_d_eval, tol);
-        scalar const           one_over_J_eval = 1.0 / (Jm1_eval + 1.0);
-        symmetric_tensor const tau_eval =
-          material->kirchhoff_stress_eval(Grad_d_eval, integrator.get_current_cell_index(), q);
-
-        integrator.submit_gradient(tau_eval * one_over_J_eval, q);
-
-        if(this->operator_data.unsteady)
-        {
-          integrator.submit_value((this->scaling_factor_mass * this->operator_data.density *
-                                   one_over_J_eval) *
-                                    integrator.get_value(q),
-                                  q);
-        }
-      }
-    }
-    else
-    {
-      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
-      {
-        tensor const Grad_d_eval = integrator_material->get_gradient(q);
-        scalar const Jm1_eval =
-          compute_modified_Jm1<dim,
-                               Number,
-                               invalid_jacobian_treatment,
-                               false /* stable_formulation */>(Grad_d_eval, tol);
-        scalar const           one_over_J_eval = 1.0 / (Jm1_eval + 1.0);
-        symmetric_tensor const tau_eval =
-          material->kirchhoff_stress_eval(Grad_d_eval, integrator.get_current_cell_index(), q);
-
-        integrator.submit_gradient(tau_eval * one_over_J_eval, q);
-
-        if(this->operator_data.unsteady)
-        {
-          integrator.submit_value(((this->scaling_factor_mass * this->operator_data.density) *
-                                   one_over_J_eval) *
-                                    integrator.get_value(q),
-                                  q);
-        }
-      }
-    }
   }
   else
   {
-    // Evaluate the residual operator in the material configuration.
-    // `integrator_lin` is not initialized on this cell, since we call this cell
-    // loop only on the most recent iterate.
-    if(this->operator_data.stable_formulation)
+    (void)integrator_material;
+  }
+
+  for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+  {
+    if constexpr(spatial_integration_residual)
     {
-      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      tensor const Grad_d = integrator_material->get_gradient(q);
+      scalar const Jm1 =
+        compute_modified_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(Grad_d,
+                                                                                          tol);
+      scalar const           one_over_J = 1.0 / (Jm1 + 1.0);
+      symmetric_tensor const tau        = material->kirchhoff_stress_eval(Grad_d, cell, q);
+
+      integrator.submit_gradient(tau * one_over_J, q);
+
+      if(this->operator_data.unsteady)
       {
-        tensor const           Grad_d_lin = integrator.get_gradient(q);
-        tensor const           F_lin      = compute_modified_F<dim,
-                                                Number,
-                                                invalid_jacobian_treatment,
-                                                true /* stable_formulation */>(Grad_d_lin, tol);
-        symmetric_tensor const S_lin =
-          material->second_piola_kirchhoff_stress_eval(Grad_d_lin,
-                                                       integrator.get_current_cell_index(),
-                                                       q);
-
-        integrator.submit_gradient(F_lin * S_lin, q);
-
-        if(this->operator_data.unsteady)
-        {
-          integrator.submit_value((this->scaling_factor_mass * this->operator_data.density) *
-                                    integrator.get_value(q),
-                                  q);
-        }
+        integrator.submit_value(((this->scaling_factor_mass * this->operator_data.density) *
+                                 one_over_J) *
+                                  integrator.get_value(q),
+                                q);
       }
     }
     else
     {
-      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      // `integrator_lin` is not initialized on this cell, since we call this
+      // cell loop only on the most recent iterate.
+      tensor const Grad_d = integrator.get_gradient(q);
+      tensor const F =
+        compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(Grad_d,
+                                                                                        tol);
+      symmetric_tensor const S = material->second_piola_kirchhoff_stress_eval(Grad_d, cell, q);
+
+      integrator.submit_gradient(F * S, q);
+
+      if(this->operator_data.unsteady)
       {
-        tensor const           Grad_d_lin = integrator.get_gradient(q);
-        tensor const           F_lin      = compute_modified_F<dim,
-                                                Number,
-                                                invalid_jacobian_treatment,
-                                                false /* stable_formulation */>(Grad_d_lin, tol);
-        symmetric_tensor const S_lin =
-          material->second_piola_kirchhoff_stress_eval(Grad_d_lin,
-                                                       integrator.get_current_cell_index(),
-                                                       q);
-
-        integrator.submit_gradient(F_lin * S_lin, q);
-
-        if(this->operator_data.unsteady)
-        {
-          integrator.submit_value((this->scaling_factor_mass * this->operator_data.density) *
-                                    integrator.get_value(q),
-                                  q);
-        }
+        integrator.submit_value((this->scaling_factor_mass * this->operator_data.density) *
+                                  integrator.get_value(q),
+                                q);
       }
     }
   }
@@ -1730,266 +1663,106 @@ template<int dim, typename Number>
 void
 NonLinearOperator<dim, Number>::do_cell_integral(IntegratorCell & integrator) const
 {
-  // Only the variants modifying F and J in place change the evaluation in the
-  // integration points.
-  switch(this->operator_data.invalid_jacobian_treatment)
-  {
-    case InvalidJacobianTreatment::None:
-    case InvalidJacobianTreatment::GlobalQuasiNewton:
-    case InvalidJacobianTreatment::LocalQuasiNewton:
-      do_cell_integral_templated<InvalidJacobianTreatment::None>(integrator);
-      return;
-    case InvalidJacobianTreatment::ClampJacobian:
-      do_cell_integral_templated<InvalidJacobianTreatment::ClampJacobian>(integrator);
-      return;
-    case InvalidJacobianTreatment::IdentityShift:
-      do_cell_integral_templated<InvalidJacobianTreatment::IdentityShift>(integrator);
-      return;
-  }
-
-  AssertThrow(false, dealii::ExcMessage("This InvalidJacobianTreatment is not implemented."));
+  with_constants(
+    [&](auto treatment, auto stable, auto level, auto spatial_integration) {
+      do_cell_integral_templated<get_in_place_treatment(treatment.value),
+                                 stable.value,
+                                 level.value,
+                                 spatial_integration.value>(integrator);
+    },
+    this->operator_data.invalid_jacobian_treatment,
+    this->operator_data.stable_formulation,
+    this->operator_data.cache_level,
+    this->operator_data.spatial_integration);
 }
 
 template<int dim, typename Number>
-template<InvalidJacobianTreatment invalid_jacobian_treatment>
+template<InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level,
+         bool                     spatial_integration>
 void
 NonLinearOperator<dim, Number>::do_cell_integral_templated(IntegratorCell & integrator) const
 {
   std::shared_ptr<Material<dim, Number>> material = this->material_handler.get_material();
-  Number const tol = static_cast<Number>(this->operator_data.jacobian_tolerance);
+  Number const       tol  = static_cast<Number>(this->operator_data.jacobian_tolerance);
+  unsigned int const cell = integrator.get_current_cell_index();
 
-  if(this->operator_data.spatial_integration)
+  for(unsigned int q = 0; q < integrator.n_q_points; ++q)
   {
-    // Evaluate the linearized operator in the spatial configuration.
-    if(this->operator_data.cache_level == CacheLevel::None)
+    if constexpr(spatial_integration)
     {
-      if(this->operator_data.stable_formulation)
+      tensor const grad_delta = integrator.get_gradient(q);
+
+      symmetric_tensor delta_tau, tau_lin;
+      scalar           one_over_J_lin;
+      if constexpr(store_tensors(cache_level))
       {
-        for(unsigned int q = 0; q < integrator.n_q_points; ++q)
-        {
-          tensor const           Grad_d_lin = integrator_lin->get_gradient(q);
-          tensor const           grad_delta = integrator.get_gradient(q);
-          symmetric_tensor const delta_tau  = material->contract_with_J_times_C(
-            symmetrize(grad_delta), Grad_d_lin, integrator.get_current_cell_index(), q);
-          scalar const Jm1_lin =
-            compute_modified_Jm1<dim,
-                                 Number,
-                                 invalid_jacobian_treatment,
-                                 true /* stable_formulation */>(Grad_d_lin, tol);
-          scalar const           one_over_J_lin = 1.0 / (Jm1_lin + 1.0);
-          symmetric_tensor const tau_lin =
-            material->kirchhoff_stress(Grad_d_lin, integrator.get_current_cell_index(), q);
-
-          integrator.submit_gradient((delta_tau + grad_delta * tau_lin) * one_over_J_lin, q);
-
-          if(this->operator_data.unsteady)
-          {
-            integrator.submit_value(((this->scaling_factor_mass * this->operator_data.density) *
-                                     one_over_J_lin) *
-                                      integrator.get_value(q),
-                                    q);
-          }
-        }
+        delta_tau      = material->contract_with_J_times_C(symmetrize(grad_delta), cell, q);
+        tau_lin        = material->kirchhoff_stress(cell, q);
+        one_over_J_lin = material->one_over_J(cell, q);
       }
       else
       {
-        for(unsigned int q = 0; q < integrator.n_q_points; ++q)
-        {
-          tensor const           Grad_d_lin = integrator_lin->get_gradient(q);
-          tensor const           grad_delta = integrator.get_gradient(q);
-          symmetric_tensor const delta_tau  = material->contract_with_J_times_C(
-            symmetrize(grad_delta), Grad_d_lin, integrator.get_current_cell_index(), q);
-          scalar const Jm1_lin =
-            compute_modified_Jm1<dim,
-                                 Number,
-                                 invalid_jacobian_treatment,
-                                 false /* stable_formulation */>(Grad_d_lin, tol);
-          scalar const           one_over_J_lin = 1.0 / (Jm1_lin + 1.0);
-          symmetric_tensor const tau_lin =
-            material->kirchhoff_stress(Grad_d_lin, integrator.get_current_cell_index(), q);
+        tensor const Grad_d_lin = integrator_lin->get_gradient(q);
 
-          integrator.submit_gradient((delta_tau + grad_delta * tau_lin) * one_over_J_lin, q);
+        delta_tau = material->contract_with_J_times_C(symmetrize(grad_delta), Grad_d_lin, cell, q);
+        tau_lin   = material->kirchhoff_stress(Grad_d_lin, cell, q);
 
-          if(this->operator_data.unsteady)
-          {
-            integrator.submit_value(((this->scaling_factor_mass * this->operator_data.density) *
-                                     one_over_J_lin) *
-                                      integrator.get_value(q),
-                                    q);
-          }
-        }
+        if constexpr(store_scalars(cache_level))
+          one_over_J_lin = material->one_over_J(cell, q);
+        else
+          one_over_J_lin =
+            1.0 /
+            (compute_modified_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
+               Grad_d_lin, tol) +
+             1.0);
       }
-    }
-    else if(this->operator_data.cache_level == CacheLevel::Scalars)
-    {
-      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+
+      integrator.submit_gradient((delta_tau + grad_delta * tau_lin) * one_over_J_lin, q);
+
+      if(this->operator_data.unsteady)
       {
-        tensor const           Grad_d_lin = integrator_lin->get_gradient(q);
-        tensor const           grad_delta = integrator.get_gradient(q);
-        symmetric_tensor const delta_tau  = material->contract_with_J_times_C(
-          symmetrize(grad_delta), Grad_d_lin, integrator.get_current_cell_index(), q);
-        scalar const one_over_J_lin = material->one_over_J(integrator.get_current_cell_index(), q);
-        symmetric_tensor const tau_lin =
-          material->kirchhoff_stress(Grad_d_lin, integrator.get_current_cell_index(), q);
-
-        integrator.submit_gradient((delta_tau + grad_delta * tau_lin) * one_over_J_lin, q);
-
-        if(this->operator_data.unsteady)
-        {
-          integrator.submit_value(((this->scaling_factor_mass * this->operator_data.density) *
-                                   one_over_J_lin) *
-                                    integrator.get_value(q),
-                                  q);
-        }
+        integrator.submit_value(((this->scaling_factor_mass * this->operator_data.density) *
+                                 one_over_J_lin) *
+                                  integrator.get_value(q),
+                                q);
       }
     }
     else
     {
-      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      tensor const Grad_delta = integrator.get_gradient(q);
+
+      tensor           Grad_d_lin;
+      symmetric_tensor S_lin;
+      if constexpr(store_tensors(cache_level))
       {
-        tensor const           grad_delta = integrator.get_gradient(q);
-        symmetric_tensor const delta_tau =
-          material->contract_with_J_times_C(symmetrize(grad_delta),
-                                            integrator.get_current_cell_index(),
-                                            q);
-        scalar const one_over_J_lin = material->one_over_J(integrator.get_current_cell_index(), q);
-        symmetric_tensor const tau_lin =
-          material->kirchhoff_stress(integrator.get_current_cell_index(), q);
-        integrator.submit_gradient((delta_tau + grad_delta * tau_lin) * one_over_J_lin, q);
-
-        if(this->operator_data.unsteady)
-        {
-          integrator.submit_value(((this->scaling_factor_mass * this->operator_data.density) *
-                                   one_over_J_lin) *
-                                    integrator.get_value(q),
-                                  q);
-        }
-      }
-    }
-  }
-  else
-  {
-    // Evaluate the linearized operator in the material configuration.
-    if(not store_tensors(this->operator_data.cache_level))
-    {
-      if(this->operator_data.stable_formulation)
-      {
-        for(unsigned int q = 0; q < integrator.n_q_points; ++q)
-        {
-          tensor const           Grad_d_lin = integrator_lin->get_gradient(q);
-          tensor const           Grad_delta = integrator.get_gradient(q);
-          tensor const           F_lin      = compute_modified_F<dim,
-                                                  Number,
-                                                  invalid_jacobian_treatment,
-                                                  true /* stable_formulation */>(Grad_d_lin, tol);
-          symmetric_tensor const S_lin =
-            material->second_piola_kirchhoff_stress(Grad_d_lin,
-                                                    integrator.get_current_cell_index(),
-                                                    q);
-          tensor const delta_P =
-            Grad_delta * S_lin +
-            F_lin * material->second_piola_kirchhoff_stress_displacement_derivative(
-                      Grad_delta, Grad_d_lin, integrator.get_current_cell_index(), q);
-
-          integrator.submit_gradient(delta_P, q);
-
-          if(this->operator_data.unsteady)
-          {
-            integrator.submit_value((this->scaling_factor_mass * this->operator_data.density) *
-                                      integrator.get_value(q),
-                                    q);
-          }
-        }
+        Grad_d_lin = material->gradient_displacement(cell, q);
+        S_lin      = material->second_piola_kirchhoff_stress(cell, q);
       }
       else
       {
-        for(unsigned int q = 0; q < integrator.n_q_points; ++q)
-        {
-          tensor const           Grad_d_lin = integrator_lin->get_gradient(q);
-          tensor const           Grad_delta = integrator.get_gradient(q);
-          tensor const           F_lin      = compute_modified_F<dim,
-                                                  Number,
-                                                  invalid_jacobian_treatment,
-                                                  false /* stable_formulation */>(Grad_d_lin, tol);
-          symmetric_tensor const S_lin =
-            material->second_piola_kirchhoff_stress(Grad_d_lin,
-                                                    integrator.get_current_cell_index(),
-                                                    q);
-          tensor const delta_P =
-            Grad_delta * S_lin +
-            F_lin * material->second_piola_kirchhoff_stress_displacement_derivative(
-                      Grad_delta, Grad_d_lin, integrator.get_current_cell_index(), q);
-
-          integrator.submit_gradient(delta_P, q);
-
-          if(this->operator_data.unsteady)
-          {
-            integrator.submit_value((this->scaling_factor_mass * this->operator_data.density) *
-                                      integrator.get_value(q),
-                                    q);
-          }
-        }
+        Grad_d_lin = integrator_lin->get_gradient(q);
+        S_lin      = material->second_piola_kirchhoff_stress(Grad_d_lin, cell, q);
       }
-    }
-    else
-    {
-      if(this->operator_data.stable_formulation)
+
+      tensor const F_lin =
+        compute_modified_F<dim, Number, invalid_jacobian_treatment, stable_formulation>(Grad_d_lin,
+                                                                                        tol);
+      tensor const delta_P =
+        Grad_delta * S_lin +
+        F_lin * material->second_piola_kirchhoff_stress_displacement_derivative(Grad_delta,
+                                                                                Grad_d_lin,
+                                                                                cell,
+                                                                                q);
+
+      integrator.submit_gradient(delta_P, q);
+
+      if(this->operator_data.unsteady)
       {
-        for(unsigned int q = 0; q < integrator.n_q_points; ++q)
-        {
-          tensor const Grad_d_lin =
-            material->gradient_displacement(integrator.get_current_cell_index(), q);
-
-          tensor const           Grad_delta = integrator.get_gradient(q);
-          tensor const           F_lin      = compute_modified_F<dim,
-                                                  Number,
-                                                  invalid_jacobian_treatment,
-                                                  true /*stable_formulation*/>(Grad_d_lin, tol);
-          symmetric_tensor const S_lin =
-            material->second_piola_kirchhoff_stress(integrator.get_current_cell_index(), q);
-          tensor const delta_P =
-            Grad_delta * S_lin +
-            F_lin * material->second_piola_kirchhoff_stress_displacement_derivative(
-                      Grad_delta, Grad_d_lin, integrator.get_current_cell_index(), q);
-
-          integrator.submit_gradient(delta_P, q);
-
-          if(this->operator_data.unsteady)
-          {
-            integrator.submit_value((this->scaling_factor_mass * this->operator_data.density) *
-                                      integrator.get_value(q),
-                                    q);
-          }
-        }
-      }
-      else
-      {
-        for(unsigned int q = 0; q < integrator.n_q_points; ++q)
-        {
-          tensor const Grad_d_lin =
-            material->gradient_displacement(integrator.get_current_cell_index(), q);
-
-          tensor const           Grad_delta = integrator.get_gradient(q);
-          tensor const           F_lin      = compute_modified_F<dim,
-                                                  Number,
-                                                  invalid_jacobian_treatment,
-                                                  false /*stable_formulation*/>(Grad_d_lin, tol);
-          symmetric_tensor const S_lin =
-            material->second_piola_kirchhoff_stress(integrator.get_current_cell_index(), q);
-          tensor const delta_P =
-            Grad_delta * S_lin +
-            F_lin * material->second_piola_kirchhoff_stress_displacement_derivative(
-                      Grad_delta, Grad_d_lin, integrator.get_current_cell_index(), q);
-
-          integrator.submit_gradient(delta_P, q);
-
-          if(this->operator_data.unsteady)
-          {
-            integrator.submit_value((this->scaling_factor_mass * this->operator_data.density) *
-                                      integrator.get_value(q),
-                                    q);
-          }
-        }
+        integrator.submit_value((this->scaling_factor_mass * this->operator_data.density) *
+                                  integrator.get_value(q),
+                                q);
       }
     }
   }

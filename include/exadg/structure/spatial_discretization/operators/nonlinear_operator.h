@@ -387,9 +387,12 @@ private:
   /*
    * Implementation of do_cell_integral_nonlinear() for the treatment of
    * inadmissible deformation states in the integration points, see
-   * InvalidJacobianTreatment.
+   * InvalidJacobianTreatment, and integration in the spatial or the material
+   * configuration.
    */
-  template<InvalidJacobianTreatment invalid_jacobian_treatment>
+  template<InvalidJacobianTreatment invalid_jacobian_treatment,
+           bool                     stable_formulation,
+           bool                     spatial_integration_residual>
   void
   do_cell_integral_nonlinear_templated(
     IntegratorCell &             integrator,
@@ -497,9 +500,14 @@ private:
 
   /*
    * Implementation of do_cell_integral() for the treatment of inadmissible
-   * deformation states in the integration points, see InvalidJacobianTreatment.
+   * deformation states in the integration points, see InvalidJacobianTreatment,
+   * the data stored in the integration points, see CacheLevel, and integration
+   * in the spatial or the material configuration.
    */
-  template<InvalidJacobianTreatment invalid_jacobian_treatment>
+  template<InvalidJacobianTreatment invalid_jacobian_treatment,
+           bool                     stable_formulation,
+           CacheLevel               cache_level,
+           bool                     spatial_integration>
   void
   do_cell_integral_templated(IntegratorCell & integrator) const;
 

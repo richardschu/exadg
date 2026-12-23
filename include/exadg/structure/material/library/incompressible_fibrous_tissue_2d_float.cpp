@@ -21,110 +21,12 @@
 
 // ExaDG
 #include <exadg/structure/material/library/incompressible_fibrous_tissue.templates.h>
+#include <exadg/structure/material/library/instantiate_material.h>
 
 namespace ExaDG
 {
 namespace Structure
 {
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::None,
-                                           true,
-                                           CacheLevel::None>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::None,
-                                           true,
-                                           CacheLevel::Scalars>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::None,
-                                           true,
-                                           CacheLevel::ScalarsAndTensors>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::None,
-                                           false,
-                                           CacheLevel::None>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::None,
-                                           false,
-                                           CacheLevel::Scalars>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::None,
-                                           false,
-                                           CacheLevel::ScalarsAndTensors>;
-
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::ClampJacobian,
-                                           true,
-                                           CacheLevel::None>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::ClampJacobian,
-                                           true,
-                                           CacheLevel::Scalars>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::ClampJacobian,
-                                           true,
-                                           CacheLevel::ScalarsAndTensors>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::ClampJacobian,
-                                           false,
-                                           CacheLevel::None>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::ClampJacobian,
-                                           false,
-                                           CacheLevel::Scalars>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::ClampJacobian,
-                                           false,
-                                           CacheLevel::ScalarsAndTensors>;
-
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::IdentityShift,
-                                           true,
-                                           CacheLevel::None>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::IdentityShift,
-                                           true,
-                                           CacheLevel::Scalars>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::IdentityShift,
-                                           true,
-                                           CacheLevel::ScalarsAndTensors>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::IdentityShift,
-                                           false,
-                                           CacheLevel::None>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::IdentityShift,
-                                           false,
-                                           CacheLevel::Scalars>;
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::IdentityShift,
-                                           false,
-                                           CacheLevel::ScalarsAndTensors>;
-
-template class IncompressibleFibrousTissue<2,
-                                           float,
-                                           InvalidJacobianTreatment::LocalQuasiNewton,
-                                           false,
-                                           CacheLevel::ScalarsAndTensors>;
-// clang-format on
-
+EXADG_INSTANTIATE_MATERIAL(IncompressibleFibrousTissue, 2, float)
 } // namespace Structure
 } // namespace ExaDG
