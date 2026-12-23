@@ -1442,7 +1442,7 @@ main(int argc, char ** argv)
       std::cout, dealii::Utilities::MPI::this_mpi_process(comm) == 0);
 
     std::string const work_dir =
-      (std::filesystem::temp_directory_path() / "exadg_amr_fsi_test").string();
+      (std::filesystem::current_path() / "exadg_amr_fsi_test").string();
     if(dealii::Utilities::MPI::this_mpi_process(comm) == 0)
     {
       std::filesystem::remove_all(work_dir);

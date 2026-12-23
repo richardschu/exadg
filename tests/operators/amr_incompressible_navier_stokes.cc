@@ -1057,7 +1057,7 @@ test_unsteady_all_bdf_schemes_ale_and_restart(MPI_Comm const &                  
   // 2. Curved MappingDoFVector + ALE + mean_velocity + coarsening + restart on
   //    2-rank FullyDistributed simplices
   std::string const tmp_dir =
-    (std::filesystem::temp_directory_path() / "exadg_amr_incns_restart").string();
+    (std::filesystem::current_path() / "exadg_amr_incns_restart").string();
   if(dealii::Utilities::MPI::this_mpi_process(comm) == 0)
   {
     std::filesystem::remove_all(tmp_dir);

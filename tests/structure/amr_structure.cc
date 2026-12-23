@@ -1147,7 +1147,7 @@ test_unsteady_curved_simplex_coarsening_and_restart(MPI_Comm const & comm)
                                    dealii::Utilities::MPI::this_mpi_process(comm) == 0);
 
   std::string const tmp_dir =
-    (std::filesystem::temp_directory_path() / "exadg_amr_structure_restart").string() + "/";
+    (std::filesystem::current_path() / "exadg_amr_structure_restart").string() + "/";
   if(dealii::Utilities::MPI::this_mpi_process(comm) == 0)
   {
     std::filesystem::remove_all(tmp_dir);
@@ -1227,7 +1227,7 @@ test_consistent_splitting_amr_and_restart(MPI_Comm const & comm)
                                    dealii::Utilities::MPI::this_mpi_process(comm) == 0);
 
   std::string const tmp_dir =
-    (std::filesystem::temp_directory_path() / "exadg_amr_structure_splitting_restart").string() + "/";
+    (std::filesystem::current_path() / "exadg_amr_structure_splitting_restart").string() + "/";
   if(dealii::Utilities::MPI::this_mpi_process(comm) == 0)
   {
     std::filesystem::remove_all(tmp_dir);
