@@ -70,6 +70,13 @@ struct GridToGridProjectionData
   // The default `additional_quadrature_points = 1` considers `fe_degree + 1` quadrature points in
   // 1D using the `fe_degree` of the target grid's finite element.
   unsigned int additional_quadrature_points;
+
+  // DoF and quadrature indices of the target `dealii::DoFHandler`s in the `MatrixFree` object
+  // handed over to `do_grid_to_grid_projection()`. These need to be specified if the `MatrixFree`
+  // object is shared between several fields. If empty, the position in the vector of target
+  // `dealii::DoFHandler`s is used.
+  std::vector<unsigned int> dof_indices;
+  std::vector<unsigned int> quad_indices;
 };
 
 /**

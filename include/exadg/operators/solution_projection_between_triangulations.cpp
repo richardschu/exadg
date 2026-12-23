@@ -291,9 +291,20 @@ do_grid_to_grid_projection(
                 dealii::ExcMessage("Vectors of source and target vectors need to have same size."));
   }
 
+  AssertThrow(data.dof_indices.empty() or data.dof_indices.size() == target_dof_handlers.size(),
+              dealii::ExcMessage("One DoF index per target DoFHandler required."));
+  AssertThrow(data.quad_indices.empty() or data.quad_indices.size() == target_dof_handlers.size(),
+              dealii::ExcMessage("One quadrature index per target DoFHandler required."));
+
   // Project vectors per `dealii::DoFHandler`.
   for(unsigned int i = 0; i < target_dof_handlers.size(); ++i)
   {
+    unsigned int const dof_index  = data.dof_indices.empty() ? i : data.dof_indices[i];
+    unsigned int const quad_index = data.quad_indices.empty() ? i : data.quad_indices[i];
+
+    AssertThrow(&target_matrix_free.get_dof_handler(dof_index) == target_dof_handlers[i],
+                dealii::ExcMessage("Target DoFHandler does not match the MatrixFree object."));
+
     unsigned int const n_components = target_dof_handlers[i]->get_fe().n_components();
     if(n_components == 1)
     {
@@ -303,8 +314,8 @@ do_grid_to_grid_projection(
         source_vectors_per_dof_handler.at(i),
         target_matrix_free,
         target_vectors_per_dof_handler.at(i),
-        i /* dof_index */,
-        i /* quad_index */,
+        dof_index,
+        quad_index,
         data);
     }
     else if(n_components == dim)
@@ -315,8 +326,8 @@ do_grid_to_grid_projection(
         source_vectors_per_dof_handler.at(i),
         target_matrix_free,
         target_vectors_per_dof_handler.at(i),
-        i /* dof_index */,
-        i /* quad_index */,
+        dof_index,
+        quad_index,
         data);
     }
     else if(n_components == dim + 2)
@@ -327,8 +338,8 @@ do_grid_to_grid_projection(
         source_vectors_per_dof_handler.at(i),
         target_matrix_free,
         target_vectors_per_dof_handler.at(i),
-        i /* dof_index */,
-        i /* quad_index */,
+        dof_index,
+        quad_index,
         data);
     }
     else

@@ -312,6 +312,21 @@ Driver<dim, Number>::setup()
     scalar_time_integrator[i]->setup(
       application->scalars[i]->get_parameters().restarted_simulation);
 
+    // The convective terms depend on the velocities of the fluid solver.
+    std::shared_ptr<ConvDiff::TimeIntBDF<dim, Number>> const scalar_time_integrator_bdf =
+      std::dynamic_pointer_cast<ConvDiff::TimeIntBDF<dim, Number>>(scalar_time_integrator[i]);
+    if(scalar_time_integrator_bdf and
+       scalar_time_integrator_bdf->convective_terms_need_update_after_restart())
+    {
+      AssertThrow(application->fluid->get_parameters().solver_type == IncNS::SolverType::Unsteady,
+                  dealii::ExcMessage("Not implemented."));
+
+      std::vector<dealii::LinearAlgebra::distributed::Vector<Number> const *> velocities;
+      std::vector<double>                                                     times;
+      fluid_time_integrator->get_velocities_and_times(velocities, times);
+      scalar_time_integrator_bdf->recompute_convective_terms(velocities);
+    }
+
     AssertThrow(application->scalars[i]->get_parameters().analytical_velocity_field == false,
                 dealii::ExcMessage(
                   "An analytical velocity field can not be used for this coupled solver."));
@@ -373,9 +388,10 @@ Driver<dim, Number>::synchronize_time_step_size() const
     if(fluid_time_integrator->get_time() > fluid_param.start_time - EPSILON)
       time_step_size_fluid = fluid_time_integrator->get_time_step_size();
 
-    if(use_adaptive_time_stepping == false)
+    if(use_adaptive_time_stepping == false and fluid_param.restarted_simulation == false)
     {
-      // decrease time_step in order to exactly hit end_time
+      // decrease time_step in order to exactly hit end_time, where a restarted simulation continues
+      // with the time step size of the previous simulation
       time_step_size_fluid =
         (fluid_param.end_time - fluid_param.start_time) /
         (1 + int((fluid_param.end_time - fluid_param.start_time) / time_step_size_fluid));
@@ -393,9 +409,10 @@ Driver<dim, Number>::synchronize_time_step_size() const
     if(scalar_time_integrator[i]->get_time() > scalar_param_i.start_time - EPSILON)
       time_step_size_scalar = scalar_time_integrator[i]->get_time_step_size();
 
-    if(use_adaptive_time_stepping == false)
+    if(use_adaptive_time_stepping == false and scalar_param_i.restarted_simulation == false)
     {
-      // decrease time_step in order to exactly hit end_time
+      // decrease time_step in order to exactly hit end_time, where a restarted simulation continues
+      // with the time step size of the previous simulation
       time_step_size_scalar =
         (scalar_param_i.end_time - scalar_param_i.start_time) /
         (1 + int((scalar_param_i.end_time - scalar_param_i.start_time) / time_step_size_scalar));

@@ -726,6 +726,15 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vec
     data.rpe_data.tolerance              = param.restart_data.rpe_tolerance_unit_cell;
     data.rpe_data.enforce_unique_mapping = param.restart_data.rpe_enforce_unique_mapping;
 
+    // The MatrixFree object might be shared with other fields.
+    data.dof_indices  = {get_dof_index()};
+    data.quad_indices = {get_quad_index()};
+    if(not vectors_velocity.empty())
+    {
+      data.dof_indices.push_back(get_dof_index_velocity());
+      data.quad_indices.push_back(get_quad_index());
+    }
+
     ExaDG::GridToGridProjection::do_grid_to_grid_projection<dim, Number, VectorType>(
       checkpoint_mapping,
       checkpoint_dof_handlers,

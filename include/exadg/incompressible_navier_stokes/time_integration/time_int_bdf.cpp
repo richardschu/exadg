@@ -494,15 +494,20 @@ TimeIntBDF<dim, Number>::interpolate_after_coarsening_and_refinement()
   // be interpolated. In the ALE case, they are evaluated on the current mesh in
   // each time step, and post_amr_transfer() computes convective_term_np.
   if(needs_vector_convective_term and not param.ale_formulation)
-  {
-    this->operator_base->evaluate_convective_term(vec_convective_term[0],
-                                                  get_velocity(),
-                                                  this->get_time());
-    for(unsigned int i = 1; i < vec_convective_term.size(); ++i)
-      this->operator_base->evaluate_convective_term(vec_convective_term[i],
-                                                    get_velocity(i),
-                                                    this->get_previous_time(i));
-  }
+    recompute_convective_terms();
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::recompute_convective_terms()
+{
+  this->operator_base->evaluate_convective_term(vec_convective_term[0],
+                                                get_velocity(),
+                                                this->get_time());
+  for(unsigned int i = 1; i < vec_convective_term.size(); ++i)
+    this->operator_base->evaluate_convective_term(vec_convective_term[i],
+                                                  get_velocity(i),
+                                                  this->get_previous_time(i));
 }
 
 template<int dim, typename Number>
@@ -843,6 +848,12 @@ TimeIntBDF<dim, Number>::read_restart_vectors()
   {
     set_pressure(vectors_pressure[i], i);
   }
+
+  // The convective terms are integrated against the test functions and cannot be
+  // projected onto a different discretization.
+  if(needs_vector_convective_term and not param.ale_formulation and
+     not param.restart_data.discretization_identical)
+    recompute_convective_terms();
 
   this->set_vectors_deserialization(vectors_velocity_add, vectors_pressure_add);
 

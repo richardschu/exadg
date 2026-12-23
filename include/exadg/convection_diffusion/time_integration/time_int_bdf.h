@@ -65,6 +65,20 @@ public:
   void
   extrapolate_solution(VectorType & vector);
 
+  /*
+   * Returns whether the explicit convective terms have to be evaluated again
+   * after a restart with a different discretization.
+   */
+  bool
+  convective_terms_need_update_after_restart() const;
+
+  /*
+   * Evaluates the explicit convective terms of all times t_{n-i} again for given
+   * velocities at the same times.
+   */
+  void
+  recompute_convective_terms(std::vector<VectorType const *> const & velocities_in);
+
   VectorType const &
   get_solution_np() const;
 

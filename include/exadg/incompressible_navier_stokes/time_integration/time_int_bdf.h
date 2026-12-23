@@ -414,6 +414,13 @@ private:
   void
   initialize_vec_convective_term();
 
+  /*
+   * Evaluates the explicit convective terms of all times again, e.g., after the
+   * velocities have been transferred to a different discretization.
+   */
+  void
+  recompute_convective_terms();
+
   void
   collect_all_amr_vectors(std::vector<VectorType *> & vectors_velocity,
                           std::vector<VectorType *> & vectors_pressure);

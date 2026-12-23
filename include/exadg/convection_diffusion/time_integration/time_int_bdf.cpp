@@ -514,6 +514,41 @@ TimeIntBDF<dim, Number>::read_restart_vectors()
   }
 
   pde_operator->deserialize_vectors(vectors, vectors_velocity);
+
+  // The convective terms are integrated against the test functions and cannot be
+  // projected onto a different discretization. If the velocity is given by
+  // another solver, recompute_convective_terms(velocities) has to be called.
+  if(convective_terms_need_update_after_restart() and
+     (param.get_type_velocity_field() == TypeVelocityField::Function or
+      param.analytical_velocity_field))
+  {
+    recompute_convective_terms();
+  }
+}
+
+template<int dim, typename Number>
+bool
+TimeIntBDF<dim, Number>::convective_terms_need_update_after_restart() const
+{
+  return param.restarted_simulation and not param.restart_data.discretization_identical and
+         param.convective_problem() and
+         param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Explicit and
+         param.ale_formulation == false;
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::recompute_convective_terms(
+  std::vector<VectorType const *> const & velocities_in)
+{
+  AssertThrow(velocities_in.size() >= vec_convective_term.size(),
+              dealii::ExcMessage("One velocity is needed for each convective term."));
+
+  for(unsigned int i = 0; i < vec_convective_term.size(); ++i)
+    pde_operator->evaluate_convective_term(vec_convective_term[i],
+                                           solution[i],
+                                           this->get_previous_time(i),
+                                           velocities_in[i]);
 }
 
 template<int dim, typename Number>
