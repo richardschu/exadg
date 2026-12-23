@@ -502,6 +502,9 @@ TimeIntBDFDualSplitting<dim, Number>::convective_step()
   // compute body force vector
   if(this->param.right_hand_side == true)
   {
+    // The vector may still be ghosted, e.g., from its use as transport velocity.
+    velocity_np.zero_out_ghost_values();
+
     pde_operator->evaluate_add_body_force_term(velocity_np, this->get_next_time());
   }
 
