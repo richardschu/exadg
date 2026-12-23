@@ -1,0 +1,20 @@
+double:
+  distinct: ok
+  identical: ok
+  almost identical: ok
+  identical up to single precision: ok
+  two identical, large: ok
+  two identical, small: ok
+  two-dimensional: ok
+  shear: ok
+  zero: ok
+float:
+  distinct: ok
+  identical: ok
+  almost identical: ok
+  identical up to single precision: ok
+  two identical, large: ok
+  two identical, small: ok
+  two-dimensional: ok
+  shear: ok
+  zero: ok

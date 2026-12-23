@@ -19,6 +19,13 @@
  *  ______________________________________________________________________
  */
 
+// C/C++
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+
+// ExaDG
 #include <exadg/incompressible_navier_stokes/spatial_discretization/viscosity_model_functions.h>
 
 namespace ExaDG
@@ -242,67 +249,61 @@ sigma_model(dealii::VectorizedArray<Number> const &                         filt
    *  Compute singular values manually using a self-contained method
    *  (see appendix in Nicoud et al. (2011)). This approach is more efficient
    *  than calculating eigenvalues or singular values using LAPACK routines.
+   *
+   *  The invariants of the deviatoric part B of G / trace(G) are used instead
+   *  of those of G. Hence, alpha1 >= 0 holds irrespective of round-off errors,
+   *  and no digits are lost for (almost) identical singular values.
    */
   scalar D = dealii::make_vectorized_array<Number>(0.0);
 
-  tensor G = transpose(velocity_gradient) * velocity_gradient;
+  tensor const G = transpose(velocity_gradient) * velocity_gradient;
 
-  scalar invariant1 = trace(G);
-  scalar invariant2 = 0.5 * (invariant1 * invariant1 - trace(G * G));
-  scalar invariant3 = determinant(G);
+  scalar const trace_G = trace(G);
 
   for(unsigned int n = 0; n < dealii::VectorizedArray<Number>::size(); n++)
   {
     // if trace(G) = 0, all eigenvalues (and all singular values) have to be zero
     // and hence G is also zero. Set D[n]=0 in that case.
-    if(invariant1[n] > 1.0e-12)
+    if(trace_G[n] > 1.0e-12)
     {
-      Number alpha1 = invariant1[n] * invariant1[n] / 9.0 - invariant2[n] / 3.0;
-      Number alpha2 = invariant1[n] * invariant1[n] * invariant1[n] / 27.0 -
-                      invariant1[n] * invariant2[n] / 6.0 + invariant3[n] / 2.0;
+      dealii::Tensor<2, dim, Number> B;
+      for(unsigned int i = 0; i < dim; ++i)
+      {
+        for(unsigned int j = 0; j < dim; ++j)
+          B[i][j] = G[i][j][n] / trace_G[n];
+        B[i][i] -= Number(1.0 / 3.0);
+      }
 
-      AssertThrow(alpha1 >= std::numeric_limits<double>::denorm_min() /*smallest positive value*/,
-                  dealii::ExcMessage("alpha1 has to be larger than zero."));
+      Number const alpha1 = scalar_product(B, B) / Number(6.0);
+      Number const alpha2 = determinant(B) / Number(2.0);
 
-      Number factor = alpha2 / std::pow(alpha1, 1.5);
+      // Identical singular values up to round-off errors, i.e., D[n]=0.
+      Number constexpr epsilon = std::numeric_limits<Number>::epsilon();
+      if(alpha1 <= epsilon * epsilon)
+        continue;
 
-      AssertThrow(std::abs(factor) <=
-                    1.0 + 1.0e-12, /* we found that a larger tolerance (1e-8,1e-6,1e-4) might be
-                                      necessary in some cases */
-                  dealii::ExcMessage("Cannot compute arccos(value) if abs(value)>1.0."));
+      // Round-off errors might lead to values slightly outside of [-1,1].
+      Number const factor =
+        std::clamp(alpha2 / (alpha1 * std::sqrt(alpha1)), Number(-1.0), Number(1.0));
+      Number const alpha3 = std::acos(factor) / Number(3.0);
 
-      // Ensure that the argument of arccos() is in the interval [-1,1].
-      if(factor > 1.0)
-        factor = 1.0;
-      else if(factor < -1.0)
-        factor = -1.0;
-
-      Number alpha3 = 1.0 / 3.0 * std::acos(factor);
-
-      dealii::Vector<Number> sv = dealii::Vector<Number>(dim);
-
-      sv[0] = invariant1[n] / 3.0 + 2 * std::sqrt(alpha1) * std::cos(alpha3);
-      sv[1] =
-        invariant1[n] / 3.0 - 2 * std::sqrt(alpha1) * std::cos(dealii::numbers::PI / 3.0 + alpha3);
-      sv[2] =
-        invariant1[n] / 3.0 - 2 * std::sqrt(alpha1) * std::cos(dealii::numbers::PI / 3.0 - alpha3);
+      // eigenvalues of G / trace(G) in descending order
+      Number const          pi_third  = Number(dealii::numbers::PI / 3.0);
+      Number const          amplitude = Number(2.0) * std::sqrt(alpha1);
+      Number const          mean      = Number(1.0 / 3.0);
+      std::array<Number, 3> sv        = {mean + amplitude * std::cos(alpha3),
+                                  mean - amplitude * std::cos(pi_third + alpha3),
+                                  mean - amplitude * std::cos(pi_third - alpha3)};
 
       // Calculate the square root only if the value is larger than zero.
       // Otherwise set sv to zero (this is reasonable since negative values will
       // only occur due to numerical errors).
-      for(unsigned int d = 0; d < dim; ++d)
-      {
-        if(sv[d] > 0.0)
-          sv[d] = std::sqrt(sv[d]);
-        else
-          sv[d] = 0.0;
-      }
+      for(Number & value : sv)
+        value = std::sqrt(std::max(value, Number(0.0)));
 
-      Number const tolerance = 1.e-12;
-      if(sv[0] > tolerance)
-      {
-        D[n] = (sv[2] * (sv[0] - sv[1]) * (sv[1] - sv[2])) / (sv[0] * sv[0]);
-      }
+      // The largest singular value is not smaller than sqrt(1/3) due to the
+      // scaling with trace(G), which is reverted here.
+      D[n] = std::sqrt(trace_G[n]) * sv[2] * (sv[0] - sv[1]) * (sv[1] - sv[2]) / (sv[0] * sv[0]);
     }
   }
 
