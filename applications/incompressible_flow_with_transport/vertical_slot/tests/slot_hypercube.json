@@ -1,0 +1,34 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "Application": {
+        "ElementType": "Hypercube",
+        "EndTime": "0.5",
+        "TimeStepSize": "0.025",
+        "TemporalDiscretizationFluid": "BDFDualSplitting"
+    },
+    "Fluid": {
+        "SpatialResolution": {
+            "Degree": "3",
+            "RefineSpace": "0"
+        },
+        "Output": {
+            "OutputDirectory": "output/vertical_slot/",
+            "OutputName": "fluid",
+            "WriteOutput": "false"
+        }
+    },
+    "Scalar0": {
+        "SpatialResolution": {
+            "Degree": "3"
+        },
+        "Output": {
+            "OutputDirectory": "output/vertical_slot/",
+            "OutputName": "scalar0",
+            "WriteOutput": "false"
+        }
+    }
+}

@@ -1,0 +1,37 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "Application": {
+        "ElementType": "Mixed",
+        "EndTime": "0.5",
+        "TimeStepSize": "0.025",
+        "TemporalDiscretizationFluid": "BDFDualSplitting",
+        "WriteRestart": "true",
+        "ReadRestart": "false",
+        "RestartIdenticalDiscretization": "true"
+    },
+    "Fluid": {
+        "SpatialResolution": {
+            "Degree": "3",
+            "RefineSpace": "0"
+        },
+        "Output": {
+            "OutputDirectory": "output_test/incompressible_flow_with_transport_mixed_identical/",
+            "OutputName": "fluid",
+            "WriteOutput": "false"
+        }
+    },
+    "Scalar0": {
+        "SpatialResolution": {
+            "Degree": "3"
+        },
+        "Output": {
+            "OutputDirectory": "output_test/incompressible_flow_with_transport_mixed_identical/",
+            "OutputName": "scalar0",
+            "WriteOutput": "false"
+        }
+    }
+}
