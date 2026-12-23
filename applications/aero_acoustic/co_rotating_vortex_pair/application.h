@@ -444,7 +444,9 @@ public:
                         dealii::Patterns::Double(1e-12));
 
       // TEMPORAL DISCRETIZATION
-      prm.add_parameter("CFLFluid", this->param.cfl, "Courant Number.");
+      prm.add_parameter("CFLFluid",
+                        this->param.cfl,
+                        "Courant Number (halved for ElementType Mixed).");
       prm.add_parameter("TemporalDiscretizationFluid",
                         this->param.temporal_discretization,
                         "Temporal discretization of the fluid.");
@@ -500,6 +502,12 @@ public:
     this->param.start_with_low_order            = false;
     this->param.adaptive_time_stepping          = true;
     this->param.cfl_exponent_fe_degree_velocity = 1.5;
+
+    // The Courant number is defined with the same length scale for all types of
+    // cells. Spurious noise emerges close to the source on triangles unless
+    // smaller time steps are used.
+    if(element_type == ElementType::Mixed)
+      this->param.cfl *= 0.5;
 
     double const r           = r_0 + 0.5 * r_0;
     this->param.max_velocity = intensity * r * ((r_c * r_c + r * r) - r_0 * r_0) /
