@@ -44,10 +44,11 @@ class InverseMassPreconditioner : public PreconditionerBase<Number>
 public:
   typedef typename PreconditionerBase<Number>::VectorType VectorType;
 
-  InverseMassPreconditioner(
-    dealii::MatrixFree<dim, Number> const &   matrix_free,
-    InverseMassOperatorData<Number> const     inverse_mass_operator_data,
-    dealii::AffineConstraints<Number> const * constraints = nullptr)
+  InverseMassPreconditioner(dealii::MatrixFree<dim, Number> const &   matrix_free,
+                            InverseMassOperatorData<Number> const     inverse_mass_operator_data,
+                            dealii::AffineConstraints<Number> const * constraints = nullptr)
+    : use_global_krylov_solver(inverse_mass_operator_data.parameters.implementation_type ==
+                               InverseMassType::GlobalKrylovSolver)
   {
     inverse_mass_operator.initialize(matrix_free, inverse_mass_operator_data, constraints);
 
@@ -57,6 +58,11 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const final
   {
+    // The global solver uses dst as initial guess, but the vectors passed by
+    // outer Krylov solvers might not be initialized.
+    if(use_global_krylov_solver)
+      dst = 0.0;
+
     inverse_mass_operator.apply(dst, src);
   }
 
@@ -69,6 +75,8 @@ public:
   }
 
 private:
+  bool const use_global_krylov_solver;
+
   InverseMassOperator<dim, n_components, Number> inverse_mass_operator;
 };
 
