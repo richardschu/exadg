@@ -1022,7 +1022,7 @@ inline DEAL_II_ALWAYS_INLINE //
 }
 
 // Compute I_1 = trace(C) in a numerically stable manner, which is based on E, or in the standard
-// fashion.
+// fashion. For `dim == 2`, plane strain is assumed, i.e., C_33 = 1 contributes to the trace.
 template<int dim, typename Number, bool stable_formulation>
 inline DEAL_II_ALWAYS_INLINE //
   dealii::VectorizedArray<Number>
@@ -1031,14 +1031,14 @@ inline DEAL_II_ALWAYS_INLINE //
   if constexpr(stable_formulation)
   {
     // I_1 = trace(C) = 2 * trace(E) + trace(I)
-    return (2.0 * trace(E) + static_cast<Number>(dim));
+    return (2.0 * trace(E) + static_cast<Number>(3.0));
   }
   else
   {
     // I_1 = trace(C) = trace(2 * E + I)
     dealii::SymmetricTensor<2, dim, dealii::VectorizedArray<Number>> C = 2.0 * E;
     add_scaled_identity(C, static_cast<Number>(1.0));
-    return trace(C);
+    return (trace(C) + static_cast<Number>(3 - dim));
   }
 }
 

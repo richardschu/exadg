@@ -78,10 +78,9 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
     J_pow_coefficients.set_coefficients(1.0);
 
     c1_coefficients.initialize(matrix_free, quad_index, false, false);
-    c1_coefficients.set_coefficients(-shear_modulus * ONE_THIRD * static_cast<Number>(dim));
+    c1_coefficients.set_coefficients(-shear_modulus);
     c2_coefficients.initialize(matrix_free, quad_index, false, false);
-    c2_coefficients.set_coefficients(shear_modulus * TWO_NINTHS * static_cast<Number>(dim) +
-                                     bulk_modulus);
+    c2_coefficients.set_coefficients(shear_modulus * TWO_THIRDS + bulk_modulus);
   }
 
   // c1 and c2 above assume constant moduli: overwrite them for variable moduli
@@ -196,11 +195,8 @@ IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formula
         {
           scalar const mu    = shear_modulus_coefficients.get_coefficient_cell(cell, q);
           scalar const kappa = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
-          c1_coefficients.set_coefficient_cell(cell,
-                                               q,
-                                               -mu * (ONE_THIRD * static_cast<Number>(dim)));
-          c2_coefficients.set_coefficient_cell(
-            cell, q, mu * (TWO_NINTHS * static_cast<Number>(dim)) + kappa);
+          c1_coefficients.set_coefficient_cell(cell, q, -mu);
+          c2_coefficients.set_coefficient_cell(cell, q, mu * TWO_THIRDS + kappa);
         }
       }
     }
