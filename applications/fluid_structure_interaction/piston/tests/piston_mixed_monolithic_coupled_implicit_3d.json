@@ -1,0 +1,48 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolutionFluid": {
+        "Degree": "2",
+        "RefineSpace": "0"
+    },
+    "SpatialResolutionStructure": {
+        "Degree": "3",
+        "RefineSpace": "0"
+    },
+    "Application": {
+        "EndTime": "0.05",
+        "TimeStepSize": "0.0125",
+        "ErrorInterval": "0.05",
+        "ElementType": "Mixed"
+    },
+    "Fluid": {
+        "TemporalDiscretization": "BDFCoupledSolution",
+        "TreatmentOfConvectiveTerm": "Explicit",
+        "OrderTimeIntegrator": "2",
+        "MeshMovementType": "Poisson"
+    },
+    "Structure": {
+        "GenAlphaType": "GenAlpha",
+        "SpectralRadius": "0.0"
+    },
+    "FSI": {
+        "CouplingScheme": "Monolithic",
+        "UpdateMethod": "Implicit",
+        "SchurPreconditionerType": "AddedMassDtN",
+        "AddedMassVariant": "MultigridVcycle",
+        "MonolithicGeometryUpdate": "FixedPoint",
+        "AbsTol": "1.e-14",
+        "RelTol": "1.e-9",
+        "InitialGuessCouplingScheme": "SolutionExtrapolatedToEndOfTimeStep",
+        "GeometricTolerance": "1.e-10",
+        "TractionTransfer": "Residual"
+    },
+    "Output": {
+        "OutputDirectory": "output/piston/",
+        "OutputName": "piston",
+        "WriteOutput": "false"
+    }
+}

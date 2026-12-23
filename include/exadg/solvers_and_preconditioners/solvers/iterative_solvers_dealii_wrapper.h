@@ -222,6 +222,11 @@ public:
   {
     dealii::Timer timer;
 
+    // The iterative solvers only update the owned entries of `dst`. If the initial guess was marked
+    // as ghosted, operators would not update its ghost values, e.g., when the residual is recomputed
+    // at a restart of (F)GMRES.
+    dst.zero_out_ghost_values();
+
     double const min_safe_abs_tol =
       10.0 * std::sqrt(
                static_cast<double>(std::numeric_limits<typename VectorType::value_type>::min()));

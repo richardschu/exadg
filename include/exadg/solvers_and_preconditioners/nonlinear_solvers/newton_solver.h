@@ -106,6 +106,9 @@ public:
     increment.reinit(solution, true /* omit_zeroing_entries */);
     temporary.reinit(solution, true /* omit_zeroing_entries */);
 
+    // Only the owned entries of the solution are updated below, i.e., ghost values become outdated.
+    solution.zero_out_ghost_values();
+
     // evaluate residual using initial guess of solution
     nonlinear_operator.evaluate_residual(residual, solution);
 
