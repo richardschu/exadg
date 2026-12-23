@@ -960,28 +960,16 @@ load_vectors(std::vector<std::vector<VectorType *>> &                  vectors_p
     dealii::SolutionTransfer<dim, VectorType> solution_transfer(*dof_handlers[i]);
 
     // Reinit vectors that do not already have ghost entries.
-    bool all_ghosted = false;
+    dealii::IndexSet const & locally_owned_dofs = dof_handlers[i]->locally_owned_dofs();
+    dealii::IndexSet const   locally_relevant_dofs =
+      dealii::DoFTools::extract_locally_relevant_dofs(*dof_handlers[i]);
     for(unsigned int j = 0; j < vectors_per_dof_handler[i].size(); ++j)
     {
       if(not vectors_per_dof_handler[i][j]->has_ghost_elements())
       {
-        all_ghosted = false;
-        break;
-      }
-    }
-    if(not all_ghosted)
-    {
-      dealii::IndexSet const & locally_owned_dofs = dof_handlers[i]->locally_owned_dofs();
-      dealii::IndexSet const   locally_relevant_dofs =
-        dealii::DoFTools::extract_locally_relevant_dofs(*dof_handlers[i]);
-      for(unsigned int j = 0; j < vectors_per_dof_handler[i].size(); ++j)
-      {
-        if(not vectors_per_dof_handler[i][j]->has_ghost_elements())
-        {
-          vectors_per_dof_handler[i][j]->reinit(locally_owned_dofs,
-                                                locally_relevant_dofs,
-                                                dof_handlers[i]->get_mpi_communicator());
-        }
+        vectors_per_dof_handler[i][j]->reinit(locally_owned_dofs,
+                                              locally_relevant_dofs,
+                                              dof_handlers[i]->get_mpi_communicator());
       }
     }
 
