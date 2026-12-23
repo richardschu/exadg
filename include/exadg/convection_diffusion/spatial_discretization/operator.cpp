@@ -839,15 +839,22 @@ Operator<dim, Number>::evaluate_convective_term(VectorType &       dst,
                                                 double const       time,
                                                 VectorType const * velocity) const
 {
+  // The velocity might belong to another solver, which is why its ghost state is restored.
+  bool velocity_is_ghosted = false;
+
   if(param.get_type_velocity_field() == TypeVelocityField::DoFVector)
   {
     AssertThrow(velocity != nullptr, dealii::ExcMessage("velocity pointer is not initialized."));
 
+    velocity_is_ghosted = velocity->has_ghost_elements();
     convective_operator.set_velocity_ptr(*velocity);
   }
 
   convective_operator.set_time(time);
   convective_operator.evaluate(dst, src);
+
+  if(param.get_type_velocity_field() == TypeVelocityField::DoFVector and not velocity_is_ghosted)
+    velocity->zero_out_ghost_values();
 }
 
 template<int dim, typename Number>
