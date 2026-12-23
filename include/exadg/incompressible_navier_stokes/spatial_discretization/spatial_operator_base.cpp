@@ -797,7 +797,6 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
     if(param.temporal_discretization == TemporalDiscretization::BDFDualSplitting or
        param.temporal_discretization == TemporalDiscretization::BDFConsistentSplitting or
        param.temporal_discretization == TemporalDiscretization::BDFPressureCorrection or
-       param.temporal_discretization == TemporalDiscretization::InterpolateAnalyticalSolution or
        (param.temporal_discretization == TemporalDiscretization::BDFCoupledSolution and
         param.apply_penalty_terms_in_postprocessing_step == true))
     {

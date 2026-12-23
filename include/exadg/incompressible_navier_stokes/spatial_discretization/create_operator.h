@@ -26,6 +26,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_consistent_splitting.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_coupled.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_dual_splitting.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operator_interpolate_analytical_solution.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_pressure_correction.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
 
@@ -83,11 +84,7 @@ create_operator(std::shared_ptr<Grid<dim> const>                      grid,
                                                                               field,
                                                                               mpi_comm);
   }
-  else if(parameters.temporal_discretization == TemporalDiscretization::BDFPressureCorrection or
-          // we can not instantiate the base class and instantiate an arbitrary deriving
-          // class for InterpolateAnalyticalSolution.
-          parameters.temporal_discretization ==
-            TemporalDiscretization::InterpolateAnalyticalSolution)
+  else if(parameters.temporal_discretization == TemporalDiscretization::BDFPressureCorrection)
   {
     pde_operator = std::make_shared<OperatorPressureCorrection<dim, Number>>(grid,
                                                                              mapping,
@@ -97,6 +94,19 @@ create_operator(std::shared_ptr<Grid<dim> const>                      grid,
                                                                              parameters,
                                                                              field,
                                                                              mpi_comm);
+  }
+  else if(parameters.temporal_discretization ==
+          TemporalDiscretization::InterpolateAnalyticalSolution)
+  {
+    pde_operator =
+      std::make_shared<OperatorInterpolateAnalyticalSolution<dim, Number>>(grid,
+                                                                           mapping,
+                                                                           multigrid_mappings,
+                                                                           boundary_descriptor,
+                                                                           field_functions,
+                                                                           parameters,
+                                                                           field,
+                                                                           mpi_comm);
   }
   else
   {

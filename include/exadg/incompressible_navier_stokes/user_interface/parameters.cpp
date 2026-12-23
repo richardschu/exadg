@@ -893,16 +893,9 @@ Parameters::involves_h_multigrid() const
       }
     }
   }
-  // TODO: we currently treat `TemporalDiscretization::InterpolateAnalyticalSolution` as a splitting
-  // scheme, since the implementation creates a spatial operator related to the pressure-correction
-  // scheme in case of `TemporalDiscretization::InterpolateAnalyticalSolution`. This is only a
-  // temporary solution and we need to write a separate class
-  // `SpatialOperatorInterpolateAnalyticalSolution` that does not create preconditioners (including
-  // multigrid)
   else if(temporal_discretization == TemporalDiscretization::BDFDualSplitting or
           temporal_discretization == TemporalDiscretization::BDFConsistentSplitting or
-          temporal_discretization == TemporalDiscretization::BDFPressureCorrection or
-          temporal_discretization == TemporalDiscretization::InterpolateAnalyticalSolution)
+          temporal_discretization == TemporalDiscretization::BDFPressureCorrection)
   {
     // pressure step is the same for both time discretization schemes
     if(involves_h_multigrid_pressure_step())
@@ -927,6 +920,10 @@ Parameters::involves_h_multigrid() const
         involves_h_mg = true;
       }
     }
+  }
+  else if(temporal_discretization == TemporalDiscretization::InterpolateAnalyticalSolution)
+  {
+    // no system of equations is solved
   }
   else
   {
