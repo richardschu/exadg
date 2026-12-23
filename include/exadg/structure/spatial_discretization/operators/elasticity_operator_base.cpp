@@ -26,6 +26,7 @@
 // ExaDG
 #include <exadg/functions_and_boundary_conditions/evaluate_functions.h>
 #include <exadg/grid/mapping_dof_vector.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/structure/spatial_discretization/operators/elasticity_operator_base.h>
 
 namespace ExaDG
@@ -136,6 +137,7 @@ ElasticityOperatorBase<dim, Number>::cell_loop_linear_unconstrained(
   std::pair<unsigned int, unsigned int> const & range) const
 {
   IntegratorCell integrator(mf,
+                            range,
                             this->operator_data.dof_index_inhomogeneous,
                             this->operator_data.quad_index);
   for(unsigned int cell = range.first; cell < range.second; ++cell)
@@ -302,15 +304,20 @@ ElasticityOperatorBase<dim, Number>::set_inhomogeneous_constrained_values(Vector
     bc_val.set_ghost_state(true);
     bc_mask.set_ghost_state(true);
 
-    IntegratorFace integrator_val(*this->matrix_free, true, dof_index, quad_index);
-    IntegratorFace integrator_mask(*this->matrix_free, true, dof_index, quad_index);
+    FaceIntegratorMixed<dim, dim, Number> integrator_val_mixed(*this->matrix_free,
+                                                               true,
+                                                               dof_index,
+                                                               quad_index);
+    FaceIntegratorMixed<dim, dim, Number> integrator_mask_mixed(*this->matrix_free,
+                                                                true,
+                                                                dof_index,
+                                                                quad_index);
 
     dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> one;
     for(unsigned int d = 0; d < dim; ++d)
       one[d] = dealii::make_vectorized_array<Number>(1.0);
 
-    auto const & shape_info = this->matrix_free->get_shape_info(dof_index, quad_index);
-    auto const   bc         = operator_data.bc->get_dirichlet_cached_data();
+    auto const bc = operator_data.bc->get_dirichlet_cached_data();
 
     for(unsigned int face = this->matrix_free->n_inner_face_batches();
         face <
@@ -323,10 +330,12 @@ ElasticityOperatorBase<dim, Number>::set_inhomogeneous_constrained_values(Vector
 
       if(boundary_type == BoundaryType::DirichletCached)
       {
-        integrator_val.reinit(face);
+        integrator_val_mixed.reinit(face);
+        IntegratorFace & integrator_val = integrator_val_mixed.get();
         integrator_val.read_dof_values_plain(bc_val);
 
-        integrator_mask.reinit(face);
+        integrator_mask_mixed.reinit(face);
+        IntegratorFace & integrator_mask = integrator_mask_mixed.get();
         integrator_mask.read_dof_values_plain(bc_mask);
 
         unsigned int const local_face_number =
@@ -334,7 +343,8 @@ ElasticityOperatorBase<dim, Number>::set_inhomogeneous_constrained_values(Vector
 
         for(unsigned int q = 0; q < integrator_val.n_q_points; ++q)
         {
-          unsigned int const index = shape_info.face_to_cell_index_nodal[local_face_number][q];
+          unsigned int const index =
+            integrator_val.get_shape_info().face_to_cell_index_nodal[local_face_number][q];
 
           dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> const g =
             FunctionEvaluator<1, dim, Number>::value(*bc, face, q, quad_index);

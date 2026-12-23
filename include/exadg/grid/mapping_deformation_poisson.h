@@ -27,6 +27,7 @@
 
 // ExaDG
 #include <exadg/grid/mapping_deformation_base.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/solution_transfer.h>
 #include <exadg/poisson/spatial_discretization/operator.h>
 #include <exadg/utilities/print_solver_results.h>
@@ -158,14 +159,15 @@ public:
   {
     bool const was_ghosted = displacement.has_ghost_elements();
     displacement.update_ghost_values();
-    auto const &                     mf       = *pde_operator->get_matrix_free();
-    unsigned int const               dof_idx  = pde_operator->get_dof_index();
-    unsigned int const               quad_idx = pde_operator->get_quad_index();
-    CellIntegrator<dim, dim, Number> integrator(mf, dof_idx, quad_idx, 0);
-    double                           local_min_J = std::numeric_limits<double>::max();
+    auto const &                          mf       = *pde_operator->get_matrix_free();
+    unsigned int const                    dof_idx  = pde_operator->get_dof_index();
+    unsigned int const                    quad_idx = pde_operator->get_quad_index();
+    CellIntegratorMixed<dim, dim, Number> integrator_mixed(mf, dof_idx, quad_idx);
+    double                                local_min_J = std::numeric_limits<double>::max();
     for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
     {
-      integrator.reinit(cell);
+      integrator_mixed.reinit(cell);
+      CellIntegrator<dim, dim, Number> & integrator = integrator_mixed.get();
       integrator.read_dof_values_plain(displacement);
       integrator.evaluate(dealii::EvaluationFlags::gradients);
       unsigned int const n_lanes = mf.n_active_entries_per_cell_batch(cell);

@@ -27,6 +27,7 @@
 
 // ExaDG
 #include <exadg/grid/mapping_dof_vector.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/matrix_free/matrix_free_data.h>
 #include <exadg/structure/postprocessor/output_generator.h>
 #include <exadg/structure/spatial_discretization/operators/elasticity_operator_base.h>
@@ -521,9 +522,9 @@ private:
   mutable dealii::MatrixFree<dim, Number> matrix_free_spatial;
   mutable dealii::MatrixFree<dim, Number> matrix_free_spatial_eval;
 
-  mutable std::shared_ptr<IntegratorCell> integrator_lin;
-  mutable VectorType                      displacement_lin;
-  mutable VectorType                      displacement_eval;
+  mutable std::shared_ptr<CellIntegratorMixed<dim, dim, Number>> integrator_lin;
+  mutable VectorType                                             displacement_lin;
+  mutable VectorType                                             displacement_eval;
 
   // Monotonic counters ensuring `displacement_lin`, cached integration-point
   // linearization data, and variable material stiffness scaling always refer to
@@ -535,7 +536,7 @@ private:
 
   // Evaluates the point of linearization on boundary faces for the
   // linearization of the follower loads.
-  mutable std::shared_ptr<IntegratorFace> integrator_lin_face;
+  mutable std::shared_ptr<FaceIntegratorMixed<dim, dim, Number>> integrator_lin_face;
 
   // The follower loads are used with pull_back_traction. This flag states
   // whether the linearized operator contains their directional derivative for

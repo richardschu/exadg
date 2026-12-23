@@ -27,6 +27,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
 #include <type_traits>
 #include <utility>
@@ -40,12 +41,14 @@
 #include <deal.II/base/vectorization.h>
 #include <deal.II/fe/fe_nothing.h>
 #include <deal.II/fe/fe_values.h>
+#include <deal.II/grid/reference_cell.h>
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/lac/vector.h>
 #include <deal.II/matrix_free/matrix_free.h>
 
 // ExaDG
 #include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/variable_coefficients.h>
 
 namespace ExaDG
@@ -116,8 +119,7 @@ struct MeshStiffeningData
   depends_on_deformation() const
   {
     return (jacobian_stiffening != JacobianStiffeningType::None) or
-           (update_metric_with_deformation and c_max > c_min) or
-           (exponent_distortion_change > 0.0);
+           (update_metric_with_deformation and c_max > c_min) or (exponent_distortion_change > 0.0);
   }
 };
 
@@ -158,12 +160,12 @@ public:
   }
 
   void
-  evaluate(VariableCoefficients<dealii::VectorizedArray<double>> &          factors,
-           dealii::MatrixFree<dim, double> const &                          matrix_free,
-           unsigned int const                                               dof_index,
-           unsigned int const                                               quad_index,
-           dealii::LinearAlgebra::distributed::Vector<double> const * const displacement)
-    const override
+  evaluate(
+    VariableCoefficients<dealii::VectorizedArray<double>> &          factors,
+    dealii::MatrixFree<dim, double> const &                          matrix_free,
+    unsigned int const                                               dof_index,
+    unsigned int const                                               quad_index,
+    dealii::LinearAlgebra::distributed::Vector<double> const * const displacement) const override
   {
     callable(factors, matrix_free, dof_index, quad_index, displacement);
   }
@@ -236,6 +238,43 @@ equilateral_simplex_jacobian()
   return W;
 }
 
+/**
+ * Jacobian matrix W mapping deal.II's reference cell to the corresponding cell
+ * with unit edges and equilateral triangles as faces, where simplices are
+ * described above and W = I on hypercubes.
+ */
+template<int dim>
+inline dealii::Tensor<2, dim, double>
+equilateral_jacobian(dealii::ReferenceCell<dim> const & reference_cell)
+{
+  dealii::Tensor<2, dim, double> W;
+  for(unsigned int d = 0; d < dim; ++d)
+    W[d][d] = 1.0;
+
+  if(reference_cell.is_simplex())
+  {
+    W = equilateral_simplex_jacobian<dim>();
+  }
+  else if constexpr(dim == 3)
+  {
+    if(reference_cell == dealii::ReferenceCells::Wedge)
+    {
+      // triangle in the first two directions
+      W[0][1] = 0.5;
+      W[1][1] = 0.5 * std::sqrt(3.0);
+    }
+    else if(reference_cell == dealii::ReferenceCells::Pyramid)
+    {
+      // base [-1,1]^2 and height 1
+      W[0][0] = 0.5;
+      W[1][1] = 0.5;
+      W[2][2] = std::sqrt(0.5);
+    }
+  }
+
+  return W;
+}
+
 namespace Internal
 {
 /**
@@ -278,7 +317,7 @@ deformation_gradient(dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> con
 
 /**
  * Inverse A_0^(-1) = W * J_map^(-1) of the element Jacobian relative to the
- * equilateral reference simplex (W = I on hypercubes), from the inverse
+ * equilateral cell, see equilateral_jacobian(), from the inverse
  * Jacobian J_map^(-1) of the mapping in lane `v` of quadrature point `q`.
  * Note that FEEvaluation::inverse_jacobian(q) returns J_map^(-T).
  */
@@ -287,12 +326,9 @@ inline dealii::Tensor<2, dim, double>
 reference_metric_inverse(Integrator const &                     integrator,
                          unsigned int const                     q,
                          unsigned int const                     v,
-                         bool const                             is_simplex,
                          dealii::Tensor<2, dim, double> const & W)
 {
-  dealii::Tensor<2, dim, double> const inverse_jacobian =
-    get_lane(dealii::transpose(integrator.inverse_jacobian(q)), v);
-  return is_simplex ? (W * inverse_jacobian) : inverse_jacobian;
+  return W * get_lane(dealii::transpose(integrator.inverse_jacobian(q)), v);
 }
 
 /**
@@ -381,24 +417,20 @@ fill_mesh_stiffness_coefficients(
   if(update_ghosts)
     displacement->update_ghost_values();
 
-  dealii::DoFHandler<dim> const &    dof_handler   = matrix_free.get_dof_handler(dof_index);
-  dealii::Triangulation<dim> const & triangulation = dof_handler.get_triangulation();
-  MPI_Comm const                     mpi_comm      = dof_handler.get_mpi_communicator();
-  bool const                         is_simplex    = triangulation.all_reference_cells_are_simplex();
-  dealii::Tensor<2, dim, double> const W           = equilateral_simplex_jacobian<dim>();
+  dealii::DoFHandler<dim> const & dof_handler = matrix_free.get_dof_handler(dof_index);
+  MPI_Comm const                  mpi_comm    = dof_handler.get_mpi_communicator();
 
-  CellIntegrator<dim, dim, Number> integrator(matrix_free, dof_index, quad_index);
+  CellIntegratorMixed<dim, dim, Number> integrator_mixed(matrix_free, dof_index, quad_index);
 
   double local_h_min = std::numeric_limits<double>::max();
   double local_h_max = 0.0;
 
-  unsigned int const       n_cell_batches = matrix_free.n_cell_batches();
-  unsigned int const       n_q_points_all = matrix_free.get_n_q_points(quad_index);
-  constexpr unsigned int   n_lanes_max    = dealii::VectorizedArray<Number>::size();
-  std::vector<double>      h_tilde_storage;
-  auto const               flat_idx = [=](unsigned int const c,
-                            unsigned int const q,
-                            unsigned int const v) -> std::size_t {
+  unsigned int const     n_cell_batches = matrix_free.n_cell_batches();
+  unsigned int const     n_q_points_all = matrix_free.get_n_q_points(quad_index);
+  constexpr unsigned int n_lanes_max    = dealii::VectorizedArray<Number>::size();
+  std::vector<double>    h_tilde_storage;
+  auto const             flat_idx =
+    [=](unsigned int const c, unsigned int const q, unsigned int const v) -> std::size_t {
     return (static_cast<std::size_t>(c) * n_q_points_all + q) * n_lanes_max + v;
   };
 
@@ -406,12 +438,16 @@ fill_mesh_stiffness_coefficients(
   // at every active quadrature point in double precision (avoiding float underflow on SI meshes).
   if(data.c_max > data.c_min)
   {
-    h_tilde_storage.assign(
-      static_cast<std::size_t>(n_cell_batches) * n_q_points_all * n_lanes_max, 1.0);
+    h_tilde_storage.assign(static_cast<std::size_t>(n_cell_batches) * n_q_points_all * n_lanes_max,
+                           1.0);
 
     for(unsigned int cell = 0; cell < n_cell_batches; ++cell)
     {
-      integrator.reinit(cell);
+      integrator_mixed.reinit(cell);
+      CellIntegrator<dim, dim, Number> &   integrator = integrator_mixed.get();
+      dealii::Tensor<2, dim, double> const W =
+        equilateral_jacobian<dim>(matrix_free.get_cell_iterator(cell, 0)->reference_cell());
+
       if(has_disp and data.update_metric_with_deformation)
       {
         integrator.read_dof_values_plain(*displacement);
@@ -428,7 +464,7 @@ fill_mesh_stiffness_coefficients(
         for(unsigned int v = 0; v < n_lanes; ++v)
         {
           dealii::Tensor<2, dim, double> const A0_inv =
-            Internal::reference_metric_inverse<dim>(integrator, q, v, is_simplex, W);
+            Internal::reference_metric_inverse<dim>(integrator, q, v, W);
           double const det_inv = dealii::determinant(A0_inv);
 
           dealii::Tensor<2, dim, double> A_metric;
@@ -445,7 +481,7 @@ fill_mesh_stiffness_coefficients(
 
           if(has_disp and data.update_metric_with_deformation)
           {
-            dealii::Tensor<2, dim, double> const F_v = Internal::deformation_gradient(grad_d, v);
+            dealii::Tensor<2, dim, double> const F_v   = Internal::deformation_gradient(grad_d, v);
             double const                         det_F = dealii::determinant(F_v);
             if(det_F > data.jacobian_min)
             {
@@ -463,11 +499,11 @@ fill_mesh_stiffness_coefficients(
 
           double const V_q     = std::max(std::abs(dealii::determinant(A_metric)), 1.0e-300);
           double const kappa_F = Internal::frobenius_distortion(A_metric, A_metric_inv);
-          double const h_tilde = std::pow(V_q, data.exponent_volume) /
-                                 std::pow(kappa_F, data.exponent_aspect_ratio);
+          double const h_tilde =
+            std::pow(V_q, data.exponent_volume) / std::pow(kappa_F, data.exponent_aspect_ratio);
 
-          local_h_min                          = std::min(local_h_min, h_tilde);
-          local_h_max                          = std::max(local_h_max, h_tilde);
+          local_h_min                           = std::min(local_h_min, h_tilde);
+          local_h_max                           = std::max(local_h_max, h_tilde);
           h_tilde_storage[flat_idx(cell, q, v)] = h_tilde;
         }
       }
@@ -477,36 +513,49 @@ fill_mesh_stiffness_coefficients(
   double const global_h_min = dealii::Utilities::MPI::min(local_h_min, mpi_comm);
   double const global_h_max = dealii::Utilities::MPI::max(local_h_max, mpi_comm);
 
-  bool const eval_c_J =
-    has_disp and (data.jacobian_stiffening != JacobianStiffeningType::None) and
-    (data.exponent_jacobian != 0.0);
+  bool const eval_c_J = has_disp and (data.jacobian_stiffening != JacobianStiffeningType::None) and
+                        (data.exponent_jacobian != 0.0);
   bool const eval_c_kappa = has_disp and (data.exponent_distortion_change > 0.0);
 
   // On higher-order or non-simplex elements, grad(d) varies across each cell and
   // attains its minimum Jacobian at corners/edges before interior Gauss points.
   // Sample J also at nodal support points (simplices) or Gauss-Lobatto points
   // (hypercubes) so vertex/edge compression triggers c_J stiffening immediately.
-  dealii::FiniteElement<dim> const & fe            = dof_handler.get_fe();
-  dealii::FiniteElement<dim> const & fe_scalar     = fe.base_element(0);
-  unsigned int const                 degree        = fe_scalar.degree;
-  auto const &                       shape_info    = matrix_free.get_shape_info(dof_index, quad_index);
-  unsigned int const                 n_scalar_dofs = shape_info.dofs_per_component_on_cell;
-
-  bool const check_nodal_jacobians = eval_c_J and ((not is_simplex) or (degree > 1));
-  std::vector<dealii::Point<dim>>                          check_points;
-  std::vector<std::vector<dealii::Tensor<1, dim, double>>> nodal_ref_grads;
-  dealii::FE_Nothing<dim> const                            fe_nothing(fe.reference_cell());
-  std::unique_ptr<dealii::FEValues<dim>>                   fe_map_nodal;
-
-  if(check_nodal_jacobians)
+  // The data are set up once per type of cell and indexed by the FE index.
+  struct NodalData
   {
-    check_points = is_simplex ? fe_scalar.get_unit_support_points() :
-                                dealii::QGaussLobatto<dim>(degree + 1).get_points();
+    std::vector<dealii::Point<dim>>                          points;
+    std::vector<std::vector<dealii::Tensor<1, dim, double>>> ref_grads;
+    std::unique_ptr<dealii::FE_Nothing<dim>>                 fe_nothing;
+    std::unique_ptr<dealii::FEValues<dim>>                   fe_map;
+  };
+  std::map<unsigned int, NodalData> nodal_data;
+
+  auto const setup_nodal_data = [&](CellIntegrator<dim, dim, Number> const & integrator,
+                                    unsigned int const                       fe_index) {
+    NodalData & nodal = nodal_data[fe_index];
+
+    dealii::FiniteElement<dim> const & fe            = dof_handler.get_fe(fe_index);
+    dealii::FiniteElement<dim> const & fe_scalar     = fe.base_element(0);
+    auto const &                       shape_info    = integrator.get_shape_info();
+    unsigned int const                 n_scalar_dofs = shape_info.dofs_per_component_on_cell;
     AssertDimension(n_scalar_dofs, fe_scalar.n_dofs_per_cell());
 
-    nodal_ref_grads.assign(check_points.size(),
+    nodal.points = fe.reference_cell().is_hyper_cube() ?
+                     dealii::QGaussLobatto<dim>(fe_scalar.degree + 1).get_points() :
+                     fe_scalar.get_unit_support_points();
+
+    // The gradients of the rational shape functions are not defined at the apex.
+    if constexpr(dim == 3)
+      if(fe.reference_cell() == dealii::ReferenceCells::Pyramid)
+        nodal.points.erase(std::remove_if(nodal.points.begin(),
+                                          nodal.points.end(),
+                                          [](auto const & p) { return p[2] > 1.0 - 1.0e-10; }),
+                           nodal.points.end());
+
+    nodal.ref_grads.assign(nodal.points.size(),
                            std::vector<dealii::Tensor<1, dim, double>>(n_scalar_dofs));
-    for(unsigned int p = 0; p < check_points.size(); ++p)
+    for(unsigned int p = 0; p < nodal.points.size(); ++p)
     {
       for(unsigned int a = 0; a < n_scalar_dofs; ++a)
       {
@@ -514,36 +563,55 @@ fill_mesh_stiffness_coefficients(
           shape_info.lexicographic_numbering.empty() ?
             a :
             fe.system_to_component_index(shape_info.lexicographic_numbering[a]).second;
-        nodal_ref_grads[p][a] = fe_scalar.shape_grad(scalar_idx, check_points[p]);
+        nodal.ref_grads[p][a] = fe_scalar.shape_grad(scalar_idx, nodal.points[p]);
       }
     }
 
-    fe_map_nodal = std::make_unique<dealii::FEValues<dim>>(
-      *matrix_free.get_mapping_info().mapping,
-      fe_nothing,
-      dealii::Quadrature<dim>(check_points),
-      dealii::update_inverse_jacobians);
-  }
+    auto const & mappings = *matrix_free.get_mapping_info().mapping_collection;
+    nodal.fe_nothing      = std::make_unique<dealii::FE_Nothing<dim>>(fe.reference_cell());
+    nodal.fe_map =
+      std::make_unique<dealii::FEValues<dim>>(mappings[mappings.size() > 1 ? fe_index : 0],
+                                              *nodal.fe_nothing,
+                                              dealii::Quadrature<dim>(nodal.points),
+                                              dealii::update_inverse_jacobians);
+  };
 
   double constexpr max_safe_stiffness = std::is_same_v<Number, float> ? 1.0e5 : 1.0e8;
 
   // Pass 2: convert h_tilde to bounded c_h in [c_min, c_max] and multiply by c_J(J).
   for(unsigned int cell = 0; cell < n_cell_batches; ++cell)
   {
-    unsigned int const n_lanes = matrix_free.n_active_entries_per_cell_batch(cell);
+    unsigned int const              n_lanes = matrix_free.n_active_entries_per_cell_batch(cell);
     std::array<double, n_lanes_max> nodal_min_J;
     nodal_min_J.fill(std::numeric_limits<double>::max());
 
+    integrator_mixed.reinit(cell);
+    CellIntegrator<dim, dim, Number> & integrator = integrator_mixed.get();
+
+    auto const                           cell_iterator  = matrix_free.get_cell_iterator(cell, 0);
+    dealii::ReferenceCell<dim> const     reference_cell = cell_iterator->reference_cell();
+    dealii::Tensor<2, dim, double> const W              = equilateral_jacobian<dim>(reference_cell);
+
+    // grad(d) is constant on linear simplices
+    bool const check_nodal_jacobians =
+      eval_c_J and
+      (not reference_cell.is_simplex() or dof_handler.get_fe_collection().max_degree() > 1);
+
     if(eval_c_J or eval_c_kappa)
     {
-      integrator.reinit(cell);
       integrator.read_dof_values_plain(*displacement);
 
       if(check_nodal_jacobians)
       {
-        bool const is_affine_cell =
-          (matrix_free.get_mapping_info().cell_type[cell] <=
-           dealii::internal::MatrixFreeFunctions::affine);
+        unsigned int const fe_index =
+          matrix_free.get_cell_iterator(cell, 0, dof_index)->active_fe_index();
+        if(nodal_data.find(fe_index) == nodal_data.end())
+          setup_nodal_data(integrator, fe_index);
+        NodalData &        nodal    = nodal_data[fe_index];
+        unsigned int const n_points = nodal.points.size();
+
+        bool const is_affine_cell = (matrix_free.get_mapping_info().cell_type[cell] <=
+                                     dealii::internal::MatrixFreeFunctions::affine);
         // J_map^(-1), constant on affine cells (inverse_jacobian() returns J_map^(-T))
         auto const inverse_jacobian_affine =
           is_affine_cell ? dealii::transpose(integrator.inverse_jacobian(0)) :
@@ -554,22 +622,21 @@ fill_mesh_stiffness_coefficients(
         {
           for(unsigned int v = 0; v < n_lanes; ++v)
           {
-            fe_map_nodal->reinit(
-              static_cast<typename dealii::Triangulation<dim>::cell_iterator>(
-                matrix_free.get_cell_iterator(cell, v, dof_index)));
-            curved_invJ[v].resize(check_points.size());
-            for(unsigned int p = 0; p < check_points.size(); ++p)
-              curved_invJ[v][p] = dealii::Tensor<2, dim, double>(fe_map_nodal->inverse_jacobian(p));
+            nodal.fe_map->reinit(static_cast<typename dealii::Triangulation<dim>::cell_iterator>(
+              matrix_free.get_cell_iterator(cell, v, dof_index)));
+            curved_invJ[v].resize(n_points);
+            for(unsigned int p = 0; p < n_points; ++p)
+              curved_invJ[v][p] = dealii::Tensor<2, dim, double>(nodal.fe_map->inverse_jacobian(p));
           }
         }
 
-        for(unsigned int p = 0; p < check_points.size(); ++p)
+        for(unsigned int p = 0; p < n_points; ++p)
         {
           dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> grad_d_ref;
-          for(unsigned int a = 0; a < n_scalar_dofs; ++a)
+          for(unsigned int a = 0; a < integrator.dofs_per_component; ++a)
           {
             auto const   dof_val = integrator.get_dof_value(a);
-            auto const & g_ref   = nodal_ref_grads[p][a];
+            auto const & g_ref   = nodal.ref_grads[p][a];
             for(unsigned int i = 0; i < dim; ++i)
               for(unsigned int k = 0; k < dim; ++k)
                 grad_d_ref[i][k] += dof_val[i] * static_cast<Number>(g_ref[k]);
@@ -596,7 +663,7 @@ fill_mesh_stiffness_coefficients(
       integrator.evaluate(dealii::EvaluationFlags::gradients);
     }
 
-    for(unsigned int q = 0; q < n_q_points_all; ++q)
+    for(unsigned int q = 0; q < integrator.n_q_points; ++q)
     {
       dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> grad_d;
       if(eval_c_J or eval_c_kappa)
@@ -626,20 +693,20 @@ fill_mesh_stiffness_coefficients(
         if(eval_c_kappa)
         {
           dealii::Tensor<2, dim, double> const A0_inv =
-            Internal::reference_metric_inverse<dim>(integrator, q, v, is_simplex, W);
+            Internal::reference_metric_inverse<dim>(integrator, q, v, W);
           double const det_A0_inv = dealii::determinant(A0_inv);
           if(std::abs(det_A0_inv) > 1.0e-300)
           {
-            dealii::Tensor<2, dim, double> const A0 = dealii::invert(A0_inv);
-            double const kappa_ref = Internal::frobenius_distortion(A0, A0_inv);
+            dealii::Tensor<2, dim, double> const A0    = dealii::invert(A0_inv);
+            double const kappa_ref                     = Internal::frobenius_distortion(A0, A0_inv);
             dealii::Tensor<2, dim, double> const F_v   = Internal::deformation_gradient(grad_d, v);
             double const                         det_F = dealii::determinant(F_v);
             if(det_F > data.jacobian_min)
             {
               double const kappa_def =
                 Internal::frobenius_distortion(F_v * A0, A0_inv * dealii::invert(F_v));
-              c_m *= std::pow(std::max(1.0, kappa_def / kappa_ref),
-                              data.exponent_distortion_change);
+              c_m *=
+                std::pow(std::max(1.0, kappa_def / kappa_ref), data.exponent_distortion_change);
             }
             else
             {
@@ -684,7 +751,9 @@ apply_stiffness_scaling_hook(
     for(unsigned int q = 0; q < n_q_points; ++q)
     {
       dealii::VectorizedArray<Number> const factor = factors.get_coefficient_cell(cell, q);
-      (coefficients.set_coefficient_cell(cell, q, factor * coefficients.get_coefficient_cell(cell, q)),
+      (coefficients.set_coefficient_cell(cell,
+                                         q,
+                                         factor * coefficients.get_coefficient_cell(cell, q)),
        ...);
     }
   }
@@ -698,15 +767,14 @@ template<int dim>
 std::shared_ptr<StiffnessScalingHook<dim> const>
 make_mesh_stiffening_hook(MeshStiffeningData const & data)
 {
-  return make_stiffness_scaling_hook<dim>(
-    [data](auto &           factors,
-           auto const &     matrix_free,
-           unsigned int     dof_index,
-           unsigned int     quad_index,
-           auto const *     displacement) {
-      fill_mesh_stiffness_coefficients<dim>(
-        factors, matrix_free, dof_index, quad_index, data, displacement);
-    });
+  return make_stiffness_scaling_hook<dim>([data](auto &       factors,
+                                                 auto const & matrix_free,
+                                                 unsigned int dof_index,
+                                                 unsigned int quad_index,
+                                                 auto const * displacement) {
+    fill_mesh_stiffness_coefficients<dim>(
+      factors, matrix_free, dof_index, quad_index, data, displacement);
+  });
 }
 
 /**
@@ -731,8 +799,6 @@ compute_mesh_stiffening_diagnostics(
 {
   dealii::Triangulation<dim> const & triangulation =
     matrix_free.get_dof_handler(dof_index).get_triangulation();
-  bool const                           is_simplex = triangulation.all_reference_cells_are_simplex();
-  dealii::Tensor<2, dim, double> const W          = equilateral_simplex_jacobian<dim>();
 
   VariableCoefficients<dealii::VectorizedArray<Number>> factors;
   factors.initialize(matrix_free, quad_index, false, false);
@@ -743,10 +809,13 @@ compute_mesh_stiffening_diagnostics(
   result.distortion_per_cell.reinit(triangulation.n_active_cells());
   result.stiffness_per_cell.reinit(triangulation.n_active_cells());
 
-  CellIntegrator<dim, dim, Number> integrator(matrix_free, dof_index, quad_index);
+  CellIntegratorMixed<dim, dim, Number> integrator_mixed(matrix_free, dof_index, quad_index);
   for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
   {
-    integrator.reinit(cell);
+    integrator_mixed.reinit(cell);
+    CellIntegrator<dim, dim, Number> &   integrator = integrator_mixed.get();
+    dealii::Tensor<2, dim, double> const W =
+      equilateral_jacobian<dim>(matrix_free.get_cell_iterator(cell, 0)->reference_cell());
     unsigned int const n_lanes = matrix_free.n_active_entries_per_cell_batch(cell);
 
     for(unsigned int v = 0; v < n_lanes; ++v)
@@ -756,11 +825,12 @@ compute_mesh_stiffening_diagnostics(
       for(unsigned int q = 0; q < integrator.n_q_points; ++q)
       {
         dealii::Tensor<2, dim, double> const A0_inv =
-          Internal::reference_metric_inverse<dim>(integrator, q, v, is_simplex, W);
+          Internal::reference_metric_inverse<dim>(integrator, q, v, W);
         if(std::abs(dealii::determinant(A0_inv)) > 1.0e-300)
           max_kappa =
             std::max(max_kappa, Internal::frobenius_distortion(dealii::invert(A0_inv), A0_inv));
-        max_stiff = std::max(max_stiff, static_cast<double>(factors.get_coefficient_cell(cell, q)[v]));
+        max_stiff =
+          std::max(max_stiff, static_cast<double>(factors.get_coefficient_cell(cell, q)[v]));
       }
 
       unsigned int const active_idx =

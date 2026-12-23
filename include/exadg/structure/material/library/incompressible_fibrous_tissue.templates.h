@@ -518,10 +518,10 @@ IncompressibleFibrousTissue<
   (void)dst;
   (void)src;
 
-  IntegratorCell integrator(matrix_free, dof_index, quad_index);
-  IntegratorCell integrator_e1(matrix_free, dof_index, quad_index);
-  IntegratorCell integrator_e2(matrix_free, dof_index, quad_index);
-  IntegratorCell integrator_stiffness_scaling(matrix_free, dof_index, quad_index);
+  IntegratorCell integrator(matrix_free, range, dof_index, quad_index);
+  IntegratorCell integrator_e1(matrix_free, range, dof_index, quad_index);
+  IntegratorCell integrator_e2(matrix_free, range, dof_index, quad_index);
+  IntegratorCell integrator_stiffness_scaling(matrix_free, range, dof_index, quad_index);
 
   // The material coordinate system is initialized constant in the entire domain. Phi is the angle
   // from the circumferential vector `E_1` towards the longitudinal vector `E_2`.
@@ -780,9 +780,9 @@ IncompressibleFibrousTissue<dim,
 
   if constexpr(dim == 3)
   {
-    IntegratorCell integrator(matrix_free, dof_index, quad_index);
-    IntegratorCell integrator_e1(matrix_free, dof_index, quad_index);
-    IntegratorCell integrator_e2(matrix_free, dof_index, quad_index);
+    IntegratorCell integrator(matrix_free, range, dof_index, quad_index);
+    IntegratorCell integrator_e1(matrix_free, range, dof_index, quad_index);
+    IntegratorCell integrator_e2(matrix_free, range, dof_index, quad_index);
 
     // Default orientation as in cell_loop_set_coefficients().
     dealii::Tensor<1, dim> E_1_default, E_2_default;
@@ -925,10 +925,8 @@ IncompressibleFibrousTissue<dim,
   bool const do_boundary_face_loop = robin_k_scaling_is_variable;
   if(do_boundary_face_loop)
   {
-    IntegratorFace integrator_robin_k_scaling(matrix_free,
-                                              true /* is_interior_face */,
-                                              dof_index,
-                                              quad_index);
+    IntegratorFace integrator_robin_k_scaling(
+      matrix_free, range, true /* is_interior_face */, dof_index, quad_index);
 
     // loop over boundary faces and set coeffcients
     for(unsigned int face = range.first; face < range.second; ++face)

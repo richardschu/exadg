@@ -1,0 +1,20 @@
+2d:
+  Poisson, Mixed:
+    time 0.5, grid coordinates: ok, minimum Jacobian: ok
+    time 1, grid coordinates: ok, minimum Jacobian: ok
+  linear elasticity, Mixed:
+    time 0.50, grid coordinates: ok, minimum Jacobian: ok
+    time 1.00, grid coordinates: ok, minimum Jacobian: ok
+  nonlinear elasticity, Mixed:
+    time 0.50, grid coordinates: ok, minimum Jacobian: ok
+    time 1.00, grid coordinates: ok, minimum Jacobian: ok
+3d:
+  Poisson, Mixed:
+    time 0.50, grid coordinates: ok, minimum Jacobian: ok
+    time 1.00, grid coordinates: ok, minimum Jacobian: ok
+  linear elasticity, Mixed:
+    time 0.50, grid coordinates: ok, minimum Jacobian: ok
+    time 1.00, grid coordinates: ok, minimum Jacobian: ok
+  nonlinear elasticity, Mixed:
+    time 0.50, grid coordinates: ok, minimum Jacobian: ok
+    time 1.00, grid coordinates: ok, minimum Jacobian: ok

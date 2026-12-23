@@ -1,0 +1,544 @@
+
+
+
+--> input file : input_reference_2d.json
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up elasticity solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Body force:                                true
+  Large deformation:                         true
+  Pull back body force:                      false
+  Pull back traction:                        false
+  Perform cell integral in spatial configuration:false
+
+Physical quantities:
+  Density:                                   1.0000e+00
+
+Temporal discretization:
+  Start time:                                0.0000e+00
+  End time:                                  1.0000e+00
+  Max. number of time steps:                 4294967295
+  Temporal refinements:                      4
+  Time integration type:                     BossakAlpha
+  Spectral radius:                           8.0000e-01
+  Solver information:
+  Interval physical time:                    1.7977e+308
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       10000
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              1
+  Create coarse triangulations:              true
+  Mapping degree:                            1
+  Mapping degree coarse grids:               1
+  Polynomial degree:                         3
+  Use matrix-based operator:                 false
+
+Solver:
+
+Newton:
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-10
+  Relative solver tolerance:                 1.0000e-10
+
+Linear solver:
+  Solver:                                    CG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Preconditioner:                            Multigrid
+  Multigrid type:                            cphMG
+  p-sequence:                                Bisect
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        Chebyshev
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                1
+  Number of cells:                           12
+
+Construct elasticity operator ...
+
+Continuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  3
+  number of dofs per cell:                   32
+  number of dofs (total):                    182
+
+... done!
+
+Setup elasticity operator ...
+
+... done!
+
+Setup elasticity time integrator ...
+
+... done!
+
+Starting time loop ...
+
+Calculate error for all fields at time t = 0.0000e+00:
+  Absolute error (L2-norm): 0.00000e+00
+
+________________________________________________________________________________
+
+ Time step number = 1       t = 0.00000e+00, dt = 6.25000e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Writing restart file at time t = 5.62500e-01:
+    vector global l2 norm: 1.31372527e-01      
+    vector global l2 norm: 1.93458626e+00      
+    vector global l2 norm: 1.11603488e+01      
+
+ ... done!
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.0000e+00:
+  Absolute error (L2-norm): 2.25643e-03
+
+
+
+--> input file : input_restart_2d.json
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up elasticity solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Body force:                                true
+  Large deformation:                         true
+  Pull back body force:                      false
+  Pull back traction:                        false
+  Perform cell integral in spatial configuration:false
+
+Physical quantities:
+  Density:                                   1.0000e+00
+
+Temporal discretization:
+  Start time:                                0.0000e+00
+  End time:                                  1.0000e+00
+  Max. number of time steps:                 4294967295
+  Temporal refinements:                      4
+  Time integration type:                     BossakAlpha
+  Spectral radius:                           8.0000e-01
+  Solver information:
+  Interval physical time:                    1.7977e+308
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       10000
+  Restart:
+  Write restart:                             false
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              1
+  Create coarse triangulations:              true
+  Mapping degree:                            1
+  Mapping degree coarse grids:               1
+  Polynomial degree:                         3
+  Use matrix-based operator:                 false
+
+Solver:
+
+Newton:
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-10
+  Relative solver tolerance:                 1.0000e-10
+
+Linear solver:
+  Solver:                                    CG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Preconditioner:                            Multigrid
+  Multigrid type:                            cphMG
+  p-sequence:                                Bisect
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        Chebyshev
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                1
+  Number of cells:                           12
+
+Construct elasticity operator ...
+
+Continuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  3
+  number of dofs per cell:                   32
+  number of dofs (total):                    182
+
+... done!
+
+Setup elasticity operator ...
+
+... done!
+
+Setup elasticity time integrator ...
+
+________________________________________________________________________________
+
+ Reading restart file:
+    vector global l2 norm: 1.31372527e-01      
+    vector global l2 norm: 1.93458626e+00      
+    vector global l2 norm: 1.11603488e+01      
+
+ ... done!
+________________________________________________________________________________
+
+
+... done!
+
+Starting time loop ...
+
+________________________________________________________________________________
+
+ Time step number = 10      t = 5.62500e-01, dt = 6.25000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.0000e+00:
+  Absolute error (L2-norm): 2.25643e-03
+
+
+
+--> input file : input_reference_3d.json
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up elasticity solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Body force:                                true
+  Large deformation:                         true
+  Pull back body force:                      false
+  Pull back traction:                        false
+  Perform cell integral in spatial configuration:false
+
+Physical quantities:
+  Density:                                   1.0000e+00
+
+Temporal discretization:
+  Start time:                                0.0000e+00
+  End time:                                  1.0000e+00
+  Max. number of time steps:                 4294967295
+  Temporal refinements:                      4
+  Time integration type:                     BossakAlpha
+  Spectral radius:                           8.0000e-01
+  Solver information:
+  Interval physical time:                    1.7977e+308
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       10000
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              0
+  Create coarse triangulations:              true
+  Mapping degree:                            1
+  Mapping degree coarse grids:               1
+  Polynomial degree:                         2
+  Use matrix-based operator:                 false
+
+Solver:
+
+Newton:
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-10
+  Relative solver tolerance:                 1.0000e-10
+
+Linear solver:
+  Solver:                                    CG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Preconditioner:                            Multigrid
+  Multigrid type:                            phMG
+  p-sequence:                                Bisect
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        Chebyshev
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+
+Generating grid for 3-dimensional problem:
+
+  Max. number of refinements:                0
+  Number of cells:                           17
+
+Construct elasticity operator ...
+
+Continuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   81
+  number of dofs (total):                    291
+
+... done!
+
+Setup elasticity operator ...
+
+... done!
+
+Setup elasticity time integrator ...
+
+... done!
+
+Starting time loop ...
+
+Calculate error for all fields at time t = 0.0000e+00:
+  Absolute error (L2-norm): 0.00000e+00
+
+________________________________________________________________________________
+
+ Time step number = 1       t = 0.00000e+00, dt = 6.25000e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Writing restart file at time t = 5.62500e-01:
+    vector global l2 norm: 1.46043776e-01      
+    vector global l2 norm: 2.28870752e+00      
+    vector global l2 norm: 1.29412166e+01      
+
+ ... done!
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.0000e+00:
+  Absolute error (L2-norm): 2.41820e-03
+
+
+
+--> input file : input_restart_3d.json
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up elasticity solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Body force:                                true
+  Large deformation:                         true
+  Pull back body force:                      false
+  Pull back traction:                        false
+  Perform cell integral in spatial configuration:false
+
+Physical quantities:
+  Density:                                   1.0000e+00
+
+Temporal discretization:
+  Start time:                                0.0000e+00
+  End time:                                  1.0000e+00
+  Max. number of time steps:                 4294967295
+  Temporal refinements:                      4
+  Time integration type:                     BossakAlpha
+  Spectral radius:                           8.0000e-01
+  Solver information:
+  Interval physical time:                    1.7977e+308
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       10000
+  Restart:
+  Write restart:                             false
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              0
+  Create coarse triangulations:              true
+  Mapping degree:                            1
+  Mapping degree coarse grids:               1
+  Polynomial degree:                         2
+  Use matrix-based operator:                 false
+
+Solver:
+
+Newton:
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-10
+  Relative solver tolerance:                 1.0000e-10
+
+Linear solver:
+  Solver:                                    CG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Preconditioner:                            Multigrid
+  Multigrid type:                            phMG
+  p-sequence:                                Bisect
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        Chebyshev
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+
+Generating grid for 3-dimensional problem:
+
+  Max. number of refinements:                0
+  Number of cells:                           17
+
+Construct elasticity operator ...
+
+Continuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   81
+  number of dofs (total):                    291
+
+... done!
+
+Setup elasticity operator ...
+
+... done!
+
+Setup elasticity time integrator ...
+
+________________________________________________________________________________
+
+ Reading restart file:
+    vector global l2 norm: 1.46043776e-01      
+    vector global l2 norm: 2.28870752e+00      
+    vector global l2 norm: 1.29412166e+01      
+
+ ... done!
+________________________________________________________________________________
+
+
+... done!
+
+Starting time loop ...
+
+________________________________________________________________________________
+
+ Time step number = 10      t = 5.62500e-01, dt = 6.25000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.0000e+00:
+  Absolute error (L2-norm): 2.41820e-03

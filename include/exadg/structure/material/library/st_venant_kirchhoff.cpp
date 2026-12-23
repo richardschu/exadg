@@ -137,7 +137,7 @@ StVenantKirchhoff<dim, Number>::cell_loop_set_coefficients(
   VectorType const &,
   Range const & cell_range) const
 {
-  IntegratorCell integrator(matrix_free, dof_index, quad_index);
+  IntegratorCell integrator(matrix_free, cell_range, dof_index, quad_index);
 
   auto const f0_factor = get_f0_factor();
   auto const f1_factor = get_f1_factor();

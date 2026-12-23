@@ -32,6 +32,8 @@
  *      from the geometric cofactor rate H_dot : Grad V and volume preservation.
  *   4. 3D mixed-BC and pure-Dirichlet (singular pressure) verification, single
  *      precision instantiation, and end-to-end Structure::Driver execution.
+ *   8. Spatial convergence and 3D verification on meshes with several types of
+ *      cells.
  */
 
 // C/C++
@@ -51,6 +53,7 @@
 
 // ExaDG
 #include <exadg/grid/grid_utilities.h>
+#include <exadg/grid/hyper_rectangle.h>
 #include <exadg/structure/driver.h>
 #include <exadg/structure/material/library/incompressible_neo_hookean.h>
 #include <exadg/structure/spatial_discretization/operator_consistent_splitting.h>
@@ -352,6 +355,28 @@ struct SplitErrors
   double err_divV = 0.0;
 };
 
+// Creates the unit cube with a single cell for hypercubes and two cells per
+// direction otherwise, where four layers contain all types of cells in 3d.
+template<int dim>
+void
+create_unit_cube(dealii::Triangulation<dim> & tria, ElementType const element_type)
+{
+  if(element_type == ElementType::Hypercube)
+  {
+    dealii::GridGenerator::hyper_cube(tria, 0.0, 1.0, true /* colorize */);
+  }
+  else
+  {
+    dealii::Point<dim> p1, p2;
+    for(unsigned int d = 0; d < dim; ++d)
+      p2[d] = 1.0;
+    std::vector<unsigned int> repetitions(dim, 2);
+    if(dim == 3)
+      repetitions[dim - 1] = 4;
+    create_subdivided_hyper_rectangle(tria, repetitions, p1, p2, element_type, true);
+  }
+}
+
 template<int dim, typename Number = double>
 SplitErrors
 run_stretch_case(MPI_Comm const &             mpi_comm,
@@ -365,7 +390,8 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
                  bool const                   all_dirichlet,
                  Structure::Preconditioner preconditioner = Structure::Preconditioner::PointJacobi,
                  MultigridType             mg_type        = MultigridType::hpMG,
-                 bool                      fixed_c0_bdf1  = true)
+                 bool                      fixed_c0_bdf1  = true,
+                 ElementType               element_type   = ElementType::Hypercube)
 {
   std::ostringstream sink;
   auto * const       old_buf = std::cout.rdbuf(sink.rdbuf());
@@ -383,15 +409,17 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
   param.temporal_discretization  = Structure::TemporalDiscretizationScheme::BDFConsistentSplitting;
   param.bdf_order                = bdf_order;
   param.bdf_start_with_low_order = false;
-  param.grid.triangulation_type  = TriangulationType::Distributed;
-  param.grid.element_type        = ElementType::Hypercube;
+  param.grid.triangulation_type  = element_type == ElementType::Hypercube ?
+                                     TriangulationType::Distributed :
+                                     TriangulationType::FullyDistributed;
+  param.grid.element_type        = element_type;
   param.grid.n_refine_global     = n_ref;
   param.degree                   = deg_u;
   param.mapping_degree           = 1;
   param.pressure_degree          = p_deg;
-  param.splitting_cofactor_treatment          = cof_mode;
-  param.splitting_leray_factor                = (bdf_order == 1) ? 1.0 : 0.75;
-  param.splitting_volume_penalty_factor       = (bdf_order == 1) ? 0.5 : 0.25;
+  param.splitting_cofactor_treatment    = cof_mode;
+  param.splitting_leray_factor          = (bdf_order == 1) ? 1.0 : 0.75;
+  param.splitting_volume_penalty_factor = (bdf_order == 1) ? 0.5 : 0.25;
   // The first-order check uses a fixed c0: with the capped default
   // (c0 min(1, (dt/dt_*)^2)) BDF1 p is pre-asymptotic on dt = 0.02, 0.01; the
   // shipped capped configuration is checked separately.
@@ -425,14 +453,14 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
   param.check();
 
   auto grid        = std::make_shared<Grid<dim>>();
-  auto create_tria = [](dealii::Triangulation<dim> &                             tria,
-                        std::vector<dealii::GridTools::PeriodicFacePair<
-                          typename dealii::Triangulation<dim>::cell_iterator>> & periodic_faces,
-                        unsigned int const                                       global_ref,
-                        std::vector<unsigned int> const &                        local_ref) {
+  auto create_tria = [&](dealii::Triangulation<dim> &                             tria,
+                         std::vector<dealii::GridTools::PeriodicFacePair<
+                           typename dealii::Triangulation<dim>::cell_iterator>> & periodic_faces,
+                         unsigned int const                                       global_ref,
+                         std::vector<unsigned int> const &                        local_ref) {
     (void)periodic_faces;
     (void)local_ref;
-    dealii::GridGenerator::hyper_cube(tria, 0.0, 1.0, true /* colorize */);
+    create_unit_cube(tria, element_type);
     for(auto & cell : tria.active_cell_iterators())
       cell->set_material_id(0);
     if(global_ref > 0)
@@ -542,7 +570,8 @@ SplitErrors
 run_mms_2d(MPI_Comm const &          mpi_comm,
            unsigned int const        deg_u,
            Structure::PressureDegree p_deg,
-           unsigned int const        n_ref)
+           unsigned int const        n_ref,
+           ElementType const         element_type = ElementType::Hypercube)
 {
   std::ostringstream sink;
   auto * const       old_buf = std::cout.rdbuf(sink.rdbuf());
@@ -562,8 +591,10 @@ run_mms_2d(MPI_Comm const &          mpi_comm,
   param.temporal_discretization  = Structure::TemporalDiscretizationScheme::BDFConsistentSplitting;
   param.bdf_order                = 2;
   param.bdf_start_with_low_order = false;
-  param.grid.triangulation_type  = TriangulationType::Distributed;
-  param.grid.element_type        = ElementType::Hypercube;
+  param.grid.triangulation_type  = element_type == ElementType::Hypercube ?
+                                     TriangulationType::Distributed :
+                                     TriangulationType::FullyDistributed;
+  param.grid.element_type        = element_type;
   param.grid.n_refine_global     = n_ref;
   param.degree                   = deg_u;
   param.mapping_degree           = 1;
@@ -580,14 +611,14 @@ run_mms_2d(MPI_Comm const &          mpi_comm,
   param.check();
 
   auto grid        = std::make_shared<Grid<2>>();
-  auto create_tria = [](dealii::Triangulation<2> &                             tria,
-                        std::vector<dealii::GridTools::PeriodicFacePair<
-                          typename dealii::Triangulation<2>::cell_iterator>> & periodic_faces,
-                        unsigned int const                                     global_ref,
-                        std::vector<unsigned int> const &                      local_ref) {
+  auto create_tria = [&](dealii::Triangulation<2> &                             tria,
+                         std::vector<dealii::GridTools::PeriodicFacePair<
+                           typename dealii::Triangulation<2>::cell_iterator>> & periodic_faces,
+                         unsigned int const                                     global_ref,
+                         std::vector<unsigned int> const &                      local_ref) {
     (void)periodic_faces;
     (void)local_ref;
-    dealii::GridGenerator::hyper_cube(tria, 0.0, 1.0, true);
+    create_unit_cube(tria, element_type);
     for(auto & cell : tria.active_cell_iterators())
       cell->set_material_id(0);
     if(global_ref > 0)
@@ -1648,6 +1679,72 @@ run_all_tests(MPI_Comm const & mpi_comm)
              same(tube_mg.errors.err_p, tube_f.errors.err_p) and
              tube_mg.errors.iterations[1] < tube_f.errors.iterations[1] and
              tube_mg.errors.iterations[2] < tube_f.errors.iterations[2]) ?
+              "OK" :
+              "FAIL")
+        << "\n";
+
+  // 8. Meshes with several types of cells.
+  auto const run_mms_rates = [&](ElementType const element_type, unsigned int const degree) {
+    auto const c =
+      run_mms_2d(mpi_comm, degree, Structure::PressureDegree::EqualOrder, 1, element_type);
+    auto const f =
+      run_mms_2d(mpi_comm, degree, Structure::PressureDegree::EqualOrder, 2, element_type);
+
+    std::pair<double, double> const rates(std::log2(c.err_u / f.err_u),
+                                          std::log2(c.err_p / f.err_p));
+    if(std::getenv("EXADG_SPLITTING_PRINT_ITERATIONS") != nullptr)
+      pcout << "  " << Utilities::enum_to_string(element_type) << " degree " << degree << ": err_u "
+            << f.err_u << " order " << rates.first << " err_p " << f.err_p << " order "
+            << rates.second << "\n";
+    return rates;
+  };
+  auto const run_stretch_3d = [&](ElementType const               element_type,
+                                  bool const                      all_dirichlet,
+                                  Structure::Preconditioner const preconditioner) {
+    auto const result = run_stretch_case<3, double>(mpi_comm,
+                                                    2,
+                                                    Structure::PressureDegree::MixedOrder,
+                                                    0,
+                                                    2,
+                                                    0.02,
+                                                    0.1,
+                                                    Structure::CofactorTreatment::Implicit,
+                                                    all_dirichlet,
+                                                    preconditioner,
+                                                    MultigridType::hpMG,
+                                                    true,
+                                                    element_type);
+    if(std::getenv("EXADG_SPLITTING_PRINT_ITERATIONS") != nullptr)
+      pcout << "  " << Utilities::enum_to_string(element_type) << " 3D: err_u " << result.err_u
+            << " err_p " << result.err_p << " err_J " << result.err_J << " lin_mom "
+            << result.iterations[1] << " ppe " << result.iterations[2] << "\n";
+    return result;
+  };
+
+  auto const mixed_1 = run_mms_rates(ElementType::Mixed, 1);
+  auto const mixed_2 = run_mms_rates(ElementType::Mixed, 2);
+  auto const mixed_3d =
+    run_stretch_3d(ElementType::Mixed, false, Structure::Preconditioner::PointJacobi);
+  auto const mixed_dir =
+    run_stretch_3d(ElementType::Mixed, true, Structure::Preconditioner::PointJacobi);
+  auto const mixed_amg = run_stretch_3d(ElementType::Mixed, false, Structure::Preconditioner::AMG);
+
+  pcout << "8. Mixed meshes (quadrilaterals and triangles; all types of cells in 3D):\n";
+  pcout << "  Equal-order k = 1, 2 orders (u, p):         "
+        << ((mixed_1.first >= 1.90 and mixed_1.second >= 1.90 and mixed_2.first >= 2.90 and
+             mixed_2.second >= 2.80) ?
+              "OK" :
+              "FAIL")
+        << "\n";
+  pcout << "  3D mixed-BC and all-Dirichlet accuracy:     "
+        << ((mixed_3d.err_u < 1.e-4 and mixed_3d.err_p < 2.e-3 and mixed_3d.err_J < 2.e-4 and
+             mixed_dir.err_u < 1.e-5 and mixed_dir.err_p < 2.e-3 and mixed_dir.err_J < 1.e-4) ?
+              "OK" :
+              "FAIL")
+        << "\n";
+  pcout << "  3D AMG reproduces Jacobi:                   "
+        << ((std::abs(mixed_amg.err_u - mixed_3d.err_u) <= 1.e-5 * mixed_3d.err_u and
+             std::abs(mixed_amg.err_p - mixed_3d.err_p) <= 1.e-5 * mixed_3d.err_p) ?
               "OK" :
               "FAIL")
         << "\n";

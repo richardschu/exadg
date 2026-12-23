@@ -72,7 +72,7 @@ BodyForceOperator<dim, Number>::cell_loop(dealii::MatrixFree<dim, Number> const 
                                           VectorType const &                      src,
                                           Range const &                           cell_range) const
 {
-  IntegratorCell integrator(matrix_free, data.dof_index, data.quad_index);
+  IntegratorCell integrator(matrix_free, cell_range, data.dof_index, data.quad_index);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {

@@ -176,7 +176,7 @@ CompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulati
                              VectorType const &,
                              Range const & cell_range) const
 {
-  IntegratorCell integrator(matrix_free, dof_index, quad_index);
+  IntegratorCell integrator(matrix_free, cell_range, dof_index, quad_index);
 
   // loop over all cells
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)

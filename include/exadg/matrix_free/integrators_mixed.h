@@ -45,16 +45,19 @@ public:
 
   CellIntegratorMixed(dealii::MatrixFree<dim, Number> const & matrix_free,
                       unsigned int const                      dof_index,
-                      unsigned int const                      quad_index)
+                      unsigned int const                      quad_index,
+                      unsigned int const                      first_component = 0)
     : matrix_free(&matrix_free),
       dof_index(dof_index),
       quad_index(quad_index),
+      first_component(first_component),
       is_mixed(matrix_free.get_dof_handler(dof_index).get_fe_collection().size() > 1)
   {
     if(not is_mixed)
     {
-      integrators[0] = std::make_unique<Integrator>(matrix_free, dof_index, quad_index);
-      active         = integrators[0].get();
+      integrators[0] =
+        std::make_unique<Integrator>(matrix_free, dof_index, quad_index, first_component);
+      active = integrators[0].get();
     }
   }
 
@@ -68,7 +71,8 @@ public:
       std::unique_ptr<Integrator> & integrator =
         integrators[matrix_free->get_cell_active_fe_index(range, dof_index)];
       if(integrator == nullptr)
-        integrator = std::make_unique<Integrator>(*matrix_free, range, dof_index, quad_index);
+        integrator =
+          std::make_unique<Integrator>(*matrix_free, range, dof_index, quad_index, first_component);
       active = integrator.get();
     }
 
@@ -91,6 +95,13 @@ public:
     active->gather_evaluate(std::forward<Args>(args)...);
   }
 
+  template<typename... Args>
+  void
+  integrate_scatter(Args &&... args)
+  {
+    active->integrate_scatter(std::forward<Args>(args)...);
+  }
+
   inline DEAL_II_ALWAYS_INLINE //
     auto
     get_value(unsigned int const q) const
@@ -105,11 +116,63 @@ public:
     return active->get_gradient(q);
   }
 
+  inline DEAL_II_ALWAYS_INLINE //
+    auto
+    quadrature_point(unsigned int const q) const
+  {
+    return active->quadrature_point(q);
+  }
+
+  inline DEAL_II_ALWAYS_INLINE //
+    auto
+    get_divergence(unsigned int const q) const
+  {
+    return active->get_divergence(q);
+  }
+
+  inline DEAL_II_ALWAYS_INLINE //
+    auto
+    get_hessian(unsigned int const q) const
+  {
+    return active->get_hessian(q);
+  }
+
+  template<typename Value>
+  inline DEAL_II_ALWAYS_INLINE //
+    void
+    submit_value(Value const & value, unsigned int const q)
+  {
+    active->submit_value(value, q);
+  }
+
+  template<typename Value>
+  inline DEAL_II_ALWAYS_INLINE //
+    void
+    submit_gradient(Value const & value, unsigned int const q)
+  {
+    active->submit_gradient(value, q);
+  }
+
+  inline DEAL_II_ALWAYS_INLINE //
+    auto
+    get_laplacian(unsigned int const q) const
+  {
+    return active->get_laplacian(q);
+  }
+
+  inline DEAL_II_ALWAYS_INLINE //
+    auto
+    JxW(unsigned int const q) const
+  {
+    return active->JxW(q);
+  }
+
 private:
   dealii::MatrixFree<dim, Number> const * matrix_free;
 
   unsigned int dof_index;
   unsigned int quad_index;
+  unsigned int first_component;
 
   bool is_mixed;
 
@@ -132,17 +195,19 @@ public:
   FaceIntegratorMixed(dealii::MatrixFree<dim, Number> const & matrix_free,
                       bool const                              is_interior_face,
                       unsigned int const                      dof_index,
-                      unsigned int const                      quad_index)
+                      unsigned int const                      quad_index,
+                      unsigned int const                      first_component = 0)
     : matrix_free(&matrix_free),
       is_interior_face(is_interior_face),
       dof_index(dof_index),
       quad_index(quad_index),
+      first_component(first_component),
       is_mixed(matrix_free.get_dof_handler(dof_index).get_fe_collection().size() > 1)
   {
     if(not is_mixed)
     {
-      integrators[{0, 0}] =
-        std::make_unique<Integrator>(matrix_free, is_interior_face, dof_index, quad_index);
+      integrators[{0, 0}] = std::make_unique<Integrator>(
+        matrix_free, is_interior_face, dof_index, quad_index, first_component);
       active = integrators[{0, 0}].get();
     }
   }
@@ -159,7 +224,7 @@ public:
                      (unsigned int)matrix_free->get_face_info(face).face_type}];
       if(integrator == nullptr)
         integrator = std::make_unique<Integrator>(
-          *matrix_free, range, is_interior_face, dof_index, quad_index);
+          *matrix_free, range, is_interior_face, dof_index, quad_index, first_component);
       active = integrator.get();
     }
 
@@ -193,11 +258,62 @@ public:
     active->gather_evaluate(std::forward<Args>(args)...);
   }
 
+  template<typename... Args>
+  void
+  integrate_scatter(Args &&... args)
+  {
+    active->integrate_scatter(std::forward<Args>(args)...);
+  }
+
   inline DEAL_II_ALWAYS_INLINE //
     auto
     get_value(unsigned int const q) const
   {
     return active->get_value(q);
+  }
+
+  inline DEAL_II_ALWAYS_INLINE //
+    auto
+    get_gradient(unsigned int const q) const
+  {
+    return active->get_gradient(q);
+  }
+
+  inline DEAL_II_ALWAYS_INLINE //
+    auto
+    quadrature_point(unsigned int const q) const
+  {
+    return active->quadrature_point(q);
+  }
+
+  inline DEAL_II_ALWAYS_INLINE //
+    auto
+    normal_vector(unsigned int const q) const
+  {
+    return active->normal_vector(q);
+  }
+
+  template<typename Value>
+  inline DEAL_II_ALWAYS_INLINE //
+    void
+    submit_value(Value const & value, unsigned int const q)
+  {
+    active->submit_value(value, q);
+  }
+
+  template<typename Value>
+  inline DEAL_II_ALWAYS_INLINE //
+    void
+    submit_gradient(Value const & value, unsigned int const q)
+  {
+    active->submit_gradient(value, q);
+  }
+
+  inline DEAL_II_ALWAYS_INLINE //
+    auto
+    JxW(unsigned int const q) const
+  {
+    return active->JxW(q);
   }
 
 private:
@@ -207,6 +323,7 @@ private:
 
   unsigned int dof_index;
   unsigned int quad_index;
+  unsigned int first_component;
 
   bool is_mixed;
 

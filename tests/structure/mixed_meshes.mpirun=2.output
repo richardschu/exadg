@@ -1,0 +1,72 @@
+2d:
+  StVenantKirchhoff, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  StVenantKirchhoff, loads, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  StVenantKirchhoff, loads, pull back body force, cache level None
+    virtual work: ok, strain energy: ok, tangent: -, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, loads, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, loads, pull back body force, cache level None
+    virtual work: ok, strain energy: ok, tangent: -, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, spatial integration, cache level Scalars
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, spatial integration, cache level ScalarsAndTensors
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, stiffness scaling, cache level Scalars
+    virtual work: -, strain energy: -, tangent: ok, matrix: ok, Jacobian: ok, principal stress: -
+  IncompressibleNeoHookean, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleNeoHookean, loads, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleNeoHookean, loads, pull back body force, cache level None
+    virtual work: ok, strain energy: ok, tangent: -, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleNeoHookean, spatial integration, cache level Scalars
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleNeoHookean, spatial integration, cache level ScalarsAndTensors
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleNeoHookean, stiffness scaling, cache level Scalars
+    virtual work: -, strain energy: -, tangent: ok, matrix: ok, Jacobian: ok, principal stress: -
+3d:
+  StVenantKirchhoff, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  StVenantKirchhoff, loads, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  StVenantKirchhoff, loads, pull back body force, cache level None
+    virtual work: ok, strain energy: ok, tangent: -, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, loads, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, loads, pull back body force, cache level None
+    virtual work: ok, strain energy: ok, tangent: -, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, spatial integration, cache level Scalars
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, spatial integration, cache level ScalarsAndTensors
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  CompressibleNeoHookean, stiffness scaling, cache level Scalars
+    virtual work: -, strain energy: -, tangent: ok, matrix: ok, Jacobian: ok, principal stress: -
+  IncompressibleNeoHookean, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleNeoHookean, loads, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleNeoHookean, loads, pull back body force, cache level None
+    virtual work: ok, strain energy: ok, tangent: -, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleNeoHookean, spatial integration, cache level Scalars
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleNeoHookean, spatial integration, cache level ScalarsAndTensors
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleNeoHookean, stiffness scaling, cache level Scalars
+    virtual work: -, strain energy: -, tangent: ok, matrix: ok, Jacobian: ok, principal stress: -
+  IncompressibleFibrousTissue, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleFibrousTissue, loads, cache level None
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleFibrousTissue, loads, pull back body force, cache level None
+    virtual work: ok, strain energy: ok, tangent: -, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleFibrousTissue, spatial integration, cache level Scalars
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok
+  IncompressibleFibrousTissue, spatial integration, cache level ScalarsAndTensors
+    virtual work: ok, strain energy: ok, tangent: ok, matrix: ok, Jacobian: ok, principal stress: ok

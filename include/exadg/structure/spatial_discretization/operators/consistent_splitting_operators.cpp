@@ -23,6 +23,7 @@
 #include <cmath>
 
 // ExaDG
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/structure/material/library/incompressible_neo_hookean.h>
 #include <exadg/structure/spatial_discretization/operators/consistent_splitting_operators.h>
 #include <exadg/structure/spatial_discretization/operators/continuum_mechanics.h>
@@ -54,14 +55,14 @@ compute_shear_modulus_at_cell_quadrature_points(dealii::MatrixFree<dim, Number> 
 
   dealii::AlignedVector<scalar> mu(matrix_free.n_cell_batches() * n_q);
 
-  CellIntegrator<dim, dim, Number> integrator(matrix_free, dof_index, quad_index);
+  CellIntegratorMixed<dim, dim, Number> integrator(matrix_free, dof_index, quad_index);
 
   for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
   {
     integrator.reinit(cell);
     unsigned int const n_lanes = matrix_free.n_active_entries_per_cell_batch(cell);
 
-    for(unsigned int q = 0; q < n_q; ++q)
+    for(unsigned int q = 0; q < integrator.get().n_q_points; ++q)
     {
       auto const Xq     = integrator.quadrature_point(q);
       scalar     mu_vec = dealii::make_vectorized_array<Number>(0.0);
@@ -242,15 +243,15 @@ SplittingMomentumOperator<dim, Number>::set_linearization(VectorType const & u_l
   if(has_gV_lin)
     u_hist_vel->update_ghost_values();
 
-  CellIntegrator<dim, dim, Number> int_u(mf,
-                                         operator_data.dof_index_coefficients,
-                                         operator_data.quad_index);
-  CellIntegrator<dim, dim, Number> int_ustar(mf,
-                                             operator_data.dof_index_coefficients,
-                                             operator_data.quad_index);
-  CellIntegrator<dim, dim, Number> int_uhist(mf,
-                                             operator_data.dof_index_coefficients,
-                                             operator_data.quad_index);
+  CellIntegratorMixed<dim, dim, Number> int_u(mf,
+                                              operator_data.dof_index_coefficients,
+                                              operator_data.quad_index);
+  CellIntegratorMixed<dim, dim, Number> int_ustar(mf,
+                                                  operator_data.dof_index_coefficients,
+                                                  operator_data.quad_index);
+  CellIntegratorMixed<dim, dim, Number> int_uhist(mf,
+                                                  operator_data.dof_index_coefficients,
+                                                  operator_data.quad_index);
 
   scalar const J_min = dealii::make_vectorized_array<Number>(static_cast<Number>(1.e-3));
   Number const v_fac = static_cast<Number>(velocity_factor);
@@ -272,7 +273,7 @@ SplittingMomentumOperator<dim, Number>::set_linearization(VectorType const & u_l
       int_uhist.gather_evaluate(*u_hist_vel, dealii::EvaluationFlags::gradients);
     }
 
-    for(unsigned int q = 0; q < n_q_points_cell; ++q)
+    for(unsigned int q = 0; q < int_u.get().n_q_points; ++q)
     {
       unsigned int const idx = cell * n_q_points_cell + q;
       tensor const       gu  = int_u.get_gradient(q);
@@ -303,10 +304,10 @@ SplittingMomentumOperator<dim, Number>::set_linearization(VectorType const & u_l
 
   if(has_follower_pressure())
   {
-    FaceIntegrator<dim, dim, Number> face_u(mf,
-                                            true,
-                                            operator_data.dof_index_coefficients,
-                                            operator_data.quad_index);
+    FaceIntegratorMixed<dim, dim, Number> face_u(mf,
+                                                 true,
+                                                 operator_data.dof_index_coefficients,
+                                                 operator_data.quad_index);
 
     unsigned int const n_inner = mf.n_inner_face_batches();
     for(unsigned int b = 0; b < mf.n_boundary_face_batches(); ++b)
@@ -318,7 +319,7 @@ SplittingMomentumOperator<dim, Number>::set_linearization(VectorType const & u_l
 
       face_u.reinit(face);
       face_u.gather_evaluate(u_lin, dealii::EvaluationFlags::gradients);
-      for(unsigned int q = 0; q < n_q_points_face; ++q)
+      for(unsigned int q = 0; q < face_u.get().n_q_points; ++q)
         F_lin_face_q[b * n_q_points_face + q] = compute_F<dim, Number>(face_u.get_gradient(q));
     }
   }
@@ -334,12 +335,12 @@ SplittingMomentumOperator<dim, Number>::set_pressure(VectorType const & p,
 
   p.update_ghost_values();
 
-  CellIntegrator<dim, 1, Number> int_p(mf, dof_index_p, operator_data.quad_index, component);
+  CellIntegratorMixed<dim, 1, Number> int_p(mf, dof_index_p, operator_data.quad_index, component);
   for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
   {
     int_p.reinit(cell);
     int_p.gather_evaluate(p, dealii::EvaluationFlags::values);
-    for(unsigned int q = 0; q < n_q_points_cell; ++q)
+    for(unsigned int q = 0; q < int_p.get().n_q_points; ++q)
       p_star_q[cell * n_q_points_cell + q] = int_p.get_value(q);
   }
 }
@@ -532,12 +533,12 @@ SplittingPressurePoissonOperator<dim, Number>::set_configuration(VectorType cons
 
   u.update_ghost_values();
 
-  CellIntegrator<dim, dim, Number> int_u(mf, dof_index_u, operator_data.quad_index);
+  CellIntegratorMixed<dim, dim, Number> int_u(mf, dof_index_u, operator_data.quad_index);
   for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
   {
     int_u.reinit(cell);
     int_u.gather_evaluate(u, dealii::EvaluationFlags::gradients);
-    for(unsigned int q = 0; q < n_q_points_cell; ++q)
+    for(unsigned int q = 0; q < int_u.get().n_q_points; ++q)
       H_q[cell * n_q_points_cell + q] =
         compute_cofactor<dim, scalar>(compute_F<dim, Number>(int_u.get_gradient(q)));
   }
@@ -550,14 +551,14 @@ SplittingPressurePoissonOperator<dim, Number>::set_configuration_components(
 {
   dealii::MatrixFree<dim, Number> const & mf = *this->matrix_free;
 
-  std::vector<std::unique_ptr<CellIntegrator<dim, 1, Number>>> int_u(dim);
+  std::vector<std::unique_ptr<CellIntegratorMixed<dim, 1, Number>>> int_u(dim);
   for(unsigned int d = 0; d < dim; ++d)
   {
     u_components[d].update_ghost_values();
     int_u[d] =
-      std::make_unique<CellIntegrator<dim, 1, Number>>(mf,
-                                                       operator_data.dof_index_coefficients,
-                                                       operator_data.quad_index);
+      std::make_unique<CellIntegratorMixed<dim, 1, Number>>(mf,
+                                                            operator_data.dof_index_coefficients,
+                                                            operator_data.quad_index);
   }
 
   for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
@@ -568,7 +569,7 @@ SplittingPressurePoissonOperator<dim, Number>::set_configuration_components(
       int_u[d]->gather_evaluate(u_components[d], dealii::EvaluationFlags::gradients);
     }
 
-    for(unsigned int q = 0; q < n_q_points_cell; ++q)
+    for(unsigned int q = 0; q < int_u[0]->get().n_q_points; ++q)
     {
       tensor grad_u;
       for(unsigned int d = 0; d < dim; ++d)

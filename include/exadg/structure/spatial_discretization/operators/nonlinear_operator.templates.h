@@ -88,9 +88,8 @@ NonLinearOperator<dim, Number>::initialize_derived()
     this->operator_data.problem_type == ProblemType::InverseAnalysis ? this->matrix_free_spatial :
                                                                        *this->matrix_free;
 
-  integrator_lin = std::make_shared<IntegratorCell>(matrix_free_lin,
-                                                    this->operator_data.dof_index_inhomogeneous,
-                                                    this->operator_data.quad_index);
+  integrator_lin = std::make_shared<CellIntegratorMixed<dim, dim, Number>>(
+    matrix_free_lin, this->operator_data.dof_index_inhomogeneous, this->operator_data.quad_index);
 
   // It should not make a difference here whether we use `dof_index` or
   // `dof_index_inhomogeneous` at this point.
@@ -104,11 +103,11 @@ NonLinearOperator<dim, Number>::initialize_derived()
     this->operator_data.pull_back_traction and (not this->operator_data.spatial_integration);
   if(follower_load_tangent_implemented)
   {
-    integrator_lin_face =
-      std::make_shared<IntegratorFace>(matrix_free_lin,
-                                       true,
-                                       this->operator_data.dof_index_inhomogeneous,
-                                       this->operator_data.quad_index);
+    integrator_lin_face = std::make_shared<FaceIntegratorMixed<dim, dim, Number>>(
+      matrix_free_lin,
+      true,
+      this->operator_data.dof_index_inhomogeneous,
+      this->operator_data.quad_index);
 
     this->integrator_flags.face_evaluate |= dealii::EvaluationFlags::gradients;
   }
@@ -352,10 +351,11 @@ NonLinearOperator<dim, Number>::export_configuration(OutputData const & output_d
         // Set up `VectorWriter` to export the vector in the mapped
         // triangulation.
         OutputDataBase output_data_inverse_analysis;
-        output_data_inverse_analysis.directory          = output_data.directory;
-        output_data_inverse_analysis.filename           = filename;
-        output_data_inverse_analysis.degree             = dof_handler.get_fe().degree;
-        output_data_inverse_analysis.write_higher_order = output_data_inverse_analysis.degree > 1;
+        output_data_inverse_analysis.directory = output_data.directory;
+        output_data_inverse_analysis.filename  = filename;
+        output_data_inverse_analysis.degree    = dof_handler.get_fe().degree;
+        output_data_inverse_analysis.write_higher_order =
+          output_data_inverse_analysis.degree > 1 and dof_handler.get_fe_collection().size() == 1;
 
         VectorWriter<dim, Number> vector_writer(output_data_inverse_analysis,
                                                 0 /* output_counter */,
@@ -583,17 +583,18 @@ NonLinearOperator<dim, Number>::reinit_matrix_free_reference_configuration(
   }
   AssertThrow(same_cells, dealii::ExcMessage("The cell batches changed in the re-initialization."));
 
-  integrator_lin = std::make_shared<IntegratorCell>(this->matrix_free_spatial,
-                                                    this->operator_data.dof_index_inhomogeneous,
-                                                    this->operator_data.quad_index);
+  integrator_lin = std::make_shared<CellIntegratorMixed<dim, dim, Number>>(
+    this->matrix_free_spatial,
+    this->operator_data.dof_index_inhomogeneous,
+    this->operator_data.quad_index);
 
   if(follower_load_tangent_implemented)
   {
-    integrator_lin_face =
-      std::make_shared<IntegratorFace>(this->matrix_free_spatial,
-                                       true,
-                                       this->operator_data.dof_index_inhomogeneous,
-                                       this->operator_data.quad_index);
+    integrator_lin_face = std::make_shared<FaceIntegratorMixed<dim, dim, Number>>(
+      this->matrix_free_spatial,
+      true,
+      this->operator_data.dof_index_inhomogeneous,
+      this->operator_data.quad_index);
   }
 }
 
@@ -670,13 +671,13 @@ NonLinearOperator<dim, Number>::update_fiber_switch_state(VectorType const & dis
   bool const was_ghosted = displacement.has_ghost_elements();
   displacement.update_ghost_values();
 
-  IntegratorCell     integrator(mf,
-                            this->operator_data.dof_index_inhomogeneous,
-                            this->operator_data.quad_index);
+  CellIntegratorMixed<dim, dim, Number> integrator_mixed(
+    mf, this->operator_data.dof_index_inhomogeneous, this->operator_data.quad_index);
   unsigned long long local_changes = 0ull;
   for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
   {
-    integrator.reinit(cell);
+    integrator_mixed.reinit(cell);
+    IntegratorCell & integrator = integrator_mixed.get();
     this->material_handler.reinit(*this->matrix_free, cell);
     std::shared_ptr<Material<dim, Number>> const material = this->material_handler.get_material();
     integrator.read_dof_values(displacement);
@@ -705,13 +706,13 @@ NonLinearOperator<dim, Number>::count_fiber_switch_differences(
   bool const was_ghosted = displacement.has_ghost_elements();
   displacement.update_ghost_values();
 
-  IntegratorCell     integrator(mf,
-                            this->operator_data.dof_index_inhomogeneous,
-                            this->operator_data.quad_index);
+  CellIntegratorMixed<dim, dim, Number> integrator_mixed(
+    mf, this->operator_data.dof_index_inhomogeneous, this->operator_data.quad_index);
   unsigned long long local_diffs = 0ull;
   for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
   {
-    integrator.reinit(cell);
+    integrator_mixed.reinit(cell);
+    IntegratorCell & integrator = integrator_mixed.get();
     this->material_handler.reinit(*this->matrix_free, cell);
     std::shared_ptr<Material<dim, Number>> const material = this->material_handler.get_material();
     integrator.read_dof_values(displacement);
@@ -949,10 +950,12 @@ NonLinearOperator<dim, Number>::cell_loop_nonlinear(
   // Note that `cache_level` does not play a role here, as the residual
   // is evaluated with `src` in any case.
   IntegratorCell integrator_inhom(matrix_free,
+                                  range,
                                   this->operator_data.dof_index_inhomogeneous,
                                   this->operator_data.quad_index);
 
   IntegratorCell integrator(matrix_free,
+                            range,
                             this->operator_data.dof_index,
                             this->operator_data.quad_index);
 
@@ -966,6 +969,7 @@ NonLinearOperator<dim, Number>::cell_loop_nonlinear(
   {
     integrator_material =
       std::make_unique<IntegratorCell>(*this->matrix_free,
+                                       range,
                                        this->operator_data.dof_index_inhomogeneous,
                                        this->operator_data.quad_index);
   }
@@ -1005,6 +1009,7 @@ NonLinearOperator<dim, Number>::cell_loop_nonlinear_unconstrained(
   Range const &                           range) const
 {
   IntegratorCell integrator_inhom(matrix_free,
+                                  range,
                                   this->operator_data.dof_index_inhomogeneous,
                                   this->operator_data.quad_index);
 
@@ -1055,10 +1060,11 @@ NonLinearOperator<dim, Number>::cell_loop_set_linearization_data(
     this->material_handler.reinit(*this->matrix_free, cell);
     std::shared_ptr<Material<dim, Number>> const material = this->material_handler.get_material();
 
-    integrator_lin->read_dof_values(src);
-    integrator_lin->evaluate(dealii::EvaluationFlags::gradients);
+    integrator_lin->get().read_dof_values(src);
+    integrator_lin->get().evaluate(dealii::EvaluationFlags::gradients);
 
-    material->do_set_cell_linearization_data(integrator_lin, cell);
+    material->do_set_cell_linearization_data(
+      std::shared_ptr<IntegratorCell>(integrator_lin, &integrator_lin->get()), cell);
   }
 }
 
@@ -1071,6 +1077,7 @@ NonLinearOperator<dim, Number>::cell_loop_valid_deformation(
   Range const &                           range) const
 {
   IntegratorCell integrator(matrix_free,
+                            range,
                             this->operator_data.dof_index_inhomogeneous,
                             this->operator_data.quad_index);
 
@@ -1111,6 +1118,7 @@ NonLinearOperator<dim, Number>::cell_loop_min_deformation_jacobian(
   Range const &                           range) const
 {
   IntegratorCell integrator(matrix_free,
+                            range,
                             this->operator_data.dof_index_inhomogeneous,
                             this->operator_data.quad_index);
 
@@ -1168,14 +1176,13 @@ NonLinearOperator<dim, Number>::boundary_face_loop_nonlinear(
   Range const &                           range) const
 {
   IntegratorFace integrator_m_inhom(matrix_free,
+                                    range,
                                     true,
                                     this->operator_data.dof_index_inhomogeneous,
                                     this->operator_data.quad_index);
 
-  IntegratorFace integrator_m = IntegratorFace(matrix_free,
-                                               true,
-                                               this->operator_data.dof_index,
-                                               this->operator_data.quad_index);
+  IntegratorFace integrator_m = IntegratorFace(
+    matrix_free, range, true, this->operator_data.dof_index, this->operator_data.quad_index);
 
   // apply Neumann or Robin BCs
   for(unsigned int face = range.first; face < range.second; face++)
@@ -1222,14 +1229,13 @@ NonLinearOperator<dim, Number>::boundary_face_loop_robin_spring(
   Range const &                           range) const
 {
   IntegratorFace integrator_m_inhom(matrix_free,
+                                    range,
                                     true,
                                     this->operator_data.dof_index_inhomogeneous,
                                     this->operator_data.quad_index);
 
-  IntegratorFace integrator_m = IntegratorFace(matrix_free,
-                                               true,
-                                               this->operator_data.dof_index,
-                                               this->operator_data.quad_index);
+  IntegratorFace integrator_m = IntegratorFace(
+    matrix_free, range, true, this->operator_data.dof_index, this->operator_data.quad_index);
 
   for(unsigned int face = range.first; face < range.second; face++)
   {
@@ -1564,8 +1570,8 @@ NonLinearOperator<dim, Number>::reinit_cell_derived(IntegratorCell &   integrato
 
   integrator_lin->reinit(cell);
 
-  integrator_lin->read_dof_values(displacement_lin);
-  integrator_lin->evaluate(dealii::EvaluationFlags::gradients);
+  integrator_lin->get().read_dof_values(displacement_lin);
+  integrator_lin->get().evaluate(dealii::EvaluationFlags::gradients);
 }
 
 template<int dim, typename Number>
@@ -2000,6 +2006,7 @@ NonLinearOperator<dim, Number>::cell_loop(dealii::MatrixFree<dim, Number> const 
      this->operator_data.problem_type == ProblemType::InverseAnalysis)
   {
     IntegratorCell integrator = IntegratorCell(this->matrix_free_spatial,
+                                               range,
                                                this->operator_data.dof_index,
                                                this->operator_data.quad_index);
 

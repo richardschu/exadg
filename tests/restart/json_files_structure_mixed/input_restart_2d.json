@@ -1,0 +1,30 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "3",
+        "DegreeMax": "3",
+        "RefineSpaceMin": "1",
+        "RefineSpaceMax": "1"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "4",
+        "RefineTimeMax": "4"
+    },
+    "Application": {
+        "TriangulationType": "FullyDistributed",
+        "ElementType": "Mixed",
+        "NeumannBoundary": "true",
+        "MultigridType": "cphMG",
+        "ReadRestart": "true",
+        "WriteRestart": "false"
+    },
+    "Output": {
+        "OutputDirectory": "output_test/structure_mixed_2d/",
+        "OutputName": "test",
+        "WriteOutput": "false"
+    }
+}

@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/functions_and_boundary_conditions/interpolate.h>
 #include <exadg/grid/grid_data.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/constraints.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/quadrature.h>
@@ -299,8 +300,8 @@ Operator<dim, Number>::fill_matrix_free_data(MatrixFreeData<dim, Number> & matri
   // Set up and insert `dealii::Quadrature` objects.
   // dealii::MatrixFree supports dealii::QGaussSimplex with at most 5 points, see
   // dealii::internal::MatrixFreeFunctions::get_unique_face_quadratures()
-  AssertThrow(param.grid.element_type != ElementType::Simplex or param.degree + 1 <= 5,
-              dealii::ExcMessage("The quadrature for simplex elements requires " +
+  AssertThrow(param.grid.element_type == ElementType::Hypercube or param.degree + 1 <= 5,
+              dealii::ExcMessage("The quadrature for non-hypercube elements requires " +
                                  std::to_string(param.degree + 1) +
                                  " points, but dealii::MatrixFree supports dealii::QGaussSimplex "
                                  "with at most 5 points. Use a degree of at most 4."));
@@ -1194,11 +1195,8 @@ Operator<dim, Number>::prescribe_initial_displacement(VectorType & displacement,
   }
   else
   {
-    Utilities::interpolate(get_mapping(),
-                           dof_handler,
-                           *field_functions->initial_displacement,
-                           displacement,
-                           time);
+    Utilities::interpolate(
+      get_mapping(), dof_handler, *field_functions->initial_displacement, displacement, time);
   }
   affine_constraints_periodicity_and_hanging_nodes.distribute(displacement);
 }
@@ -1215,11 +1213,8 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::prescribe_initial_velocity(VectorType & velocity, double const time) const
 {
-  Utilities::interpolate(get_mapping(),
-                         dof_handler,
-                         *field_functions->initial_velocity,
-                         velocity,
-                         time);
+  Utilities::interpolate(
+    get_mapping(), dof_handler, *field_functions->initial_velocity, velocity, time);
   affine_constraints_periodicity_and_hanging_nodes.distribute(velocity);
 }
 
@@ -2474,14 +2469,17 @@ Operator<dim, Number>::compute_step_mechanical_diagnostics(VectorType const & di
   bool const was_ghosted = displacement.has_ghost_elements();
   displacement.update_ghost_values();
 
-  CellIntegrator<dim, dim, Number> integrator(*matrix_free, get_dof_index(), get_quad_index(), 0);
-  double                           local_el_energy = 0.0;
-  double                           local_min_J     = std::numeric_limits<double>::max();
-  double                           local_max_fib   = 0.0;
+  CellIntegratorMixed<dim, dim, Number> integrator_mixed(*matrix_free,
+                                                         get_dof_index(),
+                                                         get_quad_index());
+  double                                local_el_energy = 0.0;
+  double                                local_min_J     = std::numeric_limits<double>::max();
+  double                                local_max_fib   = 0.0;
 
   for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
   {
-    integrator.reinit(cell);
+    integrator_mixed.reinit(cell);
+    CellIntegrator<dim, dim, Number> & integrator = integrator_mixed.get();
     integrator.read_dof_values_plain(displacement);
     integrator.evaluate(dealii::EvaluationFlags::gradients);
     unsigned int const n_lanes = matrix_free->n_active_entries_per_cell_batch(cell);

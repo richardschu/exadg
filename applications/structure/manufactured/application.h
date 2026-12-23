@@ -42,6 +42,9 @@
  * discretization errors.
  */
 
+// ExaDG
+#include <exadg/grid/hyper_rectangle.h>
+
 namespace ExaDG
 {
 namespace Structure
@@ -331,6 +334,48 @@ private:
   double const f0;
 };
 
+/*
+ * Traction on the boundary at X = length with normal vector (1, 0, 0)^T.
+ */
+template<int dim>
+class Traction : public dealii::Function<dim>
+{
+public:
+  Traction(double const max_displacement,
+           double const length,
+           bool const   unsteady,
+           double const frequency,
+           double const f0)
+    : dealii::Function<dim>(dim),
+      max_displacement(max_displacement),
+      length(length),
+      unsteady(unsteady),
+      frequency(frequency),
+      f0(f0)
+  {
+  }
+
+  double
+  value(dealii::Point<dim> const & p, unsigned int const c) const final
+  {
+    if(c == 0)
+    {
+      double const time_factor = unsteady ? time_function(this->get_time(), frequency) : 1.0;
+      double const F = 1.0 + time_factor * space_derivative(p[0], length, max_displacement);
+
+      return f0 / 2.0 * (F * F - 1.0) * F;
+    }
+    else
+      return 0.0;
+  }
+
+private:
+  double const max_displacement, length;
+  bool const   unsteady;
+  double const frequency;
+  double const f0;
+};
+
 template<int dim, typename Number>
 class Application : public ApplicationBase<dim, Number>
 {
@@ -347,7 +392,30 @@ public:
 
     prm.enter_subsection("Application");
     {
+      prm.add_parameter("TriangulationType", triangulation_type, "Type of triangulation.");
+      prm.add_parameter("ElementType", element_type, "Element type: Hypercube, Simplex, or Mixed.");
+      prm.add_parameter("NeumannBoundary",
+                        neumann_boundary,
+                        "Prescribe the traction instead of the displacement at X = length.",
+                        dealii::Patterns::Bool());
+      prm.add_parameter("Unsteady", unsteady, "Solve unsteady problem.", dealii::Patterns::Bool());
       prm.add_parameter("LinearSolver", linear_solver, "Krylov solver used.");
+      prm.add_parameter("Preconditioner", preconditioner, "Preconditioner used.");
+      prm.add_parameter("MultigridType", multigrid_type, "Type of multigrid.");
+      prm.add_parameter("MultigridCoarseGridSolver",
+                        coarse_grid_solver,
+                        "Solver of the coarse grid problem.");
+      prm.add_parameter("MultigridCoarseGridPreconditioner",
+                        coarse_grid_preconditioner,
+                        "Preconditioner of the coarse grid solver.");
+      prm.add_parameter("WriteRestart",
+                        write_restart,
+                        "Should restart files be written?",
+                        dealii::Patterns::Bool());
+      prm.add_parameter("ReadRestart",
+                        read_restart,
+                        "Is this a restarted simulation?",
+                        dealii::Patterns::Bool());
       prm.add_parameter("UseMatrixBasedOperator",
                         use_matrix_based_operator,
                         "Use matrix-based operators in global Krylov solver and Multigrid.",
@@ -387,6 +455,16 @@ private:
 
     this->param.density = density;
 
+    this->param.restarted_simulation                        = read_restart;
+    this->param.restart_data.write_restart                  = write_restart;
+    this->param.restart_data.discretization_identical       = true;
+    this->param.restart_data.interval_time                  = 0.5 * (end_time - start_time);
+    this->param.restart_data.interval_time_start            = start_time;
+    this->param.restart_data.interval_time_end              = end_time;
+    this->param.restart_data.directory                      = this->output_parameters.directory;
+    this->param.restart_data.directory_coarse_triangulation = this->output_parameters.directory;
+    this->param.restart_data.filename = this->output_parameters.filename + "_restart";
+
     this->param.load_increment = 0.1;
 
     this->param.start_time                           = start_time;
@@ -396,15 +474,20 @@ private:
     this->param.spectral_radius                      = 0.8;
     this->param.solver_info_data.interval_time_steps = 1e4;
 
-    this->param.grid.triangulation_type     = TriangulationType::Distributed;
+    this->param.grid.triangulation_type = triangulation_type;
+    this->param.grid.element_type       = element_type;
+    this->param.grid.create_coarse_triangulations =
+      triangulation_type == TriangulationType::FullyDistributed;
     this->param.mapping_degree              = 1;
     this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
 
     this->param.newton_solver_data  = Newton::SolverData(1e4, 1.e-10, 1.e-10);
     this->param.solver_data         = SolverData(1e4, 1.e-12, 1.e-6, linear_solver, 100);
-    this->param.preconditioner      = Preconditioner::Multigrid;
-    this->param.multigrid_data.type = MultigridType::phMG;
-    this->param.multigrid_coarse_level_min_jacobian = multigrid_coarse_level_min_jacobian;
+    this->param.preconditioner      = preconditioner;
+    this->param.multigrid_data.type = multigrid_type;
+    this->param.multigrid_data.coarse_problem.solver         = coarse_grid_solver;
+    this->param.multigrid_data.coarse_problem.preconditioner = coarse_grid_preconditioner;
+    this->param.multigrid_coarse_level_min_jacobian          = multigrid_coarse_level_min_jacobian;
     this->param.multigrid_level_invalid_jacobian_treatment =
       multigrid_level_invalid_jacobian_treatment;
 
@@ -449,7 +532,18 @@ private:
         if(dim == 3)
           repetitions[2] = this->n_subdivisions_1d_hypercube;
 
-        dealii::GridGenerator::subdivided_hyper_rectangle(tria, repetitions, p1, p2);
+        // four layers in the last direction contain all types of cells in 3d
+        if(element_type == ElementType::Mixed)
+          repetitions[dim - 1] *= (dim == 3) ? 4 : 2;
+
+        create_subdivided_hyper_rectangle(tria, repetitions, p1, p2, element_type);
+
+        if(neumann_boundary)
+        {
+          for(auto const & face : tria.active_face_iterators())
+            if(face->at_boundary() and std::abs(face->center()[0] - length) < 1.0e-10)
+              face->set_boundary_id(1);
+        }
 
         tria.refine_global(global_refinements);
       };
@@ -484,6 +578,10 @@ private:
 
     this->boundary_descriptor->dirichlet_bc_component_mask.insert(
       pair_mask(0, dealii::ComponentMask()));
+
+    if(neumann_boundary)
+      this->boundary_descriptor->neumann_bc.insert(
+        pair(1, new Traction<dim>(max_displacement, length, unsteady, frequency, f0)));
   }
 
   void
@@ -549,13 +647,27 @@ private:
 
   double const density = 1.0;
 
-  bool const   unsteady         = true;
+  bool         unsteady         = true;
   double const max_displacement = 0.1 * length;
   double const start_time       = 0.0;
   double const end_time         = 1.0;
   double const frequency        = 3.0 / 2.0 * dealii::numbers::PI / end_time;
 
-  LinearSolver linear_solver = LinearSolver::CG;
+  TriangulationType triangulation_type = TriangulationType::Distributed;
+  ElementType       element_type       = ElementType::Hypercube;
+
+  bool neumann_boundary = false;
+
+  bool write_restart = false;
+  bool read_restart  = false;
+
+  LinearSolver   linear_solver  = LinearSolver::CG;
+  Preconditioner preconditioner = Preconditioner::Multigrid;
+  MultigridType  multigrid_type = MultigridType::phMG;
+
+  MultigridCoarseGridSolver         coarse_grid_solver = MultigridCoarseGridSolver::Chebyshev;
+  MultigridCoarseGridPreconditioner coarse_grid_preconditioner =
+    MultigridCoarseGridPreconditioner::PointJacobi;
 
   bool use_matrix_based_operator = false;
 

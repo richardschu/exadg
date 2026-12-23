@@ -21,3 +21,7 @@
 7. 3D pressurized tube, Robin outer support (static limit):
   Exact inflation, order >= 1.8 (u, p, J):    OK
   Multigrid matches Jacobi, fewer iterations: OK
+8. Mixed meshes (quadrilaterals and triangles; all types of cells in 3D):
+  Equal-order k = 1, 2 orders (u, p):         OK
+  3D mixed-BC and all-Dirichlet accuracy:     OK
+  3D AMG reproduces Jacobi:                   OK
