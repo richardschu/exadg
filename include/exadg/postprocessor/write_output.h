@@ -113,10 +113,10 @@ write_boundary_IDs(dealii::Triangulation<dim> const & triangulation,
   // In contrast to dealii::GridOut, which writes the boundary faces of the
   // artificial cells as well, dealii::DataOutFaces only writes the boundary
   // faces of the locally owned cells. The postprocessor needs a DoF vector,
-  // for which we use a dummy DG0 vector.
+  // for which we use a dummy vector (degree 0 is not available for wedges).
   dealii::DoFHandler<dim> dof_handler(triangulation);
   distribute_dofs(dof_handler,
-                  *create_finite_element<dim>(get_element_type(triangulation), true, 1, 0));
+                  *create_finite_element<dim>(get_element_type(triangulation), true, 1, 1));
   dealii::LinearAlgebra::distributed::Vector<double> dummy(dof_handler.locally_owned_dofs(),
                                                            mpi_communicator);
 
