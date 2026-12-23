@@ -24,6 +24,7 @@
 
 #include <exadg/grid/boundary_layer_manifold.h>
 #include <exadg/grid/deformed_cube_manifold.h>
+#include <exadg/grid/hyper_rectangle.h>
 
 namespace ExaDG
 {
@@ -123,7 +124,10 @@ public:
     prm.enter_subsection("Application");
     {
       prm.add_parameter("MeshType", mesh_type, "Type of mesh (Cartesian versus curvilinear).");
-      prm.add_parameter("ElementType", element_type, "Element type: Hypercube or Simplex.");
+      prm.add_parameter("ElementType", element_type, "Element type: Hypercube, Simplex, or Mixed.");
+      prm.add_parameter("SpatialDiscretization",
+                        spatial_discretization,
+                        "Spatial discretization: CG or DG.");
       prm.add_parameter("MultigridCoarseGridPreconditioner",
                         multigrid_coarse_grid_preconditioner,
                         "Preconditioner for the linear system on the coarse grid.");
@@ -191,9 +195,20 @@ private:
 
       this->param.grid.create_coarse_triangulations = false; // can also be set to true if desired
     }
+    else if(this->param.grid.element_type == ElementType::Mixed)
+    {
+      // manifolds are not available for TriangulationType::FullyDistributed
+      this->param.grid.triangulation_type     = mesh_type == MeshType::Cartesian ?
+                                                  TriangulationType::FullyDistributed :
+                                                  TriangulationType::Serial;
+      this->param.mapping_degree              = 2;
+      this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
+
+      this->param.grid.create_coarse_triangulations = true;
+    }
     this->param.grid.file_name = this->grid_parameters.file_name;
 
-    this->param.spatial_discretization = SpatialDiscretization::DG;
+    this->param.spatial_discretization = spatial_discretization;
     this->param.IP_factor              = 1.0e0;
 
     // SOLVER
@@ -252,6 +267,19 @@ private:
                                                                       n_cells_1d,
                                                                       left,
                                                                       right);
+        }
+        else if(this->param.grid.element_type == ElementType::Mixed)
+        {
+          dealii::Point<dim> p1, p2;
+          for(unsigned int d = 0; d < dim; ++d)
+          {
+            p1[d] = left;
+            p2[d] = right;
+          }
+          // four layers in the last direction contain all types of cells in 3d
+          std::vector<unsigned int> repetitions(dim, n_cells_1d);
+          repetitions[dim - 1] = std::max(n_cells_1d, dim == 3 ? 4u : 2u);
+          create_subdivided_hyper_rectangle(tria, repetitions, p1, p2, ElementType::Mixed);
         }
         else
         {
@@ -396,8 +424,9 @@ private:
     pp_data.output_data.directory                   = this->output_parameters.directory + "vtu/";
     pp_data.output_data.filename                    = this->output_parameters.filename;
     pp_data.output_data.write_higher_order          = true;
-    // Currently, we can not use higher order output with 3D simplices.
-    if(this->param.grid.element_type == ElementType::Simplex and dim == 3)
+    // Higher-order output is not available for 3D simplices and mixed meshes.
+    if((this->param.grid.element_type == ElementType::Simplex and dim == 3) or
+       this->param.grid.element_type == ElementType::Mixed)
       pp_data.output_data.write_higher_order = false;
     pp_data.output_data.degree = this->param.degree;
 
@@ -423,8 +452,9 @@ private:
 
   bool const read_external_grid = false;
 
-  MeshType                          mesh_type    = MeshType::Cartesian;
-  ElementType                       element_type = ElementType::Hypercube;
+  MeshType                          mesh_type              = MeshType::Cartesian;
+  ElementType                       element_type           = ElementType::Hypercube;
+  SpatialDiscretization             spatial_discretization = SpatialDiscretization::DG;
   MultigridCoarseGridPreconditioner multigrid_coarse_grid_preconditioner =
     MultigridCoarseGridPreconditioner::PointJacobi;
 
