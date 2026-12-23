@@ -1,0 +1,48 @@
+2d, degrees 1 to 3
+  Mixed to Mixed, DG, 1 component(s): OK OK OK
+  Hypercube to Mixed, DG, 1 component(s): OK OK OK
+  Mixed to Hypercube, DG, 1 component(s): OK OK OK
+  Mixed to Simplex, DG, 1 component(s): OK OK OK
+  Simplex to Simplex, DG, 1 component(s): OK OK OK
+  Mixed to Mixed, CG, 1 component(s): OK OK OK
+  Hypercube to Mixed, CG, 1 component(s): OK OK OK
+  Mixed to Hypercube, CG, 1 component(s): OK OK OK
+  Mixed to Simplex, CG, 1 component(s): OK OK OK
+  Simplex to Simplex, CG, 1 component(s): OK OK OK
+  Mixed to Mixed, DG, 2 component(s): OK OK OK
+  Hypercube to Mixed, DG, 2 component(s): OK OK OK
+  Mixed to Hypercube, DG, 2 component(s): OK OK OK
+  Mixed to Simplex, DG, 2 component(s): OK OK OK
+  Simplex to Simplex, DG, 2 component(s): OK OK OK
+  Mixed to Mixed, CG, 2 component(s): OK OK OK
+  Hypercube to Mixed, CG, 2 component(s): OK OK OK
+  Mixed to Hypercube, CG, 2 component(s): OK OK OK
+  Mixed to Simplex, CG, 2 component(s): OK OK OK
+  Simplex to Simplex, CG, 2 component(s): OK OK OK
+  source term, Mixed to Mixed: OK
+  source term, Mixed to Hypercube: OK
+  source term, Hypercube to Mixed: OK
+3d, degrees 1 to 3
+  Mixed to Mixed, DG, 1 component(s): OK OK OK
+  Hypercube to Mixed, DG, 1 component(s): OK OK OK
+  Mixed to Hypercube, DG, 1 component(s): OK OK OK
+  Mixed to Simplex, DG, 1 component(s): OK OK OK
+  Simplex to Simplex, DG, 1 component(s): OK OK OK
+  Mixed to Mixed, CG, 1 component(s): OK OK OK
+  Hypercube to Mixed, CG, 1 component(s): OK OK OK
+  Mixed to Hypercube, CG, 1 component(s): OK OK OK
+  Mixed to Simplex, CG, 1 component(s): OK OK OK
+  Simplex to Simplex, CG, 1 component(s): OK OK OK
+  Mixed to Mixed, DG, 3 component(s): OK OK OK
+  Hypercube to Mixed, DG, 3 component(s): OK OK OK
+  Mixed to Hypercube, DG, 3 component(s): OK OK OK
+  Mixed to Simplex, DG, 3 component(s): OK OK OK
+  Simplex to Simplex, DG, 3 component(s): OK OK OK
+  Mixed to Mixed, CG, 3 component(s): OK OK OK
+  Hypercube to Mixed, CG, 3 component(s): OK OK OK
+  Mixed to Hypercube, CG, 3 component(s): OK OK OK
+  Mixed to Simplex, CG, 3 component(s): OK OK OK
+  Simplex to Simplex, CG, 3 component(s): OK OK OK
+  source term, Mixed to Mixed: OK
+  source term, Mixed to Hypercube: OK
+  source term, Hypercube to Mixed: OK

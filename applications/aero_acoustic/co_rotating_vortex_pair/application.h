@@ -25,6 +25,7 @@
 #include <deal.II/base/function.h>
 #include <deal.II/distributed/tria.h>
 #include <deal.II/grid/grid_generator.h>
+#include <deal.II/grid/grid_tools.h>
 
 #include <exadg/grid/grid_utilities.h>
 
@@ -65,6 +66,51 @@ refine_triangulation_around_center(dealii::Triangulation<dim> & tria,
 
       tria.execute_coarsening_and_refinement();
     }
+  }
+}
+
+/**
+ * Refines the 2D mesh twice to approximate the curved boundary by straight faces,
+ * and splits every second cell into two triangles.
+ */
+template<int dim>
+void
+convert_to_mixed_mesh(dealii::Triangulation<dim> & tria)
+{
+  if constexpr(dim == 2)
+  {
+    tria.refine_global(2);
+
+    dealii::Triangulation<dim> tria_flattened;
+    dealii::GridGenerator::flatten_triangulation(tria, tria_flattened);
+
+    auto const [vertices, cells, subcell_data] =
+      dealii::GridTools::get_coarse_mesh_description(tria_flattened);
+
+    std::vector<dealii::CellData<dim>> cells_mixed;
+    for(unsigned int i = 0; i < cells.size(); ++i)
+    {
+      auto const & v = cells[i].vertices;
+      if(i % 2 == 0)
+      {
+        cells_mixed.emplace_back(4);
+        cells_mixed.back().vertices = v;
+      }
+      else
+      {
+        cells_mixed.emplace_back(3);
+        cells_mixed.back().vertices = {v[0], v[1], v[2]};
+        cells_mixed.emplace_back(3);
+        cells_mixed.back().vertices = {v[3], v[2], v[1]};
+      }
+    }
+
+    tria.clear();
+    tria.create_triangulation(vertices, cells_mixed, dealii::SubCellData());
+  }
+  else
+  {
+    AssertThrow(false, dealii::ExcMessage("Only implemented for dim = 2."));
   }
 }
 
@@ -116,6 +162,8 @@ public:
                         "Radius of acoustic domain.",
                         dealii::Patterns::Double(1e-12));
 
+      prm.add_parameter("ElementType", element_type, "Element type: Hypercube or Mixed.");
+
       prm.add_parameter("Intensity", intensity, "Intensity.", dealii::Patterns::Double(1e-12));
 
       prm.add_parameter("VortexRadius",
@@ -149,7 +197,10 @@ private:
     this->param.solver_info_data.interval_time = (this->param.end_time - this->param.start_time);
 
     // SPATIAL DISCRETIZATION
-    this->param.grid.triangulation_type = TriangulationType::Distributed;
+    this->param.grid.triangulation_type = element_type == ElementType::Mixed ?
+                                            TriangulationType::FullyDistributed :
+                                            TriangulationType::Distributed;
+    this->param.grid.element_type       = element_type;
     this->param.mapping_degree          = 1;
     this->param.degree_p                = this->param.degree_u;
     this->param.degree_u                = this->param.degree_p;
@@ -165,6 +216,9 @@ private:
           unsigned int const global_refinements,
           std::vector<unsigned int> const & /* vector_local_refinements*/) {
         dealii::GridGenerator::hyper_ball(tria, {0.0, 0.0}, domain_radius);
+
+        if(element_type == ElementType::Mixed)
+          convert_to_mixed_mesh(tria);
 
         for(const auto & face : tria.active_face_iterators())
           if(face->at_boundary())
@@ -215,7 +269,7 @@ private:
     pp_data.output_data.filename           = this->output_parameters.filename + "_acoustic";
     pp_data.output_data.write_pressure     = true;
     pp_data.output_data.write_velocity     = true;
-    pp_data.output_data.write_higher_order = true;
+    pp_data.output_data.write_higher_order = element_type != ElementType::Mixed;
     pp_data.output_data.degree             = this->param.degree_u;
 
 
@@ -233,8 +287,10 @@ private:
     pp_data.pointwise_output_data.write_velocity = false;
     pp_data.pointwise_output_data.update_points_before_evaluation = false;
 
-    double const       dr_x             = domain_radius / 1000.0;
-    double const       dr_y             = 0.0;
+    // The straight boundary faces of mixed meshes are located inside the circle.
+    double const       radius = (element_type == ElementType::Mixed ? 0.95 : 1.0) * domain_radius;
+    double const       dr_x   = radius / 1000.0;
+    double const       dr_y   = 0.0;
     dealii::Point<dim> evaluation_point = {0, 0};
     for(unsigned int i = 0; i < 1000; ++i)
     {
@@ -250,6 +306,8 @@ private:
 
     return pp;
   }
+
+  ElementType element_type = ElementType::Hypercube;
 
   int    additional_refinements_around_source = 0;
   double domain_radius                        = 300.0;
@@ -402,6 +460,8 @@ public:
                         "Radius of fluid domain.",
                         dealii::Patterns::Double(1e-12));
 
+      prm.add_parameter("ElementType", element_type, "Element type: Hypercube or Mixed.");
+
       prm.add_parameter("Intensity", intensity, "Intensity.", dealii::Patterns::Double(1e-12));
 
       prm.add_parameter("VortexRadius",
@@ -451,8 +511,12 @@ public:
       (this->param.end_time - this->param.start_time) / 100;
 
     // SPATIAL DISCRETIZATION
-    this->param.grid.triangulation_type           = TriangulationType::Distributed;
-    this->param.grid.create_coarse_triangulations = additional_refinements_around_source > 0;
+    this->param.grid.triangulation_type = element_type == ElementType::Mixed ?
+                                            TriangulationType::FullyDistributed :
+                                            TriangulationType::Distributed;
+    this->param.grid.element_type       = element_type;
+    this->param.grid.create_coarse_triangulations =
+      additional_refinements_around_source > 0 or element_type == ElementType::Mixed;
 
     this->param.mapping_degree              = this->param.degree_u;
     this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
@@ -591,6 +655,9 @@ public:
 
         dealii::GridGenerator::hyper_ball_balanced(tria, {0., 0.}, domain_radius);
 
+        if(element_type == ElementType::Mixed)
+          convert_to_mixed_mesh(tria);
+
         for(const auto & face : tria.active_face_iterators())
           if(face->at_boundary())
             face->set_boundary_id(1);
@@ -655,7 +722,7 @@ public:
       (this->param.end_time - this->param.start_time) / 50.0;
     pp_data.output_data.directory          = this->output_parameters.directory + "vtu/";
     pp_data.output_data.filename           = this->output_parameters.filename + "_fluid";
-    pp_data.output_data.write_higher_order = true;
+    pp_data.output_data.write_higher_order = element_type != ElementType::Mixed;
     pp_data.output_data.write_processor_id = true;
     pp_data.output_data.write_boundary_IDs = true;
     pp_data.output_data.degree             = this->param.degree_u;
@@ -674,6 +741,7 @@ public:
   double const REL_TOL_LINEAR = 1.e-2;
 
   // parameters specified via input.json
+  ElementType  element_type                         = ElementType::Hypercube;
   double       n_rotations                          = 2.0;
   unsigned int additional_refinements_around_source = 0;
   double       domain_radius                        = 40.0;

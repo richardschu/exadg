@@ -23,8 +23,10 @@
 #define EXADG_AERO_ACOUSTIC_CALCULATORS_SOURCE_TERM_CALCULATOR_H_
 
 // ExaDG
+#include <exadg/functions_and_boundary_conditions/evaluate_functions.h>
 #include <exadg/matrix_free/integrators.h>
 #include <exadg/utilities/lazy_ptr.h>
+#include <exadg/utilities/spatial_aware_function.h>
 
 namespace ExaDG
 {
@@ -136,9 +138,9 @@ private:
                       VectorType const &                            dp_cfd_dt,
                       std::pair<unsigned int, unsigned int> const & cell_range) const
   {
-    CellIntegratorScalar dpdt(matrix_free_in, data.dof_index_pressure, data.quad_index);
-    CellIntegratorScalar p(matrix_free_in, data.dof_index_pressure, data.quad_index);
-    CellIntegratorVector u(matrix_free_in, data.dof_index_velocity, data.quad_index);
+    CellIntegratorScalar dpdt(matrix_free_in, cell_range, data.dof_index_pressure, data.quad_index);
+    CellIntegratorScalar p(matrix_free_in, cell_range, data.dof_index_pressure, data.quad_index);
+    CellIntegratorVector u(matrix_free_in, cell_range, data.dof_index_velocity, data.quad_index);
 
     auto get_scaling_factor = get_scaling_function();
 
@@ -190,7 +192,7 @@ private:
                       dealii::Function<dim> const &                 analytical_source_term,
                       std::pair<unsigned int, unsigned int> const & cell_range) const
   {
-    CellIntegratorScalar dpdt(matrix_free_in, data.dof_index_pressure, data.quad_index);
+    CellIntegratorScalar dpdt(matrix_free_in, cell_range, data.dof_index_pressure, data.quad_index);
 
     auto get_scaling_factor = get_scaling_function();
 
@@ -219,14 +221,13 @@ private:
     // In case we blend in the source term, we check if the scaling is space dependent. Only in that
     // case we have to evaluate the function in every equadrature point. Otherwise the scaling
     // is purely temporal and constant during this function.
-    if(data.blend_in)
-    {
-      AssertThrow(data.blend_in_function != nullptr,
-                  dealii::ExcMessage("No blend-in function provided."));
-    }
+    if(not data.blend_in)
+      return [](qpoint const &) { return dealii::make_vectorized_array<Number>(1.0); };
 
-    bool const space_dependent_scaling =
-      data.blend_in_function != nullptr ? data.blend_in_function->varies_in_space(time) : false;
+    AssertThrow(data.blend_in_function != nullptr,
+                dealii::ExcMessage("No blend-in function provided."));
+
+    bool const   space_dependent_scaling = data.blend_in_function->varies_in_space(time);
     Number const pure_temporal_scaling_factor =
       (not space_dependent_scaling) ? data.blend_in_function->compute_time_factor(time) : 1.0;
 
