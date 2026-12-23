@@ -301,8 +301,10 @@ private:
     pp_data.pointwise_output_data.write_pressure = true;
     pp_data.pointwise_output_data.write_velocity = true;
     pp_data.pointwise_output_data.update_points_before_evaluation = false;
-    pp_data.pointwise_output_data.evaluation_points.push_back(
-      dealii::Point<dim>(0.5 * (right - left), 0.5 * (right - left)));
+    dealii::Point<dim> evaluation_point;
+    evaluation_point[0] = 0.5 * (right - left);
+    evaluation_point[1] = 0.5 * (right - left);
+    pp_data.pointwise_output_data.evaluation_points.push_back(evaluation_point);
 
     // calculation of pressure error
     pp_data.error_data_p.time_control_data.is_active        = true;
