@@ -22,10 +22,16 @@
 #ifndef APPLICATIONS_COMPRESSIBLE_NAVIER_STOKES_MANUFACTURED_SOLUTION_APPLICATION_H_
 #define APPLICATIONS_COMPRESSIBLE_NAVIER_STOKES_MANUFACTURED_SOLUTION_APPLICATION_H_
 
+// ExaDG
+#include <exadg/grid/hyper_rectangle.h>
+
 /*
  *  This 2D test case is a quasi one-dimensional problem with periodic boundary
  *  conditions in x_2-direction. The velocity u_2 is zero. The energy is constant.
  *  The density and the velocity u_1 are a function of x_1 and time t.
+ *
+ *  For simplex and mixed meshes, Dirichlet boundary conditions are prescribed
+ *  on all boundaries.
  */
 
 namespace ExaDG
@@ -373,6 +379,8 @@ public:
                         read_write_mapping,
                         "Consider mapping changes when reading/writing restart files?");
       prm.add_parameter("TriangulationType", triangulation_type, "Type of triangulation used.");
+      prm.add_parameter("ElementType", element_type, "Element type: Hypercube, Simplex, or Mixed.");
+      prm.add_parameter("EndTime", end_time, "End time.", dealii::Patterns::Double(0.0));
     }
     prm.leave_subsection();
   }
@@ -431,6 +439,7 @@ private:
 
     // SPATIAL DISCRETIZATION
     this->param.grid.triangulation_type = triangulation_type;
+    this->param.grid.element_type       = element_type;
     this->param.mapping_degree          = this->param.degree;
     this->param.n_q_points_convective   = QuadratureRule::Standard;
     this->param.n_q_points_viscous      = QuadratureRule::Standard;
@@ -457,31 +466,48 @@ private:
 
       // hypercube volume is [left,right]^dim
       double const left = -1.0, right = 0.5;
-      dealii::GridGenerator::hyper_cube(tria, left, right);
-
-      AssertThrow(
-        this->param.grid.triangulation_type != TriangulationType::FullyDistributed,
-        dealii::ExcMessage(
-          "Periodic faces might not be applied correctly for TriangulationType::FullyDistributed. "
-          "Try to use another triangulation type, or try to fix these limitations in ExaDG or deal.II."));
-
-      for(auto cell : tria)
+      if(element_type == ElementType::Hypercube)
       {
-        for(auto const & face : cell.face_indices())
+        dealii::GridGenerator::hyper_cube(tria, left, right);
+
+        AssertThrow(
+          this->param.grid.triangulation_type != TriangulationType::FullyDistributed,
+          dealii::ExcMessage(
+            "Periodic faces might not be applied correctly for TriangulationType::FullyDistributed. "
+            "Try to use another triangulation type, or try to fix these limitations in ExaDG or deal.II."));
+
+        for(auto cell : tria)
         {
-          if(std::fabs(cell.face(face)->center()(1) - left) < 1e-12)
+          for(auto const & face : cell.face_indices())
           {
-            cell.face(face)->set_boundary_id(0 + 10);
-          }
-          else if(std::fabs(cell.face(face)->center()(1) - right) < 1e-12)
-          {
-            cell.face(face)->set_boundary_id(1 + 10);
+            if(std::fabs(cell.face(face)->center()(1) - left) < 1e-12)
+            {
+              cell.face(face)->set_boundary_id(0 + 10);
+            }
+            else if(std::fabs(cell.face(face)->center()(1) - right) < 1e-12)
+            {
+              cell.face(face)->set_boundary_id(1 + 10);
+            }
           }
         }
-      }
 
-      dealii::GridTools::collect_periodic_faces(tria, 0 + 10, 1 + 10, 1, periodic_face_pairs);
-      tria.add_periodicity(periodic_face_pairs);
+        dealii::GridTools::collect_periodic_faces(tria, 0 + 10, 1 + 10, 1, periodic_face_pairs);
+        tria.add_periodicity(periodic_face_pairs);
+      }
+      else
+      {
+        dealii::Point<dim> p1, p2;
+        for(unsigned int d = 0; d < dim; ++d)
+        {
+          p1[d] = left;
+          p2[d] = right;
+        }
+        // four layers in the last direction contain all types of cells in 3d
+        std::vector<unsigned int> repetitions(dim, 2);
+        if(element_type == ElementType::Mixed and dim == 3)
+          repetitions[dim - 1] = 4;
+        create_subdivided_hyper_rectangle(tria, repetitions, p1, p2, element_type);
+      }
 
       // Save the *coarse* triangulation for later deserialization.
       if(write_restart and this->param.grid.triangulation_type == TriangulationType::Serial)
@@ -559,12 +585,13 @@ private:
   }
 
   double const start_time = 0.0;
-  double const end_time   = 0.75;
+  double       end_time   = 0.75;
 
   bool read_restart       = false;
   bool write_restart      = false;
   bool read_write_mapping = false;
 
+  ElementType       element_type       = ElementType::Hypercube;
   TriangulationType triangulation_type = TriangulationType::Distributed;
 };
 

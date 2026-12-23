@@ -1,0 +1,648 @@
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up compressible Navier-Stokes solver:
+
+List of parameters:
+
+Mathematical model:
+  Equation type:                             NavierStokes
+  Right-hand side:                           true
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  1.0000e-01
+  Dynamic viscosity:                         1.0000e-01
+  Reference density:                         1.0000e+00
+  Heat capacity ratio:                       1.4000e+00
+  Thermal conductivity:                      0.0000e+00
+  Specific gas constant:                     1.0000e+00
+
+Temporal discretization:
+  Temporal discretization method:            ExplRK3Stage7Reg2
+  Calculation of time step size:             CFLAndDiffusion
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Restarted simulation:                      false
+  Restart:
+  Write restart:                             false
+  Solver information:
+  Interval physical time:                    1.0000e-02
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       4294967295
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              0
+  Create coarse triangulations:              false
+  Mapping degree:                            3
+  Polynomial degree:                         3
+  Quadrature rule convective term:           Standard
+  Quadrature rule viscous term:              Standard
+  IP factor viscous term:                    1.0000e+00
+
+Numerical parameters:
+  Detect instabilities:                      false
+  Use combined operator:                     false
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                0
+  Number of cells:                           6
+
+Construct compressible Navier-Stokes DG operator ...
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  3
+  number of dofs per cell:                   64
+  number of dofs (total):                    288
+
+... done!
+
+Quadrature rules:
+
+  number of 1D q-points (std):               4
+  number of 1D q-points (conv):              4
+  number of 1D q-points (vis):               4
+
+Setup compressible Navier-Stokes DG operator ...
+
+... done!
+
+Setup time integrator ...
+
+Calculation of time step size:
+
+  CFL:                                       2.5000e-02
+  Time step size (convection):               1.3889e-04
+  Diffusion number:                          1.0000e-01
+  Time step size (diffusion):                6.9444e-03
+  Time step size (combined):                 1.3870e-04
+
+... done!
+
+Starting time loop ...
+
+Calculate error for all fields at time t = 0.0000e+00:
+  Relative error (L2-norm): 2.41729e-16
+
+________________________________________________________________________________
+
+ Time step number = 1       t = 0.00000e+00, dt = 1.38696e-04
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 5.1318e-03:
+  Relative error (L2-norm): 8.04238e-10
+
+Calculate error for all fields at time t = 1.0125e-02:
+  Relative error (L2-norm): 3.37683e-09
+
+________________________________________________________________________________
+
+ Time step number = 74      t = 1.01248e-02, dt = 1.38696e-04
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.5118e-02:
+  Relative error (L2-norm): 7.69541e-09
+
+Calculate error for all fields at time t = 2.0111e-02:
+  Relative error (L2-norm): 1.37830e-08
+
+________________________________________________________________________________
+
+ Time step number = 146     t = 2.01110e-02, dt = 1.38696e-04
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 2.5104e-02:
+  Relative error (L2-norm): 2.16305e-08
+
+Calculate error for all fields at time t = 3.0097e-02:
+  Relative error (L2-norm): 3.12178e-08
+
+________________________________________________________________________________
+
+ Time step number = 218     t = 3.00971e-02, dt = 1.38696e-04
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 3.5090e-02:
+  Relative error (L2-norm): 4.25217e-08
+
+Calculate error for all fields at time t = 4.0083e-02:
+  Relative error (L2-norm): 5.55167e-08
+
+________________________________________________________________________________
+
+ Time step number = 290     t = 4.00832e-02, dt = 1.38696e-04
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 4.5076e-02:
+  Relative error (L2-norm): 7.01766e-08
+
+Calculate error for all fields at time t = 5.0069e-02:
+  Relative error (L2-norm): 8.64745e-08
+
+________________________________________________________________________________
+
+ Time step number = 362     t = 5.00693e-02, dt = 1.38696e-04
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 5.5062e-02:
+  Relative error (L2-norm): 1.04383e-07
+
+Calculate error for all fields at time t = 6.0055e-02:
+  Relative error (L2-norm): 1.23873e-07
+
+________________________________________________________________________________
+
+ Time step number = 434     t = 6.00555e-02, dt = 1.38696e-04
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 6.5049e-02:
+  Relative error (L2-norm): 1.44915e-07
+
+Calculate error for all fields at time t = 7.0042e-02:
+  Relative error (L2-norm): 1.67481e-07
+
+________________________________________________________________________________
+
+ Time step number = 506     t = 7.00416e-02, dt = 1.38696e-04
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 7.5035e-02:
+  Relative error (L2-norm): 1.91540e-07
+
+Calculate error for all fields at time t = 8.0028e-02:
+  Relative error (L2-norm): 2.17060e-07
+
+________________________________________________________________________________
+
+ Time step number = 578     t = 8.00277e-02, dt = 1.38696e-04
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 8.5021e-02:
+  Relative error (L2-norm): 2.44009e-07
+
+Calculate error for all fields at time t = 9.0014e-02:
+  Relative error (L2-norm): 2.72355e-07
+
+________________________________________________________________________________
+
+ Time step number = 650     t = 9.00139e-02, dt = 1.38696e-04
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 9.5007e-02:
+  Relative error (L2-norm): 3.02064e-07
+
+Calculate error for all fields at time t = 1.0000e-01:
+  Relative error (L2-norm): 3.33101e-07
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up compressible Navier-Stokes solver:
+
+List of parameters:
+
+Mathematical model:
+  Equation type:                             NavierStokes
+  Right-hand side:                           true
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  1.0000e-01
+  Dynamic viscosity:                         1.0000e-01
+  Reference density:                         1.0000e+00
+  Heat capacity ratio:                       1.4000e+00
+  Thermal conductivity:                      0.0000e+00
+  Specific gas constant:                     1.0000e+00
+
+Temporal discretization:
+  Temporal discretization method:            ExplRK3Stage7Reg2
+  Calculation of time step size:             CFLAndDiffusion
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Restarted simulation:                      false
+  Restart:
+  Write restart:                             false
+  Solver information:
+  Interval physical time:                    1.0000e-02
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       4294967295
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              1
+  Create coarse triangulations:              false
+  Mapping degree:                            3
+  Polynomial degree:                         3
+  Quadrature rule convective term:           Standard
+  Quadrature rule viscous term:              Standard
+  IP factor viscous term:                    1.0000e+00
+
+Numerical parameters:
+  Detect instabilities:                      false
+  Use combined operator:                     false
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                1
+  Number of cells:                           24
+
+Construct compressible Navier-Stokes DG operator ...
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  3
+  number of dofs per cell:                   64
+  number of dofs (total):                    1152
+
+... done!
+
+Quadrature rules:
+
+  number of 1D q-points (std):               4
+  number of 1D q-points (conv):              4
+  number of 1D q-points (vis):               4
+
+Setup compressible Navier-Stokes DG operator ...
+
+... done!
+
+Setup time integrator ...
+
+Calculation of time step size:
+
+  CFL:                                       2.5000e-02
+  Time step size (convection):               6.9444e-05
+  Diffusion number:                          1.0000e-01
+  Time step size (diffusion):                1.7361e-03
+  Time step size (combined):                 6.9396e-05
+
+... done!
+
+Starting time loop ...
+
+Calculate error for all fields at time t = 0.0000e+00:
+  Relative error (L2-norm): 2.41729e-16
+
+________________________________________________________________________________
+
+ Time step number = 1       t = 0.00000e+00, dt = 6.93963e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 5.0659e-03:
+  Relative error (L2-norm): 7.15371e-11
+
+Calculate error for all fields at time t = 1.0062e-02:
+  Relative error (L2-norm): 2.99869e-10
+
+________________________________________________________________________________
+
+ Time step number = 146     t = 1.00625e-02, dt = 6.93963e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.5059e-02:
+  Relative error (L2-norm): 6.80109e-10
+
+Calculate error for all fields at time t = 2.0056e-02:
+  Relative error (L2-norm): 1.21790e-09
+
+________________________________________________________________________________
+
+ Time step number = 290     t = 2.00555e-02, dt = 6.93963e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 2.5052e-02:
+  Relative error (L2-norm): 1.91422e-09
+
+Calculate error for all fields at time t = 3.0049e-02:
+  Relative error (L2-norm): 2.76860e-09
+
+________________________________________________________________________________
+
+ Time step number = 434     t = 3.00486e-02, dt = 6.93963e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 3.5045e-02:
+  Relative error (L2-norm): 3.78010e-09
+
+Calculate error for all fields at time t = 4.0042e-02:
+  Relative error (L2-norm): 4.94756e-09
+
+________________________________________________________________________________
+
+ Time step number = 578     t = 4.00416e-02, dt = 6.93963e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 4.5038e-02:
+  Relative error (L2-norm): 6.26970e-09
+
+Calculate error for all fields at time t = 5.0035e-02:
+  Relative error (L2-norm): 7.74510e-09
+
+________________________________________________________________________________
+
+ Time step number = 722     t = 5.00347e-02, dt = 6.93963e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 5.5031e-02:
+  Relative error (L2-norm): 9.37228e-09
+
+Calculate error for all fields at time t = 6.0028e-02:
+  Relative error (L2-norm): 1.11496e-08
+
+________________________________________________________________________________
+
+ Time step number = 866     t = 6.00278e-02, dt = 6.93963e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 6.5024e-02:
+  Relative error (L2-norm): 1.30754e-08
+
+Calculate error for all fields at time t = 7.0021e-02:
+  Relative error (L2-norm): 1.51478e-08
+
+________________________________________________________________________________
+
+ Time step number = 1010    t = 7.00208e-02, dt = 6.93963e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 7.5017e-02:
+  Relative error (L2-norm): 1.73648e-08
+
+Calculate error for all fields at time t = 8.0014e-02:
+  Relative error (L2-norm): 1.97244e-08
+
+________________________________________________________________________________
+
+ Time step number = 1154    t = 8.00139e-02, dt = 6.93963e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 8.5010e-02:
+  Relative error (L2-norm): 2.22244e-08
+
+Calculate error for all fields at time t = 9.0007e-02:
+  Relative error (L2-norm): 2.48624e-08
+
+________________________________________________________________________________
+
+ Time step number = 1298    t = 9.00069e-02, dt = 6.93963e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 9.5003e-02:
+  Relative error (L2-norm): 2.76361e-08
+
+Calculate error for all fields at time t = 1.0000e-01:
+  Relative error (L2-norm): 3.05427e-08
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up compressible Navier-Stokes solver:
+
+List of parameters:
+
+Mathematical model:
+  Equation type:                             NavierStokes
+  Right-hand side:                           true
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  1.0000e-01
+  Dynamic viscosity:                         1.0000e-01
+  Reference density:                         1.0000e+00
+  Heat capacity ratio:                       1.4000e+00
+  Thermal conductivity:                      0.0000e+00
+  Specific gas constant:                     1.0000e+00
+
+Temporal discretization:
+  Temporal discretization method:            ExplRK3Stage7Reg2
+  Calculation of time step size:             CFLAndDiffusion
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Restarted simulation:                      false
+  Restart:
+  Write restart:                             false
+  Solver information:
+  Interval physical time:                    1.0000e-02
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       4294967295
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              2
+  Create coarse triangulations:              false
+  Mapping degree:                            3
+  Polynomial degree:                         3
+  Quadrature rule convective term:           Standard
+  Quadrature rule viscous term:              Standard
+  IP factor viscous term:                    1.0000e+00
+
+Numerical parameters:
+  Detect instabilities:                      false
+  Use combined operator:                     false
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                2
+  Number of cells:                           96
+
+Construct compressible Navier-Stokes DG operator ...
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  3
+  number of dofs per cell:                   64
+  number of dofs (total):                    4608
+
+... done!
+
+Quadrature rules:
+
+  number of 1D q-points (std):               4
+  number of 1D q-points (conv):              4
+  number of 1D q-points (vis):               4
+
+Setup compressible Navier-Stokes DG operator ...
+
+... done!
+
+Setup time integrator ...
+
+Calculation of time step size:
+
+  CFL:                                       2.5000e-02
+  Time step size (convection):               3.4722e-05
+  Diffusion number:                          1.0000e-01
+  Time step size (diffusion):                4.3403e-04
+  Time step size (combined):                 3.4710e-05
+
+... done!
+
+Starting time loop ...
+
+Calculate error for all fields at time t = 0.0000e+00:
+  Relative error (L2-norm): 2.41729e-16
+
+________________________________________________________________________________
+
+ Time step number = 1       t = 0.00000e+00, dt = 3.47102e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 5.0330e-03:
+  Relative error (L2-norm): 5.27193e-12
+
+Calculate error for all fields at time t = 1.0031e-02:
+  Relative error (L2-norm): 2.20715e-11
+
+________________________________________________________________________________
+
+ Time step number = 290     t = 1.00312e-02, dt = 3.47102e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.5030e-02:
+  Relative error (L2-norm): 4.98100e-11
+
+Calculate error for all fields at time t = 2.0028e-02:
+  Relative error (L2-norm): 8.90763e-11
+
+________________________________________________________________________________
+
+ Time step number = 578     t = 2.00278e-02, dt = 3.47102e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 2.5026e-02:
+  Relative error (L2-norm): 1.40068e-10
+
+Calculate error for all fields at time t = 3.0024e-02:
+  Relative error (L2-norm): 2.02835e-10
+
+________________________________________________________________________________
+
+ Time step number = 866     t = 3.00243e-02, dt = 3.47102e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 3.5023e-02:
+  Relative error (L2-norm): 2.77372e-10
+
+Calculate error for all fields at time t = 4.0021e-02:
+  Relative error (L2-norm): 3.63642e-10
+
+________________________________________________________________________________
+
+ Time step number = 1154    t = 4.00208e-02, dt = 3.47102e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 4.5019e-02:
+  Relative error (L2-norm): 4.61590e-10
+
+Calculate error for all fields at time t = 5.0017e-02:
+  Relative error (L2-norm): 5.71143e-10
+
+________________________________________________________________________________
+
+ Time step number = 1442    t = 5.00174e-02, dt = 3.47102e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 5.5016e-02:
+  Relative error (L2-norm): 6.92216e-10
+
+Calculate error for all fields at time t = 6.0014e-02:
+  Relative error (L2-norm): 8.24710e-10
+
+________________________________________________________________________________
+
+ Time step number = 1730    t = 6.00139e-02, dt = 3.47102e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 6.5012e-02:
+  Relative error (L2-norm): 9.68514e-10
+
+Calculate error for all fields at time t = 7.0010e-02:
+  Relative error (L2-norm): 1.12351e-09
+
+________________________________________________________________________________
+
+ Time step number = 2018    t = 7.00104e-02, dt = 3.47102e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 7.5009e-02:
+  Relative error (L2-norm): 1.28955e-09
+
+Calculate error for all fields at time t = 8.0007e-02:
+  Relative error (L2-norm): 1.46650e-09
+
+________________________________________________________________________________
+
+ Time step number = 2306    t = 8.00069e-02, dt = 3.47102e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 8.5005e-02:
+  Relative error (L2-norm): 1.65420e-09
+
+Calculate error for all fields at time t = 9.0003e-02:
+  Relative error (L2-norm): 1.85248e-09
+
+________________________________________________________________________________
+
+ Time step number = 2594    t = 9.00035e-02, dt = 3.47102e-05
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 9.5002e-02:
+  Relative error (L2-norm): 2.06116e-09
+
+Calculate error for all fields at time t = 1.0000e-01:
+  Relative error (L2-norm): 2.28006e-09

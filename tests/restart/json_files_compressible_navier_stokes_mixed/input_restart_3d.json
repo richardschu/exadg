@@ -1,0 +1,30 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "1",
+        "RefineSpaceMax": "1"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "ReadRestart": "true",
+        "WriteRestart": "false",
+        "ReadWriteMapping": "false",
+        "TriangulationType": "FullyDistributed",
+        "ElementType": "Mixed",
+        "EndTime": "0.02"
+    },
+    "Output": {
+        "OutputDirectory": "output_test/compressible_navier_stokes_mixed_3d/",
+        "OutputName": "test",
+        "WriteOutput": "false"
+    }
+}

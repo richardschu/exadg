@@ -366,9 +366,9 @@ private:
             VectorType const &                            src,
             std::pair<unsigned int, unsigned int> const & cell_range) const
   {
-    CellIntegratorScalar density(matrix_free, data.dof_index, data.quad_index, 0);
-    CellIntegratorVector momentum(matrix_free, data.dof_index, data.quad_index, 1);
-    CellIntegratorScalar energy(matrix_free, data.dof_index, data.quad_index, 1 + dim);
+    CellIntegratorScalar density(matrix_free, cell_range, data.dof_index, data.quad_index, 0);
+    CellIntegratorVector momentum(matrix_free, cell_range, data.dof_index, data.quad_index, 1);
+    CellIntegratorScalar energy(matrix_free, cell_range, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
     {
@@ -456,9 +456,9 @@ private:
             VectorType const &                            src,
             std::pair<unsigned int, unsigned int> const & cell_range) const
   {
-    CellIntegratorScalar density(matrix_free, data.dof_index, data.quad_index, 0);
-    CellIntegratorVector momentum(matrix_free, data.dof_index, data.quad_index, 1);
-    CellIntegratorScalar energy(matrix_free, data.dof_index, data.quad_index, 1 + dim);
+    CellIntegratorScalar density(matrix_free, cell_range, data.dof_index, data.quad_index, 0);
+    CellIntegratorVector momentum(matrix_free, cell_range, data.dof_index, data.quad_index, 1);
+    CellIntegratorScalar energy(matrix_free, cell_range, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
     {
@@ -747,9 +747,9 @@ private:
             VectorType const &                            src,
             std::pair<unsigned int, unsigned int> const & cell_range) const
   {
-    CellIntegratorScalar density(matrix_free, data.dof_index, data.quad_index, 0);
-    CellIntegratorVector momentum(matrix_free, data.dof_index, data.quad_index, 1);
-    CellIntegratorScalar energy(matrix_free, data.dof_index, data.quad_index, 1 + dim);
+    CellIntegratorScalar density(matrix_free, cell_range, data.dof_index, data.quad_index, 0);
+    CellIntegratorVector momentum(matrix_free, cell_range, data.dof_index, data.quad_index, 1);
+    CellIntegratorScalar energy(matrix_free, cell_range, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
     {
@@ -783,14 +783,20 @@ private:
             VectorType const &                            src,
             std::pair<unsigned int, unsigned int> const & face_range) const
   {
-    FaceIntegratorScalar density_m(matrix_free, true, data.dof_index, data.quad_index, 0);
-    FaceIntegratorScalar density_p(matrix_free, false, data.dof_index, data.quad_index, 0);
+    FaceIntegratorScalar density_m(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 0);
+    FaceIntegratorScalar density_p(
+      matrix_free, face_range, false, data.dof_index, data.quad_index, 0);
 
-    FaceIntegratorVector momentum_m(matrix_free, true, data.dof_index, data.quad_index, 1);
-    FaceIntegratorVector momentum_p(matrix_free, false, data.dof_index, data.quad_index, 1);
+    FaceIntegratorVector momentum_m(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1);
+    FaceIntegratorVector momentum_p(
+      matrix_free, face_range, false, data.dof_index, data.quad_index, 1);
 
-    FaceIntegratorScalar energy_m(matrix_free, true, data.dof_index, data.quad_index, 1 + dim);
-    FaceIntegratorScalar energy_p(matrix_free, false, data.dof_index, data.quad_index, 1 + dim);
+    FaceIntegratorScalar energy_m(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1 + dim);
+    FaceIntegratorScalar energy_p(
+      matrix_free, face_range, false, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -850,9 +856,11 @@ private:
                      VectorType const &                            src,
                      std::pair<unsigned int, unsigned int> const & face_range) const
   {
-    FaceIntegratorScalar density(matrix_free, true, data.dof_index, data.quad_index, 0);
-    FaceIntegratorVector momentum(matrix_free, true, data.dof_index, data.quad_index, 1);
-    FaceIntegratorScalar energy(matrix_free, true, data.dof_index, data.quad_index, 1 + dim);
+    FaceIntegratorScalar density(matrix_free, face_range, true, data.dof_index, data.quad_index, 0);
+    FaceIntegratorVector momentum(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1);
+    FaceIntegratorScalar energy(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -1432,9 +1440,9 @@ private:
             VectorType const &                            src,
             std::pair<unsigned int, unsigned int> const & cell_range) const
   {
-    CellIntegratorScalar density(matrix_free, data.dof_index, data.quad_index, 0);
-    CellIntegratorVector momentum(matrix_free, data.dof_index, data.quad_index, 1);
-    CellIntegratorScalar energy(matrix_free, data.dof_index, data.quad_index, 1 + dim);
+    CellIntegratorScalar density(matrix_free, cell_range, data.dof_index, data.quad_index, 0);
+    CellIntegratorVector momentum(matrix_free, cell_range, data.dof_index, data.quad_index, 1);
+    CellIntegratorScalar energy(matrix_free, cell_range, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
     {
@@ -1470,14 +1478,20 @@ private:
             VectorType const &                            src,
             std::pair<unsigned int, unsigned int> const & face_range) const
   {
-    FaceIntegratorScalar density_m(matrix_free, true, data.dof_index, data.quad_index, 0);
-    FaceIntegratorScalar density_p(matrix_free, false, data.dof_index, data.quad_index, 0);
+    FaceIntegratorScalar density_m(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 0);
+    FaceIntegratorScalar density_p(
+      matrix_free, face_range, false, data.dof_index, data.quad_index, 0);
 
-    FaceIntegratorVector momentum_m(matrix_free, true, data.dof_index, data.quad_index, 1);
-    FaceIntegratorVector momentum_p(matrix_free, false, data.dof_index, data.quad_index, 1);
+    FaceIntegratorVector momentum_m(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1);
+    FaceIntegratorVector momentum_p(
+      matrix_free, face_range, false, data.dof_index, data.quad_index, 1);
 
-    FaceIntegratorScalar energy_m(matrix_free, true, data.dof_index, data.quad_index, 1 + dim);
-    FaceIntegratorScalar energy_p(matrix_free, false, data.dof_index, data.quad_index, 1 + dim);
+    FaceIntegratorScalar energy_m(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1 + dim);
+    FaceIntegratorScalar energy_p(
+      matrix_free, face_range, false, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -1570,9 +1584,11 @@ private:
                      VectorType const &                            src,
                      std::pair<unsigned int, unsigned int> const & face_range) const
   {
-    FaceIntegratorScalar density(matrix_free, true, data.dof_index, data.quad_index, 0);
-    FaceIntegratorVector momentum(matrix_free, true, data.dof_index, data.quad_index, 1);
-    FaceIntegratorScalar energy(matrix_free, true, data.dof_index, data.quad_index, 1 + dim);
+    FaceIntegratorScalar density(matrix_free, face_range, true, data.dof_index, data.quad_index, 0);
+    FaceIntegratorVector momentum(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1);
+    FaceIntegratorScalar energy(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -1748,9 +1764,9 @@ private:
             VectorType const &                            src,
             std::pair<unsigned int, unsigned int> const & cell_range) const
   {
-    CellIntegratorScalar density(matrix_free, data.dof_index, data.quad_index, 0);
-    CellIntegratorVector momentum(matrix_free, data.dof_index, data.quad_index, 1);
-    CellIntegratorScalar energy(matrix_free, data.dof_index, data.quad_index, 1 + dim);
+    CellIntegratorScalar density(matrix_free, cell_range, data.dof_index, data.quad_index, 0);
+    CellIntegratorVector momentum(matrix_free, cell_range, data.dof_index, data.quad_index, 1);
+    CellIntegratorScalar energy(matrix_free, cell_range, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
     {
@@ -1792,12 +1808,18 @@ private:
             VectorType const &                            src,
             std::pair<unsigned int, unsigned int> const & face_range) const
   {
-    FaceIntegratorScalar density_m(matrix_free, true, data.dof_index, data.quad_index, 0);
-    FaceIntegratorScalar density_p(matrix_free, false, data.dof_index, data.quad_index, 0);
-    FaceIntegratorVector momentum_m(matrix_free, true, data.dof_index, data.quad_index, 1);
-    FaceIntegratorVector momentum_p(matrix_free, false, data.dof_index, data.quad_index, 1);
-    FaceIntegratorScalar energy_m(matrix_free, true, data.dof_index, data.quad_index, 1 + dim);
-    FaceIntegratorScalar energy_p(matrix_free, false, data.dof_index, data.quad_index, 1 + dim);
+    FaceIntegratorScalar density_m(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 0);
+    FaceIntegratorScalar density_p(
+      matrix_free, face_range, false, data.dof_index, data.quad_index, 0);
+    FaceIntegratorVector momentum_m(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1);
+    FaceIntegratorVector momentum_p(
+      matrix_free, face_range, false, data.dof_index, data.quad_index, 1);
+    FaceIntegratorScalar energy_m(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1 + dim);
+    FaceIntegratorScalar energy_p(
+      matrix_free, face_range, false, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {
@@ -1894,9 +1916,11 @@ private:
                      VectorType const &                            src,
                      std::pair<unsigned int, unsigned int> const & face_range) const
   {
-    FaceIntegratorScalar density(matrix_free, true, data.dof_index, data.quad_index, 0);
-    FaceIntegratorVector momentum(matrix_free, true, data.dof_index, data.quad_index, 1);
-    FaceIntegratorScalar energy(matrix_free, true, data.dof_index, data.quad_index, 1 + dim);
+    FaceIntegratorScalar density(matrix_free, face_range, true, data.dof_index, data.quad_index, 0);
+    FaceIntegratorVector momentum(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1);
+    FaceIntegratorScalar energy(
+      matrix_free, face_range, true, data.dof_index, data.quad_index, 1 + dim);
 
     for(unsigned int face = face_range.first; face < face_range.second; face++)
     {

@@ -72,9 +72,9 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::initialize_dof_handler_and_constraints()
 {
-  fe        = create_finite_element<dim>(ElementType::Hypercube, true, dim + 2, param.degree);
-  fe_vector = create_finite_element<dim>(ElementType::Hypercube, true, dim, param.degree);
-  fe_scalar = create_finite_element<dim>(ElementType::Hypercube, true, 1, param.degree);
+  fe        = create_finite_element<dim>(param.grid.element_type, true, dim + 2, param.degree);
+  fe_vector = create_finite_element<dim>(param.grid.element_type, true, dim, param.degree);
+  fe_scalar = create_finite_element<dim>(param.grid.element_type, true, 1, param.degree);
 
   // enumerate degrees of freedom
   distribute_dofs(dof_handler, *fe);
@@ -85,7 +85,7 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
      (param.restart_data.consider_mapping_read_source and param.restarted_simulation))
   {
     fe_mapping =
-      create_finite_element<dim>(ElementType::Hypercube, true, dim, param.mapping_degree);
+      create_finite_element<dim>(param.grid.element_type, true, dim, param.mapping_degree);
     dof_handler_mapping = std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
     distribute_dofs(*dof_handler_mapping, *fe_mapping);
   }

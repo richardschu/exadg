@@ -117,12 +117,12 @@ private:
                        std::pair<unsigned int, unsigned int> const & cell_range) const
   {
     // src-vector
-    CellIntegratorScalar density(matrix_free, dof_index_all, quad_index, 0);
-    CellIntegratorVector momentum(matrix_free, dof_index_all, quad_index, 1);
-    CellIntegratorScalar energy(matrix_free, dof_index_all, quad_index, 1 + dim);
+    CellIntegratorScalar density(matrix_free, cell_range, dof_index_all, quad_index, 0);
+    CellIntegratorVector momentum(matrix_free, cell_range, dof_index_all, quad_index, 1);
+    CellIntegratorScalar energy(matrix_free, cell_range, dof_index_all, quad_index, 1 + dim);
 
     // dst-vector
-    CellIntegratorScalar pressure(matrix_free, dof_index_scalar, quad_index, 0);
+    CellIntegratorScalar pressure(matrix_free, cell_range, dof_index_scalar, quad_index, 0);
 
     for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
     {
@@ -167,11 +167,11 @@ private:
                        std::pair<unsigned int, unsigned int> const & cell_range) const
   {
     // src-vector
-    CellIntegratorScalar density(matrix_free, dof_index_all, quad_index, 0);
-    CellIntegratorVector momentum(matrix_free, dof_index_all, quad_index, 1);
+    CellIntegratorScalar density(matrix_free, cell_range, dof_index_all, quad_index, 0);
+    CellIntegratorVector momentum(matrix_free, cell_range, dof_index_all, quad_index, 1);
 
     // dst-vector
-    CellIntegratorVector velocity(matrix_free, dof_index_vector, quad_index, 0);
+    CellIntegratorVector velocity(matrix_free, cell_range, dof_index_vector, quad_index, 0);
 
     for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
     {
@@ -209,12 +209,12 @@ private:
                           std::pair<unsigned int, unsigned int> const & cell_range) const
   {
     // src-vector
-    CellIntegratorScalar density(matrix_free, dof_index_all, quad_index, 0);
-    CellIntegratorVector momentum(matrix_free, dof_index_all, quad_index, 1);
-    CellIntegratorScalar energy(matrix_free, dof_index_all, quad_index, 1 + dim);
+    CellIntegratorScalar density(matrix_free, cell_range, dof_index_all, quad_index, 0);
+    CellIntegratorVector momentum(matrix_free, cell_range, dof_index_all, quad_index, 1);
+    CellIntegratorScalar energy(matrix_free, cell_range, dof_index_all, quad_index, 1 + dim);
 
     // dst-vector
-    CellIntegratorScalar temperature(matrix_free, dof_index_scalar, quad_index, 0);
+    CellIntegratorScalar temperature(matrix_free, cell_range, dof_index_scalar, quad_index, 0);
 
     for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
     {
