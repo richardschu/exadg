@@ -44,6 +44,7 @@
 
 // ExaDG
 #include <exadg/grid/grid_data.h>
+#include <exadg/grid/mapping_mixed.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/quadrature.h>
 #include <exadg/postprocessor/output_data_base.h>
@@ -114,8 +115,8 @@ write_boundary_IDs(dealii::Triangulation<dim> const & triangulation,
   // faces of the locally owned cells. The postprocessor needs a DoF vector,
   // for which we use a dummy DG0 vector.
   dealii::DoFHandler<dim> dof_handler(triangulation);
-  dof_handler.distribute_dofs(
-    *create_finite_element<dim>(get_element_type(triangulation), true, 1, 0));
+  distribute_dofs(dof_handler,
+                  *create_finite_element<dim>(get_element_type(triangulation), true, 1, 0));
   dealii::LinearAlgebra::distributed::Vector<double> dummy(dof_handler.locally_owned_dofs(),
                                                            mpi_communicator);
 
@@ -123,8 +124,25 @@ write_boundary_IDs(dealii::Triangulation<dim> const & triangulation,
   dealii::DataOutFaces<dim> data_out(true /*surface only*/);
   data_out.attach_dof_handler(dof_handler);
   data_out.add_data_vector(dummy, postprocessor);
-  data_out.build_patches(dealii::get_default_linear_mapping(triangulation), 1);
+  data_out.build_patches(get_linear_mapping(triangulation), 1);
   data_out.write_vtu_with_pvtu_record(folder, file + "_boundary_IDs", 0, mpi_communicator, 4);
+}
+
+/**
+ * Largest number of subdivisions of a cell supported by dealii::DataOut for all
+ * cells of the triangulation. Two subdivisions of a simplex are written as one
+ * quadratic cell, while wedges and pyramids can not be subdivided.
+ */
+template<int dim>
+unsigned int
+get_max_n_subdivisions(dealii::Triangulation<dim> const & triangulation)
+{
+  if(triangulation.all_reference_cells_are_hyper_cube())
+    return dealii::numbers::invalid_unsigned_int;
+  else if(dim == 2 or triangulation.all_reference_cells_are_simplex())
+    return 2;
+  else
+    return 1;
 }
 
 template<int dim>
@@ -142,14 +160,11 @@ write_grid(dealii::Triangulation<dim> const & triangulation,
 
   dealii::DataOut<dim> data_out;
 
-  // For simplices, dealii::DataOut supports at most 2 subdivisions, which are
-  // written as one quadratic cell, and no higher-order cells.
-  bool const         is_simplex = not triangulation.all_reference_cells_are_hyper_cube();
-  unsigned int const n_subdivisions_patches =
-    is_simplex ? std::min(n_subdivisions, 2u) : n_subdivisions;
+  // Higher-order cells are only supported for hypercubes.
+  bool const all_hyper_cube = triangulation.all_reference_cells_are_hyper_cube();
 
   dealii::DataOutBase::VtkFlags flags;
-  flags.write_higher_order_cells = n_subdivisions > 1 and not is_simplex;
+  flags.write_higher_order_cells = n_subdivisions > 1 and all_hyper_cube;
   data_out.set_flags(flags);
 
   data_out.attach_triangulation(triangulation);
@@ -163,7 +178,9 @@ write_grid(dealii::Triangulation<dim> const & triangulation,
     data_out.add_data_vector(subdomain, "subdomain", dealii::DataOut<dim>::type_cell_data);
   }
 
-  data_out.build_patches(mapping, n_subdivisions_patches, dealii::DataOut<dim>::curved_inner_cells);
+  data_out.build_patches(mapping,
+                         std::min(n_subdivisions, get_max_n_subdivisions(triangulation)),
+                         dealii::DataOut<dim>::curved_inner_cells);
 
   create_directories(folder, mpi_comm);
   data_out.write_vtu_with_pvtu_record(folder, filename, counter, mpi_comm, 4);
@@ -306,7 +323,10 @@ public:
   VectorWriter(OutputDataBase const & output_data,
                unsigned int const &   output_counter,
                MPI_Comm const &       mpi_comm)
-    : output_data(output_data), output_counter(output_counter), mpi_comm(mpi_comm)
+    : output_data(output_data),
+      output_counter(output_counter),
+      mpi_comm(mpi_comm),
+      n_subdivisions(output_data.degree)
   {
     // Write higher order output.
     dealii::DataOutBase::VtkFlags flags;
@@ -323,6 +343,15 @@ public:
                   std::vector<std::string> const & component_names,
                   std::vector<bool> const &        component_is_part_of_vector = {false})
   {
+    if(get_element_type(dof_handler.get_triangulation()) == ElementType::Mixed)
+    {
+      n_subdivisions =
+        std::min(n_subdivisions, get_max_n_subdivisions(dof_handler.get_triangulation()));
+
+      AssertThrow(not(output_data.write_higher_order),
+                  dealii::ExcMessage("Higher-order output is not available for mixed meshes."));
+    }
+
     unsigned int n_components = component_names.size();
     AssertThrow(n_components > 0, dealii::ExcMessage("Provide names for each component."));
 
@@ -397,9 +426,14 @@ public:
 
       ElementType const element_type = get_element_type(tria);
 
-      std::shared_ptr<dealii::Quadrature<dim>> quadrature = create_quadrature<dim>(element_type, 4);
+      AssertThrow(element_type != ElementType::Mixed,
+                  dealii::ExcMessage("The aspect ratio is not available for mixed meshes."));
 
-      aspect_ratios = dealii::GridTools::compute_aspect_ratio_of_cells(mapping, tria, *quadrature);
+      std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
+        create_quadrature<dim>(element_type, 4);
+
+      aspect_ratios =
+        dealii::GridTools::compute_aspect_ratio_of_cells(mapping, tria, (*quadrature)[0]);
       data_out.add_data_vector(aspect_ratios, "aspect_ratio");
     }
   }
@@ -412,13 +446,11 @@ public:
     // Build patches, vectors to export must stay in scope until after this call.
     if(mapping == nullptr)
     {
-      data_out.build_patches(output_data.degree);
+      data_out.build_patches(n_subdivisions);
     }
     else
     {
-      data_out.build_patches(*mapping,
-                             output_data.degree,
-                             dealii::DataOut<dim>::curved_inner_cells);
+      data_out.build_patches(*mapping, n_subdivisions, dealii::DataOut<dim>::curved_inner_cells);
     }
 
     unsigned int constexpr n_groups = 4;
@@ -431,6 +463,8 @@ private:
   unsigned int                                        output_counter;
   dealii::ObserverPointer<dealii::Mapping<dim> const> mapping;
   MPI_Comm const                                      mpi_comm;
+
+  unsigned int n_subdivisions;
 
   dealii::Vector<double> aspect_ratios;
 

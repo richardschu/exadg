@@ -34,3 +34,21 @@
   dim = 3, Simplex, degree = 3: 1344 cells, 1302 of 18885 DoFs on the boundary, 0 boundary faces in non-default orientation
     max error on boundary DoFs:     1.33227e-15
     max value of other DoFs:        0
+  dim = 2, Mixed, degree = 1: 12 cells, 24 of 30 DoFs on the boundary, 0 boundary faces in non-default orientation
+    max error on boundary DoFs:     4.44089e-16
+    max value of other DoFs:        0
+  dim = 3, Mixed, degree = 1: 68 cells, 126 of 159 DoFs on the boundary, 0 boundary faces in non-default orientation
+    max error on boundary DoFs:     2.44249e-15
+    max value of other DoFs:        0
+  dim = 2, Mixed, degree = 2: 12 cells, 48 of 90 DoFs on the boundary, 0 boundary faces in non-default orientation
+    max error on boundary DoFs:     4.44089e-16
+    max value of other DoFs:        0
+  dim = 3, Mixed, degree = 2: 68 cells, 486 of 867 DoFs on the boundary, 0 boundary faces in non-default orientation
+    max error on boundary DoFs:     2.44249e-15
+    max value of other DoFs:        0
+  dim = 2, Mixed, degree = 3: 12 cells, 72 of 182 DoFs on the boundary, 0 boundary faces in non-default orientation
+    max error on boundary DoFs:     1.33227e-15
+    max value of other DoFs:        0
+  dim = 3, Mixed, degree = 3: 68 cells, 1086 of 2559 DoFs on the boundary, 0 boundary faces in non-default orientation
+    max error on boundary DoFs:     2.48412e-15
+    max value of other DoFs:        0

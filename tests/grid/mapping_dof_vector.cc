@@ -302,10 +302,10 @@ run(ElementType const  element_type,
   GridUtilities::create_mapping(mapping_undeformed_ptr, element_type, 1 /* mapping_degree */);
   dealii::Mapping<dim> const & mapping_undeformed = *mapping_undeformed_ptr;
 
-  std::shared_ptr<dealii::FiniteElement<dim>> fe =
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe =
     create_finite_element<dim>(element_type, false /* is_dg */, dim, mapping_degree);
   dealii::DoFHandler<dim> dof_handler(triangulation);
-  dof_handler.distribute_dofs(*fe);
+  distribute_dofs(dof_handler, *fe);
 
   // undeformed and target grid coordinates, displacement = target - undeformed
   MappingDoFVector<dim, double> mapping_dof_vector(mapping_degree);
@@ -384,10 +384,10 @@ run(ElementType const  element_type,
 
   // discontinuous displacement field
   {
-    std::shared_ptr<dealii::FiniteElement<dim>> fe_dg =
+    std::shared_ptr<dealii::hp::FECollection<dim>> fe_dg =
       create_finite_element<dim>(element_type, true /* is_dg */, dim, mapping_degree);
     dealii::DoFHandler<dim> dof_handler_dg(triangulation);
-    dof_handler_dg.distribute_dofs(*fe_dg);
+    distribute_dofs(dof_handler_dg, *fe_dg);
 
     MappingDoFVector<dim, double> mapping_dg(mapping_degree);
     mapping_dg.initialize_mapping_from_dof_vector(
@@ -428,10 +428,10 @@ run_multigrid(ElementType const  element_type,
   std::shared_ptr<dealii::Mapping<dim>> mapping_undeformed;
   GridUtilities::create_mapping(mapping_undeformed, element_type, 1 /* mapping_degree */);
 
-  std::shared_ptr<dealii::FiniteElement<dim>> fe =
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe =
     create_finite_element<dim>(element_type, false /* is_dg */, dim, mapping_degree);
   dealii::DoFHandler<dim> dof_handler(*fine_triangulation);
-  dof_handler.distribute_dofs(*fe);
+  distribute_dofs(dof_handler, *fe);
 
   auto fine_mapping = std::make_shared<MappingDoFVector<dim, double>>(mapping_degree);
   fine_mapping->initialize_mapping_from_dof_vector(

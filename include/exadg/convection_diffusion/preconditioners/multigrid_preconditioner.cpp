@@ -202,7 +202,7 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
   matrix_free_data.insert_constraint(&(*this->constraints[level]), "std_dof_handler");
 
   ElementType const element_type = get_element_type(*this->grid->triangulation);
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(element_type, this->level_info[level].degree() + 1);
   matrix_free_data.insert_quadrature(*quadrature, "std_quadrature");
 
@@ -283,7 +283,7 @@ MultigridPreconditioner<dim, Number>::initialize_dof_handler_and_constraints(
   if(data.convective_problem and
      data.convective_kernel_data.velocity_type == TypeVelocityField::DoFVector)
   {
-    std::shared_ptr<dealii::FiniteElement<dim>> fe_velocity = create_finite_element<dim>(
+    std::shared_ptr<dealii::hp::FECollection<dim>> fe_velocity = create_finite_element<dim>(
       get_element_type(*this->grid->triangulation), true, dim, degree_velocity);
 
     Map_DBC               dirichlet_bc_velocity;

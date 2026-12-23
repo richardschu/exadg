@@ -338,8 +338,13 @@ public:
     auto const quad =
       create_quadrature<dim>(get_element_type(tria), dof_handler.get_fe().degree + 2);
     dealii::Vector<double> diff_per_cell(tria.n_active_cells());
-    dealii::VectorTools::integrate_difference(
-      mapping, dof_handler, ghosted, *exact, diff_per_cell, *quad, dealii::VectorTools::L2_norm);
+    dealii::VectorTools::integrate_difference(mapping,
+                                              dof_handler,
+                                              ghosted,
+                                              *exact,
+                                              diff_per_cell,
+                                              (*quad)[0],
+                                              dealii::VectorTools::L2_norm);
     double const l2_err =
       dealii::VectorTools::compute_global_error(tria, diff_per_cell, dealii::VectorTools::L2_norm);
 

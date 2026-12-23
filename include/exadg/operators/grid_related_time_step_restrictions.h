@@ -29,6 +29,7 @@
 // ExaDG
 #include <exadg/functions_and_boundary_conditions/evaluate_functions.h>
 #include <exadg/grid/calculate_characteristic_element_length.h>
+#include <exadg/matrix_free/cell_and_face_ranges.h>
 #include <exadg/matrix_free/integrators.h>
 #include <exadg/time_integration/enum_types.h>
 
@@ -128,55 +129,59 @@ calculate_time_step_cfl_local(dealii::MatrixFree<dim, value_type> const &  data,
                               CFLConditionType const                       cfl_condition_type,
                               MPI_Comm const &                             mpi_comm)
 {
-  CellIntegrator<dim, dim, value_type> fe_eval(data, dof_index, quad_index);
-
   double new_time_step = std::numeric_limits<double>::max();
 
   double const cfl_p = 1.0 / pow(degree, exponent_fe_degree);
 
   // loop over cells of processor
-  for(unsigned int cell = 0; cell < data.n_cell_batches(); ++cell)
+  for(auto const & range : get_cell_ranges(data, dof_index))
   {
-    dealii::VectorizedArray<value_type> delta_t_cell =
-      dealii::make_vectorized_array<value_type>(std::numeric_limits<value_type>::max());
+    CellIntegrator<dim, dim, value_type> fe_eval(data, range, dof_index, quad_index);
 
-    fe_eval.reinit(cell);
-
-    // loop over quadrature points
-    for(unsigned int q = 0; q < fe_eval.n_q_points; ++q)
+    for(unsigned int cell = range.first; cell < range.second; ++cell)
     {
-      dealii::Point<dim, dealii::VectorizedArray<value_type>> q_point = fe_eval.quadrature_point(q);
+      dealii::VectorizedArray<value_type> delta_t_cell =
+        dealii::make_vectorized_array<value_type>(std::numeric_limits<value_type>::max());
 
-      dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> u_x =
-        FunctionEvaluator<1, dim, value_type>::value(*velocity, q_point, time);
-      dealii::Tensor<2, dim, dealii::VectorizedArray<value_type>> invJ =
-        fe_eval.inverse_jacobian(q);
-      invJ                                                              = transpose(invJ);
-      dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> ut_xi = invJ * u_x;
+      fe_eval.reinit(cell);
 
-      if(cfl_condition_type == CFLConditionType::VelocityNorm)
+      // loop over quadrature points
+      for(unsigned int q = 0; q < fe_eval.n_q_points; ++q)
       {
-        delta_t_cell = std::min(delta_t_cell, cfl_p / ut_xi.norm());
+        dealii::Point<dim, dealii::VectorizedArray<value_type>> q_point =
+          fe_eval.quadrature_point(q);
+
+        dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> u_x =
+          FunctionEvaluator<1, dim, value_type>::value(*velocity, q_point, time);
+        dealii::Tensor<2, dim, dealii::VectorizedArray<value_type>> invJ =
+          fe_eval.inverse_jacobian(q);
+        invJ                                                              = transpose(invJ);
+        dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> ut_xi = invJ * u_x;
+
+        if(cfl_condition_type == CFLConditionType::VelocityNorm)
+        {
+          delta_t_cell = std::min(delta_t_cell, cfl_p / ut_xi.norm());
+        }
+        else if(cfl_condition_type == CFLConditionType::VelocityComponents)
+        {
+          for(unsigned int d = 0; d < dim; ++d)
+            delta_t_cell = std::min(delta_t_cell, cfl_p / (std::abs(ut_xi[d])));
+        }
+        else
+        {
+          AssertThrow(false, dealii::ExcMessage("Not implemented."));
+        }
       }
-      else if(cfl_condition_type == CFLConditionType::VelocityComponents)
+
+      // loop over vectorized array
+      double dt = std::numeric_limits<double>::max();
+      for(unsigned int v = 0; v < dealii::VectorizedArray<value_type>::size(); ++v)
       {
-        for(unsigned int d = 0; d < dim; ++d)
-          delta_t_cell = std::min(delta_t_cell, cfl_p / (std::abs(ut_xi[d])));
+        dt = std::min(dt, (double)delta_t_cell[v]);
       }
-      else
-      {
-        AssertThrow(false, dealii::ExcMessage("Not implemented."));
-      }
+
+      new_time_step = std::min(new_time_step, dt);
     }
-
-    // loop over vectorized array
-    double dt = std::numeric_limits<double>::max();
-    for(unsigned int v = 0; v < dealii::VectorizedArray<value_type>::size(); ++v)
-    {
-      dt = std::min(dt, (double)delta_t_cell[v]);
-    }
-
-    new_time_step = std::min(new_time_step, dt);
   }
 
   // find minimum over all processors
@@ -201,57 +206,60 @@ calculate_time_step_cfl_local(
   CFLConditionType const                                         cfl_condition_type,
   MPI_Comm const &                                               mpi_comm)
 {
-  CellIntegrator<dim, dim, value_type> fe_eval(data, dof_index, quad_index);
-
   double new_time_step = std::numeric_limits<double>::max();
 
   double const cfl_p = 1.0 / pow(degree, exponent_fe_degree);
 
   // loop over cells of processor
-  for(unsigned int cell = 0; cell < data.n_cell_batches(); ++cell)
+  for(auto const & range : get_cell_ranges(data, dof_index))
   {
-    dealii::VectorizedArray<value_type> delta_t_cell =
-      dealii::make_vectorized_array<value_type>(std::numeric_limits<value_type>::max());
+    CellIntegrator<dim, dim, value_type> fe_eval(data, range, dof_index, quad_index);
 
-    dealii::Tensor<2, dim, dealii::VectorizedArray<value_type>> invJ;
-    dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> u_x;
-    dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> ut_xi;
-
-    fe_eval.reinit(cell);
-    fe_eval.read_dof_values(velocity);
-    fe_eval.evaluate(dealii::EvaluationFlags::values);
-
-    // loop over quadrature points
-    for(unsigned int q = 0; q < fe_eval.n_q_points; ++q)
+    for(unsigned int cell = range.first; cell < range.second; ++cell)
     {
-      u_x   = fe_eval.get_value(q);
-      invJ  = fe_eval.inverse_jacobian(q);
-      invJ  = transpose(invJ);
-      ut_xi = invJ * u_x;
+      dealii::VectorizedArray<value_type> delta_t_cell =
+        dealii::make_vectorized_array<value_type>(std::numeric_limits<value_type>::max());
 
-      if(cfl_condition_type == CFLConditionType::VelocityNorm)
+      dealii::Tensor<2, dim, dealii::VectorizedArray<value_type>> invJ;
+      dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> u_x;
+      dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> ut_xi;
+
+      fe_eval.reinit(cell);
+      fe_eval.read_dof_values(velocity);
+      fe_eval.evaluate(dealii::EvaluationFlags::values);
+
+      // loop over quadrature points
+      for(unsigned int q = 0; q < fe_eval.n_q_points; ++q)
       {
-        delta_t_cell = std::min(delta_t_cell, cfl_p / ut_xi.norm());
+        u_x   = fe_eval.get_value(q);
+        invJ  = fe_eval.inverse_jacobian(q);
+        invJ  = transpose(invJ);
+        ut_xi = invJ * u_x;
+
+        if(cfl_condition_type == CFLConditionType::VelocityNorm)
+        {
+          delta_t_cell = std::min(delta_t_cell, cfl_p / ut_xi.norm());
+        }
+        else if(cfl_condition_type == CFLConditionType::VelocityComponents)
+        {
+          for(unsigned int d = 0; d < dim; ++d)
+            delta_t_cell = std::min(delta_t_cell, cfl_p / (std::abs(ut_xi[d])));
+        }
+        else
+        {
+          AssertThrow(false, dealii::ExcMessage("Not implemented."));
+        }
       }
-      else if(cfl_condition_type == CFLConditionType::VelocityComponents)
+
+      // loop over vectorized array
+      double dt = std::numeric_limits<double>::max();
+      for(unsigned int v = 0; v < dealii::VectorizedArray<value_type>::size(); ++v)
       {
-        for(unsigned int d = 0; d < dim; ++d)
-          delta_t_cell = std::min(delta_t_cell, cfl_p / (std::abs(ut_xi[d])));
+        dt = std::min(dt, (double)delta_t_cell[v]);
       }
-      else
-      {
-        AssertThrow(false, dealii::ExcMessage("Not implemented."));
-      }
+
+      new_time_step = std::min(new_time_step, dt);
     }
-
-    // loop over vectorized array
-    double dt = std::numeric_limits<double>::max();
-    for(unsigned int v = 0; v < dealii::VectorizedArray<value_type>::size(); ++v)
-    {
-      dt = std::min(dt, (double)delta_t_cell[v]);
-    }
-
-    new_time_step = std::min(new_time_step, dt);
   }
 
   // find minimum over all processors
@@ -288,41 +296,44 @@ calculate_cfl(dealii::LinearAlgebra::distributed::Vector<value_type> &       cfl
               unsigned int const                                             degree,
               double const                                                   exponent_fe_degree)
 {
-  CellIntegrator<dim, dim, value_type> fe_eval(data, dof_index, quad_index);
-
   unsigned int const n_active_cells = triangulation.n_active_cells();
 
   cfl.reinit(n_active_cells);
 
-  for(unsigned int cell = 0; cell < data.n_cell_batches(); ++cell)
+  for(auto const & range : get_cell_ranges(data, dof_index))
   {
-    fe_eval.reinit(cell);
-    fe_eval.read_dof_values(velocity);
-    fe_eval.evaluate(dealii::EvaluationFlags::values);
+    CellIntegrator<dim, dim, value_type> fe_eval(data, range, dof_index, quad_index);
 
-    dealii::VectorizedArray<value_type> u_va =
-      dealii::make_vectorized_array<value_type>(std::numeric_limits<value_type>::min());
-
-    dealii::Tensor<2, dim, dealii::VectorizedArray<value_type>> invJ;
-    dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> u_x;
-    dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> ut_xi;
-
-    // loop over quadrature points
-    for(unsigned int q = 0; q < fe_eval.n_q_points; ++q)
+    for(unsigned int cell = range.first; cell < range.second; ++cell)
     {
-      u_x   = fe_eval.get_value(q);
-      invJ  = fe_eval.inverse_jacobian(q);
-      invJ  = transpose(invJ);
-      ut_xi = invJ * u_x;
+      fe_eval.reinit(cell);
+      fe_eval.read_dof_values(velocity);
+      fe_eval.evaluate(dealii::EvaluationFlags::values);
 
-      u_va = std::max(u_va, ut_xi.norm());
-    }
+      dealii::VectorizedArray<value_type> u_va =
+        dealii::make_vectorized_array<value_type>(std::numeric_limits<value_type>::min());
 
-    // loop over vectorized array
-    for(unsigned int v = 0; v < data.n_active_entries_per_cell_batch(cell); ++v)
-    {
-      cfl[data.get_cell_iterator(cell, v)->active_cell_index()] =
-        u_va[v] * time_step * pow(degree, exponent_fe_degree);
+      dealii::Tensor<2, dim, dealii::VectorizedArray<value_type>> invJ;
+      dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> u_x;
+      dealii::Tensor<1, dim, dealii::VectorizedArray<value_type>> ut_xi;
+
+      // loop over quadrature points
+      for(unsigned int q = 0; q < fe_eval.n_q_points; ++q)
+      {
+        u_x   = fe_eval.get_value(q);
+        invJ  = fe_eval.inverse_jacobian(q);
+        invJ  = transpose(invJ);
+        ut_xi = invJ * u_x;
+
+        u_va = std::max(u_va, ut_xi.norm());
+      }
+
+      // loop over vectorized array
+      for(unsigned int v = 0; v < data.n_active_entries_per_cell_batch(cell); ++v)
+      {
+        cfl[data.get_cell_iterator(cell, v)->active_cell_index()] =
+          u_va[v] * time_step * pow(degree, exponent_fe_degree);
+      }
     }
   }
 }

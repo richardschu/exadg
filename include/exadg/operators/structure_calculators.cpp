@@ -65,8 +65,8 @@ DisplacementJacobianCalculator<dim, Number>::cell_loop(
   VectorType const &                            src_vector_valued,
   std::pair<unsigned int, unsigned int> const & cell_range) const
 {
-  CellIntegratorVector integrator_vector(matrix_free, dof_index_vector, quad_index, 0);
-  CellIntegratorScalar integrator_scalar(matrix_free, dof_index_scalar, quad_index, 0);
+  CellIntegratorVector integrator_vector(matrix_free, cell_range, dof_index_vector, quad_index, 0);
+  CellIntegratorScalar integrator_scalar(matrix_free, cell_range, dof_index_scalar, quad_index, 0);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {
@@ -138,8 +138,8 @@ MaxPrincipalStressCalculator<dim, Number>::cell_loop(
   VectorType const &                            src_vector_valued,
   std::pair<unsigned int, unsigned int> const & cell_range) const
 {
-  CellIntegratorVector integrator_vector(matrix_free, dof_index_vector, quad_index, 0);
-  CellIntegratorScalar integrator_scalar(matrix_free, dof_index_scalar, quad_index, 0);
+  CellIntegratorVector integrator_vector(matrix_free, cell_range, dof_index_vector, quad_index, 0);
+  CellIntegratorScalar integrator_scalar(matrix_free, cell_range, dof_index_scalar, quad_index, 0);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {
@@ -237,11 +237,9 @@ LocalStressCalculator<dim, Number>::cell_loop(
   VectorType const &                            src_vector_valued,
   std::pair<unsigned int, unsigned int> const & cell_range) const
 {
-  CellIntegratorVector integrator_vector(matrix_free, dof_index_vector, quad_index, 0);
-  CellIntegratorVector integrator_vector_postprocessing(matrix_free,
-                                                        dof_index_vector_postprocessing,
-                                                        quad_index,
-                                                        0);
+  CellIntegratorVector integrator_vector(matrix_free, cell_range, dof_index_vector, quad_index, 0);
+  CellIntegratorVector integrator_vector_postprocessing(
+    matrix_free, cell_range, dof_index_vector_postprocessing, quad_index, 0);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {
@@ -367,8 +365,8 @@ MaxFiberStretchCalculator<dim, Number>::cell_loop(
   VectorType const &                            src_vector_valued,
   std::pair<unsigned int, unsigned int> const & cell_range) const
 {
-  CellIntegratorVector integrator_vector(matrix_free, dof_index_vector, quad_index, 0);
-  CellIntegratorScalar integrator_scalar(matrix_free, dof_index_scalar, quad_index, 0);
+  CellIntegratorVector integrator_vector(matrix_free, cell_range, dof_index_vector, quad_index, 0);
+  CellIntegratorScalar integrator_scalar(matrix_free, cell_range, dof_index_scalar, quad_index, 0);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {

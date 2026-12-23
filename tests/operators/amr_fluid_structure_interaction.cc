@@ -1236,7 +1236,7 @@ run_fsi_case(AMRFSIOptions const & opt, std::string const & work_dir, MPI_Comm c
 
     dealii::Vector<float> diff_u(dh_u.get_triangulation().n_active_cells());
     dealii::VectorTools::integrate_difference(
-      map_f, dh_u, u_g, exact_u, diff_u, *quad_f, dealii::VectorTools::L2_norm);
+      map_f, dh_u, u_g, exact_u, diff_u, (*quad_f)[0], dealii::VectorTools::L2_norm);
     double sq_u = 0.0;
     for(auto const & cell : dh_u.get_triangulation().active_cell_iterators())
       if(cell->is_locally_owned())
@@ -1246,7 +1246,7 @@ run_fsi_case(AMRFSIOptions const & opt, std::string const & work_dir, MPI_Comm c
 
     dealii::Vector<float> diff_p(dh_p.get_triangulation().n_active_cells());
     dealii::VectorTools::integrate_difference(
-      map_f, dh_p, p_g, exact_p, diff_p, *quad_f, dealii::VectorTools::L2_norm);
+      map_f, dh_p, p_g, exact_p, diff_p, (*quad_f)[0], dealii::VectorTools::L2_norm);
     double sq_p = 0.0;
     for(auto const & cell : dh_p.get_triangulation().active_cell_iterators())
       if(cell->is_locally_owned())
@@ -1256,7 +1256,7 @@ run_fsi_case(AMRFSIOptions const & opt, std::string const & work_dir, MPI_Comm c
 
     dealii::Vector<float> diff_d(dh_s.get_triangulation().n_active_cells());
     dealii::VectorTools::integrate_difference(
-      map_s, dh_s, d_g, exact_d, diff_d, *quad_s, dealii::VectorTools::L2_norm);
+      map_s, dh_s, d_g, exact_d, diff_d, (*quad_s)[0], dealii::VectorTools::L2_norm);
     double sq_d = 0.0;
     for(auto const & cell : dh_s.get_triangulation().active_cell_iterators())
       if(cell->is_locally_owned())

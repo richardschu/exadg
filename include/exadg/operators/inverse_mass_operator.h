@@ -62,9 +62,9 @@ struct InverseMassOperatorData
   template<int dim>
   static InverseMassType
   get_optimal_inverse_mass_type(
-    dealii::FiniteElement<dim> const & fe,
-    bool const                         use_affine_mapping,
-    InverseMassType const              cellwise_type = InverseMassType::BlockMatrices)
+    dealii::hp::FECollection<dim> const & fe,
+    bool const                            use_affine_mapping,
+    InverseMassType const                 cellwise_type = InverseMassType::BlockMatrices)
   {
     AssertThrow(cellwise_type == InverseMassType::BlockMatrices or
                   cellwise_type == InverseMassType::ElementwiseKrylovSolver,
@@ -72,9 +72,9 @@ struct InverseMassOperatorData
                                    "InverseMassType::BlockMatrices or "
                                    "InverseMassType::ElementwiseKrylovSolver."));
 
-    if(fe.conforms(dealii::FiniteElementData<dim>::L2))
+    if(fe[0].conforms(dealii::FiniteElementData<dim>::L2))
     {
-      if(fe.reference_cell().is_hyper_cube() || use_affine_mapping)
+      if((fe.size() == 1 and fe[0].reference_cell().is_hyper_cube()) || use_affine_mapping)
       {
         return InverseMassType::MatrixfreeOperator;
       }
@@ -156,11 +156,20 @@ private:
                                  VectorType const & src,
                                  Range const &      cell_range) const;
 
+  /**
+   * Variant of cell_loop_matrix_free_operator() for non-hypercube elements.
+   */
   void
-  cell_loop_matrix_free_operator_simplex(dealii::MatrixFree<dim, Number> const &,
-                                         VectorType &       dst,
-                                         VectorType const & src,
-                                         Range const &      cell_range) const;
+  cell_loop_matrix_free_operator_reference_matrix(VectorType &       dst,
+                                                  VectorType const & src,
+                                                  Range const &      cell_range) const;
+
+  /**
+   * Computes the inverse mass matrix on the reference cell of the finite element with index
+   * `fe_index`.
+   */
+  void
+  initialize_inverse_mass_matrix(unsigned int const fe_index);
 
   /**
    * The matrix-free cell-wise inverse mass operator on non-hypercube elements is based on the
@@ -173,9 +182,9 @@ private:
 
   unsigned int dof_index, quad_index;
 
-  bool                is_hypercube_element;
-  std::vector<Number> inverse_mass_matrix;
-
+  // Inverse mass matrix on the reference cell for each finite element, empty for hypercubes, where
+  // the tensor-product structure is used.
+  std::vector<std::vector<Number>> inverse_mass_matrices;
 
   InverseMassParameters data;
 

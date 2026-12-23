@@ -277,7 +277,7 @@ SplittingMomentumMultigrid<dim, Number>::fill_matrix_free_data(
   matrix_free_data.insert_constraint(&(*constraints_coefficients[level]), "split_coeff");
 
   ElementType const element_type = get_element_type(*this->grid->triangulation);
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(element_type, this->level_info[level].degree() + 2);
   matrix_free_data.insert_quadrature(*quadrature, "split_quad");
 }
@@ -470,7 +470,7 @@ SplittingPressureMultigrid<dim, Number>::fill_matrix_free_data(
   // The variable metric H^T H is a polynomial of degree 2 (dim - 1) k_u in the
   // displacement, so we use the quadrature of the displacement space.
   ElementType const element_type = get_element_type(*this->grid->triangulation);
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(element_type, this->level_info[level].degree() + 3);
   matrix_free_data.insert_quadrature(*quadrature, "split_quad");
 }

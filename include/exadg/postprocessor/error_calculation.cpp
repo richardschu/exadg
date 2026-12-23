@@ -60,13 +60,15 @@ calculate_error(MPI_Comm const &                               mpi_comm,
 
   // quadrature rule
   ElementType const element_type = get_element_type(dof_handler.get_triangulation());
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(element_type,
                            dof_handler.get_fe().degree + additional_quadrature_points);
 
+  dealii::hp::MappingCollection<dim> const mapping_collection(mapping);
+
   // calculate error norm
   dealii::Vector<double> error_norm_per_cell(dof_handler.get_triangulation().n_active_cells());
-  dealii::VectorTools::integrate_difference(mapping,
+  dealii::VectorTools::integrate_difference(mapping_collection,
                                             dof_handler,
                                             numerical_solution_double,
                                             *analytical_solution,
@@ -86,7 +88,7 @@ calculate_error(MPI_Comm const &                               mpi_comm,
     zero_solution.reinit(numerical_solution);
     zero_solution.update_ghost_values();
 
-    dealii::VectorTools::integrate_difference(mapping,
+    dealii::VectorTools::integrate_difference(mapping_collection,
                                               dof_handler,
                                               zero_solution,
                                               *analytical_solution,

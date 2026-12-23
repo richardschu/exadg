@@ -298,7 +298,7 @@ public:
 
     fe = create_finite_element<dim>(element_type, true, n_components, degree);
     dof_handler.reinit(tria);
-    dof_handler.distribute_dofs(*fe);
+    distribute_dofs(dof_handler, *fe);
     if(not is_simplex)
       dof_handler.distribute_mg_dofs();
 
@@ -337,7 +337,7 @@ public:
   {
     std::ostringstream str;
     str << (element_type == ElementType::Simplex ? "simplex, " : "") << "dim = " << dim
-        << ", components = " << fe->n_components() << ", degree = " << fe->degree
+        << ", components = " << fe->n_components() << ", degree = " << (*fe)[0].degree
         << ", cells = " << tria.n_global_active_cells() << ", dofs = "
         << (level == dealii::numbers::invalid_unsigned_int ? dof_handler.n_dofs() :
                                                              dof_handler.n_dofs(level));
@@ -349,7 +349,7 @@ public:
   dealii::parallel::fullydistributed::Triangulation<dim> tria;
   ElementType const                                      element_type;
   std::shared_ptr<dealii::Mapping<dim>>                  mapping;
-  std::shared_ptr<dealii::FiniteElement<dim>>            fe;
+  std::shared_ptr<dealii::hp::FECollection<dim>>         fe;
   dealii::DoFHandler<dim>                                dof_handler;
   dealii::AffineConstraints<Number>                      constraints;
   dealii::MatrixFree<dim, Number>                        matrix_free;

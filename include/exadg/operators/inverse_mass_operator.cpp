@@ -23,8 +23,7 @@
 #include <limits>
 
 // deal.II
-#include <deal.II/fe/fe_simplex_p.h>
-#include <deal.II/fe/mapping_fe.h>
+#include <deal.II/fe/fe_values.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/matrix_free/operators.h>
@@ -82,67 +81,42 @@ InverseMassOperator<dim, n_components, Number>::initialize(
       dealii::ExcMessage(
         "The matrix-free cell-wise inverse mass operator is only available for L2-conforming elements."));
 
-    if(fe.reference_cell().is_hyper_cube())
+    dealii::hp::FECollection<dim> const & fe_collection =
+      matrix_free->get_dof_handler(dof_index).get_fe_collection();
+
+    inverse_mass_matrices.clear();
+    inverse_mass_matrices.resize(fe_collection.size());
+
+    for(unsigned int fe_index = 0; fe_index < fe_collection.size(); ++fe_index)
     {
-      AssertThrow(
-        fe.base_element(0).dofs_per_cell == dealii::Utilities::pow(fe.degree + 1, dim),
-        dealii::ExcMessage(
-          "The matrix-free cell-wise inverse mass operator is currently only available for isotropic tensor-product elements."));
-
-      AssertThrow(
-        this->matrix_free->get_shape_info(0, quad_index).data[0].n_q_points_1d == fe.degree + 1,
-        dealii::ExcMessage(
-          "The matrix-free cell-wise inverse mass operator is currently only available if n_q_points_1d = n_nodes_1d."));
-
-      is_hypercube_element = true;
-    }
-    else if(fe.reference_cell().is_simplex())
-    {
-      check_affine_mapping();
-
-      AssertThrow(
-        !coefficient_is_variable,
-        dealii::ExcMessage(
-          "The matrix-free cell-wise inverse mass operator can only be applied with constant "
-          "coefficients over a cell on non-hypercube elements, use apply_scale() in this case."));
-
-      is_hypercube_element = false;
-      // setup mass matrix on reference element
+      if(fe_collection[fe_index].reference_cell().is_hyper_cube())
       {
-        dealii::Triangulation<dim> triangulation;
-        dealii::GridGenerator::reference_cell(triangulation, fe.reference_cell());
-        const dealii::FE_SimplexDGP<dim> scalar_fe(fe.degree);
+        AssertThrow(
+          fe_collection[fe_index].base_element(0).dofs_per_cell ==
+            dealii::Utilities::pow(fe.degree + 1, dim),
+          dealii::ExcMessage(
+            "The matrix-free cell-wise inverse mass operator is currently only available for isotropic tensor-product elements."));
 
-        const unsigned int         dofs_per_cell = scalar_fe.n_dofs_per_cell();
-        dealii::FullMatrix<Number> mass_matrix(dofs_per_cell, dofs_per_cell);
+        AssertThrow(
+          this->matrix_free->get_shape_info(0, quad_index, 0, fe_index, fe_index)
+              .data[0]
+              .n_q_points_1d == fe.degree + 1,
+          dealii::ExcMessage(
+            "The matrix-free cell-wise inverse mass operator is currently only available if n_q_points_1d = n_nodes_1d."));
+      }
+      else
+      {
+        AssertThrow(
+          !coefficient_is_variable,
+          dealii::ExcMessage(
+            "The matrix-free cell-wise inverse mass operator can only be applied with constant "
+            "coefficients over a cell on non-hypercube elements, use apply_scale() in this case."));
 
-        const dealii::MappingFE<dim, dim> mapping_mass(scalar_fe);
-        const auto                        quadrature_mass =
-          scalar_fe.reference_cell().get_gauss_type_quadrature(scalar_fe.degree + 1);
-
-        dealii::FEValues<dim> fe_values(mapping_mass,
-                                        scalar_fe,
-                                        quadrature_mass,
-                                        dealii::update_values | dealii::update_quadrature_points |
-                                          dealii::update_JxW_values);
-        fe_values.reinit(triangulation.begin_active());
-
-        mass_matrix = 0.;
-        for(unsigned int i = 0; i < dofs_per_cell; ++i)
-          for(unsigned int j = 0; j < dofs_per_cell; ++j)
-            for(unsigned int q = 0; q < quadrature_mass.size(); ++q)
-              mass_matrix(i, j) +=
-                fe_values.JxW(q) * fe_values.shape_value(i, q) * fe_values.shape_value(j, q);
-        mass_matrix.gauss_jordan();
-
-        this->inverse_mass_matrix.reserve(dofs_per_cell * dofs_per_cell);
-        for(unsigned int i = 0; i < dofs_per_cell; ++i)
-          for(unsigned int j = 0; j < dofs_per_cell; ++j)
-            this->inverse_mass_matrix.emplace_back(mass_matrix(i, j));
+        initialize_inverse_mass_matrix(fe_index);
       }
     }
-    else
-      DEAL_II_NOT_IMPLEMENTED();
+
+    check_affine_mapping();
   }
   else
   {
@@ -261,14 +235,57 @@ InverseMassOperator<dim, n_components, Number>::initialize(
 
 template<int dim, int n_components, typename Number>
 void
+InverseMassOperator<dim, n_components, Number>::initialize_inverse_mass_matrix(
+  unsigned int const fe_index)
+{
+  dealii::FiniteElement<dim> const & scalar_fe =
+    matrix_free->get_dof_handler(dof_index).get_fe(fe_index).base_element(0);
+
+  dealii::Triangulation<dim> triangulation;
+  dealii::GridGenerator::reference_cell(triangulation, scalar_fe.reference_cell());
+
+  const unsigned int         dofs_per_cell = scalar_fe.n_dofs_per_cell();
+  dealii::FullMatrix<Number> mass_matrix(dofs_per_cell, dofs_per_cell);
+
+  const auto quadrature_mass =
+    scalar_fe.reference_cell().get_gauss_type_quadrature(scalar_fe.degree + 1);
+
+  dealii::FEValues<dim> fe_values(
+    scalar_fe.reference_cell().template get_default_linear_mapping<dim>(),
+    scalar_fe,
+    quadrature_mass,
+    dealii::update_values | dealii::update_quadrature_points | dealii::update_JxW_values);
+  fe_values.reinit(triangulation.begin_active());
+
+  mass_matrix = 0.;
+  for(unsigned int i = 0; i < dofs_per_cell; ++i)
+    for(unsigned int j = 0; j < dofs_per_cell; ++j)
+      for(unsigned int q = 0; q < quadrature_mass.size(); ++q)
+        mass_matrix(i, j) +=
+          fe_values.JxW(q) * fe_values.shape_value(i, q) * fe_values.shape_value(j, q);
+  mass_matrix.gauss_jordan();
+
+  inverse_mass_matrices[fe_index].reserve(dofs_per_cell * dofs_per_cell);
+  for(unsigned int i = 0; i < dofs_per_cell; ++i)
+    for(unsigned int j = 0; j < dofs_per_cell; ++j)
+      inverse_mass_matrices[fe_index].emplace_back(mass_matrix(i, j));
+}
+
+template<int dim, int n_components, typename Number>
+void
 InverseMassOperator<dim, n_components, Number>::check_affine_mapping() const
 {
-  const bool cartesian_or_affine_mapping =
-    std::all_of(matrix_free->get_mapping_info().cell_type.begin(),
-                matrix_free->get_mapping_info().cell_type.end(),
-                [](auto g) {
-                  return g <= dealii::internal::MatrixFreeFunctions::GeometryType::affine;
-                });
+  bool cartesian_or_affine_mapping = true;
+  for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
+  {
+    unsigned int const fe_index =
+      matrix_free->get_cell_active_fe_index({cell, cell + 1}, dof_index);
+
+    if(not(inverse_mass_matrices[fe_index].empty()) and
+       matrix_free->get_mapping_info().cell_type[cell] >
+         dealii::internal::MatrixFreeFunctions::GeometryType::affine)
+      cartesian_or_affine_mapping = false;
+  }
   AssertThrow(cartesian_or_affine_mapping,
               dealii::ExcMessage("The matrix-free cell-wise inverse mass operator can only be "
                                  "applied with affine mapping on non-hypercube elements, which "
@@ -286,8 +303,7 @@ InverseMassOperator<dim, n_components, Number>::update()
     // no updates needed as long as the MatrixFree object is up-to-date (which is not the
     // responsibility of the present class). On non-hypercube elements, a deformation of the grid
     // might violate the assumption of affine cells.
-    if(not is_hypercube_element)
-      check_affine_mapping();
+    check_affine_mapping();
   }
   else if(data.implementation_type == InverseMassType::ElementwiseKrylovSolver or
           data.implementation_type == InverseMassType::BlockMatrices)
@@ -323,14 +339,9 @@ InverseMassOperator<dim, n_components, Number>::apply(VectorType &       dst,
   {
     dst.zero_out_ghost_values();
 
-    if(data.implementation_type == InverseMassType::MatrixfreeOperator && is_hypercube_element)
+    if(data.implementation_type == InverseMassType::MatrixfreeOperator)
     {
       matrix_free->cell_loop(&This::cell_loop_matrix_free_operator, this, dst, src);
-    }
-    else if(data.implementation_type == InverseMassType::MatrixfreeOperator &&
-            !is_hypercube_element)
-    {
-      matrix_free->cell_loop(&This::cell_loop_matrix_free_operator_simplex, this, dst, src);
     }
     else // ElementwiseKrylovSolver or BlockMatrices
     {
@@ -348,7 +359,7 @@ InverseMassOperator<dim, n_components, Number>::apply_scale(VectorType &       d
                                                             double const       scaling_factor,
                                                             VectorType const & src) const
 {
-  if(data.implementation_type == InverseMassType::MatrixfreeOperator && is_hypercube_element)
+  if(data.implementation_type == InverseMassType::MatrixfreeOperator)
   {
     // In the InverseMassType::MatrixfreeOperator case we can avoid
     // streaming the vector from memory twice.
@@ -358,26 +369,6 @@ InverseMassOperator<dim, n_components, Number>::apply_scale(VectorType &       d
 
     matrix_free->cell_loop(
       &This::cell_loop_matrix_free_operator,
-      this,
-      dst,
-      src,
-      /*operation before cell operation*/ {}, /*operation after cell operation*/
-      [&](const unsigned int start_range, const unsigned int end_range) {
-        for(unsigned int i = start_range; i < end_range; ++i)
-          dst.local_element(i) *= scaling_factor;
-      },
-      dof_index);
-  }
-  else if(data.implementation_type == InverseMassType::MatrixfreeOperator && !is_hypercube_element)
-  {
-    // In the InverseMassType::MatrixfreeOperator case we can avoid
-    // streaming the vector from memory twice.
-
-    // ghost entries have to be zeroed out before `MatrixFree::cell_loop()`.
-    dst.zero_out_ghost_values();
-
-    matrix_free->cell_loop(
-      &This::cell_loop_matrix_free_operator_simplex,
       this,
       dst,
       src,
@@ -403,7 +394,14 @@ InverseMassOperator<dim, n_components, Number>::cell_loop_matrix_free_operator(
   VectorType const & src,
   Range const &      cell_range) const
 {
-  Integrator                      integrator(*matrix_free, dof_index, quad_index);
+  if(not(
+       inverse_mass_matrices[matrix_free->get_cell_active_fe_index(cell_range, dof_index)].empty()))
+  {
+    cell_loop_matrix_free_operator_reference_matrix(dst, src, cell_range);
+    return;
+  }
+
+  Integrator                      integrator(*matrix_free, cell_range, dof_index, quad_index);
   InverseMassAsMatrixFreeOperator inverse_mass(integrator);
 
   if(coefficient_is_variable)
@@ -464,13 +462,15 @@ InverseMassOperator<dim, n_components, Number>::cell_loop_matrix_free_operator(
 
 template<int dim, int n_components, typename Number>
 void
-InverseMassOperator<dim, n_components, Number>::cell_loop_matrix_free_operator_simplex(
-  dealii::MatrixFree<dim, Number> const &,
+InverseMassOperator<dim, n_components, Number>::cell_loop_matrix_free_operator_reference_matrix(
   VectorType &       dst,
   VectorType const & src,
   Range const &      cell_range) const
 {
-  Integrator integrator(*matrix_free, dof_index, quad_index);
+  Integrator integrator(*matrix_free, cell_range, dof_index, quad_index);
+
+  std::vector<Number> const & inverse_mass_matrix =
+    inverse_mass_matrices[integrator.get_active_fe_index()];
 
   const unsigned int dofs_per_cell = integrator.dofs_per_component;
   dealii::AlignedVector<dealii::VectorizedArray<Number>> values_dofs_inverse(dofs_per_cell *

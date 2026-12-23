@@ -241,14 +241,14 @@ private:
   /*
    * Basic finite element ingredients.
    */
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_p;
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_u;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_p;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_u;
 
   dealii::DoFHandler<dim> dof_handler_p;
   dealii::DoFHandler<dim> dof_handler_u;
 
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_mapping;
-  std::shared_ptr<dealii::DoFHandler<dim>>    dof_handler_mapping;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_mapping;
+  std::shared_ptr<dealii::DoFHandler<dim>>       dof_handler_mapping;
 
   dealii::AffineConstraints<Number> constraint_p, constraint_u;
 

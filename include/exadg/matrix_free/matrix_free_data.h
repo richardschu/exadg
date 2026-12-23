@@ -26,6 +26,7 @@
 #include <deal.II/base/quadrature.h>
 #include <deal.II/distributed/tria.h>
 #include <deal.II/dofs/dof_handler.h>
+#include <deal.II/hp/q_collection.h>
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/matrix_free/matrix_free.h>
 
@@ -70,7 +71,7 @@ public:
     return constraint_vec;
   }
 
-  std::vector<dealii::Quadrature<dim>> const &
+  std::vector<dealii::hp::QCollection<dim>> const &
   get_quadrature_vector() const
   {
     return quadrature_vec;
@@ -115,7 +116,13 @@ public:
   void
   insert_quadrature(dealii::Quadrature<dim_quad> const & quadrature, std::string const & name)
   {
-    insert_element(quadrature_vec, quad_index_map, dealii::Quadrature<dim>(quadrature), name);
+    insert_quadrature(dealii::hp::QCollection<dim>(dealii::Quadrature<dim>(quadrature)), name);
+  }
+
+  void
+  insert_quadrature(dealii::hp::QCollection<dim> const & quadrature, std::string const & name)
+  {
+    insert_element(quadrature_vec, quad_index_map, quadrature, name);
   }
 
   unsigned int
@@ -192,7 +199,7 @@ private:
   // collection of data structures required for initialization and update of matrix_free
   std::vector<dealii::DoFHandler<dim> const *>           dof_handler_vec;
   std::vector<dealii::AffineConstraints<Number> const *> constraint_vec;
-  std::vector<dealii::Quadrature<dim>>                   quadrature_vec;
+  std::vector<dealii::hp::QCollection<dim>>              quadrature_vec;
 };
 
 } // namespace ExaDG

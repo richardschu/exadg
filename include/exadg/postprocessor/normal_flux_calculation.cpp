@@ -23,6 +23,7 @@
 #include <fstream>
 
 // ExaDG
+#include <exadg/matrix_free/cell_and_face_ranges.h>
 #include <exadg/postprocessor/normal_flux_calculation.h>
 #include <exadg/utilities/create_directories.h>
 
@@ -65,33 +66,34 @@ NormalFluxCalculator<dim, Number>::evaluate(VectorType const & solution,
     iterator.second = 0.0;
   }
 
-  FaceIntegratorScalar integrator(matrix_free, true, dof_index, quad_index);
-
-  for(unsigned int face = matrix_free.n_inner_face_batches();
-      face < (matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches());
-      face++)
+  for(auto const & range : get_boundary_face_ranges(matrix_free, dof_index))
   {
-    dealii::types::boundary_id boundary_id = matrix_free.get_boundary_id(face);
+    FaceIntegratorScalar integrator(matrix_free, range, true, dof_index, quad_index);
 
-    auto it = flux.find(boundary_id);
-    if(it != flux.end())
+    for(unsigned int face = range.first; face < range.second; ++face)
     {
-      integrator.reinit(face);
-      // TODO: note that this will not be correct in case of hanging nodes
-      integrator.read_dof_values_plain(solution);
-      integrator.evaluate(dealii::EvaluationFlags::gradients);
+      dealii::types::boundary_id boundary_id = matrix_free.get_boundary_id(face);
 
-      scalar flux_face = dealii::make_vectorized_array<Number>(0.0);
-
-      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      auto it = flux.find(boundary_id);
+      if(it != flux.end())
       {
-        flux_face += integrator.JxW(q) * integrator.get_gradient(q) * integrator.normal_vector(q);
-      }
+        integrator.reinit(face);
+        // TODO: note that this will not be correct in case of hanging nodes
+        integrator.read_dof_values_plain(solution);
+        integrator.evaluate(dealii::EvaluationFlags::gradients);
 
-      // sum over all entries of dealii::VectorizedArray
-      for(unsigned int n = 0; n < matrix_free.n_active_entries_per_face_batch(face); ++n)
-      {
-        flux.at(boundary_id) += flux_face[n];
+        scalar flux_face = dealii::make_vectorized_array<Number>(0.0);
+
+        for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+        {
+          flux_face += integrator.JxW(q) * integrator.get_gradient(q) * integrator.normal_vector(q);
+        }
+
+        // sum over all entries of dealii::VectorizedArray
+        for(unsigned int n = 0; n < matrix_free.n_active_entries_per_face_batch(face); ++n)
+        {
+          flux.at(boundary_id) += flux_face[n];
+        }
       }
     }
   }

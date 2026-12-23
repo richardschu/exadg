@@ -82,7 +82,7 @@ RHSOperator<dim, Number, n_components>::cell_loop(
 {
   (void)src;
 
-  IntegratorCell integrator(matrix_free, data.dof_index, data.quad_index);
+  IntegratorCell integrator(matrix_free, cell_range, data.dof_index, data.quad_index);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {

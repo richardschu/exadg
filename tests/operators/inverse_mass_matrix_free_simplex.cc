@@ -67,7 +67,7 @@ private:
 
   dealii::DoFHandler<dim> dof_handler;
 
-  std::shared_ptr<dealii::FiniteElement<dim>> fe;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe;
 
   std::shared_ptr<dealii::Mapping<dim> const> mapping;
 
@@ -118,7 +118,7 @@ Projector<dim, n_components>::setup()
 
   // Distribute DoFs.
   dof_handler.reinit(tria);
-  dof_handler.distribute_dofs(*fe);
+  distribute_dofs(dof_handler, *fe);
 
   pcout << "  Number of degrees of freedom: " << dof_handler.n_dofs() << "\n";
 
@@ -147,7 +147,7 @@ Projector<dim, n_components>::compute()
 
   ElementType element_type = get_element_type(tria);
 
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(element_type, fe_degree + 1);
 
   matrix_free_data.insert_quadrature(*quadrature, std::to_string(0));

@@ -115,8 +115,8 @@ private:
   bool const        vector_source_is_RT_else_DGQ;
   ElementType const element_type;
 
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_target;
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_source;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_target;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_source;
 
   std::shared_ptr<dealii::Mapping<dim> const> mapping;
 
@@ -179,7 +179,8 @@ GridToGridProjector<dim, n_components>::setup()
   }
   else
   {
-    fe_target = std::make_shared<dealii::FE_RaviartThomasNodal<dim>>(fe_degree_target - 1);
+    fe_target = std::make_shared<dealii::hp::FECollection<dim>>(
+      dealii::FE_RaviartThomasNodal<dim>(fe_degree_target - 1));
   }
 
   if(n_components == 1 or not vector_source_is_RT_else_DGQ)
@@ -188,7 +189,8 @@ GridToGridProjector<dim, n_components>::setup()
   }
   else
   {
-    fe_source = std::make_shared<dealii::FE_RaviartThomasNodal<dim>>(fe_degree_source - 1);
+    fe_source = std::make_shared<dealii::hp::FECollection<dim>>(
+      dealii::FE_RaviartThomasNodal<dim>(fe_degree_source - 1));
   }
 
   // Create grids (dim == 2 and dim == 3) with a manifold attached and no merged patches for
@@ -310,19 +312,19 @@ GridToGridProjector<dim, n_components>::setup()
 
   // Distribute DoFs.
   dof_handler_target.reinit(tria_target);
-  dof_handler_target.distribute_dofs(*fe_target);
+  distribute_dofs(dof_handler_target, *fe_target);
   dof_handler_source.reinit(tria_source);
-  dof_handler_source.distribute_dofs(*fe_source);
+  distribute_dofs(dof_handler_source, *fe_source);
 
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_target_continuous =
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_target_continuous =
     create_finite_element<dim>(element_type, false, n_components, fe_degree_target);
   dof_handler_target_continuous.reinit(tria_target);
-  dof_handler_target_continuous.distribute_dofs(*fe_target_continuous);
+  distribute_dofs(dof_handler_target_continuous, *fe_target_continuous);
 
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_source_continuous =
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_source_continuous =
     create_finite_element<dim>(element_type, false, n_components, fe_degree_source);
   dof_handler_source_continuous.reinit(tria_source);
-  dof_handler_source_continuous.distribute_dofs(*fe_source_continuous);
+  distribute_dofs(dof_handler_source_continuous, *fe_source_continuous);
 
   pcout << "  Number of degrees of freedom:\n"
         << "    TARGET: " << dof_handler_target.n_dofs() << "\n"

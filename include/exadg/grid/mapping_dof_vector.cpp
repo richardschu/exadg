@@ -599,7 +599,7 @@ MappingDoFVector<dim, Number>::prepare_coarsening_and_refinement()
                                       dim /* n_components */,
                                       get_degree());
   amr_dof_handler   = std::make_unique<dealii::DoFHandler<dim>>(tria);
-  amr_dof_handler->distribute_dofs(*amr_fe);
+  distribute_dofs(*amr_dof_handler, *amr_fe);
 
   VectorType coords_ghosted;
   this->fill_grid_coordinates_vector(coords_ghosted, *amr_dof_handler);
@@ -621,7 +621,7 @@ MappingDoFVector<dim, Number>::interpolate_after_coarsening_and_refinement()
     amr_grid != nullptr and amr_dof_handler != nullptr and amr_solution_transfer != nullptr,
     dealii::ExcMessage("MappingDoFVector::prepare_coarsening_and_refinement() was not called."));
 
-  amr_dof_handler->distribute_dofs(*amr_fe);
+  distribute_dofs(*amr_dof_handler, *amr_fe);
   amr_coordinates.reinit(amr_dof_handler->locally_owned_dofs(),
                          amr_dof_handler->get_mpi_communicator());
 
@@ -797,12 +797,11 @@ initialize_coarse_mappings_from_mapping_dof_vector(
 
   // setup dof-handlers and constraints for all levels using
   // `degree_coarse_mappings`
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_ptr =
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe =
     create_finite_element<dim>(get_element_type(*fine_triangulation),
                                false /* is_dg */,
                                dim /* n_components */,
                                degree_coarse_mappings);
-  dealii::FiniteElement<dim> const &             fe         = *fe_ptr;
   unsigned int const                             n_h_levels = coarse_triangulations.size() + 1;
   std::vector<dealii::DoFHandler<dim>>           dof_handlers_all_levels(n_h_levels);
   std::vector<dealii::AffineConstraints<Number>> constraints_all_levels(n_h_levels);
@@ -812,7 +811,7 @@ initialize_coarse_mappings_from_mapping_dof_vector(
       dof_handlers_all_levels[h_level].reinit(*fine_triangulation);
     else
       dof_handlers_all_levels[h_level].reinit(*coarse_triangulations[h_level]);
-    dof_handlers_all_levels[h_level].distribute_dofs(fe);
+    distribute_dofs(dof_handlers_all_levels[h_level], *fe);
     // constraints are irrelevant for interpolation
     constraints_all_levels[h_level].close();
   }

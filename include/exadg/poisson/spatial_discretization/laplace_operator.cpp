@@ -23,6 +23,7 @@
 #include <deal.II/numerics/vector_tools.h>
 
 // ExaDG
+#include <exadg/matrix_free/cell_and_face_ranges.h>
 #include <exadg/poisson/spatial_discretization/laplace_operator.h>
 #include <exadg/poisson/spatial_discretization/weak_boundary_conditions.h>
 
@@ -343,8 +344,8 @@ LaplaceOperator<dim, Number, n_components>::
     VectorType const &                      src,
     Range const &                           range) const
 {
-  IntegratorFace integrator_m =
-    IntegratorFace(*this->matrix_free, true, operator_data.dof_index, operator_data.quad_index);
+  IntegratorFace integrator_m = IntegratorFace(
+    *this->matrix_free, range, true, operator_data.dof_index, operator_data.quad_index);
 
   for(unsigned int face = range.first; face < range.second; face++)
   {
@@ -503,53 +504,53 @@ LaplaceOperator<dim, Number, n_components>::set_inhomogeneous_constrained_values
     unsigned int const dof_index  = operator_data.dof_index;
     unsigned int const quad_index = operator_data.quad_index_support_points;
 
-    IntegratorFace integrator(*this->matrix_free, true, dof_index, quad_index);
-
-    for(unsigned int face = this->matrix_free->n_inner_face_batches();
-        face <
-        this->matrix_free->n_inner_face_batches() + this->matrix_free->n_boundary_face_batches();
-        ++face)
+    for(auto const & range : get_boundary_face_ranges(*this->matrix_free, dof_index))
     {
-      dealii::types::boundary_id const boundary_id = this->matrix_free->get_boundary_id(face);
+      IntegratorFace integrator(*this->matrix_free, range, true, dof_index, quad_index);
 
-      BoundaryType const boundary_type = operator_data.bc->get_boundary_type(boundary_id);
-
-      if(boundary_type == BoundaryType::DirichletCached)
+      for(unsigned int face = range.first; face < range.second; ++face)
       {
-        integrator.reinit(face);
-        integrator.read_dof_values(dst);
+        dealii::types::boundary_id const boundary_id = this->matrix_free->get_boundary_id(face);
 
-        for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+        BoundaryType const boundary_type = operator_data.bc->get_boundary_type(boundary_id);
+
+        if(boundary_type == BoundaryType::DirichletCached)
         {
-          unsigned int const local_face_number =
-            this->matrix_free->get_face_info(face).interior_face_no;
+          integrator.reinit(face);
+          integrator.read_dof_values(dst);
 
-          unsigned int const index = this->matrix_free->get_shape_info(dof_index, quad_index)
-                                       .face_to_cell_index_nodal[local_face_number][q];
-
-          dealii::Tensor<rank, dim, dealii::VectorizedArray<Number>> g;
-
-          if(boundary_type == BoundaryType::DirichletCached)
+          for(unsigned int q = 0; q < integrator.n_q_points; ++q)
           {
-            auto bc = operator_data.bc->get_dirichlet_cached_data();
+            unsigned int const local_face_number =
+              this->matrix_free->get_face_info(face).interior_face_no;
 
-            g = FunctionEvaluator<rank, dim, Number>::value(*bc, face, q, quad_index);
-          }
-          else
-          {
-            AssertThrow(false, dealii::ExcMessage("Not implemented."));
+            unsigned int const index =
+              integrator.get_shape_info().face_to_cell_index_nodal[local_face_number][q];
+
+            dealii::Tensor<rank, dim, dealii::VectorizedArray<Number>> g;
+
+            if(boundary_type == BoundaryType::DirichletCached)
+            {
+              auto bc = operator_data.bc->get_dirichlet_cached_data();
+
+              g = FunctionEvaluator<rank, dim, Number>::value(*bc, face, q, quad_index);
+            }
+            else
+            {
+              AssertThrow(false, dealii::ExcMessage("Not implemented."));
+            }
+
+            integrator.submit_dof_value(g, index);
           }
 
-          integrator.submit_dof_value(g, index);
+          integrator.set_dof_values_plain(dst);
         }
-
-        integrator.set_dof_values_plain(dst);
-      }
-      else
-      {
-        AssertThrow(boundary_type == BoundaryType::Dirichlet or
-                      boundary_type == BoundaryType::Neumann,
-                    dealii::ExcMessage("BoundaryType not implemented."));
+        else
+        {
+          AssertThrow(boundary_type == BoundaryType::Dirichlet or
+                        boundary_type == BoundaryType::Neumann,
+                      dealii::ExcMessage("BoundaryType not implemented."));
+        }
       }
     }
   }

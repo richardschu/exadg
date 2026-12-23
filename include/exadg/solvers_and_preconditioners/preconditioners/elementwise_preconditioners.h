@@ -79,14 +79,24 @@ public:
     this->update_needed = false;
   }
 
+  /**
+   * Constructor for problems with a size that depends on the cell.
+   */
+  PreconditionerIdentity(std::function<unsigned int(unsigned int const)> const & get_size)
+    : M(0), get_size(get_size)
+  {
+    this->update_needed = false;
+  }
+
   virtual ~PreconditionerIdentity()
   {
   }
 
   void
-  setup(unsigned int const /* cell */) final
+  setup(unsigned int const cell) final
   {
-    // nothing to do
+    if(get_size)
+      M = get_size(cell);
   }
 
   void
@@ -104,7 +114,9 @@ public:
   }
 
 private:
-  unsigned int const M;
+  unsigned int M;
+
+  std::function<unsigned int(unsigned int const)> get_size;
 };
 
 /**
@@ -121,9 +133,13 @@ public:
                        unsigned int const                      quad_index,
                        Operator const &                        underlying_operator_in,
                        bool const                              initialize)
-    : underlying_operator(underlying_operator_in)
+    : matrix_free(matrix_free), dof_index(dof_index), underlying_operator(underlying_operator_in)
   {
-    integrator = std::make_shared<Integrator>(matrix_free, dof_index, quad_index);
+    for(unsigned int i = 0; i < matrix_free.get_dof_handler(dof_index).get_fe_collection().size();
+        ++i)
+      integrators.push_back(
+        std::make_shared<Integrator>(matrix_free, dof_index, quad_index, 0, i, i));
+    integrator = integrators[0];
 
     underlying_operator.initialize_dof_vector(global_inverse_diagonal);
 
@@ -136,6 +152,7 @@ public:
   void
   setup(unsigned int cell) final
   {
+    integrator = integrators[matrix_free.get_cell_active_fe_index({cell, cell + 1}, dof_index)];
     integrator->reinit(cell);
     integrator->read_dof_values(global_inverse_diagonal, 0);
   }
@@ -162,7 +179,13 @@ public:
   }
 
 private:
-  std::shared_ptr<Integrator> integrator;
+  dealii::MatrixFree<dim, Number> const & matrix_free;
+
+  unsigned int const dof_index;
+
+  // one integrator per finite element, and the one used for the present cell
+  std::vector<std::shared_ptr<Integrator>> integrators;
+  std::shared_ptr<Integrator>              integrator;
 
   Operator const & underlying_operator;
 
@@ -203,7 +226,8 @@ public:
     // Currently, the inverse mass realized as matrix-free operator evaluation is only available
     // in deal.II for tensor-product elements.
     AssertThrow(
-      fe.base_element(0).dofs_per_cell == dealii::Utilities::pow(fe.degree + 1, dim),
+      matrix_free.get_dof_handler(dof_index).get_fe_collection().size() == 1 and
+        fe.base_element(0).dofs_per_cell == dealii::Utilities::pow(fe.degree + 1, dim),
       dealii::ExcMessage(
         "The elementwise inverse mass preconditioner is only implemented for tensor-product DG elements."));
 

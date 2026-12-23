@@ -101,7 +101,7 @@ public:
       fe = create_finite_element<dim>(element_type, true /* is_dg */, n_components, degree);
 
     dof_handler.reinit(*grid.triangulation);
-    dof_handler.distribute_dofs(*fe);
+    distribute_dofs(dof_handler, *fe);
 
     constraints.clear();
     if(is_hdiv)
@@ -142,20 +142,20 @@ public:
     std::ostringstream str;
     str << (element_type == ElementType::Simplex ? "simplex" : "hypercube")
         << (is_hdiv ? " H(div)" : " DG") << ", dim = " << dim
-        << ", components = " << fe->n_components() << ", degree = " << fe->degree
+        << ", components = " << fe->n_components() << ", degree = " << (*fe)[0].degree
         << ", cells = " << grid.triangulation->n_global_active_cells()
         << ", dofs = " << dof_handler.n_dofs();
     return str.str();
   }
 
-  ElementType const                           element_type;
-  bool const                                  is_hdiv;
-  Grid<dim>                                   grid;
-  std::shared_ptr<dealii::Mapping<dim>>       mapping;
-  std::shared_ptr<dealii::FiniteElement<dim>> fe;
-  dealii::DoFHandler<dim>                     dof_handler;
-  dealii::AffineConstraints<double>           constraints;
-  dealii::MatrixFree<dim, double>             matrix_free;
+  ElementType const                              element_type;
+  bool const                                     is_hdiv;
+  Grid<dim>                                      grid;
+  std::shared_ptr<dealii::Mapping<dim>>          mapping;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe;
+  dealii::DoFHandler<dim>                        dof_handler;
+  dealii::AffineConstraints<double>              constraints;
+  dealii::MatrixFree<dim, double>                matrix_free;
 };
 
 template<int dim, int n_components>
@@ -282,7 +282,7 @@ verify_patch_operator_and_levels(HangingMeshSetup<dim> const &      setup,
         << check(ref_layout.relative_error(dst, src), 1.e-12) << std::endl;
 
   Schwarz::ContinuousLevel<dim, double> level;
-  level.reinit(layout, setup.fe->degree, *setup.fe);
+  level.reinit(layout, (*setup.fe)[0].degree, (*setup.fe)[0]);
 
   BlockVectorType diag_level, probe_level, res_level;
   level.compute_diagonal(op, diag_level);
@@ -546,8 +546,8 @@ test_fully_distributed_simplex_amr_transfer(dealii::ConditionalOStream const & p
 
   dealii::DoFHandler<dim> dh_cg(*grid.triangulation);
   dealii::DoFHandler<dim> dh_dg(*grid.triangulation);
-  dh_cg.distribute_dofs(*fe_cg);
-  dh_dg.distribute_dofs(*fe_dg);
+  distribute_dofs(dh_cg, *fe_cg);
+  distribute_dofs(dh_dg, *fe_dg);
 
   // Quadratic function on the physical curved domain? Note: polynomial in
   // reference coordinates (hence quadratic in reference x on affine base cells
@@ -591,8 +591,8 @@ test_fully_distributed_simplex_amr_transfer(dealii::ConditionalOStream const & p
 
     GridUtilities::execute_coarsening_and_refinement(grid, grid_data, false);
 
-    dh_cg.distribute_dofs(*fe_cg);
-    dh_dg.distribute_dofs(*fe_dg);
+    distribute_dofs(dh_cg, *fe_cg);
+    distribute_dofs(dh_dg, *fe_dg);
     u_cg.reinit(dh_cg.locally_owned_dofs(), MPI_COMM_WORLD);
     u_dg.reinit(dh_dg.locally_owned_dofs(), MPI_COMM_WORLD);
 
@@ -635,8 +635,8 @@ test_fully_distributed_simplex_amr_transfer(dealii::ConditionalOStream const & p
 
     GridUtilities::execute_coarsening_and_refinement(grid, grid_data, false);
 
-    dh_cg.distribute_dofs(*fe_cg);
-    dh_dg.distribute_dofs(*fe_dg);
+    distribute_dofs(dh_cg, *fe_cg);
+    distribute_dofs(dh_dg, *fe_dg);
     u_cg.reinit(dh_cg.locally_owned_dofs(), MPI_COMM_WORLD);
     u_dg.reinit(dh_dg.locally_owned_dofs(), MPI_COMM_WORLD);
 

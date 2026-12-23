@@ -215,7 +215,7 @@ private:
   /*
    * Basic finite element ingredients.
    */
-  std::shared_ptr<dealii::FiniteElement<dim>> fe;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe;
 
   dealii::DoFHandler<dim> dof_handler;
 

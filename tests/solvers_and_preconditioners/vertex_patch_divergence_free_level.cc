@@ -113,7 +113,7 @@ test(MeshType const     mesh_type,
   };
 
   Schwarz::DivergenceFreeLevel<dim, double> df_level;
-  df_level.reinit(layout, *setup.fe);
+  df_level.reinit(layout, (*setup.fe)[0]);
 
   // slots per patch: number of patches with a given number of slots
   std::vector<double> counts;

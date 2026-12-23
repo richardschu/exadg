@@ -233,9 +233,9 @@ private:
    * Basic finite element ingredients.
    */
 
-  std::shared_ptr<dealii::FiniteElement<dim>> fe; // all (dim+2) components: (rho, rho u, rho E)
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_vector; // e.g. velocity
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_scalar; // scalar quantity, e.g, pressure
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe; // all (dim+2) components: (rho, rho u, rho E)
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_vector; // e.g. velocity
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_scalar; // scalar quantity, e.g, pressure
 
   // dealii::DoFHandler
   dealii::DoFHandler<dim> dof_handler;        // all (dim+2) components: (rho, rho u, rho E)
@@ -251,8 +251,8 @@ private:
   std::string const quad_index_overintegration_vis  = "overintegration_vis";
 
   // required for de-/serialization
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_mapping;
-  std::shared_ptr<dealii::DoFHandler<dim>>    dof_handler_mapping;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_mapping;
+  std::shared_ptr<dealii::DoFHandler<dim>>       dof_handler_mapping;
 
   std::string const quad_index_l2_projections = quad_index_standard;
   // alternative: use more accurate over-integration strategy

@@ -1,0 +1,174 @@
+  dim = 2, Cartesian, CG, degree = 1: 48 cells, 45 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 2, Cartesian, CG, degree = 2: 48 cells, 153 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 2, Cartesian, CG, degree = 3: 48 cells, 325 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 2, Cartesian, DG, degree = 1: 48 cells, 160 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+    inverse mass, MatrixfreeOperator: OK
+  dim = 2, Cartesian, DG, degree = 2: 48 cells, 336 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+    inverse mass, MatrixfreeOperator: OK
+  dim = 2, Cartesian, DG, degree = 3: 48 cells, 576 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+    inverse mass, MatrixfreeOperator: OK
+  dim = 2, distorted, CG, degree = 1: 48 cells, 45 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 2, distorted, CG, degree = 2: 48 cells, 153 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 2, distorted, CG, degree = 3: 48 cells, 325 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 2, distorted, DG, degree = 1: 48 cells, 160 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+  dim = 2, distorted, DG, degree = 2: 48 cells, 336 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+  dim = 2, distorted, DG, degree = 3: 48 cells, 576 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+  dim = 3, Cartesian, CG, degree = 1: 68 cells, 53 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 3, Cartesian, CG, degree = 2: 68 cells, 289 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 3, Cartesian, CG, degree = 3: 68 cells, 853 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 3, Cartesian, DG, degree = 1: 68 cells, 344 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+    inverse mass, MatrixfreeOperator: OK
+  dim = 3, Cartesian, DG, degree = 2: 68 cells, 972 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+    inverse mass, MatrixfreeOperator: OK
+  dim = 3, Cartesian, DG, degree = 3: 68 cells, 2096 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+    inverse mass, MatrixfreeOperator: OK
+  dim = 3, distorted, CG, degree = 1: 68 cells, 53 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 3, distorted, CG, degree = 2: 68 cells, 289 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 3, distorted, CG, degree = 3: 68 cells, 853 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    linear solution                     : OK
+    Dirichlet values                    : OK
+  dim = 3, distorted, DG, degree = 1: 68 cells, 344 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+  dim = 3, distorted, DG, degree = 2: 68 cells, 972 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK
+  dim = 3, distorted, DG, degree = 3: 68 cells, 2096 DoFs
+    matrix-free operator equal to matrix: OK
+    symmetry                            : OK
+    diagonal equal to matrix diagonal   : OK
+    inverse block diagonal              : OK
+    linear solution                     : OK
+    inverse mass, ElementwiseKrylovSolver: OK
+    inverse mass, BlockMatrices: OK

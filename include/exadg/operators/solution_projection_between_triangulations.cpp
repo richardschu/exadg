@@ -29,8 +29,10 @@
 
 // ExaDG
 #include <exadg/grid/grid_data.h>
+#include <exadg/matrix_free/cell_and_face_ranges.h>
 #include <exadg/matrix_free/integrators.h>
 #include <exadg/matrix_free/matrix_free_data.h>
+#include <exadg/matrix_free/n_q_points.h>
 #include <exadg/operators/inverse_mass_operator.h>
 #include <exadg/operators/mapping_flags.h>
 #include <exadg/operators/quadrature.h>
@@ -52,30 +54,32 @@ collect_integration_points(
   unsigned int const                                                       dof_index,
   unsigned int const                                                       quad_index)
 {
-  CellIntegrator<dim, n_components, Number> fe_eval(matrix_free, dof_index, quad_index);
-
   // Conservative estimate for the number of points.
   std::vector<dealii::Point<dim>> integration_points;
   integration_points.reserve(
     matrix_free.get_dof_handler(dof_index).get_triangulation().n_active_cells() *
-    fe_eval.n_q_points);
+    get_max_n_q_points(matrix_free, quad_index));
 
-  for(unsigned int cell_batch_idx = 0; cell_batch_idx < matrix_free.n_cell_batches();
-      ++cell_batch_idx)
+  for(auto const & range : get_cell_ranges(matrix_free, dof_index))
   {
-    fe_eval.reinit(cell_batch_idx);
-    for(const unsigned int q : fe_eval.quadrature_point_indices())
+    CellIntegrator<dim, n_components, Number> fe_eval(matrix_free, range, dof_index, quad_index);
+
+    for(unsigned int cell_batch_idx = range.first; cell_batch_idx < range.second; ++cell_batch_idx)
     {
-      dealii::Point<dim, dealii::VectorizedArray<Number>> const cell_batch_points =
-        fe_eval.quadrature_point(q);
-      for(unsigned int i = 0; i < dealii::VectorizedArray<Number>::size(); ++i)
+      fe_eval.reinit(cell_batch_idx);
+      for(const unsigned int q : fe_eval.quadrature_point_indices())
       {
-        dealii::Point<dim> p;
-        for(unsigned int d = 0; d < dim; ++d)
+        dealii::Point<dim, dealii::VectorizedArray<Number>> const cell_batch_points =
+          fe_eval.quadrature_point(q);
+        for(unsigned int i = 0; i < dealii::VectorizedArray<Number>::size(); ++i)
         {
-          p[d] = cell_batch_points[d][i];
+          dealii::Point<dim> p;
+          for(unsigned int d = 0; d < dim; ++d)
+          {
+            p[d] = cell_batch_points[d][i];
+          }
+          integration_points.push_back(p);
         }
-        integration_points.push_back(p);
       }
     }
   }
@@ -101,45 +105,47 @@ assemble_projection_rhs(
   VectorType system_rhs;
   matrix_free.initialize_dof_vector(system_rhs, dof_index);
 
-  CellIntegrator<dim, n_components, Number> fe_eval(matrix_free, dof_index, quad_index);
-
   unsigned int idx_q_point = 0;
 
-  for(unsigned int cell_batch_idx = 0; cell_batch_idx < matrix_free.n_cell_batches();
-      ++cell_batch_idx)
+  for(auto const & range : get_cell_ranges(matrix_free, dof_index))
   {
-    fe_eval.reinit(cell_batch_idx);
-    for(unsigned int const q : fe_eval.quadrature_point_indices())
+    CellIntegrator<dim, n_components, Number> fe_eval(matrix_free, range, dof_index, quad_index);
+
+    for(unsigned int cell_batch_idx = range.first; cell_batch_idx < range.second; ++cell_batch_idx)
     {
-      dealii::Tensor<1, n_components, dealii::VectorizedArray<Number>> tmp;
-
-      for(unsigned int i = 0; i < dealii::VectorizedArray<Number>::size(); ++i)
+      fe_eval.reinit(cell_batch_idx);
+      for(unsigned int const q : fe_eval.quadrature_point_indices())
       {
-        typename dealii::FEPointEvaluation<n_components, dim, dim, Number>::value_type const
-          values = values_source_in_q_points_target[idx_q_point];
+        dealii::Tensor<1, n_components, dealii::VectorizedArray<Number>> tmp;
 
-        // Increment index into `values_source_in_q_points_target`, meaning that
-        // the sequence of function values in integration points need to match
-        // the particular sequence here.
-        ++idx_q_point;
+        for(unsigned int i = 0; i < dealii::VectorizedArray<Number>::size(); ++i)
+        {
+          typename dealii::FEPointEvaluation<n_components, dim, dim, Number>::value_type const
+            values = values_source_in_q_points_target[idx_q_point];
 
-        if constexpr(n_components == 1)
-        {
-          tmp[0][i] = values;
-        }
-        else
-        {
-          for(unsigned int c = 0; c < n_components; ++c)
+          // Increment index into `values_source_in_q_points_target`, meaning that
+          // the sequence of function values in integration points need to match
+          // the particular sequence here.
+          ++idx_q_point;
+
+          if constexpr(n_components == 1)
           {
-            tmp[c][i] = values[c];
+            tmp[0][i] = values;
+          }
+          else
+          {
+            for(unsigned int c = 0; c < n_components; ++c)
+            {
+              tmp[c][i] = values[c];
+            }
           }
         }
-      }
 
-      fe_eval.submit_value(tmp, q);
+        fe_eval.submit_value(tmp, q);
+      }
+      fe_eval.integrate(dealii::EvaluationFlags::values);
+      fe_eval.distribute_local_to_global(system_rhs);
     }
-    fe_eval.integrate(dealii::EvaluationFlags::values);
-    fe_eval.distribute_local_to_global(system_rhs);
   }
   system_rhs.compress(dealii::VectorOperation::add);
 
@@ -178,7 +184,8 @@ project_vectors(
                 });
   inverse_mass_operator_data.parameters.implementation_type =
     InverseMassOperatorData<Number>::get_optimal_inverse_mass_type(
-      target_matrix_free.get_dof_handler(dof_index).get_fe(), cartesian_or_affine_mapping);
+      target_matrix_free.get_dof_handler(dof_index).get_fe_collection(),
+      cartesian_or_affine_mapping);
 
   InverseMassOperator<dim, n_components, Number> inverse_mass_operator;
   inverse_mass_operator.initialize(target_matrix_free, inverse_mass_operator_data);
@@ -367,7 +374,7 @@ grid_to_grid_projection(
 
     ElementType element_type = get_element_type(target_dof_handlers[i]->get_triangulation());
 
-    std::shared_ptr<dealii::Quadrature<dim>> quadrature = create_quadrature<dim>(
+    std::shared_ptr<dealii::hp::QCollection<dim>> quadrature = create_quadrature<dim>(
       element_type, target_dof_handlers[i]->get_fe().degree + data.additional_quadrature_points);
 
     target_matrix_free_data.insert_quadrature(*quadrature, std::to_string(i));

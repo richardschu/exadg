@@ -201,7 +201,7 @@ private:
   std::shared_ptr<MappingFECache<dim>> mapping_fe_cache;
 
   Grid<dim> const *                                  amr_grid = nullptr;
-  std::shared_ptr<dealii::FiniteElement<dim>>        amr_fe;
+  std::shared_ptr<dealii::hp::FECollection<dim>>     amr_fe;
   std::unique_ptr<dealii::DoFHandler<dim>>           amr_dof_handler;
   std::unique_ptr<SolutionTransfer<dim, VectorType>> amr_solution_transfer;
   VectorType                                         amr_coordinates;

@@ -222,7 +222,7 @@ compute_kelly_error_estimator(dealii::Triangulation<dim> const &        tria,
   constraints.distribute(locally_relevant_solution);
   locally_relevant_solution.update_ghost_values();
 
-  std::shared_ptr<dealii::Quadrature<dim - 1>> const face_quadrature =
+  std::shared_ptr<dealii::hp::QCollection<dim - 1>> const face_quadrature =
     create_quadrature<dim - 1>(get_element_type(tria), n_face_quadrature_points);
 
   estimated_error_per_cell.reinit(tria.n_active_cells());
@@ -234,7 +234,7 @@ compute_kelly_error_estimator(dealii::Triangulation<dim> const &        tria,
 
   dealii::KellyErrorEstimator<dim>::estimate(mapping,
                                              dof_handler,
-                                             *face_quadrature,
+                                             (*face_quadrature)[0],
                                              {},
                                              locally_relevant_solution,
                                              estimated_error_per_cell,

@@ -82,7 +82,7 @@ Operator<dim, n_components, Number>::initialize_dof_handler_and_constraints()
                                   n_components,
                                   param.degree);
 
-  dof_handler.distribute_dofs(*fe);
+  distribute_dofs(dof_handler, *fe);
 
   // Affine constraints are only relevant for continuous Galerkin discretizations.
   if(param.spatial_discretization == SpatialDiscretization::CG)
@@ -135,7 +135,7 @@ Operator<dim, n_components, Number>::initialize_dof_handler_and_constraints()
     AssertThrow(false, dealii::ExcMessage("Not implemented."));
 
   print_parameter(pcout, "degree of 1D polynomials", param.degree);
-  print_parameter(pcout, "number of dofs per cell", fe->n_dofs_per_cell());
+  print_parameter(pcout, "number of dofs per cell", fe->max_dofs_per_cell());
   print_parameter(pcout, "number of dofs (total)", dof_handler.n_dofs());
 }
 
@@ -169,14 +169,14 @@ Operator<dim, n_components, Number>::fill_matrix_free_data(
   matrix_free_data.insert_constraint(&affine_constraints_periodicity_and_hanging_nodes,
                                      get_dof_name_periodicity_and_hanging_node_constraints());
 
-  // dealii::MatrixFree supports dealii::QGaussSimplex with at most 4 points, see
+  // dealii::MatrixFree supports dealii::QGaussSimplex with at most 5 points, see
   // dealii::internal::MatrixFreeFunctions::get_unique_face_quadratures()
-  AssertThrow(param.grid.element_type != ElementType::Simplex or param.degree + 1 <= 4,
+  AssertThrow(param.grid.element_type != ElementType::Simplex or param.degree + 1 <= 5,
               dealii::ExcMessage("The quadrature for simplex elements requires " +
                                  std::to_string(param.degree + 1) +
                                  " points, but dealii::MatrixFree supports dealii::QGaussSimplex "
-                                 "with at most 4 points. Use a degree of at most 3."));
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature =
+                                 "with at most 5 points. Use a degree of at most 4."));
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(param.grid.element_type, param.degree + 1);
   matrix_free_data.insert_quadrature(*quadrature, get_quad_name());
 
@@ -192,7 +192,7 @@ Operator<dim, n_components, Number>::fill_matrix_free_data(
   if(param.spatial_discretization == SpatialDiscretization::CG and
      not(boundary_descriptor->dirichlet_cached_bc.empty()))
   {
-    std::shared_ptr<dealii::Quadrature<dim>> quadrature_at_support_points =
+    std::shared_ptr<dealii::hp::QCollection<dim>> quadrature_at_support_points =
       create_quadrature_at_support_points<dim>(param.grid.element_type, param.degree);
     matrix_free_data.insert_quadrature(*quadrature_at_support_points,
                                        get_quad_support_points_name());

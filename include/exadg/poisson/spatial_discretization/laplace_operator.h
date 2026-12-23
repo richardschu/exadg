@@ -27,6 +27,7 @@
 #include <functional>
 
 #include <exadg/grid/grid_data.h>
+#include <exadg/operators/finite_element.h>
 #include <exadg/operators/interior_penalty_parameter.h>
 #include <exadg/operators/operator_base.h>
 #include <exadg/operators/operator_type.h>
@@ -69,13 +70,12 @@ public:
   {
     data = data_in;
 
-    dealii::FiniteElement<dim> const & fe = matrix_free.get_dof_handler(dof_index).get_fe();
-    degree                                = fe.degree;
+    dealii::hp::FECollection<dim> const & fe =
+      matrix_free.get_dof_handler(dof_index).get_fe_collection();
+
+    degree = fe[0].degree;
     penalty_factor =
-      IP::get_penalty_factor<dim, Number>(degree,
-                                          fe.reference_cell().is_simplex() ? ElementType::Simplex :
-                                                                             ElementType::Hypercube,
-                                          data.IP_factor);
+      IP::get_penalty_factor<dim, Number>(degree, get_element_type(fe), data.IP_factor);
 
     calculate_penalty_parameter(matrix_free, dof_index);
   }

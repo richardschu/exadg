@@ -23,6 +23,7 @@
 #include <fstream>
 
 // ExaDG
+#include <exadg/matrix_free/cell_and_face_ranges.h>
 #include <exadg/matrix_free/integrators.h>
 #include <exadg/postprocessor/lift_and_drag_calculation.h>
 #include <exadg/utilities/create_directories.h>
@@ -43,59 +44,58 @@ calculate_lift_and_drag_force(dealii::Tensor<1, dim, Number> &             Force
                               double const                                               viscosity,
                               MPI_Comm const &                                           mpi_comm)
 {
-  FaceIntegrator<dim, dim, Number> integrator_velocity(matrix_free,
-                                                       true,
-                                                       dof_index_velocity,
-                                                       quad_index_velocity);
-  FaceIntegrator<dim, 1, Number>   integrator_pressure(matrix_free,
-                                                     true,
-                                                     dof_index_pressure,
-                                                     quad_index_velocity);
-
   for(unsigned int d = 0; d < dim; ++d)
     Force[d] = 0.0;
 
-  for(unsigned int face = matrix_free.n_inner_face_batches();
-      face < (matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches());
-      face++)
+  // The ranges only depend on the type of the cells and faces and hold for the
+  // velocity and the pressure.
+  for(auto const & range : get_boundary_face_ranges(matrix_free, dof_index_velocity))
   {
-    integrator_velocity.reinit(face);
-    integrator_velocity.read_dof_values(velocity);
-    integrator_velocity.evaluate(dealii::EvaluationFlags::gradients);
+    FaceIntegrator<dim, dim, Number> integrator_velocity(
+      matrix_free, range, true, dof_index_velocity, quad_index_velocity);
+    FaceIntegrator<dim, 1, Number> integrator_pressure(
+      matrix_free, range, true, dof_index_pressure, quad_index_velocity);
 
-    integrator_pressure.reinit(face);
-    integrator_pressure.read_dof_values(pressure);
-    integrator_pressure.evaluate(dealii::EvaluationFlags::values);
-
-    dealii::types::boundary_id boundary_id = matrix_free.get_boundary_id(face);
-
-    typename std::set<dealii::types::boundary_id>::iterator it = boundary_IDs.find(boundary_id);
-    if(it != boundary_IDs.end())
+    for(unsigned int face = range.first; face < range.second; ++face)
     {
-      for(unsigned int q = 0; q < integrator_velocity.n_q_points; ++q)
+      integrator_velocity.reinit(face);
+      integrator_velocity.read_dof_values(velocity);
+      integrator_velocity.evaluate(dealii::EvaluationFlags::gradients);
+
+      integrator_pressure.reinit(face);
+      integrator_pressure.read_dof_values(pressure);
+      integrator_pressure.evaluate(dealii::EvaluationFlags::values);
+
+      dealii::types::boundary_id boundary_id = matrix_free.get_boundary_id(face);
+
+      typename std::set<dealii::types::boundary_id>::iterator it = boundary_IDs.find(boundary_id);
+      if(it != boundary_IDs.end())
       {
-        dealii::VectorizedArray<Number> pressure = integrator_pressure.get_value(q);
+        for(unsigned int q = 0; q < integrator_velocity.n_q_points; ++q)
+        {
+          dealii::VectorizedArray<Number> pressure = integrator_pressure.get_value(q);
 
-        dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> normal =
-          integrator_velocity.normal_vector(q);
-        dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> velocity_gradient =
-          integrator_velocity.get_gradient(q);
+          dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> normal =
+            integrator_velocity.normal_vector(q);
+          dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> velocity_gradient =
+            integrator_velocity.get_gradient(q);
 
-        dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> tau =
-          pressure * normal -
-          viscosity * (velocity_gradient + transpose(velocity_gradient)) * normal;
+          dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> tau =
+            pressure * normal -
+            viscosity * (velocity_gradient + transpose(velocity_gradient)) * normal;
 
-        integrator_velocity.submit_value(tau, q);
-      }
+          integrator_velocity.submit_value(tau, q);
+        }
 
-      dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> Force_local =
-        integrator_velocity.integrate_value();
+        dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> Force_local =
+          integrator_velocity.integrate_value();
 
-      // sum over all entries of dealii::VectorizedArray
-      for(unsigned int d = 0; d < dim; ++d)
-      {
-        for(unsigned int n = 0; n < matrix_free.n_active_entries_per_face_batch(face); ++n)
-          Force[d] += Force_local[d][n];
+        // sum over all entries of dealii::VectorizedArray
+        for(unsigned int d = 0; d < dim; ++d)
+        {
+          for(unsigned int n = 0; n < matrix_free.n_active_entries_per_face_batch(face); ++n)
+            Force[d] += Force_local[d][n];
+        }
       }
     }
   }

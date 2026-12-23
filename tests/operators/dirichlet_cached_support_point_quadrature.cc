@@ -26,8 +26,8 @@
  * of create_quadrature_at_support_points() and written to the cell-local
  * degree of freedom given by face_to_cell_index_nodal. The result is compared
  * to the nodal interpolation of the same function on the boundary, for
- * hypercube and simplex elements on a ball with a curved mapping. The vectors
- * on the boundary are written to
+ * hypercube and simplex elements on a ball with a curved mapping, and for a
+ * box with several types of cells. The vectors on the boundary are written to
  * ./vtu/<dim>d_<element type>_degree_<degree>/boundary_0.pvtu.
  *
  * Note that face_to_cell_index_nodal of simplices assumes the default face
@@ -56,6 +56,9 @@
 // ExaDG
 #include <exadg/functions_and_boundary_conditions/container_interface_data.h>
 #include <exadg/functions_and_boundary_conditions/evaluate_functions.h>
+#include <exadg/grid/grid_utilities.h>
+#include <exadg/grid/hyper_rectangle.h>
+#include <exadg/matrix_free/cell_and_face_ranges.h>
 #include <exadg/matrix_free/integrators.h>
 #include <exadg/matrix_free/matrix_free_data.h>
 #include <exadg/operators/finite_element.h>
@@ -67,7 +70,9 @@ using namespace ExaDG;
 std::string
 to_string(ElementType const element_type)
 {
-  return element_type == ElementType::Hypercube ? "Hypercube" : "Simplex";
+  return element_type == ElementType::Hypercube ? "Hypercube" :
+         element_type == ElementType::Simplex   ? "Simplex" :
+                                                  "Mixed";
 }
 
 template<int dim>
@@ -87,13 +92,33 @@ public:
 
 template<int dim>
 std::shared_ptr<dealii::Triangulation<dim>>
-create_ball(ElementType const element_type, MPI_Comm const & mpi_comm)
+create_mesh(ElementType const element_type, MPI_Comm const & mpi_comm)
 {
   if(element_type == ElementType::Hypercube)
   {
     auto tria = std::make_shared<dealii::parallel::distributed::Triangulation<dim>>(mpi_comm);
     dealii::GridGenerator::hyper_ball(*tria);
     tria->refine_global(1);
+    return tria;
+  }
+  else if(element_type == ElementType::Mixed)
+  {
+    // Four layers contain all types of cells in 3d.
+    dealii::Point<dim> p1, p2;
+    for(unsigned int d = 0; d < dim; ++d)
+      p2[d] = 1.0 + 0.5 * d;
+    std::vector<unsigned int> repetitions(dim, 2);
+    repetitions[dim - 1] = 4;
+
+    dealii::Triangulation<dim> tria_serial;
+    create_subdivided_hyper_rectangle(tria_serial, repetitions, p1, p2, element_type);
+
+    dealii::GridTools::partition_triangulation(dealii::Utilities::MPI::n_mpi_processes(mpi_comm),
+                                               tria_serial);
+    auto tria = std::make_shared<dealii::parallel::fullydistributed::Triangulation<dim>>(mpi_comm);
+    tria->create_triangulation(
+      dealii::TriangulationDescription::Utilities::create_description_from_triangulation(
+        tria_serial, mpi_comm));
     return tria;
   }
   else
@@ -135,18 +160,15 @@ test(ElementType const element_type, unsigned int const degree)
   dealii::ConditionalOStream pcout(std::cout,
                                    dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0);
 
-  std::shared_ptr<dealii::Triangulation<dim>> const tria = create_ball<dim>(element_type, mpi_comm);
+  std::shared_ptr<dealii::Triangulation<dim>> const tria = create_mesh<dim>(element_type, mpi_comm);
 
-  std::shared_ptr<dealii::Mapping<dim> const> mapping;
-  if(element_type == ElementType::Hypercube)
-    mapping = std::make_shared<dealii::MappingQ<dim> const>(2);
-  else
-    mapping = std::make_shared<dealii::MappingFE<dim> const>(dealii::FE_SimplexP<dim>(2));
+  std::shared_ptr<dealii::Mapping<dim>> mapping;
+  GridUtilities::create_mapping(mapping, element_type, 2 /* mapping_degree */);
 
-  std::shared_ptr<dealii::FiniteElement<dim>> fe =
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe =
     create_finite_element<dim>(element_type, false /* is_dg */, dim, degree);
   dealii::DoFHandler<dim> dof_handler(*tria);
-  dof_handler.distribute_dofs(*fe);
+  distribute_dofs(dof_handler, *fe);
 
   // Boundary faces that the adjacent cell does not see in the default
   // orientation.
@@ -204,25 +226,27 @@ test(ElementType const element_type, unsigned int const degree)
   matrix_free.initialize_dof_vector(dst, dof_index);
   dst.update_ghost_values();
 
-  FaceIntegrator<dim, dim, Number> integrator(matrix_free, true, dof_index, quad_index);
-  for(unsigned int face = matrix_free.n_inner_face_batches();
-      face < matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches();
-      ++face)
+  for(auto const & range : get_boundary_face_ranges(matrix_free, dof_index))
   {
-    integrator.reinit(face);
-    integrator.read_dof_values(dst);
+    FaceIntegrator<dim, dim, Number> integrator(matrix_free, range, true, dof_index, quad_index);
 
-    unsigned int const local_face_number = matrix_free.get_face_info(face).interior_face_no;
-    for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+    for(unsigned int face = range.first; face < range.second; ++face)
     {
-      unsigned int const index = matrix_free.get_shape_info(dof_index, quad_index)
-                                   .face_to_cell_index_nodal[local_face_number][q];
+      integrator.reinit(face);
+      integrator.read_dof_values(dst);
 
-      integrator.submit_dof_value(
-        FunctionEvaluator<1, dim, Number>::value(cached_data, face, q, quad_index), index);
+      unsigned int const local_face_number = matrix_free.get_face_info(face).interior_face_no;
+      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      {
+        unsigned int const index =
+          integrator.get_shape_info().face_to_cell_index_nodal[local_face_number][q];
+
+        integrator.submit_dof_value(
+          FunctionEvaluator<1, dim, Number>::value(cached_data, face, q, quad_index), index);
+      }
+
+      integrator.set_dof_values_plain(dst);
     }
-
-    integrator.set_dof_values_plain(dst);
   }
 
   // Compare to the nodal interpolation on the boundary, the other entries
@@ -253,6 +277,7 @@ test(ElementType const element_type, unsigned int const degree)
   // Write the vectors on the boundary of the curved mesh for visual
   // inspection. For simplices, dealii::DataOutFaces supports at most 2
   // subdivisions and no higher-order cells.
+  if(element_type != ElementType::Mixed)
   {
     std::string const directory = "./vtu/" + std::to_string(dim) + "d_" + to_string(element_type) +
                                   "_degree_" + std::to_string(degree) + "/";
@@ -299,7 +324,8 @@ main(int argc, char * argv[])
   {
     dealii::Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv, 1);
 
-    for(ElementType const element_type : {ElementType::Hypercube, ElementType::Simplex})
+    for(ElementType const element_type :
+        {ElementType::Hypercube, ElementType::Simplex, ElementType::Mixed})
       for(unsigned int degree = 1; degree <= 3; ++degree)
       {
         test<2>(element_type, degree);

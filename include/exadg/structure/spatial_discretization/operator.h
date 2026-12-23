@@ -771,16 +771,16 @@ private:
   /*
    * Basic finite element ingredients.
    */
-  std::shared_ptr<dealii::FiniteElement<dim>> fe;
-  dealii::DoFHandler<dim>                     dof_handler;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe;
+  dealii::DoFHandler<dim>                        dof_handler;
 
-  bool                                        setup_scalar_field_postprocessing;
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_scalar_postprocessing;
-  std::shared_ptr<dealii::DoFHandler<dim>>    dof_handler_scalar_postprocessing;
+  bool                                           setup_scalar_field_postprocessing;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_scalar_postprocessing;
+  std::shared_ptr<dealii::DoFHandler<dim>>       dof_handler_scalar_postprocessing;
 
-  bool                                        setup_vector_field_postprocessing;
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_vector_postprocessing;
-  std::shared_ptr<dealii::DoFHandler<dim>>    dof_handler_vector_postprocessing;
+  bool                                           setup_vector_field_postprocessing;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_vector_postprocessing;
+  std::shared_ptr<dealii::DoFHandler<dim>>       dof_handler_vector_postprocessing;
 
 
   // AffineConstraints object as needed by iterative solvers and preconditioners for linear systems

@@ -21,6 +21,9 @@
 #ifndef EXADG_OPERATORS_VARIABLE_COEFFICIENTS_H_
 #define EXADG_OPERATORS_VARIABLE_COEFFICIENTS_H_
 
+// ExaDG
+#include <exadg/matrix_free/n_q_points.h>
+
 namespace ExaDG
 {
 /**
@@ -172,7 +175,8 @@ private:
   void
   reinit(dealii::MatrixFree<dim, Number> const & matrix_free, unsigned int const quad_index)
   {
-    coefficients_cell.reinit(matrix_free.n_cell_batches(), matrix_free.get_n_q_points(quad_index));
+    coefficients_cell.reinit(matrix_free.n_cell_batches(),
+                             get_max_n_q_points(matrix_free, quad_index));
 
     if(store_face_data)
     {
@@ -181,10 +185,10 @@ private:
       unsigned int const n_ghost_inner = matrix_free.n_ghost_inner_face_batches();
 
       coefficients_face.reinit(n_inner + n_boundary + n_ghost_inner,
-                               matrix_free.get_n_q_points_face(quad_index));
+                               get_max_n_q_points_face(matrix_free, quad_index));
       coefficients_face_neighbor.reinit(n_ghost_inner > 0 ? (n_inner + n_boundary + n_ghost_inner) :
                                                             n_inner,
-                                        matrix_free.get_n_q_points_face(quad_index));
+                                        get_max_n_q_points_face(matrix_free, quad_index));
 
       if(store_cell_based_face_data)
       {
@@ -192,7 +196,7 @@ private:
           matrix_free.get_dof_handler().get_triangulation().get_reference_cells()[0].n_faces();
 
         coefficients_face_cell_based.reinit(matrix_free.n_cell_batches() * n_faces_per_cell,
-                                            matrix_free.get_n_q_points_face(quad_index));
+                                            get_max_n_q_points_face(matrix_free, quad_index));
       }
     }
   }

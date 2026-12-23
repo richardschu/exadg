@@ -184,7 +184,7 @@ public:
                                               ghosted,
                                               exact,
                                               diff_per_cell,
-                                              *quad,
+                                              (*quad)[0],
                                               dealii::VectorTools::L2_norm);
 
     std::vector<unsigned int> n_cells_per_level(tria.n_global_levels());

@@ -32,6 +32,7 @@
 // ExaDG
 #include <exadg/grid/grid_utilities.h>
 #include <exadg/grid/mapping_dof_vector.h>
+#include <exadg/grid/mapping_mixed.h>
 #include <exadg/matrix_free/categorization.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/solvers_and_preconditioners/multigrid/constraints.h>
@@ -434,7 +435,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::
     for_all_levels([&](unsigned int const l) {
       auto const & level = level_info[l];
 
-      std::shared_ptr<dealii::FiniteElement<dim>> fe =
+      std::shared_ptr<dealii::hp::FECollection<dim>> fe =
         is_hdiv ?
           create_finite_element_hdiv<dim>(get_element_type(*grid->triangulation), level.degree()) :
           create_finite_element<dim>(get_element_type(*grid->triangulation),
@@ -459,7 +460,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::
       std::shared_ptr<dealii::DoFHandler<dim>> dof_handler =
         std::make_shared<dealii::DoFHandler<dim>>(*triangulation);
 
-      dof_handler->distribute_dofs(*fe);
+      distribute_dofs(*dof_handler, *fe);
 
       dof_handlers[l] = dof_handler;
 
@@ -498,14 +499,14 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::
     for(auto level : p_levels)
     {
       // create finite element
-      std::shared_ptr<dealii::FiniteElement<dim>> fe =
+      std::shared_ptr<dealii::hp::FECollection<dim>> fe =
         create_finite_element<dim>(ElementType::Hypercube, level.is_dg, n_components, level.degree);
 
       // create dof handler
       auto dof_handler = new dealii::DoFHandler<dim>(*grid->triangulation);
 
       // distribute dofs
-      dof_handler->distribute_dofs(*fe);
+      distribute_dofs(*dof_handler, *fe);
 
       // distribute MG dofs
       dof_handler->distribute_mg_dofs();
@@ -705,7 +706,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::fill_level_constraint
   dealii::Functions::ZeroFunction<dim, MultigridNumber> zero_function(
     dof_handler.get_fe().n_components());
 
-  auto const & mapping_dummy = dealii::get_default_linear_mapping<dim>(*grid->triangulation);
+  auto const & mapping_dummy = get_linear_mapping(*grid->triangulation);
 
   if(is_hdiv)
   {

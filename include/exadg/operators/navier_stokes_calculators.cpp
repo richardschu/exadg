@@ -61,8 +61,8 @@ DivergenceCalculator<dim, Number>::cell_loop(
   VectorType const &                            src_vector_valued,
   std::pair<unsigned int, unsigned int> const & cell_range) const
 {
-  CellIntegratorVector integrator_vector(matrix_free, dof_index_vector, quad_index, 0);
-  CellIntegratorScalar integrator_scalar(matrix_free, dof_index_scalar, quad_index, 0);
+  CellIntegratorVector integrator_vector(matrix_free, cell_range, dof_index_vector, quad_index, 0);
+  CellIntegratorScalar integrator_scalar(matrix_free, cell_range, dof_index_scalar, quad_index, 0);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {
@@ -119,8 +119,8 @@ ShearRateCalculator<dim, Number>::cell_loop(dealii::MatrixFree<dim, Number> cons
                                             VectorType const & src_vector_valued,
                                             Range const &      cell_range) const
 {
-  CellIntegratorVector integrator_vector(matrix_free, dof_index_vector, quad_index);
-  CellIntegratorScalar integrator_scalar(matrix_free, dof_index_scalar, quad_index);
+  CellIntegratorVector integrator_vector(matrix_free, cell_range, dof_index_vector, quad_index);
+  CellIntegratorScalar integrator_scalar(matrix_free, cell_range, dof_index_scalar, quad_index);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {
@@ -183,7 +183,7 @@ ViscosityCalculator<dim, Number>::cell_loop(dealii::MatrixFree<dim, Number> cons
 {
   (void)dummy;
 
-  CellIntegratorScalar integrator_scalar(matrix_free, dof_index_scalar, quad_index);
+  CellIntegratorScalar integrator_scalar(matrix_free, cell_range, dof_index_scalar, quad_index);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {
@@ -234,7 +234,7 @@ VorticityCalculator<dim, Number>::cell_loop(
   VectorType const &                            src_vector_valued,
   std::pair<unsigned int, unsigned int> const & cell_range) const
 {
-  CellIntegratorVector integrator(matrix_free, dof_index_vector, quad_index, 0);
+  CellIntegratorVector integrator(matrix_free, cell_range, dof_index_vector, quad_index, 0);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {
@@ -302,8 +302,8 @@ MagnitudeCalculator<dim, Number>::cell_loop(dealii::MatrixFree<dim, Number> cons
                                             VectorType const & src_vector_valued,
                                             Range const &      cell_range) const
 {
-  IntegratorVector integrator_vector(matrix_free, dof_index_vector, quad_index);
-  IntegratorScalar integrator_scalar(matrix_free, dof_index_scalar, quad_index);
+  IntegratorVector integrator_vector(matrix_free, cell_range, dof_index_vector, quad_index);
+  IntegratorScalar integrator_scalar(matrix_free, cell_range, dof_index_scalar, quad_index);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {
@@ -370,8 +370,8 @@ QCriterionCalculator<dim, Number>::cell_loop(dealii::MatrixFree<dim, Number> con
                                              VectorType const & src_vector_valued,
                                              Range const &      cell_range) const
 {
-  CellIntegratorVector integrator_vector(matrix_free, dof_index_vector, quad_index);
-  CellIntegratorScalar integrator_scalar(matrix_free, dof_index_scalar, quad_index);
+  CellIntegratorVector integrator_vector(matrix_free, cell_range, dof_index_vector, quad_index);
+  CellIntegratorScalar integrator_scalar(matrix_free, cell_range, dof_index_scalar, quad_index);
 
   for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
   {

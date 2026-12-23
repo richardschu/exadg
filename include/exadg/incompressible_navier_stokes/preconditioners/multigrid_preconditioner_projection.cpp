@@ -147,7 +147,7 @@ MultigridPreconditionerProjection<dim, Number>::fill_matrix_free_data(
   matrix_free_data.insert_constraint(&(*this->constraints[level]), "std_dof_handler");
 
   ElementType const element_type = get_element_type(*this->grid->triangulation);
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(element_type, this->level_info[level].degree() + 1);
   matrix_free_data.insert_quadrature(*quadrature, "std_quadrature");
 }

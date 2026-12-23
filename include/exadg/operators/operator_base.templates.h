@@ -751,6 +751,25 @@ OperatorBase<dim, Number, n_components>::add_diagonal(VectorType & diagonal) con
 
 template<int dim, typename Number, int n_components>
 void
+OperatorBase<dim, Number, n_components>::resize_block_diagonal_matrices(
+  std::vector<LAPACKMatrix> & matrices,
+  unsigned int const          n_cell_batches) const
+{
+  matrices.reserve(n_cell_batches * vectorization_length);
+  for(unsigned int c = matrices.size(); c < n_cell_batches * vectorization_length; ++c)
+  {
+    unsigned int const batch = c / vectorization_length;
+    unsigned int const fe_index =
+      matrix_free->get_cell_active_fe_index(Range(batch, batch + 1), this->data.dof_index);
+    unsigned int const dofs =
+      matrix_free->get_shape_info(this->data.dof_index, 0, 0, fe_index).dofs_per_component_on_cell *
+      n_components;
+    matrices.emplace_back(dofs, dofs);
+  }
+}
+
+template<int dim, typename Number, int n_components>
+void
 OperatorBase<dim, Number, n_components>::add_block_diagonal_matrices(
   std::vector<LAPACKMatrix> & matrices) const
 {
@@ -768,10 +787,9 @@ OperatorBase<dim, Number, n_components>::add_block_diagonal_matrices(
       unsigned int const n_total_padded =
         (matrix_free->n_cell_batches() + matrix_free->n_ghost_cell_batches()) *
         vectorization_length;
-      unsigned int const dofs =
-        matrix_free->get_shape_info(this->data.dof_index).dofs_per_component_on_cell * n_components;
 
-      matrices.resize(n_total_padded, LAPACKMatrix(dofs, dofs));
+      // the matrices of owned cells are already initialized
+      resize_block_diagonal_matrices(matrices, n_total_padded / vectorization_length);
       for(unsigned int c = n_owned_padded; c < n_total_padded; ++c)
         matrices[c] = 0;
 
@@ -812,6 +830,7 @@ OperatorBase<dim, Number, n_components>::add_block_diagonal_matrices(
                 cell_it->subdomain_id() :
                 cell_it->level_subdomain_id();
 
+            unsigned int const  dofs = matrices[cell].m();
             std::vector<Number> flat(dofs * dofs);
             for(unsigned int i = 0; i < dofs; ++i)
               for(unsigned int j = 0; j < dofs; ++j)
@@ -857,6 +876,7 @@ OperatorBase<dim, Number, n_components>::add_block_diagonal_matrices(
                           dealii::ExcMessage("Received block-diagonal contribution for non-local "
                                              "cell in OperatorBase::add_block_diagonal_matrices."));
               unsigned int const local_cell = it->second;
+              unsigned int const dofs       = matrices[local_cell].m();
               for(unsigned int i = 0; i < dofs; ++i)
                 for(unsigned int j = 0; j < dofs; ++j)
                   matrices[local_cell](i, j) += flat[i * dofs + j];
@@ -937,11 +957,14 @@ OperatorBase<dim, Number, n_components>::initialize_block_diagonal_preconditione
     typedef Elementwise::PreconditionerIdentity<dealii::VectorizedArray<Number>>
       ElementwiseIdentityPreconditioner;
 
-    IntegratorCell integrator =
-      IntegratorCell(*this->matrix_free, this->data.dof_index, this->data.quad_index);
-
     elementwise_preconditioner =
-      std::make_shared<ElementwiseIdentityPreconditioner>(integrator.dofs_per_cell);
+      std::make_shared<ElementwiseIdentityPreconditioner>([this](unsigned int const cell) {
+        unsigned int const fe_index =
+          matrix_free->get_cell_active_fe_index(Range(cell, cell + 1), this->data.dof_index);
+        return matrix_free->get_shape_info(this->data.dof_index, 0, 0, fe_index)
+                 .dofs_per_component_on_cell *
+               n_components;
+      });
   }
   else if(data.preconditioner_block_diagonal == Elementwise::Preconditioner::PointJacobi)
   {
@@ -990,9 +1013,7 @@ OperatorBase<dim, Number, n_components>::initialize_block_diagonal_preconditione
   bool const initialize) const
 {
   // allocate memory
-  auto dofs =
-    matrix_free->get_shape_info(this->data.dof_index).dofs_per_component_on_cell * n_components;
-  matrices.resize(matrix_free->n_cell_batches() * vectorization_length, LAPACKMatrix(dofs, dofs));
+  resize_block_diagonal_matrices(matrices, matrix_free->n_cell_batches());
 
   // compute and factorize matrices
   if(initialize)
@@ -1024,8 +1045,10 @@ OperatorBase<dim, Number, n_components>::apply_add_block_diagonal_elementwise(
 
   AssertThrow(is_dg, dealii::ExcMessage("Block Jacobi only implemented for DG!"));
 
-  IntegratorCell integrator =
-    IntegratorCell(*this->matrix_free, this->data.dof_index, this->data.quad_index);
+  IntegratorCell integrator = IntegratorCell(*this->matrix_free,
+                                             Range(cell, cell + 1),
+                                             this->data.dof_index,
+                                             this->data.quad_index);
 
   this->reinit_cell(integrator, cell);
 
@@ -1538,10 +1561,10 @@ OperatorBase<dim, Number, n_components>::cell_loop_full_operator(
               dealii::ExcMessage("This function should not be called for is_dg = true."));
 
   IntegratorCell integrator_inhom =
-    IntegratorCell(matrix_free, this->data.dof_index_inhomogeneous, this->data.quad_index);
+    IntegratorCell(matrix_free, range, this->data.dof_index_inhomogeneous, this->data.quad_index);
 
   IntegratorCell integrator =
-    IntegratorCell(matrix_free, this->data.dof_index, this->data.quad_index);
+    IntegratorCell(matrix_free, range, this->data.dof_index, this->data.quad_index);
 
   for(auto cell = range.first; cell < range.second; ++cell)
   {
@@ -1567,7 +1590,7 @@ OperatorBase<dim, Number, n_components>::cell_loop(
   Range const &                           range) const
 {
   IntegratorCell integrator =
-    IntegratorCell(matrix_free, this->data.dof_index, this->data.quad_index);
+    IntegratorCell(matrix_free, range, this->data.dof_index, this->data.quad_index);
 
   for(auto cell = range.first; cell < range.second; ++cell)
   {
@@ -1590,9 +1613,9 @@ OperatorBase<dim, Number, n_components>::face_loop(
   Range const &                           range) const
 {
   IntegratorFace integrator_m =
-    IntegratorFace(matrix_free, true, this->data.dof_index, this->data.quad_index);
+    IntegratorFace(matrix_free, range, true, this->data.dof_index, this->data.quad_index);
   IntegratorFace integrator_p =
-    IntegratorFace(matrix_free, false, this->data.dof_index, this->data.quad_index);
+    IntegratorFace(matrix_free, range, false, this->data.dof_index, this->data.quad_index);
 
   for(auto face = range.first; face < range.second; ++face)
   {
@@ -1619,7 +1642,7 @@ OperatorBase<dim, Number, n_components>::boundary_face_loop_hom_operator(
   if(evaluate_face_integrals())
   {
     IntegratorFace integrator_m =
-      IntegratorFace(matrix_free, true, this->data.dof_index, this->data.quad_index);
+      IntegratorFace(matrix_free, range, true, this->data.dof_index, this->data.quad_index);
 
     for(unsigned int face = range.first; face < range.second; face++)
     {
@@ -1659,7 +1682,7 @@ OperatorBase<dim, Number, n_components>::boundary_face_loop_inhom_operator(
   if(is_dg)
   {
     IntegratorFace integrator_m =
-      IntegratorFace(matrix_free, true, this->data.dof_index, this->data.quad_index);
+      IntegratorFace(matrix_free, range, true, this->data.dof_index, this->data.quad_index);
 
     for(unsigned int face = range.first; face < range.second; face++)
     {
@@ -1677,11 +1700,11 @@ OperatorBase<dim, Number, n_components>::boundary_face_loop_inhom_operator(
   }
   else // continuous FE discretization (e.g., apply Neumann BCs)
   {
-    IntegratorFace integrator_m_inhom =
-      IntegratorFace(matrix_free, true, this->data.dof_index_inhomogeneous, this->data.quad_index);
+    IntegratorFace integrator_m_inhom = IntegratorFace(
+      matrix_free, range, true, this->data.dof_index_inhomogeneous, this->data.quad_index);
 
     IntegratorFace integrator_m =
-      IntegratorFace(matrix_free, true, this->data.dof_index, this->data.quad_index);
+      IntegratorFace(matrix_free, range, true, this->data.dof_index, this->data.quad_index);
 
     for(unsigned int face = range.first; face < range.second; face++)
     {
@@ -1717,7 +1740,7 @@ OperatorBase<dim, Number, n_components>::boundary_face_loop_full_operator(
                                  "should only be called in case of is_dg == true."));
 
   IntegratorFace integrator_m =
-    IntegratorFace(matrix_free, true, this->data.dof_index, this->data.quad_index);
+    IntegratorFace(matrix_free, range, true, this->data.dof_index, this->data.quad_index);
 
   for(unsigned int face = range.first; face < range.second; face++)
   {
@@ -1840,7 +1863,7 @@ OperatorBase<dim, Number, n_components>::cell_based_loop_diagonal(
   (void)src;
 
   IntegratorCell integrator =
-    IntegratorCell(matrix_free, this->data.dof_index, this->data.quad_index);
+    IntegratorCell(matrix_free, range, this->data.dof_index, this->data.quad_index);
   IntegratorFace integrator_m =
     IntegratorFace(matrix_free, true, this->data.dof_index, this->data.quad_index);
   IntegratorFace integrator_p =
@@ -1926,7 +1949,7 @@ OperatorBase<dim, Number, n_components>::cell_loop_apply_inverse_block_diagonal_
   Range const &                           cell_range) const
 {
   IntegratorCell integrator =
-    IntegratorCell(matrix_free, this->data.dof_index, this->data.quad_index);
+    IntegratorCell(matrix_free, cell_range, this->data.dof_index, this->data.quad_index);
 
   unsigned int const dofs_per_cell = integrator.dofs_per_cell;
 
@@ -1962,7 +1985,7 @@ OperatorBase<dim, Number, n_components>::cell_loop_block_diagonal(
   Range const & range) const
 {
   IntegratorCell integrator =
-    IntegratorCell(matrix_free, this->data.dof_index, this->data.quad_index);
+    IntegratorCell(matrix_free, range, this->data.dof_index, this->data.quad_index);
 
   unsigned int const dofs_per_cell = integrator.dofs_per_cell;
 
@@ -1998,11 +2021,9 @@ OperatorBase<dim, Number, n_components>::face_loop_block_diagonal(
   Range const & range) const
 {
   IntegratorFace integrator_m =
-    IntegratorFace(matrix_free, true, this->data.dof_index, this->data.quad_index);
+    IntegratorFace(matrix_free, range, true, this->data.dof_index, this->data.quad_index);
   IntegratorFace integrator_p =
-    IntegratorFace(matrix_free, false, this->data.dof_index, this->data.quad_index);
-
-  unsigned int const dofs_per_cell = integrator_m.dofs_per_cell;
+    IntegratorFace(matrix_free, range, false, this->data.dof_index, this->data.quad_index);
 
   for(auto face = range.first; face < range.second; ++face)
   {
@@ -2011,7 +2032,7 @@ OperatorBase<dim, Number, n_components>::face_loop_block_diagonal(
     this->reinit_face(integrator_m, integrator_p, face);
 
     // interior face
-    for(unsigned int j = 0; j < dofs_per_cell; ++j)
+    for(unsigned int j = 0; j < integrator_m.dofs_per_cell; ++j)
     {
       this->create_standard_basis(j, integrator_m);
 
@@ -2024,13 +2045,13 @@ OperatorBase<dim, Number, n_components>::face_loop_block_diagonal(
       for(unsigned int v = 0; v < n_filled_lanes; ++v)
       {
         unsigned int const cell = matrix_free.get_face_info(face).cells_interior[v];
-        for(unsigned int i = 0; i < dofs_per_cell; ++i)
+        for(unsigned int i = 0; i < integrator_m.dofs_per_cell; ++i)
           matrices[cell](i, j) += integrator_m.begin_dof_values()[i][v];
       }
     }
 
     // exterior face
-    for(unsigned int j = 0; j < dofs_per_cell; ++j)
+    for(unsigned int j = 0; j < integrator_p.dofs_per_cell; ++j)
     {
       this->create_standard_basis(j, integrator_p);
 
@@ -2043,7 +2064,7 @@ OperatorBase<dim, Number, n_components>::face_loop_block_diagonal(
       for(unsigned int v = 0; v < n_filled_lanes; ++v)
       {
         unsigned int const cell = matrix_free.get_face_info(face).cells_exterior[v];
-        for(unsigned int i = 0; i < dofs_per_cell; ++i)
+        for(unsigned int i = 0; i < integrator_p.dofs_per_cell; ++i)
           matrices[cell](i, j) += integrator_p.begin_dof_values()[i][v];
       }
     }
@@ -2059,7 +2080,7 @@ OperatorBase<dim, Number, n_components>::boundary_face_loop_block_diagonal(
   Range const & range) const
 {
   IntegratorFace integrator_m =
-    IntegratorFace(matrix_free, true, this->data.dof_index, this->data.quad_index);
+    IntegratorFace(matrix_free, range, true, this->data.dof_index, this->data.quad_index);
 
   unsigned int const dofs_per_cell = integrator_m.dofs_per_cell;
 
@@ -2101,7 +2122,7 @@ OperatorBase<dim, Number, n_components>::cell_based_loop_block_diagonal(
   Range const & range) const
 {
   IntegratorCell integrator =
-    IntegratorCell(matrix_free, this->data.dof_index, this->data.quad_index);
+    IntegratorCell(matrix_free, range, this->data.dof_index, this->data.quad_index);
   IntegratorFace integrator_m =
     IntegratorFace(matrix_free, true, this->data.dof_index, this->data.quad_index);
   IntegratorFace integrator_p =
@@ -2793,7 +2814,7 @@ OperatorBase<dim, Number, n_components>::apply_patch_operator(
                                   BlockVectorType &                       dst,
                                   BlockVectorType const &                 src,
                                   Range const &                           range) {
-    IntegratorCell integrator(matrix_free, this->data.dof_index, this->data.quad_index);
+    IntegratorCell integrator(matrix_free, range, this->data.dof_index, this->data.quad_index);
 
     for(unsigned int cell = range.first; cell < range.second; ++cell)
     {
@@ -2812,8 +2833,10 @@ OperatorBase<dim, Number, n_components>::apply_patch_operator(
                                   BlockVectorType &                       dst,
                                   BlockVectorType const &                 src,
                                   Range const &                           range) {
-    IntegratorFace integrator_m(matrix_free, true, this->data.dof_index, this->data.quad_index);
-    IntegratorFace integrator_p(matrix_free, false, this->data.dof_index, this->data.quad_index);
+    IntegratorFace integrator_m(
+      matrix_free, range, true, this->data.dof_index, this->data.quad_index);
+    IntegratorFace integrator_p(
+      matrix_free, range, false, this->data.dof_index, this->data.quad_index);
 
     std::vector<LocalVector> src_m, src_p, dst_m, dst_p;
 
@@ -3012,7 +3035,8 @@ OperatorBase<dim, Number, n_components>::apply_patch_operator(
                                       BlockVectorType &                       dst,
                                       BlockVectorType const &                 src,
                                       Range const &                           range) {
-    IntegratorFace integrator_m(matrix_free, true, this->data.dof_index, this->data.quad_index);
+    IntegratorFace integrator_m(
+      matrix_free, range, true, this->data.dof_index, this->data.quad_index);
 
     for(unsigned int face = range.first; face < range.second; ++face)
     {

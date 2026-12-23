@@ -676,10 +676,10 @@ private:
   /*
    * Basic finite element ingredients.
    */
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_u;
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_p;
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_u_scalar;
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_mapping;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_u;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_p;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_u_scalar;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_mapping;
 
   dealii::DoFHandler<dim>                  dof_handler_u;
   dealii::DoFHandler<dim>                  dof_handler_p;
@@ -818,7 +818,7 @@ protected:
   dealii::ConditionalOStream pcout;
 
 private:
-  std::shared_ptr<dealii::FiniteElement<dim>>
+  std::shared_ptr<dealii::hp::FECollection<dim>>
   setup_fe_u(SpatialDiscretization const spatial_discretization,
              ElementType const           element_type,
              unsigned int const          degree) const;

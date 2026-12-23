@@ -244,10 +244,10 @@ SolverStructure<dim, Number>::read_prestress_state(
   FSI::PrestressData const &    prestress = application->get_prestress_data();
 
   // DoFHandler with the same finite element and DoF numbering as the operator.
-  dealii::DoFHandler<dim>                     dof_handler(*grid->triangulation);
-  std::shared_ptr<dealii::FiniteElement<dim>> fe = create_finite_element<dim>(
+  dealii::DoFHandler<dim>                        dof_handler(*grid->triangulation);
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe = create_finite_element<dim>(
     param.grid.element_type, false /* is_dg */, dim /* n_components */, param.degree);
-  dof_handler.distribute_dofs(*fe);
+  distribute_dofs(dof_handler, *fe);
 
   dealii::IndexSet const locally_relevant_dofs =
     dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);

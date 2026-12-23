@@ -417,7 +417,7 @@ test(MeshType const     mesh_type,
   {
     auto const              fe = create_finite_element<dim>(element_type, false, 1, degree);
     dealii::DoFHandler<dim> dof_handler(setup.tria);
-    dof_handler.distribute_dofs(*fe);
+    distribute_dofs(dof_handler, *fe);
 
     dealii::MatrixFree<dim, double> matrix_free;
     matrix_free.reinit(*setup.mapping,

@@ -62,7 +62,7 @@ check_levels(Operator const &                   op,
     vector.collect_sizes();
   };
 
-  dealii::FiniteElement<dim> const & fe     = *setup.fe;
+  dealii::FiniteElement<dim> const & fe     = (*setup.fe)[0];
   unsigned int const                 degree = fe.degree;
 
   // degrees of the continuous levels (Bisect), coarse to fine

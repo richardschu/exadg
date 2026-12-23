@@ -40,6 +40,8 @@
 // ExaDG
 #include <exadg/grid/balanced_granularity_partition_policy.h>
 #include <exadg/grid/grid_utilities.h>
+#include <exadg/grid/mapping_mixed.h>
+#include <exadg/operators/finite_element.h>
 
 namespace ExaDG
 {
@@ -207,6 +209,19 @@ create_mapping(std::shared_ptr<dealii::Mapping<dim>> & mapping,
   {
     mapping = std::make_shared<dealii::MappingFE<dim>>(dealii::FE_SimplexP<dim>(mapping_degree));
   }
+  else if(element_type == ElementType::Mixed)
+  {
+    // dealii::MappingFE is also used for hypercube cells, since dealii::MappingQ
+    // might describe a different geometry on faces shared with other cells.
+    std::shared_ptr<dealii::hp::FECollection<dim>> const fe =
+      create_finite_element<dim>(element_type, false /* is_dg */, 1, mapping_degree);
+
+    std::vector<std::shared_ptr<dealii::Mapping<dim> const>> mappings;
+    for(unsigned int i = 0; i < fe->size(); ++i)
+      mappings.push_back(std::make_shared<dealii::MappingFE<dim>>((*fe)[i].base_element(0)));
+
+    mapping = std::make_shared<MixedMapping<dim>>(mappings);
+  }
   else
   {
     AssertThrow(false, dealii::ExcMessage("Invalid parameter element_type."));
@@ -324,6 +339,11 @@ create_triangulation(
   }
   else if(data.triangulation_type == TriangulationType::Distributed)
   {
+    AssertThrow(data.element_type != ElementType::Mixed,
+                dealii::ExcMessage("TriangulationType::Distributed is based on p4est, which only "
+                                   "supports hypercube cells. Use "
+                                   "TriangulationType::FullyDistributed for mixed meshes."));
+
     typename dealii::parallel::distributed::Triangulation<dim>::Settings distributed_settings =
       dealii::parallel::distributed::Triangulation<dim>::default_setting;
 
@@ -690,13 +710,14 @@ create_triangulation_with_multigrid(
 {
   if(involves_h_multigrid)
   {
-    // Make sure that we create coarse triangulations in case of simplex meshes.
-    if(data.element_type == ElementType::Simplex)
+    // Make sure that we create coarse triangulations in case of simplex and
+    // mixed meshes.
+    if(data.element_type != ElementType::Hypercube)
     {
       AssertThrow(data.create_coarse_triangulations == true,
                   dealii::ExcMessage(
                     "You need to set GridData::create_coarse_triangulations = true "
-                    "in order to use h-multigrid for simplex meshes."));
+                    "in order to use h-multigrid for simplex or mixed meshes."));
     }
 
     // create fine triangulation
@@ -809,6 +830,9 @@ execute_coarsening_and_refinement(Grid<dim> &      grid,
                   grid.triangulation.get()) == nullptr,
               dealii::ExcMessage("Periodic boundaries are not supported with adaptive mesh "
                                  "refinement on a FullyDistributed triangulation."));
+
+  AssertThrow(data.element_type != ElementType::Mixed,
+              dealii::ExcMessage("Adaptive mesh refinement is not supported for mixed meshes."));
 
   grid.triangulation->prepare_coarsening_and_refinement();
 

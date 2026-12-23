@@ -23,6 +23,7 @@
 #define EXADG_STRUCTURE_SPATIAL_DISCRETIZATION_OPERATORS_NONLINEAR_OPERATOR_TEMPLATES_H_
 
 // ExaDG
+#include <exadg/grid/mapping_mixed.h>
 #include <exadg/postprocessor/write_output.h>
 #include <exadg/structure/spatial_discretization/operators/boundary_conditions.h>
 #include <exadg/structure/spatial_discretization/operators/continuum_mechanics.h>
@@ -401,8 +402,7 @@ NonLinearOperator<dim, Number>::export_configuration(OutputData const & output_d
       // in the forward solver, one would need to multiply by -1, which is not
       // done here for the sake of generality.
 #if EXADG_WITH_EXADG_BIO
-      dealii::Mapping<dim> const & mapping_dummy =
-        dealii::get_default_linear_mapping<dim>(triangulation);
+      dealii::Mapping<dim> const & mapping_dummy        = get_linear_mapping(triangulation);
       using NumberBinaryFile                            = float;
       std::string const filename_binary                 = "vector_in_unmapped_grid";
       bool constexpr point_ordering_from_support_points = false;

@@ -246,8 +246,8 @@ OperatorConsistentSplitting<dim, Number>::initialize_dofs_and_constraints()
   fe_u = create_finite_element<dim>(param.grid.element_type, false /* is_dg */, dim, deg_u);
   fe_p = create_finite_element<dim>(param.grid.element_type, false /* is_dg */, 1, deg_p);
 
-  dof_handler_u.distribute_dofs(*fe_u);
-  dof_handler_p.distribute_dofs(*fe_p);
+  distribute_dofs(dof_handler_u, *fe_u);
+  distribute_dofs(dof_handler_p, *fe_p);
 
   // Displacement constraints
   affine_constraints_u_inhom.clear();
@@ -363,7 +363,7 @@ OperatorConsistentSplitting<dim, Number>::setup()
   matrix_free_data->insert_dof_handler(&dof_handler_p, "p_inhom");
   matrix_free_data->insert_constraint(&affine_constraints_p_inhom, "p_inhom");
 
-  std::shared_ptr<dealii::Quadrature<dim>> quad =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quad =
     create_quadrature<dim>(param.grid.element_type, param.degree + 2);
   matrix_free_data->insert_quadrature(*quad, "quad_split");
 
@@ -371,7 +371,7 @@ OperatorConsistentSplitting<dim, Number>::setup()
   // used for nodal interpolation between the displacement and pressure spaces.
   if(param.grid.element_type == ElementType::Hypercube)
   {
-    unsigned int const deg_p = fe_p->degree;
+    unsigned int const deg_p = (*fe_p)[0].degree;
     matrix_free_data->insert_quadrature(dealii::QGaussLobatto<dim>(param.degree + 1),
                                         "quad_nodal_u");
     matrix_free_data->insert_quadrature(dealii::QGaussLobatto<dim>(deg_p + 1), "quad_nodal_p");
@@ -531,10 +531,10 @@ OperatorConsistentSplitting<dim, Number>::serialize_vectors(
 
   if(param.restart_data.consider_mapping_write)
   {
-    dealii::DoFHandler<dim>                     dof_handler_mapping(*grid->triangulation);
-    std::shared_ptr<dealii::FiniteElement<dim>> fe_mapping = create_finite_element<dim>(
+    dealii::DoFHandler<dim>                        dof_handler_mapping(*grid->triangulation);
+    std::shared_ptr<dealii::hp::FECollection<dim>> fe_mapping = create_finite_element<dim>(
       param.grid.element_type, true /* is_dg */, dim /* n_components */, param.mapping_degree);
-    dof_handler_mapping.distribute_dofs(*fe_mapping);
+    distribute_dofs(dof_handler_mapping, *fe_mapping);
 
     store_vectors_in_triangulation_and_serialize(param.restart_data,
                                                  dof_handlers,
@@ -580,8 +580,8 @@ OperatorConsistentSplitting<dim, Number>::deserialize_vectors(std::vector<Vector
 
   auto const ckpt_fe_u = create_finite_element<dim>(checkpoint_element_type, false, dim, deg_u);
   auto const ckpt_fe_p = create_finite_element<dim>(checkpoint_element_type, false, 1, deg_p);
-  checkpoint_dof_handler_u.distribute_dofs(*ckpt_fe_u);
-  checkpoint_dof_handler_p.distribute_dofs(*ckpt_fe_p);
+  distribute_dofs(checkpoint_dof_handler_u, *ckpt_fe_u);
+  distribute_dofs(checkpoint_dof_handler_p, *ckpt_fe_p);
 
   std::vector<dealii::DoFHandler<dim> const *> checkpoint_dof_handlers{&checkpoint_dof_handler_u,
                                                                        &checkpoint_dof_handler_p};
@@ -608,7 +608,7 @@ OperatorConsistentSplitting<dim, Number>::deserialize_vectors(std::vector<Vector
     dealii::DoFHandler<dim> checkpoint_dof_handler_mapping(*checkpoint_triangulation);
     auto const              ckpt_fe_mapping = create_finite_element<dim>(
       checkpoint_element_type, true, dim, deserialization_parameters.mapping_degree);
-    checkpoint_dof_handler_mapping.distribute_dofs(*ckpt_fe_mapping);
+    distribute_dofs(checkpoint_dof_handler_mapping, *ckpt_fe_mapping);
 
     load_vectors(ckpt_ptrs,
                  checkpoint_dof_handlers,
@@ -689,7 +689,7 @@ OperatorConsistentSplitting<dim, Number>::setup_preconditioners()
     momentum_multigrid->initialize(param.multigrid_data,
                                    grid,
                                    multigrid_mappings,
-                                   *fe_u,
+                                   (*fe_u)[0],
                                    momentum_operator,
                                    dirichlet_bc,
                                    boundary_descriptor->dirichlet_bc_component_mask,
@@ -777,7 +777,7 @@ OperatorConsistentSplitting<dim, Number>::setup_preconditioners()
     pressure_multigrid->initialize(param.pressure_multigrid_data,
                                    grid,
                                    multigrid_mappings,
-                                   *fe_p,
+                                   (*fe_p)[0],
                                    ppe_operator,
                                    not has_traction_boundary,
                                    dirichlet_bc);

@@ -480,7 +480,7 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
       reduce_p ? std::min(level_degree_u, fine_degree_p) : fine_degree_p;
     n_q_std = std::max(level_degree_u, level_degree_p) + 1;
   }
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(element_type, n_q_std);
   matrix_free_data.insert_quadrature(*quadrature, "std_quadrature");
 
@@ -518,7 +518,7 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
                                                level_degree_p);
         auto dh_p =
           std::make_shared<dealii::DoFHandler<dim>>(this->dof_handlers[level]->get_triangulation());
-        dh_p->distribute_dofs(*fe_p);
+        distribute_dofs(*dh_p, *fe_p);
         dof_handlers_p[level] = dh_p;
       }
       dh_p_ptr = dof_handlers_p[level].get();
@@ -534,11 +534,11 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
                                  augmentation_data.n_q_points_1d_pressure :
                                  level_degree_p + 1;
 
-    std::shared_ptr<dealii::Quadrature<dim>> quad_aug_u =
+    std::shared_ptr<dealii::hp::QCollection<dim>> quad_aug_u =
       create_quadrature<dim>(element_type, n_q_u);
     matrix_free_data.insert_quadrature(*quad_aug_u, "augmentation_quadrature_velocity");
 
-    std::shared_ptr<dealii::Quadrature<dim>> quad_aug_p =
+    std::shared_ptr<dealii::hp::QCollection<dim>> quad_aug_p =
       create_quadrature<dim>(element_type, n_q_p);
     matrix_free_data.insert_quadrature(*quad_aug_p, "augmentation_quadrature_pressure");
   }

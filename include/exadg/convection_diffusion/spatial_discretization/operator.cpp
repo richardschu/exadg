@@ -88,7 +88,7 @@ Operator<dim, Number>::Operator(
         << std::endl;
 
   print_parameter(pcout, "degree of 1D polynomials", param.degree);
-  print_parameter(pcout, "number of dofs per cell", fe->n_dofs_per_cell());
+  print_parameter(pcout, "number of dofs per cell", fe->max_dofs_per_cell());
   print_parameter(pcout, "number of dofs (total)", dof_handler.n_dofs());
 
   pcout << std::endl << "... done!" << std::endl;
@@ -98,16 +98,16 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::initialize_dof_handler_and_constraints()
 {
-  dof_handler.distribute_dofs(*fe);
+  distribute_dofs(dof_handler, *fe);
 
   if(needs_own_dof_handler_velocity())
   {
-    dof_handler_velocity->distribute_dofs(*fe_velocity);
+    distribute_dofs(*dof_handler_velocity, *fe_velocity);
   }
 
   if(needs_dof_handler_mapping())
   {
-    dof_handler_mapping->distribute_dofs(*fe_mapping);
+    distribute_dofs(*dof_handler_mapping, *fe_mapping);
   }
 
   affine_constraints.close();
@@ -157,13 +157,13 @@ Operator<dim, Number>::fill_matrix_free_data(MatrixFreeData<dim, Number> & matri
   }
 
   // dealii::Quadrature
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(param.grid.element_type, param.degree + 1);
   matrix_free_data.insert_quadrature(*quadrature, get_quad_name());
 
   if(param.use_overintegration)
   {
-    std::shared_ptr<dealii::Quadrature<dim>> quadrature_over =
+    std::shared_ptr<dealii::hp::QCollection<dim>> quadrature_over =
       create_quadrature<dim>(param.grid.element_type, param.degree + (param.degree + 2) / 2);
     matrix_free_data.insert_quadrature(*quadrature_over, get_quad_name_overintegration());
   }
@@ -617,15 +617,15 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vec
 
   ElementType const checkpoint_element_type = get_element_type(*checkpoint_triangulation);
 
-  std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe =
+  std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe =
     create_finite_element<dim>(checkpoint_element_type, true, 1, deserialization_parameters.degree);
 
-  checkpoint_dof_handler.distribute_dofs(*checkpoint_fe);
+  distribute_dofs(checkpoint_dof_handler, *checkpoint_fe);
 
   std::vector<dealii::DoFHandler<dim> const *> checkpoint_dof_handlers{&checkpoint_dof_handler};
 
-  std::unique_ptr<dealii::DoFHandler<dim>>    checkpoint_dof_handler_velocity;
-  std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_velocity;
+  std::unique_ptr<dealii::DoFHandler<dim>>       checkpoint_dof_handler_velocity;
+  std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe_velocity;
   if(not vectors_velocity.empty())
   {
     checkpoint_dof_handler_velocity =
@@ -634,7 +634,7 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vec
                                                         true,
                                                         dim,
                                                         deserialization_parameters.degree);
-    checkpoint_dof_handler_velocity->distribute_dofs(*checkpoint_fe_velocity);
+    distribute_dofs(*checkpoint_dof_handler_velocity, *checkpoint_fe_velocity);
     checkpoint_dof_handlers.push_back(checkpoint_dof_handler_velocity.get());
   }
 
@@ -695,12 +695,12 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vec
     if(param.restart_data.consider_mapping_read_source)
     {
       dealii::DoFHandler<dim> checkpoint_dof_handler_mapping(*checkpoint_triangulation);
-      std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_mapping =
+      std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe_mapping =
         create_finite_element<dim>(checkpoint_element_type,
                                    true,
                                    dim,
                                    deserialization_parameters.mapping_degree);
-      checkpoint_dof_handler_mapping.distribute_dofs(*checkpoint_fe_mapping);
+      distribute_dofs(checkpoint_dof_handler_mapping, *checkpoint_fe_mapping);
 
       checkpoint_mapping_dof_vector = load_vectors(checkpoint_vectors_ptr,
                                                    checkpoint_dof_handlers,

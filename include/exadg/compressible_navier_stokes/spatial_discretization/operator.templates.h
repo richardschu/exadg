@@ -77,9 +77,9 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
   fe_scalar = create_finite_element<dim>(ElementType::Hypercube, true, 1, param.degree);
 
   // enumerate degrees of freedom
-  dof_handler.distribute_dofs(*fe);
-  dof_handler_vector.distribute_dofs(*fe_vector);
-  dof_handler_scalar.distribute_dofs(*fe_scalar);
+  distribute_dofs(dof_handler, *fe);
+  distribute_dofs(dof_handler_vector, *fe_vector);
+  distribute_dofs(dof_handler_scalar, *fe_scalar);
 
   if((param.restart_data.consider_mapping_write and param.restart_data.write_restart) or
      (param.restart_data.consider_mapping_read_source and param.restarted_simulation))
@@ -87,7 +87,7 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
     fe_mapping =
       create_finite_element<dim>(ElementType::Hypercube, true, dim, param.mapping_degree);
     dof_handler_mapping = std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
-    dof_handler_mapping->distribute_dofs(*fe_mapping);
+    distribute_dofs(*dof_handler_mapping, *fe_mapping);
   }
 
   constraint.close();
@@ -97,7 +97,7 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
         << std::endl;
 
   print_parameter(pcout, "degree of 1D polynomials", param.degree);
-  print_parameter(pcout, "number of dofs per cell", fe->n_dofs_per_cell());
+  print_parameter(pcout, "number of dofs per cell", fe->max_dofs_per_cell());
   print_parameter(pcout, "number of dofs (total)", dof_handler.n_dofs());
 }
 
@@ -156,13 +156,13 @@ Operator<dim, Number>::fill_matrix_free_data(MatrixFreeData<dim, Number> & matri
   print_parameter(pcout, "number of 1D q-points (conv)", n_q_points_conv);
   print_parameter(pcout, "number of 1D q-points (vis)", n_q_points_vis);
 
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature_standard =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature_standard =
     create_quadrature<dim>(param.grid.element_type, param.degree + 1);
   matrix_free_data.insert_quadrature(*quadrature_standard, field + quad_index_standard);
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature_conv =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature_conv =
     create_quadrature<dim>(param.grid.element_type, n_q_points_conv);
   matrix_free_data.insert_quadrature(*quadrature_conv, field + quad_index_overintegration_conv);
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature_vis =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature_vis =
     create_quadrature<dim>(param.grid.element_type, n_q_points_vis);
   matrix_free_data.insert_quadrature(*quadrature_vis, field + quad_index_overintegration_vis);
 }
@@ -396,10 +396,10 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vec
 
   ElementType const checkpoint_element_type = get_element_type(*checkpoint_triangulation);
 
-  std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe = create_finite_element<dim>(
+  std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe = create_finite_element<dim>(
     checkpoint_element_type, true, dim + 2, deserialization_parameters.degree);
 
-  checkpoint_dof_handler.distribute_dofs(*checkpoint_fe);
+  distribute_dofs(checkpoint_dof_handler, *checkpoint_fe);
 
   std::vector<dealii::DoFHandler<dim> const *> checkpoint_dof_handlers{&checkpoint_dof_handler};
 
@@ -435,12 +435,12 @@ Operator<dim, Number>::deserialize_vectors(std::vector<VectorType *> const & vec
     if(param.restart_data.consider_mapping_read_source)
     {
       dealii::DoFHandler<dim> checkpoint_dof_handler_mapping(*checkpoint_triangulation);
-      std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_mapping =
+      std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe_mapping =
         create_finite_element<dim>(checkpoint_element_type,
                                    true,
                                    dim,
                                    deserialization_parameters.mapping_degree);
-      checkpoint_dof_handler_mapping.distribute_dofs(*checkpoint_fe_mapping);
+      distribute_dofs(checkpoint_dof_handler_mapping, *checkpoint_fe_mapping);
 
       checkpoint_mapping_dof_vector = load_vectors(checkpoint_vectors_ptr,
                                                    checkpoint_dof_handlers,
@@ -586,7 +586,7 @@ template<int dim, typename Number>
 dealii::FiniteElement<dim> const &
 Operator<dim, Number>::get_fe() const
 {
-  return *fe;
+  return (*fe)[0];
 }
 
 template<int dim, typename Number>

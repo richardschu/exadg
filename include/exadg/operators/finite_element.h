@@ -26,7 +26,9 @@
 #include <memory>
 
 // deal.II
+#include <deal.II/dofs/dof_handler.h>
 #include <deal.II/fe/fe.h>
+#include <deal.II/hp/fe_collection.h>
 
 // ExaDG
 #include <exadg/grid/grid_data.h>
@@ -39,8 +41,21 @@ namespace ExaDG
  * degree of the shape functions. Regarding the function space, the code assumes an H^1 conforming
  * space (Continuous Galerkin) if is_dg (= L^2-conforming space, Discontinuous Galerkin) is false.
  */
+/**
+ * Returns the types of cells in the order used by all collections of finite
+ * elements and quadrature rules. The active FE index of a cell is the position
+ * of its reference cell in this vector.
+ */
 template<int dim>
-std::shared_ptr<dealii::FiniteElement<dim>>
+std::vector<dealii::ReferenceCell<dim>>
+get_reference_cells(ElementType const & element_type);
+
+/**
+ * Returns a collection with one finite element per type of cell, i.e., with a
+ * single finite element for ElementType::Hypercube and ElementType::Simplex.
+ */
+template<int dim>
+std::shared_ptr<dealii::hp::FECollection<dim>>
 create_finite_element(ElementType const & element_type,
                       bool const          is_dg,
                       unsigned int const  n_components,
@@ -53,8 +68,30 @@ create_finite_element(ElementType const & element_type,
  * FE_SimplexBDM(degree) on simplices.
  */
 template<int dim>
-std::shared_ptr<dealii::FiniteElement<dim>>
+std::shared_ptr<dealii::hp::FECollection<dim>>
 create_finite_element_hdiv(ElementType const & element_type, unsigned int const degree);
+
+/**
+ * Returns the type of elements a collection created by create_finite_element()
+ * or create_finite_element_hdiv() belongs to.
+ */
+template<int dim>
+inline ElementType
+get_element_type(dealii::hp::FECollection<dim> const & fe)
+{
+  if(fe.size() > 1)
+    return ElementType::Mixed;
+  else
+    return fe[0].reference_cell().is_simplex() ? ElementType::Simplex : ElementType::Hypercube;
+}
+
+/**
+ * Distributes the degrees of freedom, where each cell uses the finite element
+ * of the collection with the same reference cell.
+ */
+template<int dim>
+void
+distribute_dofs(dealii::DoFHandler<dim> & dof_handler, dealii::hp::FECollection<dim> const & fe);
 
 unsigned int
 get_dofs_per_element_simplex_scalar(unsigned int const n_points_1d, unsigned int const dim);

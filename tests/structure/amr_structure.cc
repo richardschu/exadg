@@ -491,7 +491,7 @@ public:
     op->get_affine_constraints_periodicity_and_hanging_nodes().distribute(ghosted);
     ghosted.update_ghost_values();
 
-    std::shared_ptr<dealii::Quadrature<dim>> const quad =
+    std::shared_ptr<dealii::hp::QCollection<dim>> const quad =
       create_quadrature<dim>(get_element_type(tria), dof_handler.get_fe().degree + 2);
 
     dealii::Vector<double> diff_per_cell(tria.n_active_cells());
@@ -500,7 +500,7 @@ public:
                                               ghosted,
                                               *exact_u,
                                               diff_per_cell,
-                                              *quad,
+                                              (*quad)[0],
                                               dealii::VectorTools::L2_norm);
 
     double const l2_error =

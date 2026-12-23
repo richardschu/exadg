@@ -679,6 +679,14 @@ private:
                                  dealii::types::boundary_id const boundary_id) const;
 
   /*
+   * Appends zero matrices of the size of each cell such that there is one matrix per entry of the
+   * first `n_cell_batches` cell batches.
+   */
+  void
+  resize_block_diagonal_matrices(std::vector<LAPACKMatrix> & matrices,
+                                 unsigned int const          n_cell_batches) const;
+
+  /*
    * Helper functions:
    *
    * The diagonal, block-diagonal, as well as the system matrix (assembled into a sparse matrix) are

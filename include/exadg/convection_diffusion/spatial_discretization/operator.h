@@ -404,20 +404,20 @@ private:
   /*
    * Basic finite element ingredients.
    */
-  std::shared_ptr<dealii::FiniteElement<dim>> fe;
-  dealii::DoFHandler<dim>                     dof_handler;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe;
+  dealii::DoFHandler<dim>                        dof_handler;
 
   /*
    * De-/serialization of the mapping requires a vector-valued `dealii::DofHandler`.
    */
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_mapping;
-  std::shared_ptr<dealii::DoFHandler<dim>>    dof_handler_mapping;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_mapping;
+  std::shared_ptr<dealii::DoFHandler<dim>>       dof_handler_mapping;
 
   /*
    * Numerical velocity field.
    */
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_velocity;
-  std::shared_ptr<dealii::DoFHandler<dim>>    dof_handler_velocity;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_velocity;
+  std::shared_ptr<dealii::DoFHandler<dim>>       dof_handler_velocity;
 
   /*
    * Constraints.

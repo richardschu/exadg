@@ -67,7 +67,8 @@ test()
   unsigned int const      degree = 2;
   dealii::MappingQ<dim>   mapping(2);
   dealii::DoFHandler<dim> dof_handler(tria);
-  dof_handler.distribute_dofs(
+  distribute_dofs(
+    dof_handler,
     *create_finite_element<dim>(ElementType::Hypercube, true /* is_dg */, dim, degree));
   dealii::AffineConstraints<Number> constraints;
   constraints.close();

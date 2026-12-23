@@ -49,7 +49,8 @@ enum class TriangulationType
 enum class ElementType
 {
   Hypercube,
-  Simplex
+  Simplex,
+  Mixed
 };
 
 /*
@@ -87,8 +88,8 @@ get_triangulation_type(dealii::Triangulation<dim> const & tria)
 }
 
 /**
- * Returns the type of elements, where we currently only allow triangulations consisting of the same
- * type of elements.
+ * Returns the type of elements. Meshes with several types of cells, or with wedges or pyramids, are
+ * of type ElementType::Mixed.
  */
 template<int dim>
 ElementType
@@ -115,16 +116,16 @@ get_element_type(dealii::Triangulation<dim> const & tria)
       else if(rc.is_hyper_cube())
         has_hypercube = true;
       else
-        AssertThrow(false, dealii::ExcMessage("Invalid parameter element_type."));
+        return ElementType::Mixed;
     }
 
-    if(has_simplex and not has_hypercube)
-      return ElementType::Simplex;
-    else if(has_hypercube and not has_simplex)
-      return ElementType::Hypercube;
+    if(has_simplex and has_hypercube)
+      return ElementType::Mixed;
 
-    AssertThrow(false, dealii::ExcMessage("Invalid parameter element_type."));
-    return ElementType::Hypercube;
+    AssertThrow(has_simplex or has_hypercube,
+                dealii::ExcMessage("Invalid parameter element_type."));
+
+    return has_simplex ? ElementType::Simplex : ElementType::Hypercube;
   }
 }
 

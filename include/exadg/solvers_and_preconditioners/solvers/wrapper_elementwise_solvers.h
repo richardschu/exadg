@@ -121,6 +121,7 @@ private:
                     std::pair<unsigned int, unsigned int> const & cell_range) const
   {
     CellIntegrator<dim, number_of_equations, Number> integrator(matrix_free,
+                                                                cell_range,
                                                                 op.get_dof_index(),
                                                                 op.get_quad_index());
 

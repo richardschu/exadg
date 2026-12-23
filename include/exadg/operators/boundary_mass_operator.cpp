@@ -136,11 +136,11 @@ BoundaryMassOperator<dim, Number, n_components>::boundary_face_loop_full_operato
   // Robin boundaries adjacent to inhomogeneous Dirichlet boundaries see the
   // full field, consistent with the residual of the operator. The result is
   // not written into Dirichlet degrees of freedom.
-  IntegratorFace integrator_m_inhom =
-    IntegratorFace(matrix_free, true, this->get_dof_index_inhomogeneous(), this->get_quad_index());
+  IntegratorFace integrator_m_inhom = IntegratorFace(
+    matrix_free, range, true, this->get_dof_index_inhomogeneous(), this->get_quad_index());
 
   IntegratorFace integrator_m =
-    IntegratorFace(matrix_free, true, this->get_dof_index(), this->get_quad_index());
+    IntegratorFace(matrix_free, range, true, this->get_dof_index(), this->get_quad_index());
 
   for(unsigned int face = range.first; face < range.second; face++)
   {

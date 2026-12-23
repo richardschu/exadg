@@ -113,13 +113,13 @@ SpatialOperatorBase<dim, Number>::initialize_dof_handler_and_constraints()
                                             dim /* n_components */,
                                             param.mapping_degree);
     dof_handler_mapping = std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
-    dof_handler_mapping->distribute_dofs(*fe_mapping);
+    distribute_dofs(*dof_handler_mapping, *fe_mapping);
   }
 
   // enumerate degrees of freedom
-  dof_handler_u.distribute_dofs(*fe_u);
-  dof_handler_p.distribute_dofs(*fe_p);
-  dof_handler_u_scalar.distribute_dofs(*fe_u_scalar);
+  distribute_dofs(dof_handler_u, *fe_u);
+  distribute_dofs(dof_handler_p, *fe_p);
+  distribute_dofs(dof_handler_u_scalar, *fe_u_scalar);
 
   // Strong imposition of boundary conditions in the case of HDIV
   if(param.spatial_discretization == SpatialDiscretization::HDIV)
@@ -227,18 +227,18 @@ SpatialOperatorBase<dim, Number>::initialize_dof_handler_and_constraints()
   {
     AssertThrow(false, dealii::ExcMessage("FE not implemented."));
   }
-  print_parameter(pcout, "number of dofs per cell", fe_u->n_dofs_per_cell());
+  print_parameter(pcout, "number of dofs per cell", fe_u->max_dofs_per_cell());
   print_parameter(pcout, "number of dofs (total)", dof_handler_u.n_dofs());
 
   pcout << "Pressure:" << std::endl;
   print_parameter(pcout, "degree of 1D polynomials", param.get_degree_p(param.degree_u));
-  print_parameter(pcout, "number of dofs per cell", fe_p->n_dofs_per_cell());
+  print_parameter(pcout, "number of dofs per cell", fe_p->max_dofs_per_cell());
   print_parameter(pcout, "number of dofs (total)", dof_handler_p.n_dofs());
 
   pcout << "Velocity and pressure:" << std::endl;
   print_parameter(pcout,
                   "number of dofs per cell",
-                  fe_u->n_dofs_per_cell() + fe_p->n_dofs_per_cell());
+                  fe_u->max_dofs_per_cell() + fe_p->max_dofs_per_cell());
   print_parameter(pcout, "number of dofs (total)", get_number_of_dofs());
 
   pcout << std::flush;
@@ -404,10 +404,10 @@ SpatialOperatorBase<dim, Number>::fill_matrix_free_data(
   matrix_free_data.insert_constraint(&constraint_u_scalar, field + dof_index_u_scalar);
 
   // quadrature
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature_u =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature_u =
     create_quadrature<dim>(param.grid.element_type, param.degree_u + 1);
   matrix_free_data.insert_quadrature(*quadrature_u, field + quad_index_u);
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature_p =
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature_p =
     create_quadrature<dim>(param.grid.element_type, param.get_degree_p(param.degree_u) + 1);
   matrix_free_data.insert_quadrature(*quadrature_p, field + quad_index_p);
   unsigned int const n_q_points_1d_overintegration = param.degree_u + (param.degree_u + 2) / 2;
@@ -420,10 +420,10 @@ SpatialOperatorBase<dim, Number>::fill_matrix_free_data(
                                  " points, but dealii::MatrixFree supports simplex face "
                                  "quadratures with at most 5 points. Use a velocity degree of at "
                                  "most 3."));
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature_u_overintegration;
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature_u_overintegration;
   if(param.grid.element_type == ElementType::Simplex and n_q_points_1d_overintegration == 5)
-    quadrature_u_overintegration =
-      std::make_shared<dealii::QWitherdenVincentSimplex<dim>>(n_q_points_1d_overintegration);
+    quadrature_u_overintegration = std::make_shared<dealii::hp::QCollection<dim>>(
+      dealii::QWitherdenVincentSimplex<dim>(n_q_points_1d_overintegration));
   else
     quadrature_u_overintegration =
       create_quadrature<dim>(param.grid.element_type, n_q_points_1d_overintegration);
@@ -525,7 +525,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
       InverseMassType::BlockMatrices;
   inverse_mass_operator_data_velocity_scalar.parameters.implementation_type =
     inverse_mass_operator_data_velocity_scalar.get_optimal_inverse_mass_type(
-      matrix_free->get_dof_handler(get_dof_index_velocity_scalar()).get_fe(),
+      matrix_free->get_dof_handler(get_dof_index_velocity_scalar()).get_fe_collection(),
       cartesian_or_affine_mapping and not(param.ale_formulation),
       cellwise_type);
   inverse_mass_velocity_scalar.initialize(*matrix_free, inverse_mass_operator_data_velocity_scalar);
@@ -1153,14 +1153,14 @@ template<int dim, typename Number>
 dealii::FiniteElement<dim> const &
 SpatialOperatorBase<dim, Number>::get_fe_u() const
 {
-  return *fe_u;
+  return (*fe_u)[0];
 }
 
 template<int dim, typename Number>
 dealii::FiniteElement<dim> const &
 SpatialOperatorBase<dim, Number>::get_fe_p() const
 {
-  return *fe_p;
+  return (*fe_p)[0];
 }
 
 template<int dim, typename Number>
@@ -1383,19 +1383,19 @@ SpatialOperatorBase<dim, Number>::deserialize_vectors(std::vector<VectorType *> 
 
   ElementType const checkpoint_element_type = get_element_type(*checkpoint_triangulation);
 
-  std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_u =
+  std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe_u =
     setup_fe_u(deserialization_parameters.spatial_discretization,
                checkpoint_element_type,
                deserialization_parameters.degree_u);
 
-  std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_p =
+  std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe_p =
     create_finite_element<dim>(checkpoint_element_type,
                                true /* is_dg */,
                                1 /* n_components */,
                                deserialization_parameters.degree_p);
 
-  checkpoint_dof_handler_u.distribute_dofs(*checkpoint_fe_u);
-  checkpoint_dof_handler_p.distribute_dofs(*checkpoint_fe_p);
+  distribute_dofs(checkpoint_dof_handler_u, *checkpoint_fe_u);
+  distribute_dofs(checkpoint_dof_handler_p, *checkpoint_fe_p);
 
   std::vector<dealii::DoFHandler<dim> const *> checkpoint_dof_handlers{&checkpoint_dof_handler_u,
                                                                        &checkpoint_dof_handler_p};
@@ -1421,12 +1421,12 @@ SpatialOperatorBase<dim, Number>::deserialize_vectors(std::vector<VectorType *> 
     if(deserialization_parameters.consider_mapping_write)
     {
       dealii::DoFHandler<dim> checkpoint_dof_handler_mapping(*checkpoint_triangulation);
-      std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_mapping =
+      std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe_mapping =
         create_finite_element<dim>(checkpoint_element_type,
                                    true /* is_dg */,
                                    dim /* n_components */,
                                    deserialization_parameters.mapping_degree);
-      checkpoint_dof_handler_mapping.distribute_dofs(*checkpoint_fe_mapping);
+      distribute_dofs(checkpoint_dof_handler_mapping, *checkpoint_fe_mapping);
       load_vectors(checkpoint_vectors,
                    checkpoint_dof_handlers,
                    &checkpoint_dof_handler_mapping,
@@ -1470,12 +1470,12 @@ SpatialOperatorBase<dim, Number>::deserialize_vectors(std::vector<VectorType *> 
     if(param.restart_data.consider_mapping_read_source)
     {
       dealii::DoFHandler<dim> checkpoint_dof_handler_mapping(*checkpoint_triangulation);
-      std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_mapping =
+      std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe_mapping =
         create_finite_element<dim>(checkpoint_element_type,
                                    true /* is_dg */,
                                    dim /* n_components */,
                                    deserialization_parameters.mapping_degree);
-      checkpoint_dof_handler_mapping.distribute_dofs(*checkpoint_fe_mapping);
+      distribute_dofs(checkpoint_dof_handler_mapping, *checkpoint_fe_mapping);
 
       checkpoint_mapping_dof_vector = load_vectors(checkpoint_vectors,
                                                    checkpoint_dof_handlers,
@@ -1723,12 +1723,12 @@ SpatialOperatorBase<dim, Number>::compute_interface_force(
 }
 
 template<int dim, typename Number>
-std::shared_ptr<dealii::FiniteElement<dim>>
+std::shared_ptr<dealii::hp::FECollection<dim>>
 SpatialOperatorBase<dim, Number>::setup_fe_u(SpatialDiscretization const spatial_discretization,
                                              ElementType const           element_type,
                                              unsigned int const          degree) const
 {
-  std::shared_ptr<dealii::FiniteElement<dim>> fe;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe;
   if(spatial_discretization == SpatialDiscretization::L2)
   {
     fe = create_finite_element<dim>(element_type, true /* is_dg */, dim /* n_components */, degree);

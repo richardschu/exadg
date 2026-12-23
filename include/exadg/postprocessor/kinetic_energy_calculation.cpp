@@ -167,7 +167,7 @@ KineticEnergyCalculator<dim, Number>::cell_loop(
   VectorType const &                            src,
   std::pair<unsigned int, unsigned int> const & cell_range)
 {
-  CellIntegrator<dim, dim, Number> fe_eval(matrix_free, dof_index, quad_index);
+  CellIntegrator<dim, dim, Number> fe_eval(matrix_free, cell_range, dof_index, quad_index);
 
   Number volume        = 0.;
   Number energy        = 0.;

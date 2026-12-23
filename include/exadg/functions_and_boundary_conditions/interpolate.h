@@ -28,6 +28,9 @@
 // C/C++
 #include <type_traits>
 
+// ExaDG
+#include <exadg/grid/mapping_mixed.h>
+
 namespace ExaDG
 {
 namespace Utilities
@@ -45,13 +48,19 @@ interpolate(dealii::DoFHandler<dim, spacedim> const &          dof_handler,
 {
   if constexpr(std::is_same_v<Number, FunctionNumber>)
   {
-    dealii::VectorTools::interpolate(dof_handler, function, vec);
+    dealii::VectorTools::interpolate(get_linear_mapping(dof_handler.get_triangulation()),
+                                     dof_handler,
+                                     function,
+                                     vec);
   }
   else
   {
     VectorType<FunctionNumber> vec_fn;
     vec_fn.reinit(vec);
-    dealii::VectorTools::interpolate(dof_handler, function, vec_fn);
+    dealii::VectorTools::interpolate(get_linear_mapping(dof_handler.get_triangulation()),
+                                     dof_handler,
+                                     function,
+                                     vec_fn);
     vec.copy_locally_owned_data_from(vec_fn);
   }
 }

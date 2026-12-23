@@ -478,7 +478,7 @@ public:
 
     dealii::Vector<float> diff_u(tria.n_active_cells());
     dealii::VectorTools::integrate_difference(
-      mapping, dh_u, u_ghosted, exact_u, diff_u, *quad_u, dealii::VectorTools::L2_norm);
+      mapping, dh_u, u_ghosted, exact_u, diff_u, (*quad_u)[0], dealii::VectorTools::L2_norm);
     double local_sq_u = 0.0;
     for(auto const & cell : tria.active_cell_iterators())
       if(cell->is_locally_owned())
@@ -488,7 +488,7 @@ public:
 
     dealii::Vector<float> diff_p(tria.n_active_cells());
     dealii::VectorTools::integrate_difference(
-      mapping, dh_p, p_ghosted, exact_p, diff_p, *quad_p, dealii::VectorTools::L2_norm);
+      mapping, dh_p, p_ghosted, exact_p, diff_p, (*quad_p)[0], dealii::VectorTools::L2_norm);
     double local_sq_p = 0.0;
     for(auto const & cell : tria.active_cell_iterators())
       if(cell->is_locally_owned())

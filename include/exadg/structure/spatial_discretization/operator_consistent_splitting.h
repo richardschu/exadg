@@ -344,10 +344,10 @@ private:
   MPI_Comm const                                  mpi_comm;
   dealii::ConditionalOStream                      pcout;
 
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_u;
-  std::shared_ptr<dealii::FiniteElement<dim>> fe_p;
-  dealii::DoFHandler<dim>                     dof_handler_u;
-  dealii::DoFHandler<dim>                     dof_handler_p;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_u;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_p;
+  dealii::DoFHandler<dim>                        dof_handler_u;
+  dealii::DoFHandler<dim>                        dof_handler_p;
 
   dealii::AffineConstraints<Number> affine_constraints_u;
   dealii::AffineConstraints<Number> affine_constraints_u_inhom;

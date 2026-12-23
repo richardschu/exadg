@@ -84,7 +84,7 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
   fe = create_finite_element<dim>(param.grid.element_type, false /* is_dg */, dim, param.degree);
 
   // enumerate degrees of freedom
-  dof_handler.distribute_dofs(*fe);
+  distribute_dofs(dof_handler, *fe);
 
   initialize_affine_constraints(*mapping);
 
@@ -93,7 +93,7 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
         << std::endl;
 
   print_parameter(pcout, "degree of 1D polynomials", param.degree);
-  print_parameter(pcout, "number of dofs per cell", fe->n_dofs_per_cell());
+  print_parameter(pcout, "number of dofs per cell", fe->max_dofs_per_cell());
   print_parameter(pcout, "number of dofs (total)", dof_handler.n_dofs());
 
   // Set up finite element, DoF handler and constraints of scalar postprocessing field.
@@ -110,7 +110,7 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
       dof_handler_scalar_postprocessing =
         std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
     }
-    dof_handler_scalar_postprocessing->distribute_dofs(*fe_scalar_postprocessing);
+    distribute_dofs(*dof_handler_scalar_postprocessing, *fe_scalar_postprocessing);
 
     // Set up hanging node and periodicity constraints for scalar field.
     affine_constraints_periodicity_and_hanging_nodes_scalar_postprocessing.clear();
@@ -128,7 +128,9 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
           << std::endl;
 
     print_parameter(pcout, "degree of 1D polynomials", param.degree);
-    print_parameter(pcout, "number of dofs per cell", fe_scalar_postprocessing->n_dofs_per_cell());
+    print_parameter(pcout,
+                    "number of dofs per cell",
+                    fe_scalar_postprocessing->max_dofs_per_cell());
     print_parameter(pcout, "number of dofs (total)", dof_handler_scalar_postprocessing->n_dofs());
   }
 
@@ -146,7 +148,7 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
       dof_handler_vector_postprocessing =
         std::make_shared<dealii::DoFHandler<dim>>(*grid->triangulation);
     }
-    dof_handler_vector_postprocessing->distribute_dofs(*fe_vector_postprocessing);
+    distribute_dofs(*dof_handler_vector_postprocessing, *fe_vector_postprocessing);
 
     // Set up hanging node and periodicity constraints for vector field.
     affine_constraints_periodicity_and_hanging_nodes_scalar_postprocessing.clear();
@@ -164,7 +166,9 @@ Operator<dim, Number>::initialize_dof_handler_and_constraints()
           << std::endl;
 
     print_parameter(pcout, "degree of 1D polynomials", param.degree);
-    print_parameter(pcout, "number of dofs per cell", fe_vector_postprocessing->n_dofs_per_cell());
+    print_parameter(pcout,
+                    "number of dofs per cell",
+                    fe_vector_postprocessing->max_dofs_per_cell());
     print_parameter(pcout, "number of dofs (total)", dof_handler_vector_postprocessing->n_dofs());
   }
 }
@@ -293,14 +297,14 @@ Operator<dim, Number>::fill_matrix_free_data(MatrixFreeData<dim, Number> & matri
   }
 
   // Set up and insert `dealii::Quadrature` objects.
-  // dealii::MatrixFree supports dealii::QGaussSimplex with at most 4 points, see
+  // dealii::MatrixFree supports dealii::QGaussSimplex with at most 5 points, see
   // dealii::internal::MatrixFreeFunctions::get_unique_face_quadratures()
-  AssertThrow(param.grid.element_type != ElementType::Simplex or param.degree + 1 <= 4,
+  AssertThrow(param.grid.element_type != ElementType::Simplex or param.degree + 1 <= 5,
               dealii::ExcMessage("The quadrature for simplex elements requires " +
                                  std::to_string(param.degree + 1) +
                                  " points, but dealii::MatrixFree supports dealii::QGaussSimplex "
-                                 "with at most 4 points. Use a degree of at most 3."));
-  std::shared_ptr<dealii::Quadrature<dim>> quadrature =
+                                 "with at most 5 points. Use a degree of at most 4."));
+  std::shared_ptr<dealii::hp::QCollection<dim>> quadrature =
     create_quadrature<dim>(param.grid.element_type, param.degree + 1);
   matrix_free_data.insert_quadrature(*quadrature, get_quad_name());
 
@@ -313,7 +317,7 @@ Operator<dim, Number>::fill_matrix_free_data(MatrixFreeData<dim, Number> & matri
   // conditions.
   if(not(boundary_descriptor->dirichlet_cached_bc.empty()))
   {
-    std::shared_ptr<dealii::Quadrature<dim>> quadrature_at_support_points =
+    std::shared_ptr<dealii::hp::QCollection<dim>> quadrature_at_support_points =
       create_quadrature_at_support_points<dim>(param.grid.element_type, param.degree);
     matrix_free_data.insert_quadrature(*quadrature_at_support_points,
                                        get_quad_support_points_name());
@@ -2052,10 +2056,10 @@ Operator<dim, Number>::serialize_vectors(std::vector<VectorType const *> const &
   std::vector<std::vector<VectorType const *>> vectors_per_dof_handler{vectors};
   if(restart_data.consider_mapping_write)
   {
-    dealii::DoFHandler<dim>                     dof_handler_mapping(*grid->triangulation);
-    std::shared_ptr<dealii::FiniteElement<dim>> fe_mapping = create_finite_element<dim>(
+    dealii::DoFHandler<dim>                        dof_handler_mapping(*grid->triangulation);
+    std::shared_ptr<dealii::hp::FECollection<dim>> fe_mapping = create_finite_element<dim>(
       param.grid.element_type, true /* is_dg */, dim /* n_components */, param.mapping_degree);
-    dof_handler_mapping.distribute_dofs(*fe_mapping);
+    distribute_dofs(dof_handler_mapping, *fe_mapping);
 
     store_vectors_in_triangulation_and_serialize(restart_data,
                                                  dof_handlers,
@@ -2204,12 +2208,12 @@ Operator<dim, Number>::read_vectors(Parameters const &              param,
   dealii::DoFHandler<dim> checkpoint_dof_handler(*checkpoint_triangulation);
   ElementType const       checkpoint_element_type = get_element_type(*checkpoint_triangulation);
 
-  std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe =
+  std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe =
     create_finite_element<dim>(checkpoint_element_type,
                                false /* is_dg */,
                                dim /* n_components */,
                                deserialization_parameters.degree);
-  checkpoint_dof_handler.distribute_dofs(*checkpoint_fe);
+  distribute_dofs(checkpoint_dof_handler, *checkpoint_fe);
 
   std::vector<dealii::DoFHandler<dim> const *> checkpoint_dof_handlers{&checkpoint_dof_handler};
 
@@ -2225,12 +2229,12 @@ Operator<dim, Number>::read_vectors(Parameters const &              param,
   if(deserialization_parameters.consider_mapping_write)
   {
     dealii::DoFHandler<dim> checkpoint_dof_handler_mapping(*checkpoint_triangulation);
-    std::shared_ptr<dealii::FiniteElement<dim>> checkpoint_fe_mapping =
+    std::shared_ptr<dealii::hp::FECollection<dim>> checkpoint_fe_mapping =
       create_finite_element<dim>(checkpoint_element_type,
                                  true /* is_dg */,
                                  dim /* n_components */,
                                  deserialization_parameters.mapping_degree);
-    checkpoint_dof_handler_mapping.distribute_dofs(*checkpoint_fe_mapping);
+    distribute_dofs(checkpoint_dof_handler_mapping, *checkpoint_fe_mapping);
 
     load_vectors(checkpoint_vectors_ptr,
                  checkpoint_dof_handlers,
