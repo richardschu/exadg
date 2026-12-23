@@ -373,26 +373,22 @@ OperatorConsistentSplitting<dim, Number>::setup()
     create_quadrature<dim>(param.grid.element_type, param.degree + 2);
   matrix_free_data->insert_quadrature(*quad, "quad_split");
 
-  // Gauss-Lobatto points coincide with the support points of FE_Q and are
-  // used for nodal interpolation between the displacement and pressure spaces.
-  if(param.grid.element_type == ElementType::Hypercube)
-  {
-    unsigned int const deg_p = (*fe_p)[0].degree;
-    matrix_free_data->insert_quadrature(dealii::QGaussLobatto<dim>(param.degree + 1),
-                                        "quad_nodal_u");
-    matrix_free_data->insert_quadrature(dealii::QGaussLobatto<dim>(deg_p + 1), "quad_nodal_p");
-  }
+  // The support points are used for nodal interpolation between the displacement
+  // and pressure spaces.
+  matrix_free_data->insert_quadrature(
+    *create_quadrature_at_support_points<dim>(param.grid.element_type, param.degree),
+    "quad_nodal_u");
+  matrix_free_data->insert_quadrature(
+    *create_quadrature_at_support_points<dim>(param.grid.element_type, (*fe_p)[0].degree),
+    "quad_nodal_p");
 
-  dof_index_u       = matrix_free_data->get_dof_index("u_hom");
-  dof_index_u_inhom = matrix_free_data->get_dof_index("u_inhom");
-  dof_index_p       = matrix_free_data->get_dof_index("p_hom");
-  dof_index_p_inhom = matrix_free_data->get_dof_index("p_inhom");
-  quad_index        = matrix_free_data->get_quad_index("quad_split");
-  if(param.grid.element_type == ElementType::Hypercube)
-  {
-    quad_index_nodal_u = matrix_free_data->get_quad_index("quad_nodal_u");
-    quad_index_nodal_p = matrix_free_data->get_quad_index("quad_nodal_p");
-  }
+  dof_index_u        = matrix_free_data->get_dof_index("u_hom");
+  dof_index_u_inhom  = matrix_free_data->get_dof_index("u_inhom");
+  dof_index_p        = matrix_free_data->get_dof_index("p_hom");
+  dof_index_p_inhom  = matrix_free_data->get_dof_index("p_inhom");
+  quad_index         = matrix_free_data->get_quad_index("quad_split");
+  quad_index_nodal_u = matrix_free_data->get_quad_index("quad_nodal_u");
+  quad_index_nodal_p = matrix_free_data->get_quad_index("quad_nodal_p");
 
   matrix_free = std::make_shared<dealii::MatrixFree<dim, Number>>();
   matrix_free->reinit(*mapping,
@@ -682,10 +678,6 @@ OperatorConsistentSplitting<dim, Number>::setup_preconditioners()
   }
   else if(param.preconditioner == Preconditioner::Multigrid)
   {
-    AssertThrow(param.grid.element_type == ElementType::Hypercube,
-                dealii::ExcMessage("Multigrid for the consistent splitting scheme requires "
-                                   "hypercube elements."));
-
     std::map<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>> dirichlet_bc =
       boundary_descriptor->dirichlet_bc;
     for(auto const bid : boundary_descriptor->dirichlet_cached_bc)
@@ -768,10 +760,6 @@ OperatorConsistentSplitting<dim, Number>::setup_preconditioners()
   }
   else if(param.pressure_preconditioner == Preconditioner::Multigrid)
   {
-    AssertThrow(param.grid.element_type == ElementType::Hypercube,
-                dealii::ExcMessage("Multigrid for the consistent splitting scheme requires "
-                                   "hypercube elements."));
-
     std::map<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>> dirichlet_bc;
     for(auto const bid : traction_boundary_ids)
       dirichlet_bc.emplace(bid, std::make_shared<dealii::Functions::ZeroFunction<dim>>(1));
@@ -819,18 +807,25 @@ OperatorConsistentSplitting<dim, Number>::interpolate_pressure_into_displacement
 {
   p.update_ghost_values();
 
-  CellIntegrator<dim, 1, Number>   int_p(*matrix_free, dof_index_p_inhom, quad_index_nodal_u);
-  CellIntegrator<dim, dim, Number> int_c(*matrix_free, dof_index_u_inhom, quad_index_nodal_u);
-
-  unsigned int const n_nodes = int_c.dofs_per_component;
-  AssertThrow(n_nodes == int_p.n_q_points,
-              dealii::ExcMessage("Nodal quadrature does not match the displacement space."));
+  CellIntegratorMixed<dim, 1, Number>   int_p_mixed(*matrix_free,
+                                                  dof_index_p_inhom,
+                                                  quad_index_nodal_u);
+  CellIntegratorMixed<dim, dim, Number> int_c_mixed(*matrix_free,
+                                                    dof_index_u_inhom,
+                                                    quad_index_nodal_u);
 
   for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
   {
-    int_p.reinit(cell);
+    int_p_mixed.reinit(cell);
+    int_c_mixed.reinit(cell);
+    CellIntegrator<dim, 1, Number> &   int_p = int_p_mixed.get();
+    CellIntegrator<dim, dim, Number> & int_c = int_c_mixed.get();
+
+    unsigned int const n_nodes = int_c.dofs_per_component;
+    AssertThrow(n_nodes == int_p.n_q_points,
+                dealii::ExcMessage("Nodal quadrature does not match the displacement space."));
+
     int_p.gather_evaluate(p, dealii::EvaluationFlags::values);
-    int_c.reinit(cell);
     for(unsigned int i = 0; i < n_nodes; ++i)
     {
       int_c.begin_dof_values()[i] = int_p.get_value(i);
@@ -850,18 +845,25 @@ OperatorConsistentSplitting<dim, Number>::interpolate_displacement_into_pressure
 {
   u.update_ghost_values();
 
-  CellIntegrator<dim, dim, Number> int_u(*matrix_free, dof_index_u_inhom, quad_index_nodal_p);
-  CellIntegrator<dim, 1, Number>   int_s(*matrix_free, dof_index_p_inhom, quad_index_nodal_p);
-
-  unsigned int const n_nodes = int_s.dofs_per_component;
-  AssertThrow(n_nodes == int_u.n_q_points,
-              dealii::ExcMessage("Nodal quadrature does not match the pressure space."));
+  CellIntegratorMixed<dim, dim, Number> int_u_mixed(*matrix_free,
+                                                    dof_index_u_inhom,
+                                                    quad_index_nodal_p);
+  CellIntegratorMixed<dim, 1, Number>   int_s_mixed(*matrix_free,
+                                                  dof_index_p_inhom,
+                                                  quad_index_nodal_p);
 
   for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
   {
-    int_u.reinit(cell);
+    int_u_mixed.reinit(cell);
+    int_s_mixed.reinit(cell);
+    CellIntegrator<dim, dim, Number> & int_u = int_u_mixed.get();
+    CellIntegrator<dim, 1, Number> &   int_s = int_s_mixed.get();
+
+    unsigned int const n_nodes = int_s.dofs_per_component;
+    AssertThrow(n_nodes == int_u.n_q_points,
+                dealii::ExcMessage("Nodal quadrature does not match the pressure space."));
+
     int_u.gather_evaluate(u, dealii::EvaluationFlags::values);
-    int_s.reinit(cell);
     for(unsigned int d = 0; d < dim; ++d)
     {
       for(unsigned int i = 0; i < n_nodes; ++i)

@@ -34,6 +34,7 @@
  *      precision instantiation, and end-to-end Structure::Driver execution.
  *   8. Spatial convergence and 3D verification on meshes with several types of
  *      cells.
+ *   9. Multigrid on simplex and mixed meshes.
  */
 
 // C/C++
@@ -415,11 +416,13 @@ run_stretch_case(MPI_Comm const &             mpi_comm,
   param.grid.element_type        = element_type;
   param.grid.n_refine_global     = n_ref;
   param.degree                   = deg_u;
-  param.mapping_degree           = 1;
-  param.pressure_degree          = p_deg;
-  param.splitting_cofactor_treatment    = cof_mode;
-  param.splitting_leray_factor          = (bdf_order == 1) ? 1.0 : 0.75;
-  param.splitting_volume_penalty_factor = (bdf_order == 1) ? 0.5 : 0.25;
+  // required for h-multigrid
+  param.grid.create_coarse_triangulations = element_type != ElementType::Hypercube;
+  param.mapping_degree                    = 1;
+  param.pressure_degree                   = p_deg;
+  param.splitting_cofactor_treatment      = cof_mode;
+  param.splitting_leray_factor            = (bdf_order == 1) ? 1.0 : 0.75;
+  param.splitting_volume_penalty_factor   = (bdf_order == 1) ? 0.5 : 0.25;
   // The first-order check uses a fixed c0: with the capped default
   // (c0 min(1, (dt/dt_*)^2)) BDF1 p is pre-asymptotic on dt = 0.02, 0.01; the
   // shipped capped configuration is checked separately.
@@ -1748,6 +1751,56 @@ run_all_tests(MPI_Comm const & mpi_comm)
               "OK" :
               "FAIL")
         << "\n";
+
+  // 9. Multigrid on simplex and mixed meshes.
+  auto const run_multigrid = [&]<int dim>(std::integral_constant<int, dim>,
+                                          ElementType const               element_type,
+                                          unsigned int const              n_ref,
+                                          Structure::Preconditioner const preconditioner) {
+    auto const result = run_stretch_case<dim, double>(mpi_comm,
+                                                      2,
+                                                      Structure::PressureDegree::MixedOrder,
+                                                      n_ref,
+                                                      2,
+                                                      0.02,
+                                                      0.04,
+                                                      Structure::CofactorTreatment::Implicit,
+                                                      false,
+                                                      preconditioner,
+                                                      MultigridType::hpMG,
+                                                      true,
+                                                      element_type);
+    if(std::getenv("EXADG_SPLITTING_PRINT_ITERATIONS") != nullptr)
+      pcout << "  " << Utilities::enum_to_string(element_type) << " " << dim << "D n_ref=" << n_ref
+            << " " << Utilities::enum_to_string(preconditioner) << ": err_u " << result.err_u
+            << " err_p " << result.err_p << " lin_mom " << result.iterations[1] << " ppe "
+            << result.iterations[2] << "\n";
+    return result;
+  };
+  auto const multigrid_ok = [&]<int dim>(std::integral_constant<int, dim> const d,
+                                         ElementType const                      element_type,
+                                         unsigned int const                     n_ref) {
+    using Structure::Preconditioner;
+    auto const jac  = run_multigrid(d, element_type, n_ref, Preconditioner::PointJacobi);
+    auto const mg_c = run_multigrid(d, element_type, n_ref - 1, Preconditioner::Multigrid);
+    auto const mg_f = run_multigrid(d, element_type, n_ref, Preconditioner::Multigrid);
+
+    bool const same_solution = std::abs(mg_f.err_u - jac.err_u) <= 1.e-5 * jac.err_u and
+                               std::abs(mg_f.err_p - jac.err_p) <= 1.e-5 * jac.err_p;
+    bool const h_robust = mg_f.iterations[1] <= 1.5 * mg_c.iterations[1] + 1.0 and
+                          mg_f.iterations[2] <= 1.5 * mg_c.iterations[2] + 1.0 and
+                          mg_f.iterations[2] < jac.iterations[2];
+    return same_solution and h_robust;
+  };
+
+  pcout << "9. Multigrid on simplex and mixed meshes reproduces Jacobi, h-robust:\n";
+  for(auto const element_type : {ElementType::Simplex, ElementType::Mixed})
+  {
+    bool const ok_2d = multigrid_ok(std::integral_constant<int, 2>(), element_type, 3);
+    bool const ok_3d = multigrid_ok(std::integral_constant<int, 3>(), element_type, 1);
+    pcout << "  " << Utilities::enum_to_string(element_type) << " 2D: " << (ok_2d ? "OK" : "FAIL")
+          << ", 3D: " << (ok_3d ? "OK" : "FAIL") << "\n";
+  }
 }
 
 } // namespace

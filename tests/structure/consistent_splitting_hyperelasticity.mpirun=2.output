@@ -25,3 +25,6 @@
   Equal-order k = 1, 2 orders (u, p):         OK
   3D mixed-BC and all-Dirichlet accuracy:     OK
   3D AMG reproduces Jacobi:                   OK
+9. Multigrid on simplex and mixed meshes reproduces Jacobi, h-robust:
+  Simplex 2D: OK, 3D: OK
+  Mixed 2D: OK, 3D: OK
