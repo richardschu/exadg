@@ -27,6 +27,7 @@
 #include <exadg/convection_diffusion/user_interface/parameters.h>
 #include <exadg/functions_and_boundary_conditions/evaluate_functions.h>
 #include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/operator_base.h>
 
 // C/C++
@@ -71,8 +72,8 @@ class ConvectiveKernel
 private:
   typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
 
-  typedef CellIntegrator<dim, dim, Number> CellIntegratorVelocity;
-  typedef FaceIntegrator<dim, dim, Number> FaceIntegratorVelocity;
+  typedef CellIntegratorMixed<dim, dim, Number> CellIntegratorVelocity;
+  typedef FaceIntegratorMixed<dim, dim, Number> FaceIntegratorVelocity;
 
   typedef dealii::VectorizedArray<Number>                         scalar;
   typedef dealii::Tensor<1, dim, dealii::VectorizedArray<Number>> vector;

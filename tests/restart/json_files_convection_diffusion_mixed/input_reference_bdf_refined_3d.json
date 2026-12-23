@@ -1,0 +1,35 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "0",
+        "RefineSpaceMax": "0"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "ElementType": "Mixed",
+        "MappingDegree": "2",
+        "ReadRestart": "false",
+        "WriteRestart": "true",
+        "Diffusivity": "0.1",
+        "TemporalDiscretization": "BDF",
+        "TreatmentOfConvectiveTerm": "Implicit",
+        "Preconditioner": "Multigrid",
+        "TimeStepSize": "0.02",
+        "EndTime": "0.2",
+        "RestartIdenticalDiscretization": "false"
+    },
+    "Output": {
+        "OutputDirectory": "output_test/sine_wave_bdf_refined_3d/",
+        "OutputName": "test",
+        "WriteOutput": "false"
+    }
+}

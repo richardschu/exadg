@@ -22,9 +22,11 @@
 #ifndef APPLICATIONS_CONVECTION_DIFFUSION_SINE_WAVE_APPLICATION_H_
 #define APPLICATIONS_CONVECTION_DIFFUSION_SINE_WAVE_APPLICATION_H_
 
-// test case for a purely convective problem
-// sine wave that is advected from left to right by a constant velocity field
+// test case for a purely convective problem or a convection-diffusion problem
+// sine wave that is advected from left to right by a constant velocity field,
+// and damped if the diffusivity is not zero
 
+#include <exadg/grid/hyper_rectangle.h>
 #include <exadg/grid/mesh_movement_functions.h>
 
 namespace ExaDG
@@ -35,8 +37,8 @@ template<int dim>
 class Solution : public dealii::Function<dim>
 {
 public:
-  Solution(unsigned int const n_components = 1, double const time = 0.)
-    : dealii::Function<dim>(n_components, time)
+  Solution(double const diffusivity, unsigned int const n_components = 1, double const time = 0.)
+    : dealii::Function<dim>(n_components, time), diffusivity(diffusivity)
   {
   }
 
@@ -45,10 +47,40 @@ public:
   {
     double t = this->get_time();
 
-    double result = std::sin(dealii::numbers::PI * (p[0] - t));
+    double const pi = dealii::numbers::PI;
+
+    double result = std::sin(pi * (p[0] - t)) * std::exp(-diffusivity * pi * pi * t);
 
     return result;
   }
+
+private:
+  double const diffusivity;
+};
+
+/**
+ * Normal derivative of the solution at the right boundary, where the normal
+ * vector points in x-direction.
+ */
+template<int dim>
+class NeumannBC : public dealii::Function<dim>
+{
+public:
+  NeumannBC(double const diffusivity) : dealii::Function<dim>(1, 0.0), diffusivity(diffusivity)
+  {
+  }
+
+  double
+  value(dealii::Point<dim> const & p, unsigned int const /*component*/) const final
+  {
+    double const t  = this->get_time();
+    double const pi = dealii::numbers::PI;
+
+    return pi * std::cos(pi * (p[0] - t)) * std::exp(-diffusivity * pi * pi * t);
+  }
+
+private:
+  double const diffusivity;
 };
 
 template<int dim, typename Number>
@@ -69,6 +101,24 @@ public:
     {
       prm.add_parameter("WriteRestart", write_restart, "Should restart files be written?");
       prm.add_parameter("ReadRestart", read_restart, "Is this a restarted simulation?");
+      prm.add_parameter("RestartIdenticalDiscretization",
+                        restart_identical_discretization,
+                        "Is the discretization the same as in the restart files?");
+      prm.add_parameter("ElementType", element_type, "Element type: Hypercube, Simplex, or Mixed.");
+      prm.add_parameter("MappingDegree", mapping_degree, "Polynomial degree of the mapping.");
+      prm.add_parameter("Diffusivity", diffusivity, "Diffusivity, purely convective if zero.");
+      prm.add_parameter("EndTime", end_time, "End time of the simulation.");
+      prm.add_parameter("TimeStepSize", time_step_size, "Constant time step size for BDF.");
+      prm.add_parameter("TemporalDiscretization",
+                        temporal_discretization,
+                        "Temporal discretization: ExplRK or BDF.");
+      prm.add_parameter("TreatmentOfConvectiveTerm",
+                        treatment_of_convective_term,
+                        "Treatment of the convective term: Explicit or Implicit.");
+      prm.add_parameter("Preconditioner", preconditioner, "Preconditioner for implicit problems.");
+      prm.add_parameter("VelocityInDoFVector",
+                        velocity_in_dof_vector,
+                        "Store the analytical velocity field in a DoF vector.");
     }
     prm.leave_subsection();
   }
@@ -78,8 +128,9 @@ private:
   set_parameters() final
   {
     // MATHEMATICAL MODEL
-    this->param.problem_type                = ProblemType::Unsteady;
-    this->param.equation_type               = EquationType::Convection;
+    this->param.problem_type = ProblemType::Unsteady;
+    this->param.equation_type =
+      diffusivity > 0.0 ? EquationType::ConvectionDiffusion : EquationType::Convection;
     this->param.analytical_velocity_field   = true;
     this->param.right_hand_side             = false;
     this->param.ale_formulation             = ale;
@@ -88,24 +139,31 @@ private:
     // PHYSICAL QUANTITIES
     this->param.start_time  = start_time;
     this->param.end_time    = end_time;
-    this->param.diffusivity = 0.0;
+    this->param.diffusivity = diffusivity;
 
     // TEMPORAL DISCRETIZATION
-    this->param.temporal_discretization       = TemporalDiscretization::ExplRK;
-    this->param.time_integrator_rk            = TimeIntegratorRK::ExplRK3Stage7Reg2;
-    this->param.treatment_of_convective_term  = TreatmentOfConvectiveTerm::Explicit; // Explicit;
-    this->param.adaptive_time_stepping        = true;
-    this->param.order_time_integrator         = 2;
-    this->param.start_with_low_order          = false;
-    this->param.calculation_of_time_step_size = TimeStepCalculation::CFL;
-    this->param.time_step_size                = 1.0e-1;
-    this->param.cfl                           = 0.2;
-    this->param.diffusion_number              = 0.01;
+    this->param.temporal_discretization      = temporal_discretization;
+    this->param.time_integrator_rk           = TimeIntegratorRK::ExplRK3Stage7Reg2;
+    this->param.treatment_of_convective_term = treatment_of_convective_term;
+    this->param.adaptive_time_stepping = temporal_discretization == TemporalDiscretization::ExplRK;
+    this->param.order_time_integrator  = 2;
+    this->param.start_with_low_order   = false;
+    this->param.calculation_of_time_step_size =
+      temporal_discretization == TemporalDiscretization::BDF ? TimeStepCalculation::UserSpecified :
+      diffusivity > 0.0 ? TimeStepCalculation::CFLAndDiffusion :
+                          TimeStepCalculation::CFL;
+    this->param.time_step_size   = time_step_size;
+    this->param.cfl              = 0.2;
+    this->param.diffusion_number = 0.01;
 
     // SPATIAL DISCRETIZATION
-    this->param.grid.triangulation_type     = TriangulationType::Distributed;
-    this->param.mapping_degree              = 1;
-    this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
+    this->param.grid.triangulation_type           = element_type == ElementType::Hypercube ?
+                                                      TriangulationType::Distributed :
+                                                      TriangulationType::FullyDistributed;
+    this->param.grid.element_type                 = element_type;
+    this->param.grid.create_coarse_triangulations = element_type != ElementType::Hypercube;
+    this->param.mapping_degree                    = mapping_degree;
+    this->param.mapping_degree_coarse_grids       = this->param.mapping_degree;
 
     // convective term
     this->param.numerical_flux_convective_operator =
@@ -116,7 +174,11 @@ private:
 
     // SOLVER
     this->param.solver_data    = SolverData(1e4, 1.e-20, 1.e-6, LinearSolver::GMRES, 100);
-    this->param.preconditioner = Preconditioner::InverseMassMatrix;
+    this->param.preconditioner = preconditioner;
+    this->param.mg_operator_type =
+      treatment_of_convective_term == TreatmentOfConvectiveTerm::Implicit ?
+        MultigridOperatorType::ReactionConvectionDiffusion :
+        MultigridOperatorType::ReactionDiffusion;
     // use default parameters of multigrid preconditioner
 
     // output of solver information
@@ -124,7 +186,7 @@ private:
 
     // NUMERICAL PARAMETERS
     this->param.use_combined_operator                   = true;
-    this->param.store_analytical_velocity_in_dof_vector = false;
+    this->param.store_analytical_velocity_in_dof_vector = velocity_in_dof_vector;
 
     // restart
     this->param.restarted_simulation       = read_restart;
@@ -137,7 +199,7 @@ private:
     this->param.restart_data.directory                      = this->output_parameters.directory;
     this->param.restart_data.filename = this->output_parameters.filename + "_restart";
 
-    this->param.restart_data.discretization_identical     = false;
+    this->param.restart_data.discretization_identical     = restart_identical_discretization;
     this->param.restart_data.consider_mapping_write       = true;
     this->param.restart_data.consider_mapping_read_source = true;
 
@@ -164,7 +226,24 @@ private:
         (void)vector_local_refinements;
 
         // hypercube volume is [left,right]^dim
-        dealii::GridGenerator::hyper_cube(tria, left, right);
+        if(element_type == ElementType::Hypercube)
+        {
+          dealii::GridGenerator::hyper_cube(tria, left, right);
+        }
+        else
+        {
+          dealii::Point<dim> p1, p2;
+          for(unsigned int d = 0; d < dim; ++d)
+          {
+            p1[d] = left;
+            p2[d] = right;
+          }
+          // four layers in the last direction contain all types of cells in 3d
+          std::vector<unsigned int> repetitions(dim, 2);
+          if(element_type == ElementType::Mixed and dim == 3)
+            repetitions[dim - 1] = 4;
+          create_subdivided_hyper_rectangle(tria, repetitions, p1, p2, element_type);
+        }
 
         // set boundary id of 1 at right boundary (outflow)
         for(auto cell : tria)
@@ -227,16 +306,19 @@ private:
     typedef typename std::pair<dealii::types::boundary_id, std::shared_ptr<dealii::Function<dim>>>
       pair;
 
-    this->boundary_descriptor->dirichlet_bc.insert(pair(0, new Solution<dim>()));
-    this->boundary_descriptor->neumann_bc.insert(
-      pair(1, new dealii::Functions::ZeroFunction<dim>(1)));
+    this->boundary_descriptor->dirichlet_bc.insert(pair(0, new Solution<dim>(diffusivity)));
+    if(diffusivity > 0.0)
+      this->boundary_descriptor->neumann_bc.insert(pair(1, new NeumannBC<dim>(diffusivity)));
+    else
+      this->boundary_descriptor->neumann_bc.insert(
+        pair(1, new dealii::Functions::ZeroFunction<dim>(1)));
   }
 
 
   void
   set_field_functions() final
   {
-    this->field_functions->initial_solution.reset(new Solution<dim>());
+    this->field_functions->initial_solution.reset(new Solution<dim>(diffusivity));
     this->field_functions->right_hand_side.reset(new dealii::Functions::ZeroFunction<dim>(1));
     std::vector<double> velocity = std::vector<double>(dim, 0.0);
     velocity[0]                  = 1.0;
@@ -253,11 +335,14 @@ private:
     pp_data.output_data.directory = this->output_parameters.directory + "vtu/";
     pp_data.output_data.filename  = this->output_parameters.filename;
     pp_data.output_data.degree    = this->param.degree;
+    // Higher-order output is not available for 3D simplices and mixed meshes.
+    pp_data.output_data.write_higher_order = not(
+      (element_type == ElementType::Simplex and dim == 3) or element_type == ElementType::Mixed);
 
     pp_data.error_data.time_control_data.is_active        = true;
     pp_data.error_data.time_control_data.start_time       = start_time;
     pp_data.error_data.time_control_data.trigger_interval = (end_time - start_time) / 20.0;
-    pp_data.error_data.analytical_solution.reset(new Solution<dim>(1));
+    pp_data.error_data.analytical_solution.reset(new Solution<dim>(diffusivity, 1));
 
     std::shared_ptr<PostProcessorBase<dim, Number>> pp;
     pp.reset(new PostProcessor<dim, Number>(pp_data, this->mpi_comm));
@@ -266,15 +351,28 @@ private:
   }
 
   double const start_time = 0.0;
-  double const end_time   = 8.0;
+  double       end_time   = 8.0;
 
   double const left  = -1.0;
   double const right = +1.0;
 
   bool const ale = false;
 
-  bool read_restart  = false;
-  bool write_restart = false;
+  bool read_restart                     = false;
+  bool write_restart                    = false;
+  bool restart_identical_discretization = false;
+
+  ElementType  element_type   = ElementType::Hypercube;
+  unsigned int mapping_degree = 1;
+
+  double diffusivity    = 0.0;
+  double time_step_size = 1.0e-1;
+
+  TemporalDiscretization    temporal_discretization      = TemporalDiscretization::ExplRK;
+  TreatmentOfConvectiveTerm treatment_of_convective_term = TreatmentOfConvectiveTerm::Explicit;
+  Preconditioner            preconditioner               = Preconditioner::InverseMassMatrix;
+
+  bool velocity_in_dof_vector = false;
 };
 
 } // namespace ConvDiff

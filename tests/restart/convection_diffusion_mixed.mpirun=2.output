@@ -1,0 +1,1126 @@
+
+
+
+--> input file : input_reference_explicit_identical_2d.json
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up scalar convection-diffusion solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Equation type:                             Convection
+  Right-hand side:                           false
+  Analytical velocity field:                 true
+  ALE formulation:                           false
+  Formulation convective term:               ConvectiveFormulation
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  5.0000e-01
+
+Temporal discretization:
+  Temporal discretization method:            ExplRK
+  Explicit time integrator:                  ExplRK3Stage7Reg2
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Calculation of time step size:             CFL
+  Adaptive time stepping:                    true
+  Adaptive time stepping limiting factor:    1.2000e+00
+  Maximum allowable time step size:          1.7977e+308
+  Type of CFL condition:                     VelocityNorm
+  Restarted simulation:                      false
+  Restart:
+  Write restart:                             true
+  Interval physical time:                    2.0000e-01
+  Interval physical time window start:       -1.7977e+308
+  Interval physical time window end:         1.7977e+308
+  Interval wall time:                        1.0000e+06
+  Interval time steps:                       100000000
+  Directory coarse triangulation:            output_test/sine_wave_explicit_identical_2d/
+  Directory:                                 output_test/sine_wave_explicit_identical_2d/
+  Filename:                                  test_restart
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              1
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Polynomial degree:                         2
+  Numerical flux convective term:            LaxFriedrichsFlux
+
+Numerical parameters:
+  Use cell-based face loops:                 false
+  Use combined operator:                     true
+  Use over-integration:                      false
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                1
+  Number of cells:                           24
+
+Construct convection-diffusion operator ...
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   9
+  number of dofs (total):                    168
+
+... done!
+
+Setup convection-diffusion operator ...
+
+... done!
+
+Setup time integrator ...
+
+Calculation of time step size according to CFL condition:
+
+  CFL:                                       2.0000e-01
+  Time step size (CFL global):               3.5355e-02
+  Time step size (CFL adaptive):             3.5355e-02
+
+... done!
+
+Starting time loop ...
+
+Calculate error for all fields at time t = 0.0000e+00:
+  Relative error (L2-norm): 2.15267e-02
+
+________________________________________________________________________________
+
+ Time step number = 1       t = 0.00000e+00, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 3.5355e-02:
+  Relative error (L2-norm): 2.21103e-02
+
+________________________________________________________________________________
+
+ Time step number = 2       t = 3.53553e-02, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 7.0711e-02:
+  Relative error (L2-norm): 2.29239e-02
+
+________________________________________________________________________________
+
+ Time step number = 3       t = 7.07107e-02, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.0607e-01:
+  Relative error (L2-norm): 2.36345e-02
+
+________________________________________________________________________________
+
+ Time step number = 4       t = 1.06066e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.4142e-01:
+  Relative error (L2-norm): 2.41503e-02
+
+________________________________________________________________________________
+
+ Time step number = 5       t = 1.41421e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.7678e-01:
+  Relative error (L2-norm): 2.44311e-02
+
+________________________________________________________________________________
+
+ Time step number = 6       t = 1.76777e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Writing restart file at time t = 2.12132e-01:
+    vector global l2 norm: 9.26586870e+00      
+    vector global l2 norm: 1.09087121e+01      
+
+ ... done!
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 2.1213e-01:
+  Relative error (L2-norm): 2.45188e-02
+
+________________________________________________________________________________
+
+ Time step number = 7       t = 2.12132e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 2.4749e-01:
+  Relative error (L2-norm): 2.45006e-02
+
+________________________________________________________________________________
+
+ Time step number = 8       t = 2.47487e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 2.8284e-01:
+  Relative error (L2-norm): 2.44555e-02
+
+________________________________________________________________________________
+
+ Time step number = 9       t = 2.82843e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 3.1820e-01:
+  Relative error (L2-norm): 2.44325e-02
+
+________________________________________________________________________________
+
+ Time step number = 10      t = 3.18198e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 3.5355e-01:
+  Relative error (L2-norm): 2.44557e-02
+
+________________________________________________________________________________
+
+ Time step number = 11      t = 3.53553e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 3.8891e-01:
+  Relative error (L2-norm): 2.45374e-02
+
+________________________________________________________________________________
+
+ Time step number = 12      t = 3.88909e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Writing restart file at time t = 4.24264e-01:
+    vector global l2 norm: 9.19773052e+00      
+    vector global l2 norm: 1.09087121e+01      
+
+ ... done!
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 4.2426e-01:
+  Relative error (L2-norm): 2.46840e-02
+
+________________________________________________________________________________
+
+ Time step number = 13      t = 4.24264e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 4.5962e-01:
+  Relative error (L2-norm): 2.48944e-02
+
+________________________________________________________________________________
+
+ Time step number = 14      t = 4.59619e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 4.9497e-01:
+  Relative error (L2-norm): 2.51568e-02
+
+________________________________________________________________________________
+
+ Time step number = 15      t = 4.94975e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 5.3033e-01:
+  Relative error (L2-norm): 2.54476e-02
+
+
+
+--> input file : input_restart_explicit_identical_2d.json
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up scalar convection-diffusion solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Equation type:                             Convection
+  Right-hand side:                           false
+  Analytical velocity field:                 true
+  ALE formulation:                           false
+  Formulation convective term:               ConvectiveFormulation
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  5.0000e-01
+
+Temporal discretization:
+  Temporal discretization method:            ExplRK
+  Explicit time integrator:                  ExplRK3Stage7Reg2
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Calculation of time step size:             CFL
+  Adaptive time stepping:                    true
+  Adaptive time stepping limiting factor:    1.2000e+00
+  Maximum allowable time step size:          1.7977e+308
+  Type of CFL condition:                     VelocityNorm
+  Restarted simulation:                      true
+  Restart:
+  Write restart:                             false
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              1
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Polynomial degree:                         2
+  Numerical flux convective term:            LaxFriedrichsFlux
+
+Numerical parameters:
+  Use cell-based face loops:                 false
+  Use combined operator:                     true
+  Use over-integration:                      false
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                1
+  Number of cells:                           24
+
+Construct convection-diffusion operator ...
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   9
+  number of dofs (total):                    168
+
+... done!
+
+Setup convection-diffusion operator ...
+
+... done!
+
+Setup time integrator ...
+
+________________________________________________________________________________
+
+ Reading restart file:
+    vector global l2 norm: 9.19773052e+00      
+
+ ... done!
+________________________________________________________________________________
+
+
+... done!
+
+Starting time loop ...
+
+________________________________________________________________________________
+
+ Time step number = 13      t = 4.24264e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 4.5962e-01:
+  Relative error (L2-norm): 2.48944e-02
+
+________________________________________________________________________________
+
+ Time step number = 14      t = 4.59619e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 4.9497e-01:
+  Relative error (L2-norm): 2.51568e-02
+
+________________________________________________________________________________
+
+ Time step number = 15      t = 4.94975e-01, dt = 3.53553e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 5.3033e-01:
+  Relative error (L2-norm): 2.54476e-02
+
+
+
+--> input file : input_reference_bdf_refined_2d.json
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up scalar convection-diffusion solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Equation type:                             ConvectionDiffusion
+  Right-hand side:                           false
+  Analytical velocity field:                 true
+  ALE formulation:                           false
+  Formulation convective term:               ConvectiveFormulation
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  2.0000e-01
+  Diffusivity:                               1.0000e-01
+
+Temporal discretization:
+  Temporal discretization method:            BDF
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Order of time integrator:                  2
+  Start with low order method:               false
+  Treatment of convective term:              Implicit
+  Calculation of time step size:             UserSpecified
+  Adaptive time stepping:                    false
+  Restarted simulation:                      false
+  Restart:
+  Write restart:                             true
+  Interval physical time:                    8.0000e-02
+  Interval physical time window start:       -1.7977e+308
+  Interval physical time window end:         1.7977e+308
+  Interval wall time:                        1.0000e+06
+  Interval time steps:                       100000000
+  Directory coarse triangulation:            output_test/sine_wave_bdf_refined_2d/
+  Directory:                                 output_test/sine_wave_bdf_refined_2d/
+  Filename:                                  test_restart
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              1
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Mapping degree coarse grids:               2
+  Polynomial degree:                         2
+  Numerical flux convective term:            LaxFriedrichsFlux
+  IP factor viscous term:                    1.0000e+00
+
+Solver:
+  Solver:                                    GMRES
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-20
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              100
+  Preconditioner:                            Multigrid
+  Update preconditioner:                     false
+  Block Jacobi matrix-free:                  false
+  Multigrid operator type:                   ReactionConvectionDiffusion
+  Multigrid type:                            hMG
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        Chebyshev
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+  Solver information:
+  Interval physical time:                    1.0000e-02
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       4294967295
+
+Numerical parameters:
+  Use cell-based face loops:                 false
+  Store velocity in DoF vector:              false
+  Use over-integration:                      false
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                1
+  Number of cells:                           24
+
+Construct convection-diffusion operator ...
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   9
+  number of dofs (total):                    168
+
+... done!
+
+Setup convection-diffusion operator ...
+
+... done!
+
+Setup Multistep time integrator ...
+
+Calculation of time step size (user-specified):
+
+  time step size:                            2.0000e-02
+
+... done!
+
+Starting time loop ...
+
+Calculate error for all fields at time t = 0.0000e+00:
+  Relative error (L2-norm): 2.15267e-02
+
+________________________________________________________________________________
+
+ Time step number = 1       t = 0.00000e+00, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 2.0000e-02:
+  Relative error (L2-norm): 2.02165e-02
+
+________________________________________________________________________________
+
+ Time step number = 2       t = 2.00000e-02, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 4.0000e-02:
+  Relative error (L2-norm): 1.98503e-02
+
+________________________________________________________________________________
+
+ Time step number = 3       t = 4.00000e-02, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 6.0000e-02:
+  Relative error (L2-norm): 1.98467e-02
+
+________________________________________________________________________________
+
+ Time step number = 4       t = 6.00000e-02, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 8.0000e-02:
+  Relative error (L2-norm): 1.98819e-02
+
+________________________________________________________________________________
+
+ Time step number = 5       t = 8.00000e-02, dt = 2.00000e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Writing restart file at time t = 1.00000e-01:
+    vector global l2 norm: 8.34077466e+00      
+    vector global l2 norm: 8.50249883e+00      
+    vector global l2 norm: 1.09087121e+01      
+
+ ... done!
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.0000e-01:
+  Relative error (L2-norm): 1.98727e-02
+
+________________________________________________________________________________
+
+ Time step number = 6       t = 1.00000e-01, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.2000e-01:
+  Relative error (L2-norm): 1.98257e-02
+
+________________________________________________________________________________
+
+ Time step number = 7       t = 1.20000e-01, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.4000e-01:
+  Relative error (L2-norm): 1.97671e-02
+
+________________________________________________________________________________
+
+ Time step number = 8       t = 1.40000e-01, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.6000e-01:
+  Relative error (L2-norm): 1.97185e-02
+
+________________________________________________________________________________
+
+ Time step number = 9       t = 1.60000e-01, dt = 2.00000e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Writing restart file at time t = 1.80000e-01:
+    vector global l2 norm: 7.71622227e+00      
+    vector global l2 norm: 7.86905757e+00      
+    vector global l2 norm: 1.09087121e+01      
+
+ ... done!
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.8000e-01:
+  Relative error (L2-norm): 1.96926e-02
+
+________________________________________________________________________________
+
+ Time step number = 10      t = 1.80000e-01, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 2.0000e-01:
+  Relative error (L2-norm): 1.96942e-02
+
+
+
+--> input file : input_restart_bdf_refined_2d.json
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up scalar convection-diffusion solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Equation type:                             ConvectionDiffusion
+  Right-hand side:                           false
+  Analytical velocity field:                 true
+  ALE formulation:                           false
+  Formulation convective term:               ConvectiveFormulation
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  2.0000e-01
+  Diffusivity:                               1.0000e-01
+
+Temporal discretization:
+  Temporal discretization method:            BDF
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Order of time integrator:                  2
+  Start with low order method:               false
+  Treatment of convective term:              Implicit
+  Calculation of time step size:             UserSpecified
+  Adaptive time stepping:                    false
+  Restarted simulation:                      true
+  Restart:
+  Write restart:                             false
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              2
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Mapping degree coarse grids:               2
+  Polynomial degree:                         2
+  Numerical flux convective term:            LaxFriedrichsFlux
+  IP factor viscous term:                    1.0000e+00
+
+Solver:
+  Solver:                                    GMRES
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-20
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              100
+  Preconditioner:                            Multigrid
+  Update preconditioner:                     false
+  Block Jacobi matrix-free:                  false
+  Multigrid operator type:                   ReactionConvectionDiffusion
+  Multigrid type:                            hMG
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        Chebyshev
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+  Solver information:
+  Interval physical time:                    1.0000e-02
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       4294967295
+
+Numerical parameters:
+  Use cell-based face loops:                 false
+  Store velocity in DoF vector:              false
+  Use over-integration:                      false
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                2
+  Number of cells:                           96
+
+Construct convection-diffusion operator ...
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   9
+  number of dofs (total):                    672
+
+... done!
+
+Setup convection-diffusion operator ...
+
+... done!
+
+Setup Multistep time integrator ...
+
+________________________________________________________________________________
+
+ Reading restart file:
+    vector global l2 norm: 7.71622227e+00      
+    vector global l2 norm: 7.86905757e+00      
+    vector global l2 norm: 1.09087121e+01      
+
+ ... done!
+________________________________________________________________________________
+
+
+... done!
+
+Starting time loop ...
+
+Calculate error for all fields at time t = 2.0000e-01:
+  Relative error (L2-norm): 1.67068e-02
+
+
+
+--> input file : input_reference_bdf_refined_3d.json
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up scalar convection-diffusion solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Equation type:                             ConvectionDiffusion
+  Right-hand side:                           false
+  Analytical velocity field:                 true
+  ALE formulation:                           false
+  Formulation convective term:               ConvectiveFormulation
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  2.0000e-01
+  Diffusivity:                               1.0000e-01
+
+Temporal discretization:
+  Temporal discretization method:            BDF
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Order of time integrator:                  2
+  Start with low order method:               false
+  Treatment of convective term:              Implicit
+  Calculation of time step size:             UserSpecified
+  Adaptive time stepping:                    false
+  Restarted simulation:                      false
+  Restart:
+  Write restart:                             true
+  Interval physical time:                    8.0000e-02
+  Interval physical time window start:       -1.7977e+308
+  Interval physical time window end:         1.7977e+308
+  Interval wall time:                        1.0000e+06
+  Interval time steps:                       100000000
+  Directory coarse triangulation:            output_test/sine_wave_bdf_refined_3d/
+  Directory:                                 output_test/sine_wave_bdf_refined_3d/
+  Filename:                                  test_restart
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              0
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Mapping degree coarse grids:               2
+  Polynomial degree:                         2
+  Numerical flux convective term:            LaxFriedrichsFlux
+  IP factor viscous term:                    1.0000e+00
+
+Solver:
+  Solver:                                    GMRES
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-20
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              100
+  Preconditioner:                            Multigrid
+  Update preconditioner:                     false
+  Block Jacobi matrix-free:                  false
+  Multigrid operator type:                   ReactionConvectionDiffusion
+  Multigrid type:                            hMG
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        Chebyshev
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+  Solver information:
+  Interval physical time:                    1.0000e-02
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       4294967295
+
+Numerical parameters:
+  Use cell-based face loops:                 false
+  Store velocity in DoF vector:              false
+  Use over-integration:                      false
+
+Generating grid for 3-dimensional problem:
+
+  Max. number of refinements:                0
+  Number of cells:                           68
+
+Construct convection-diffusion operator ...
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   27
+  number of dofs (total):                    972
+
+... done!
+
+Setup convection-diffusion operator ...
+
+... done!
+
+Setup Multistep time integrator ...
+
+Calculation of time step size (user-specified):
+
+  time step size:                            2.0000e-02
+
+... done!
+
+Starting time loop ...
+
+Calculate error for all fields at time t = 0.0000e+00:
+  Relative error (L2-norm): 4.29886e-02
+
+________________________________________________________________________________
+
+ Time step number = 1       t = 0.00000e+00, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 2.0000e-02:
+  Relative error (L2-norm): 3.90731e-02
+
+________________________________________________________________________________
+
+ Time step number = 2       t = 2.00000e-02, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 4.0000e-02:
+  Relative error (L2-norm): 3.95840e-02
+
+________________________________________________________________________________
+
+ Time step number = 3       t = 4.00000e-02, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 6.0000e-02:
+  Relative error (L2-norm): 4.18622e-02
+
+________________________________________________________________________________
+
+ Time step number = 4       t = 6.00000e-02, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 8.0000e-02:
+  Relative error (L2-norm): 4.51527e-02
+
+________________________________________________________________________________
+
+ Time step number = 5       t = 8.00000e-02, dt = 2.00000e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Writing restart file at time t = 1.00000e-01:
+    vector global l2 norm: 1.79184249e+01      
+    vector global l2 norm: 1.78869035e+01      
+    vector global l2 norm: 3.30907842e+01      
+
+ ... done!
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.0000e-01:
+  Relative error (L2-norm): 4.91158e-02
+
+________________________________________________________________________________
+
+ Time step number = 6       t = 1.00000e-01, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.2000e-01:
+  Relative error (L2-norm): 5.35564e-02
+
+________________________________________________________________________________
+
+ Time step number = 7       t = 1.20000e-01, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.4000e-01:
+  Relative error (L2-norm): 5.83438e-02
+
+________________________________________________________________________________
+
+ Time step number = 8       t = 1.40000e-01, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.6000e-01:
+  Relative error (L2-norm): 6.33782e-02
+
+________________________________________________________________________________
+
+ Time step number = 9       t = 1.60000e-01, dt = 2.00000e-02
+________________________________________________________________________________
+
+________________________________________________________________________________
+
+ Writing restart file at time t = 1.80000e-01:
+    vector global l2 norm: 1.83544304e+01      
+    vector global l2 norm: 1.82226776e+01      
+    vector global l2 norm: 3.30907842e+01      
+
+ ... done!
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 1.8000e-01:
+  Relative error (L2-norm): 6.85783e-02
+
+________________________________________________________________________________
+
+ Time step number = 10      t = 1.80000e-01, dt = 2.00000e-02
+________________________________________________________________________________
+
+Calculate error for all fields at time t = 2.0000e-01:
+  Relative error (L2-norm): 7.38766e-02
+
+
+
+--> input file : input_restart_bdf_refined_3d.json
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       2
+
+Setting up scalar convection-diffusion solver:
+
+List of parameters:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Equation type:                             ConvectionDiffusion
+  Right-hand side:                           false
+  Analytical velocity field:                 true
+  ALE formulation:                           false
+  Formulation convective term:               ConvectiveFormulation
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  2.0000e-01
+  Diffusivity:                               1.0000e-01
+
+Temporal discretization:
+  Temporal discretization method:            BDF
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Order of time integrator:                  2
+  Start with low order method:               false
+  Treatment of convective term:              Implicit
+  Calculation of time step size:             UserSpecified
+  Adaptive time stepping:                    false
+  Restarted simulation:                      true
+  Restart:
+  Write restart:                             false
+
+Spatial Discretization:
+  Triangulation type:                        FullyDistributed
+  Element type:                              Mixed
+  Partitioning type (fully-distributed):     Metis
+  Number of global refinements:              1
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Mapping degree coarse grids:               2
+  Polynomial degree:                         2
+  Numerical flux convective term:            LaxFriedrichsFlux
+  IP factor viscous term:                    1.0000e+00
+
+Solver:
+  Solver:                                    GMRES
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-20
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              100
+  Preconditioner:                            Multigrid
+  Update preconditioner:                     false
+  Block Jacobi matrix-free:                  false
+  Multigrid operator type:                   ReactionConvectionDiffusion
+  Multigrid type:                            hMG
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        Chebyshev
+  Coarse grid preconditioner:                PointJacobi
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+  Solver information:
+  Interval physical time:                    1.0000e-02
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       4294967295
+
+Numerical parameters:
+  Use cell-based face loops:                 false
+  Store velocity in DoF vector:              false
+  Use over-integration:                      false
+
+Generating grid for 3-dimensional problem:
+
+  Max. number of refinements:                1
+  Number of cells:                           624
+
+Construct convection-diffusion operator ...
+
+Discontinuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   27
+  number of dofs (total):                    8256
+
+... done!
+
+Setup convection-diffusion operator ...
+
+... done!
+
+Setup Multistep time integrator ...
+
+________________________________________________________________________________
+
+ Reading restart file:
+    vector global l2 norm: 1.83544304e+01      
+    vector global l2 norm: 1.82226776e+01      
+    vector global l2 norm: 3.30907842e+01      
+
+ ... done!
+________________________________________________________________________________
+
+
+... done!
+
+Starting time loop ...
+
+Calculate error for all fields at time t = 2.0000e-01:
+  Relative error (L2-norm): 6.03499e-02

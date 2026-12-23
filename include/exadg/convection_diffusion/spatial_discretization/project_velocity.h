@@ -74,7 +74,7 @@ private:
   {
     (void)src;
 
-    IntegratorCell integrator(matrix_free, dof_index, quad_index);
+    IntegratorCell integrator(matrix_free, cell_range, dof_index, quad_index);
 
     for(unsigned int cell = cell_range.first; cell < cell_range.second; ++cell)
     {

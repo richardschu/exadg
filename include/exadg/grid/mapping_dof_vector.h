@@ -31,6 +31,7 @@
 // ExaDG
 #include <exadg/grid/grid_data.h>
 #include <exadg/grid/mapping_fe_cache.h>
+#include <exadg/grid/mapping_mixed.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/solution_transfer.h>
 
@@ -60,9 +61,10 @@ public:
  * A mapping class based on dealii::MappingQCache equipped with practical
  * interfaces that can be used to initialize the mapping.
  *
- * For simplex elements, dealii::MappingQCache is not available and a
- * MappingFECache object of the same degree is used instead, which stores the
- * mapping support points of all cells in the same way.
+ * For meshes that do not only consist of hypercube elements,
+ * dealii::MappingQCache is not available and one MappingFECache object of the
+ * same degree per type of cell is used instead, which stores the mapping
+ * support points of all cells in the same way.
  */
 template<int dim, typename Number>
 class MappingDoFVector : public GridTransferListener
@@ -153,10 +155,10 @@ public:
    * displacements will be added to the grid coordinates of the reference
    * configuration described by mapping.
    *
-   * For simplex elements, the displacement is evaluated in the support points
-   * of the FE_SimplexP mapping. Hence, `dof_handler` may use any finite element
-   * with dim components. Multigrid levels are not supported for simplex
-   * elements.
+   * For meshes that do not only consist of hypercube elements, the
+   * displacement is evaluated in the support points of the mapping. Hence,
+   * `dof_handler` may use any finite element with dim components. Multigrid
+   * levels are not supported in this case.
    */
   void
   initialize_mapping_from_dof_vector(
@@ -170,8 +172,7 @@ public:
    * undeformed reference configuration and a `displacement_function` with dim
    * components that describes the displacement of the mesh compared to that
    * reference configuration. The displacement is evaluated in the mapping
-   * support points of all cells of `triangulation`. Works for hypercube and
-   * simplex elements.
+   * support points of all cells of `triangulation`.
    */
   void
   initialize_mapping_from_function(dealii::Mapping<dim> const &       mapping,
@@ -186,7 +187,15 @@ protected:
 
 private:
   /**
-   * Simplex variant of initialize_mapping_from_dof_vector().
+   * Creates the mapping for meshes that do not only consist of hypercube
+   * elements in the first call of this function.
+   */
+  void
+  create_mapping_fe(ElementType const element_type);
+
+  /**
+   * Variant of initialize_mapping_from_dof_vector() for meshes that do not only
+   * consist of hypercube elements.
    */
   void
   initialize_mapping_fe_cache(dealii::Mapping<dim> const *    mapping,
@@ -195,10 +204,16 @@ private:
                               unsigned int const              level);
 
   /**
-   * Mapping for simplex elements, created in the first call of
-   * initialize_mapping_from_dof_vector() and only updated afterwards.
+   * Mappings for all types of cells if the mesh does not only consist of
+   * hypercube elements.
    */
-  std::shared_ptr<MappingFECache<dim>> mapping_fe_cache;
+  std::vector<std::shared_ptr<MappingFECache<dim>>> mapping_fe_caches;
+
+  /**
+   * Mapping for all cells, i.e., the entry of `mapping_fe_caches` if there is
+   * only one, or otherwise a MixedMapping holding them.
+   */
+  std::shared_ptr<dealii::Mapping<dim>> mapping_fe;
 
   Grid<dim> const *                                  amr_grid = nullptr;
   std::shared_ptr<dealii::hp::FECollection<dim>>     amr_fe;

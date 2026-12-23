@@ -108,10 +108,19 @@ public:
   }
 
   /**
+   * The type of cells this mapping is used for.
+   */
+  dealii::ReferenceCell<dim>
+  get_reference_cell() const
+  {
+    return this->fe->reference_cell();
+  }
+
+  /**
    * Computes and stores the mapping support points for all cells on all levels
    * of `triangulation` by calling `compute_points_on_cell`. The function is
    * also called for artificial cells, where it may return any points of the
-   * correct size.
+   * correct size, but not for cells of a different type than the finite element.
    */
   void
   initialize(dealii::Triangulation<dim> const & triangulation,
@@ -133,6 +142,9 @@ public:
     unsigned int const n_support_points = get_unit_support_points().size();
     for(auto const & cell : triangulation.cell_iterators())
     {
+      if(cell->reference_cell() != get_reference_cell())
+        continue;
+
       std::vector<dealii::Point<dim>> & points =
         (*support_point_cache)[cell->level()][cell->index()];
       points = compute_points_on_cell(cell);

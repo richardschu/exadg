@@ -762,7 +762,7 @@ store_vectors_in_triangulation_and_serialize(
 
 /**
  * Same as the function above, storing the mapping coordinates as an additional
- * DoF vector on both hypercube and simplex meshes.
+ * DoF vector.
  */
 template<int dim, typename VectorType>
 inline void
@@ -1049,18 +1049,24 @@ copy_vectors_by_cell_id(dealii::DoFHandler<dim> const &   checkpoint_dof_handler
   if(vectors.empty())
     return;
 
-  AssertThrow(checkpoint_dof_handler.get_fe().n_dofs_per_cell() ==
-                dof_handler.get_fe().n_dofs_per_cell(),
+  AssertThrow(checkpoint_dof_handler.get_fe_collection().size() ==
+                dof_handler.get_fe_collection().size(),
               dealii::ExcMessage("Finite elements of checkpoint and target DoFHandlers differ."));
+  for(unsigned int i = 0; i < dof_handler.get_fe_collection().size(); ++i)
+    AssertThrow(checkpoint_dof_handler.get_fe(i).n_dofs_per_cell() ==
+                  dof_handler.get_fe(i).n_dofs_per_cell(),
+                dealii::ExcMessage("Finite elements of checkpoint and target DoFHandlers differ."));
 
   using CellIterator = typename dealii::DoFHandler<dim>::active_cell_iterator;
   using BinaryCellId = typename dealii::CellId::binary_type;
   using Number       = typename VectorType::value_type;
 
-  MPI_Comm const     mpi_comm = dof_handler.get_mpi_communicator();
-  auto const &       fe       = dof_handler.get_fe();
-  auto const &       ckpt_fe  = checkpoint_dof_handler.get_fe();
-  unsigned int const dpc      = fe.n_dofs_per_cell();
+  MPI_Comm const mpi_comm = dof_handler.get_mpi_communicator();
+
+  // sign changes are only needed for vector-valued elements, which are not
+  // available for meshes with several types of cells
+  auto const & fe      = dof_handler.get_fe(0);
+  auto const & ckpt_fe = checkpoint_dof_handler.get_fe(0);
 
   bool signs_needed = false;
   for(unsigned int b = 0; b < fe.n_base_elements(); ++b)
@@ -1103,10 +1109,10 @@ copy_vectors_by_cell_id(dealii::DoFHandler<dim> const &   checkpoint_dof_handler
     vec->zero_out_ghost_values();
 
   dealii::IndexSet const & locally_owned_dofs = dof_handler.locally_owned_dofs();
-  std::vector<dealii::types::global_dof_index> checkpoint_dof_indices(dpc);
-  std::vector<dealii::types::global_dof_index> dof_indices(dpc);
-  std::vector<double>                          ckpt_signs(dpc, 1.0);
-  std::vector<double>                          target_signs(dpc, 1.0);
+  std::vector<dealii::types::global_dof_index> checkpoint_dof_indices;
+  std::vector<dealii::types::global_dof_index> dof_indices;
+  std::vector<double>                          ckpt_signs(fe.n_dofs_per_cell(), 1.0);
+  std::vector<double>                          target_signs(fe.n_dofs_per_cell(), 1.0);
 
   if(dealii::Utilities::MPI::logical_and(local_partition_identical, mpi_comm))
   {
@@ -1124,6 +1130,10 @@ copy_vectors_by_cell_id(dealii::DoFHandler<dim> const &   checkpoint_dof_handler
       {
         auto const & checkpoint_cell = checkpoint_cells[k].second;
         auto const & target_cell     = target_cells[k].second;
+
+        unsigned int const dpc = target_cell->get_fe().n_dofs_per_cell();
+        checkpoint_dof_indices.resize(dpc);
+        dof_indices.resize(dpc);
         checkpoint_cell->get_dof_indices(checkpoint_dof_indices);
         target_cell->get_dof_indices(dof_indices);
         if(signs_needed)
@@ -1174,6 +1184,8 @@ copy_vectors_by_cell_id(dealii::DoFHandler<dim> const &   checkpoint_dof_handler
   std::map<unsigned int, std::vector<CellPacket>> send_ckpt;
   for(auto const & [bin_id, cell] : checkpoint_cells)
   {
+    unsigned int const dpc = cell->get_fe().n_dofs_per_cell();
+    checkpoint_dof_indices.resize(dpc);
     cell->get_dof_indices(checkpoint_dof_indices);
     if(signs_needed)
     {
@@ -1248,6 +1260,10 @@ copy_vectors_by_cell_id(dealii::DoFHandler<dim> const &   checkpoint_dof_handler
     for(auto const & [slot, vals] : reps)
     {
       auto const & cell = target_cells[slot].second;
+
+      unsigned int const dpc = cell->get_fe().n_dofs_per_cell();
+      AssertDimension(vals.size(), n_vecs * dpc);
+      dof_indices.resize(dpc);
       cell->get_dof_indices(dof_indices);
       if(signs_needed)
       {

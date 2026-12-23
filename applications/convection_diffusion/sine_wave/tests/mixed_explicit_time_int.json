@@ -1,0 +1,26 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "1",
+        "RefineSpaceMax": "2"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "ElementType": "Mixed",
+        "EndTime": "0.5"
+    },
+    "Output": {
+        "OutputDirectory": "results/sine_wave/",
+        "OutputName": "test",
+        "WriteOutput": "false"
+    }
+}

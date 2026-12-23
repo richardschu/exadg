@@ -177,21 +177,6 @@ public:
 
 protected:
   /**
-   * Internal data of the mappings of all types of cells.
-   */
-  class InternalData : public InternalDataBase
-  {
-  public:
-    // creates the internal data of one mapping
-    std::function<std::unique_ptr<InternalDataBase>(Base const &)> create;
-
-    mutable std::vector<std::unique_ptr<InternalDataBase>> data;
-
-    // index of the mapping used for the present cell
-    mutable unsigned int active_index = dealii::numbers::invalid_unsigned_int;
-  };
-
-  /**
    * Gives access to the protected functions of other mappings.
    */
   struct Access : public Base
@@ -203,6 +188,36 @@ protected:
     using Base::get_face_data;
     using Base::get_subface_data;
     using Base::requires_update_flags;
+  };
+
+  /**
+   * Internal data of the mappings of all types of cells.
+   */
+  class InternalData : public InternalDataBase
+  {
+  public:
+    void
+    reinit(dealii::UpdateFlags const       update_flags,
+           dealii::Quadrature<dim> const & quadrature) override
+    {
+      this->update_each = update_flags;
+
+      create = [update_flags, quadrature](Base const & mapping) {
+        return (mapping.*(&Access::get_data))(update_flags, quadrature);
+      };
+
+      for(auto const & internal_data : data)
+        if(internal_data != nullptr)
+          internal_data->reinit(update_flags, quadrature);
+    }
+
+    // creates the internal data of one mapping
+    std::function<std::unique_ptr<InternalDataBase>(Base const &)> create;
+
+    mutable std::vector<std::unique_ptr<InternalDataBase>> data;
+
+    // index of the mapping used for the present cell
+    mutable unsigned int active_index = dealii::numbers::invalid_unsigned_int;
   };
 
   dealii::UpdateFlags

@@ -1,0 +1,30 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "1",
+        "RefineSpaceMax": "1"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "ElementType": "Mixed",
+        "MappingDegree": "2",
+        "ReadRestart": "true",
+        "WriteRestart": "false",
+        "EndTime": "0.5",
+        "RestartIdenticalDiscretization": "true"
+    },
+    "Output": {
+        "OutputDirectory": "output_test/sine_wave_explicit_identical_2d/",
+        "OutputName": "test",
+        "WriteOutput": "false"
+    }
+}

@@ -54,33 +54,37 @@ fill_grid_coordinates_at_support_points(dealii::Mapping<dim> const &    mapping,
                                         VectorType &                    grid_coordinates,
                                         dealii::DoFHandler<dim> const & dof_handler)
 {
-  dealii::FiniteElement<dim> const & fe = dof_handler.get_fe();
-  AssertThrow(fe.n_base_elements() == 1 and fe.element_multiplicity(0) == dim,
-              dealii::ExcMessage("Expected finite element with dim components."));
-
-  // Set up dealii::FEValues with FE_Nothing as we only use the geometry
-  // information, see also fill_grid_coordinates_vector().
-  dealii::FE_Nothing<dim> fe_nothing(fe.reference_cell());
-  dealii::FEValues<dim>   fe_values(mapping,
-                                  fe_nothing,
-                                  dealii::Quadrature<dim>(
-                                    fe.base_element(0).get_unit_support_points()),
-                                  dealii::update_quadrature_points);
-
-  std::vector<dealii::types::global_dof_index> dof_indices(fe.dofs_per_cell);
-
-  for(auto const & cell : dof_handler.active_cell_iterators())
+  // loop over the types of cells
+  for(unsigned int fe_index = 0; fe_index < dof_handler.get_fe_collection().size(); ++fe_index)
   {
-    if(cell->is_locally_owned())
+    dealii::FiniteElement<dim> const & fe = dof_handler.get_fe(fe_index);
+    AssertThrow(fe.n_base_elements() == 1 and fe.element_multiplicity(0) == dim,
+                dealii::ExcMessage("Expected finite element with dim components."));
+
+    // Set up dealii::FEValues with FE_Nothing as we only use the geometry
+    // information, see also fill_grid_coordinates_vector().
+    dealii::FE_Nothing<dim> fe_nothing(fe.reference_cell());
+    dealii::FEValues<dim>   fe_values(mapping,
+                                    fe_nothing,
+                                    dealii::Quadrature<dim>(
+                                      fe.base_element(0).get_unit_support_points()),
+                                    dealii::update_quadrature_points);
+
+    std::vector<dealii::types::global_dof_index> dof_indices(fe.dofs_per_cell);
+
+    for(auto const & cell : dof_handler.active_cell_iterators())
     {
-      fe_values.reinit(typename dealii::Triangulation<dim>::cell_iterator(cell));
-      cell->get_dof_indices(dof_indices);
-      for(unsigned int i = 0; i < fe.dofs_per_cell; ++i)
+      if(cell->is_locally_owned() and cell->active_fe_index() == fe_index)
       {
-        auto const [d, i_scalar] = fe.system_to_component_index(i);
-        if(grid_coordinates.get_partitioner()->in_local_range(dof_indices[i]))
+        fe_values.reinit(typename dealii::Triangulation<dim>::cell_iterator(cell));
+        cell->get_dof_indices(dof_indices);
+        for(unsigned int i = 0; i < fe.dofs_per_cell; ++i)
         {
-          grid_coordinates(dof_indices[i]) = fe_values.quadrature_point(i_scalar)[d];
+          auto const [d, i_scalar] = fe.system_to_component_index(i);
+          if(grid_coordinates.get_partitioner()->in_local_range(dof_indices[i]))
+          {
+            grid_coordinates(dof_indices[i]) = fe_values.quadrature_point(i_scalar)[d];
+          }
         }
       }
     }
@@ -92,9 +96,9 @@ template<int dim, typename Number>
 std::shared_ptr<dealii::Mapping<dim> const>
 MappingDoFVector<dim, Number>::get_mapping() const
 {
-  if(mapping_fe_cache.get())
+  if(mapping_fe.get())
   {
-    return mapping_fe_cache;
+    return mapping_fe;
   }
 
   AssertThrow(mapping_q_cache.get(),
@@ -107,7 +111,7 @@ template<int dim, typename Number>
 std::shared_ptr<dealii::MappingQCache<dim>>
 MappingDoFVector<dim, Number>::get_mapping_q_cache() const
 {
-  AssertThrow(not mapping_fe_cache.get(),
+  AssertThrow(not mapping_fe.get(),
               dealii::ExcMessage("dealii::MappingQCache is only used for hypercube elements. "
                                  "Use get_mapping() instead."));
 
@@ -124,7 +128,7 @@ MappingDoFVector<dim, Number>::fill_grid_coordinates_vector(
   dealii::DoFHandler<dim> const & dof_handler) const
 {
   // use the deformed state described by the dealii::MappingQCache object (or
-  // the MappingFECache object for simplex elements)
+  // the MappingFECache objects for other elements)
   fill_grid_coordinates_vector(*get_mapping(), grid_coordinates, dof_handler);
 }
 
@@ -148,15 +152,12 @@ MappingDoFVector<dim, Number>::fill_grid_coordinates_vector(
     grid_coordinates = 0;
   }
 
-  if(get_element_type(dof_handler.get_triangulation()) == ElementType::Simplex)
+  if(get_element_type(dof_handler.get_triangulation()) != ElementType::Hypercube)
   {
     fill_grid_coordinates_at_support_points(mapping, grid_coordinates, dof_handler);
     grid_coordinates.update_ghost_values();
     return;
   }
-
-  AssertThrow(get_element_type(dof_handler.get_triangulation()) == ElementType::Hypercube,
-              dealii::ExcMessage("Only implemented for hypercube and simplex elements."));
 
   dealii::FiniteElement<dim> const & fe = dof_handler.get_fe();
 
@@ -225,16 +226,13 @@ MappingDoFVector<dim, Number>::initialize_mapping_from_dof_vector(
   dealii::DoFHandler<dim> const & dof_handler,
   unsigned int const              level)
 {
-  if(get_element_type(dof_handler.get_triangulation()) == ElementType::Simplex)
+  if(get_element_type(dof_handler.get_triangulation()) != ElementType::Hypercube)
   {
     initialize_mapping_fe_cache(mapping, displacement_vector, dof_handler, level);
     return;
   }
 
   AssertThrow(dealii::MultithreadInfo::n_threads() == 1, dealii::ExcNotImplemented());
-
-  AssertThrow(get_element_type(dof_handler.get_triangulation()) == ElementType::Hypercube,
-              dealii::ExcMessage("Only implemented for hypercube and simplex elements."));
 
   AssertThrow(mapping_q_cache.get(),
               dealii::ExcMessage("Mapping object mapping_q_cache is not initialized."));
@@ -403,6 +401,32 @@ MappingDoFVector<dim, Number>::initialize_mapping_from_dof_vector(
 
 template<int dim, typename Number>
 void
+MappingDoFVector<dim, Number>::create_mapping_fe(ElementType const element_type)
+{
+  // Create the mapping only once, such that pointers obtained via get_mapping()
+  // stay valid.
+  if(mapping_fe.get())
+    return;
+
+  std::shared_ptr<dealii::hp::FECollection<dim>> const fe = create_finite_element<dim>(
+    element_type, false /* is_dg */, 1 /* n_components */, mapping_q_cache->get_degree());
+  for(unsigned int i = 0; i < fe->size(); ++i)
+    mapping_fe_caches.push_back(std::make_shared<MappingFECache<dim>>((*fe)[i].base_element(0)));
+
+  if(mapping_fe_caches.size() == 1)
+  {
+    mapping_fe = mapping_fe_caches[0];
+  }
+  else
+  {
+    std::vector<std::shared_ptr<dealii::Mapping<dim> const>> mappings(mapping_fe_caches.begin(),
+                                                                      mapping_fe_caches.end());
+    mapping_fe = std::make_shared<MixedMapping<dim>>(mappings);
+  }
+}
+
+template<int dim, typename Number>
+void
 MappingDoFVector<dim, Number>::initialize_mapping_fe_cache(
   dealii::Mapping<dim> const *    mapping,
   VectorType const &              displacement_vector,
@@ -410,7 +434,7 @@ MappingDoFVector<dim, Number>::initialize_mapping_fe_cache(
   unsigned int const              level)
 {
   AssertThrow(level == dealii::numbers::invalid_unsigned_int,
-              dealii::ExcMessage("Multigrid levels are not supported for simplex elements."));
+              dealii::ExcMessage("Multigrid levels are only supported for hypercube elements."));
 
   bool const mapping_valid      = mapping != nullptr;
   bool const vector_initialized = displacement_vector.size() > 0;
@@ -425,15 +449,7 @@ MappingDoFVector<dim, Number>::initialize_mapping_fe_cache(
                 dealii::ExcMessage("Expected finite element with dim components."));
   }
 
-  // Create the mapping only once, such that pointers obtained via get_mapping()
-  // stay valid.
-  if(not mapping_fe_cache.get())
-  {
-    mapping_fe_cache = std::make_shared<MappingFECache<dim>>(
-      dealii::FE_SimplexP<dim>(mapping_q_cache->get_degree()));
-  }
-
-  dealii::Quadrature<dim> const support_points(mapping_fe_cache->get_unit_support_points());
+  create_mapping_fe(get_element_type(dof_handler.get_triangulation()));
 
   // Setup ghosted displacement vector to interpolate.
   VectorType displacement_vector_ghosted;
@@ -446,64 +462,72 @@ MappingDoFVector<dim, Number>::initialize_mapping_fe_cache(
     displacement_vector_ghosted.update_ghost_values();
   }
 
-  // Set up `dealii::FEValues` with `dealii::FE_Nothing` to evaluate the
-  // undeformed grid in the support points, see
-  // initialize_mapping_from_dof_vector().
-  dealii::FE_Nothing<dim>                fe_nothing(dealii::ReferenceCells::get_simplex<dim>());
-  std::shared_ptr<dealii::FEValues<dim>> fe_values_mapping;
-  if(mapping_valid)
+  // Loop over the types of cells. The finite elements of `dof_handler` are in
+  // the same order as the mappings.
+  for(unsigned int fe_index = 0; fe_index < mapping_fe_caches.size(); ++fe_index)
   {
-    fe_values_mapping = std::make_shared<dealii::FEValues<dim>>(*mapping,
-                                                                fe_nothing,
-                                                                support_points,
-                                                                dealii::update_quadrature_points);
-  }
+    dealii::Quadrature<dim> const support_points(
+      mapping_fe_caches[fe_index]->get_unit_support_points());
 
-  // The displacement is evaluated in the support points of the mapping, such
-  // that `dof_handler` may use any finite element with dim components.
-  std::shared_ptr<dealii::FEValues<dim>> fe_values_displacement;
-  if(vector_initialized)
-  {
-    fe_values_displacement = std::make_shared<dealii::FEValues<dim>>(dof_handler.get_fe(),
-                                                                     support_points,
-                                                                     dealii::update_values);
-  }
-  std::vector<dealii::Vector<Number>> displacement_values(support_points.size(),
-                                                          dealii::Vector<Number>(dim));
+    // Set up `dealii::FEValues` with `dealii::FE_Nothing` to evaluate the
+    // undeformed grid in the support points, see
+    // initialize_mapping_from_dof_vector().
+    dealii::FE_Nothing<dim> fe_nothing(mapping_fe_caches[fe_index]->get_reference_cell());
+    std::shared_ptr<dealii::FEValues<dim>> fe_values_mapping;
+    if(mapping_valid)
+    {
+      fe_values_mapping = std::make_shared<dealii::FEValues<dim>>(*mapping,
+                                                                  fe_nothing,
+                                                                  support_points,
+                                                                  dealii::update_quadrature_points);
+    }
 
-  mapping_fe_cache->initialize(
-    dof_handler.get_triangulation(),
-    [&](typename dealii::Triangulation<dim>::cell_iterator const & cell_tria)
-      -> std::vector<dealii::Point<dim>> {
-      // Zero coordinates if the mapping pointer is invalid, see
-      // initialize_mapping_from_dof_vector().
-      std::vector<dealii::Point<dim>> grid_coordinates(support_points.size());
+    // The displacement is evaluated in the support points of the mapping, such
+    // that `dof_handler` may use any finite element with dim components.
+    std::shared_ptr<dealii::FEValues<dim>> fe_values_displacement;
+    if(vector_initialized)
+    {
+      fe_values_displacement = std::make_shared<dealii::FEValues<dim>>(dof_handler.get_fe(fe_index),
+                                                                       support_points,
+                                                                       dealii::update_values);
+    }
+    std::vector<dealii::Vector<Number>> displacement_values(support_points.size(),
+                                                            dealii::Vector<Number>(dim));
 
-      if(mapping_valid)
-      {
-        fe_values_mapping->reinit(cell_tria);
-        for(unsigned int i = 0; i < support_points.size(); ++i)
+    mapping_fe_caches[fe_index]->initialize(
+      dof_handler.get_triangulation(),
+      [&](typename dealii::Triangulation<dim>::cell_iterator const & cell_tria)
+        -> std::vector<dealii::Point<dim>> {
+        // Zero coordinates if the mapping pointer is invalid, see
+        // initialize_mapping_from_dof_vector().
+        std::vector<dealii::Point<dim>> grid_coordinates(support_points.size());
+
+        if(mapping_valid)
         {
-          grid_coordinates[i] = fe_values_mapping->quadrature_point(i);
-        }
-      }
-
-      if(vector_initialized and cell_tria->is_active() and not(cell_tria->is_artificial()))
-      {
-        fe_values_displacement->reinit(cell_tria->as_dof_handler_iterator(dof_handler));
-        fe_values_displacement->get_function_values(displacement_vector_ghosted,
-                                                    displacement_values);
-        for(unsigned int i = 0; i < support_points.size(); ++i)
-        {
-          for(unsigned int d = 0; d < dim; ++d)
+          fe_values_mapping->reinit(cell_tria);
+          for(unsigned int i = 0; i < support_points.size(); ++i)
           {
-            grid_coordinates[i][d] += displacement_values[i][d];
+            grid_coordinates[i] = fe_values_mapping->quadrature_point(i);
           }
         }
-      }
 
-      return grid_coordinates;
-    });
+        if(vector_initialized and cell_tria->is_active() and not(cell_tria->is_artificial()))
+        {
+          fe_values_displacement->reinit(cell_tria->as_dof_handler_iterator(dof_handler));
+          fe_values_displacement->get_function_values(displacement_vector_ghosted,
+                                                      displacement_values);
+          for(unsigned int i = 0; i < support_points.size(); ++i)
+          {
+            for(unsigned int d = 0; d < dim; ++d)
+            {
+              grid_coordinates[i][d] += displacement_values[i][d];
+            }
+          }
+        }
+
+        return grid_coordinates;
+      });
+  }
 }
 
 template<int dim, typename Number>
@@ -517,72 +541,70 @@ MappingDoFVector<dim, Number>::initialize_mapping_from_function(
               dealii::ExcMessage("Expected displacement function with dim components."));
 
   ElementType const element_type = get_element_type(triangulation);
-  AssertThrow(element_type == ElementType::Hypercube or element_type == ElementType::Simplex,
-              dealii::ExcMessage("Only implemented for hypercube and simplex elements."));
 
-  bool const is_simplex = element_type == ElementType::Simplex;
+  // Initializes `mapping_cache` with the undeformed positions of its support
+  // points plus the displacement. The `numbering` relates the support points of
+  // the mapping to the points of the quadrature rule `support_points`.
+  auto const initialize = [&](auto &                             mapping_cache,
+                              dealii::ReferenceCell<dim> const & reference_cell,
+                              dealii::Quadrature<dim> const &    support_points,
+                              std::vector<unsigned int> const &  numbering) {
+    // dummy FE for compatibility with interface of dealii::FEValues
+    dealii::FE_Nothing<dim> fe_nothing(reference_cell);
+    dealii::FEValues<dim>   fe_values(mapping,
+                                    fe_nothing,
+                                    support_points,
+                                    dealii::update_quadrature_points);
 
-  // Create the mapping only once, see initialize_mapping_fe_cache().
-  if(is_simplex and not mapping_fe_cache.get())
-  {
-    mapping_fe_cache = std::make_shared<MappingFECache<dim>>(
-      dealii::FE_SimplexP<dim>(mapping_q_cache->get_degree()));
-  }
+    mapping_cache.initialize(triangulation,
+                             [&](typename dealii::Triangulation<dim>::cell_iterator const & cell)
+                               -> std::vector<dealii::Point<dim>> {
+                               fe_values.reinit(cell);
 
-  // The mapping support points are the Gauss-Lobatto points in hierarchic
-  // numbering for dealii::MappingQCache and the unit support points of
-  // FE_SimplexP for MappingFECache.
-  dealii::Quadrature<dim>   support_points;
-  std::vector<unsigned int> numbering;
-  if(is_simplex)
-  {
-    support_points = dealii::Quadrature<dim>(mapping_fe_cache->get_unit_support_points());
-    numbering.resize(support_points.size());
-    std::iota(numbering.begin(), numbering.end(), 0);
-  }
-  else
-  {
-    support_points = dealii::QGaussLobatto<dim>(mapping_q_cache->get_degree() + 1);
-    numbering      = hierarchic_to_lexicographic_numbering;
-  }
+                               // compute displacement and add to original position
+                               std::vector<dealii::Point<dim>> points_moved(
+                                 fe_values.n_quadrature_points);
+                               for(unsigned int i = 0; i < fe_values.n_quadrature_points; ++i)
+                               {
+                                 dealii::Point<dim> const point =
+                                   fe_values.quadrature_point(numbering[i]);
+                                 dealii::Point<dim> displacement;
+                                 for(unsigned int d = 0; d < dim; ++d)
+                                   displacement[d] = displacement_function.value(point, d);
 
-  // dummy FE for compatibility with interface of dealii::FEValues
-  dealii::FE_Nothing<dim> fe_nothing(is_simplex ? dealii::ReferenceCells::get_simplex<dim>() :
-                                                  dealii::ReferenceCells::get_hypercube<dim>());
-  dealii::FEValues<dim>   fe_values(mapping,
-                                  fe_nothing,
-                                  support_points,
-                                  dealii::update_quadrature_points);
+                                 points_moved[i] = point + displacement;
+                               }
 
-  auto const compute_points_on_cell =
-    [&](typename dealii::Triangulation<dim>::cell_iterator const & cell)
-    -> std::vector<dealii::Point<dim>> {
-    fe_values.reinit(cell);
-
-    // compute displacement and add to original position
-    std::vector<dealii::Point<dim>> points_moved(fe_values.n_quadrature_points);
-    for(unsigned int i = 0; i < fe_values.n_quadrature_points; ++i)
-    {
-      dealii::Point<dim> const point = fe_values.quadrature_point(numbering[i]);
-      dealii::Point<dim>       displacement;
-      for(unsigned int d = 0; d < dim; ++d)
-        displacement[d] = displacement_function.value(point, d);
-
-      points_moved[i] = point + displacement;
-    }
-
-    return points_moved;
+                               return points_moved;
+                             });
   };
 
-  if(is_simplex)
-  {
-    mapping_fe_cache->initialize(triangulation, compute_points_on_cell);
-  }
-  else
+  if(element_type == ElementType::Hypercube)
   {
     AssertThrow(dealii::MultithreadInfo::n_threads() == 1, dealii::ExcNotImplemented());
 
-    mapping_q_cache->initialize(triangulation, compute_points_on_cell);
+    // The mapping support points of dealii::MappingQCache are the Gauss-Lobatto
+    // points in hierarchic numbering.
+    initialize(*mapping_q_cache,
+               dealii::ReferenceCells::get_hypercube<dim>(),
+               dealii::QGaussLobatto<dim>(mapping_q_cache->get_degree() + 1),
+               hierarchic_to_lexicographic_numbering);
+  }
+  else
+  {
+    create_mapping_fe(element_type);
+
+    for(auto const & mapping_fe_cache : mapping_fe_caches)
+    {
+      dealii::Quadrature<dim> const support_points(mapping_fe_cache->get_unit_support_points());
+      std::vector<unsigned int>     numbering(support_points.size());
+      std::iota(numbering.begin(), numbering.end(), 0);
+
+      initialize(*mapping_fe_cache,
+                 mapping_fe_cache->get_reference_cell(),
+                 support_points,
+                 numbering);
+    }
   }
 }
 
