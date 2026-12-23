@@ -44,15 +44,20 @@ verify_boundary_conditions(BoundaryDescriptor const & boundary_descriptor, Grid<
       periodic_pair.cell[1]->face(periodic_pair.face_idx[1])->boundary_id());
   }
 
-  // Make sure that each boundary face has exactly one boundary type
-  for(auto cell : *grid.triangulation)
+  // Make sure that each boundary face has exactly one boundary type. Only consider locally owned
+  // cells, since neighbors of ghost cells might not be available, i.e., faces of ghost cells might
+  // be located at the boundary of the locally stored part of the triangulation only.
+  for(auto const & cell : grid.triangulation->active_cell_iterators())
   {
-    for(unsigned int const f : cell.face_indices())
+    if(cell->is_locally_owned())
     {
-      if(cell.at_boundary(f))
+      for(unsigned int const f : cell->face_indices())
       {
-        dealii::types::boundary_id const boundary_id = cell.face(f)->boundary_id();
-        boundary_descriptor.verify_boundary_conditions(boundary_id, periodic_boundary_ids);
+        if(cell->at_boundary(f))
+        {
+          dealii::types::boundary_id const boundary_id = cell->face(f)->boundary_id();
+          boundary_descriptor.verify_boundary_conditions(boundary_id, periodic_boundary_ids);
+        }
       }
     }
   }
