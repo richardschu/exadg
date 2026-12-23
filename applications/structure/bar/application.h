@@ -24,6 +24,7 @@
 
 #include <exadg/grid/deformed_cube_manifold.h>
 #include <exadg/solvers_and_preconditioners/nonlinear_solvers/fixed_point_solver.h>
+#include <exadg/utilities/general_parameters.h>
 
 namespace ExaDG
 {
@@ -137,56 +138,26 @@ private:
   bool const   load_ramping;
 };
 
-// analytical solution (if a Neumann BC is used at the right boundary)
+// Analytical solution of linear elasticity for a uniaxial stress state: the bar is free to contract
+// in lateral direction (plane stress for dim == 2).
 template<int dim>
-class SolutionNBC : public dealii::Function<dim>
+class SolutionUniaxialStress : public dealii::Function<dim>
 {
 public:
-  SolutionNBC(double length, double area_force, double volume_force, double E_modul)
-    : dealii::Function<dim>(dim),
-      A(-volume_force / 2 / E_modul),
-      B(+area_force / E_modul - length * 2 * this->A)
+  SolutionUniaxialStress(double const axial_strain, double const poisson_ratio)
+    : dealii::Function<dim>(dim), axial_strain(axial_strain), poisson_ratio(poisson_ratio)
   {
   }
 
   double
   value(dealii::Point<dim> const & p, unsigned int const c) const final
   {
-    if(c == 0)
-      return A * p[0] * p[0] + B * p[0]; // displacement in x-direction
-    else
-      return 0.0;
+    return (c == 0 ? axial_strain : -poisson_ratio * axial_strain) * p[c];
   }
 
 private:
-  double const A;
-  double const B;
-};
-
-// analytical solution (if a Dirichlet BC is used at the right boundary)
-template<int dim>
-class SolutionDBC : public dealii::Function<dim>
-{
-public:
-  SolutionDBC(double length, double displacement, double volume_force, double E_modul)
-    : dealii::Function<dim>(dim),
-      A(-volume_force / 2 / E_modul),
-      B(+displacement / length - this->A * length)
-  {
-  }
-
-  double
-  value(dealii::Point<dim> const & p, unsigned int const c) const final
-  {
-    if(c == 0)
-      return A * p[0] * p[0] + B * p[0]; // displacement in x-direction
-    else
-      return 0.0;
-  }
-
-private:
-  double const A;
-  double const B;
+  double const axial_strain;
+  double const poisson_ratio;
 };
 
 template<int dim, typename Number>
@@ -675,9 +646,9 @@ private:
     if(material_type == MaterialType::StVenantKirchhoff)
     {
       Type2D const two_dim_type = Type2D::PlaneStress;
-      double const nu           = 0.3;
       this->material_descriptor->insert(
-        Pair(0, new StVenantKirchhoffData<dim>(material_type, E_modul, nu, two_dim_type)));
+        Pair(0,
+             new StVenantKirchhoffData<dim>(material_type, E_modul, poisson_ratio, two_dim_type)));
     }
     else if(material_type == MaterialType::IncompressibleNeoHookean)
     {
@@ -794,25 +765,31 @@ private:
     pp_data.output_data.write_inverse_analysis_vtu    = true;
     pp_data.output_data.write_inverse_analysis_binary = true;
 
-    pp_data.error_data.time_control_data.is_active        = true;
+    // The analytical solution is only valid for linear elasticity with a
+    // uniaxial stress state.
+    bool const analytical_solution_available =
+      not large_deformation and problem_type != ProblemType::Unsteady and
+      problem_type != ProblemType::InverseAnalysis and not use_volume_force and
+      spring_coefficient == 0.0 and exterior_pressure == 0.0;
+
+    pp_data.error_data.time_control_data.is_active        = analytical_solution_available;
     pp_data.error_data.time_control_data.start_time       = start_time;
     pp_data.error_data.time_control_data.trigger_interval = (end_time - start_time) * 0.25;
     pp_data.error_data.calculate_relative_errors          = true;
-    double const vol_force = use_volume_force ? this->volume_force : 0.0;
-    if(boundary_type == BoundaryType::Dirichlet)
-    {
-      pp_data.error_data.analytical_solution.reset(
-        new SolutionDBC<dim>(this->length, this->displacement, vol_force, this->E_modul));
-    }
-    else if(boundary_type == BoundaryType::Neumann)
-    {
-      pp_data.error_data.analytical_solution.reset(
-        new SolutionNBC<dim>(this->length, this->area_force, vol_force, this->E_modul));
-    }
-    else
-    {
-      AssertThrow(false, dealii::ExcMessage("not implemented."));
-    }
+    double const axial_strain =
+      boundary_type == BoundaryType::Dirichlet ? displacement / length : area_force / E_modul;
+    pp_data.error_data.analytical_solution =
+      std::make_shared<SolutionUniaxialStress<dim>>(axial_strain, poisson_ratio);
+
+    // Norms of the solution serve as reference values in tests. For unsteady
+    // problems, the prescribed displacement is maximum at the times considered.
+    pp_data.solution_norms_data.time_control_data.start_time =
+      start_time + (end_time - start_time) * 0.25;
+    pp_data.solution_norms_data.time_control_data.trigger_interval = (end_time - start_time) * 0.5;
+    pp_data.solution_norms_data.time_control_data.is_active =
+      GeneralParameters(this->parameter_file).is_test;
+    pp_data.solution_norms_data.print_stress_and_strain_energy =
+      problem_type != ProblemType::InverseAnalysis;
 
     std::shared_ptr<PostProcessor<dim, Number>> post(
       new PostProcessor<dim, Number>(pp_data, this->mpi_comm));
@@ -874,6 +851,7 @@ private:
 
   MaterialType material_type = MaterialType::StVenantKirchhoff;
   double const E_modul       = 200.0;
+  double const poisson_ratio = 0.3;
 
   double const start_time = 0.0;
   double const end_time   = 100.0;

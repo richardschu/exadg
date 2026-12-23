@@ -126,8 +126,9 @@ Setup elasticity operator ...
 
 ... done!
 
-Calculate error for all fields for initial data:
-  Relative error (L2-norm): 1.00000e+00
+Norms of the solution for initial data:
+  Displacement (L2-norm):          0.00000e+00
+  Displacement gradient (L2-norm): 0.00000e+00
 
 Solving inverse problem ...
 
@@ -185,7 +186,7 @@ until `lambda_check_convergence()` returned `true`.
 
 Inverse analysis errors :
   ||d_k+1 - d_k||           = 1.42751e-08
-  ||d_k+1 - d_k||/||d_k+1|| = 1.10710e-10
+  ||d_k+1 - d_k||/||d_k+1|| = 1.10711e-10
   ||d_k+1||                 = 1.28941e+02
 
 Fixed-point iteration took 6 iterations
@@ -198,5 +199,6 @@ The entire ramp/solve phase took:
 
 OUTPUT << Write initial data
 
-Calculate error for all fields for solution data:
-  Relative error (L2-norm): 1.37574e+00
+Norms of the solution:
+  Displacement (L2-norm):          1.08732e+03
+  Displacement gradient (L2-norm): 2.43164e+01

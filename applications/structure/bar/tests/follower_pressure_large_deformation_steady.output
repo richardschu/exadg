@@ -103,12 +103,18 @@ Setup elasticity operator ...
 
 ... done!
 
-Calculate error for all fields for initial data:
-  Relative error (L2-norm): 1.00000e+00
+Norms of the solution for initial data:
+  Displacement (L2-norm):          0.00000e+00
+  Displacement gradient (L2-norm): 0.00000e+00
+  Stress (L2-norm):                0.00000e+00
+  Strain energy:                   0.00000e+00
 
 Solving steady state problem ...
 
 ... done!
 
-Calculate error for all fields for solution data:
-  Relative error (L2-norm): 3.26966e-02
+Norms of the solution:
+  Displacement (L2-norm):          1.15532e+03
+  Displacement gradient (L2-norm): 2.10419e+01
+  Stress (L2-norm):                1.06037e+04
+  Strain energy:                   9.77805e+04

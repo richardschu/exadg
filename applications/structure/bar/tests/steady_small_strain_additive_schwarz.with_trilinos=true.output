@@ -78,10 +78,22 @@ Setup elasticity operator ...
 Calculate error for all fields for initial data:
   Relative error (L2-norm): 1.00000e+00
 
+Norms of the solution for initial data:
+  Displacement (L2-norm):          0.00000e+00
+  Displacement gradient (L2-norm): 0.00000e+00
+  Stress (L2-norm):                0.00000e+00
+  Strain energy:                   0.00000e+00
+
 Solving steady state problem ...
 
 ... done!
 
 Calculate error for all fields for solution data:
-  Relative error (L2-norm): 4.24264e-02
+  Relative error (L2-norm): 1.41453e-09
+
+Norms of the solution:
+  Displacement (L2-norm):          1.15574e+00
+  Displacement gradient (L2-norm): 2.17256e-02
+  Stress (L2-norm):                4.00000e+00
+  Strain energy:                   4.00000e-02
 Additive Schwarz preconditioner (375 dofs): 28 applications

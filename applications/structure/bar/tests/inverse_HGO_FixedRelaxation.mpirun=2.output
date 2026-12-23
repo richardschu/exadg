@@ -126,8 +126,9 @@ Setup elasticity operator ...
 
 ... done!
 
-Calculate error for all fields for initial data:
-  Relative error (L2-norm): 1.00000e+00
+Norms of the solution for initial data:
+  Displacement (L2-norm):          0.00000e+00
+  Displacement gradient (L2-norm): 0.00000e+00
 
 Solving inverse problem ...
 
@@ -429,8 +430,8 @@ until `lambda_check_convergence()` returned `true`.
  solve non-linear problem for load factor = 1.0000e+00
 
 Inverse analysis errors :
-  ||d_k+1 - d_k||           = 2.92123e-08
-  ||d_k+1 - d_k||/||d_k+1|| = 9.29126e-10
+  ||d_k+1 - d_k||           = 2.92124e-08
+  ||d_k+1 - d_k||/||d_k+1|| = 9.29130e-10
   ||d_k+1||                 = 3.14406e+01
 
 Fixed-point iteration took 55 iterations
@@ -443,5 +444,6 @@ The entire ramp/solve phase took:
 
 OUTPUT << Write initial data
 
-Calculate error for all fields for solution data:
-  Relative error (L2-norm): 1.03913e+00
+Norms of the solution:
+  Displacement (L2-norm):          1.12970e+02
+  Displacement gradient (L2-norm): 1.95674e+00

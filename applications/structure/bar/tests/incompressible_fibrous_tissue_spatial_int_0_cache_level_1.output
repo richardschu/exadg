@@ -110,8 +110,11 @@ Setup elasticity operator ...
 
 ... done!
 
-Calculate error for all fields for initial data:
-  Relative error (L2-norm): 1.00000e+00
+Norms of the solution for initial data:
+  Displacement (L2-norm):          0.00000e+00
+  Displacement gradient (L2-norm): 0.00000e+00
+  Stress (L2-norm):                0.00000e+00
+  Strain energy:                   0.00000e+00
 
 Solving quasi-static problem ...
 
@@ -172,5 +175,8 @@ ________________________________________________________________________________
 
 ... done!
 
-Calculate error for all fields for solution data:
-  Relative error (L2-norm): 6.06311e-02
+Norms of the solution:
+  Displacement (L2-norm):          1.15682e+03
+  Displacement gradient (L2-norm): 2.33890e+01
+  Stress (L2-norm):                6.12212e+03
+  Strain energy:                   5.76785e+04

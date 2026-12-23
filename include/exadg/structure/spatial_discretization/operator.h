@@ -552,6 +552,23 @@ public:
                                       VectorType const & velocity) const final;
 
   /*
+   * L2 norms over the undeformed domain of the displacement u, its gradient,
+   * and the stress, and the strain energy. The stress is the first
+   * Piola-Kirchhoff stress for finite strains, evaluated as in the residual,
+   * and the Cauchy stress for linear elasticity.
+   */
+  struct SolutionNorms
+  {
+    double displacement          = 0.0;
+    double displacement_gradient = 0.0;
+    double stress                = 0.0;
+    double strain_energy         = 0.0;
+  };
+
+  SolutionNorms
+  compute_solution_norms(VectorType const & displacement) const;
+
+  /*
    * Setters and getters.
    */
   std::shared_ptr<dealii::MatrixFree<dim, Number> const>

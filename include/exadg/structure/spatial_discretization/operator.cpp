@@ -2552,6 +2552,86 @@ Operator<dim, Number>::compute_step_mechanical_diagnostics(VectorType const & di
   return diag;
 }
 
+template<int dim, typename Number>
+typename Operator<dim, Number>::SolutionNorms
+Operator<dim, Number>::compute_solution_norms(VectorType const & displacement) const
+{
+  bool const was_ghosted = displacement.has_ghost_elements();
+  if(not was_ghosted)
+    displacement.update_ghost_values();
+
+  ElasticityOperatorBase<dim, Number> const * elasticity_operator = &elasticity_operator_linear;
+  if(param.large_deformation)
+    elasticity_operator = &elasticity_operator_nonlinear;
+
+  CellIntegratorMixed<dim, dim, Number> integrator_mixed(*matrix_free,
+                                                         get_dof_index(),
+                                                         get_quad_index());
+
+  // integrals of |u|^2, |Grad(u)|^2, |P|^2, and the strain energy density
+  std::array<double, 4> integrals{};
+
+  for(unsigned int cell = 0; cell < matrix_free->n_cell_batches(); ++cell)
+  {
+    integrator_mixed.reinit(cell);
+    CellIntegrator<dim, dim, Number> & integrator = integrator_mixed.get();
+    integrator.read_dof_values_plain(displacement);
+    integrator.evaluate(dealii::EvaluationFlags::values | dealii::EvaluationFlags::gradients);
+
+    Material<dim, Number> const & material =
+      elasticity_operator->get_material_in_cell(*matrix_free, cell);
+
+    for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+    {
+      auto const grad_d = integrator.get_gradient(q);
+
+      dealii::Tensor<2, dim, dealii::VectorizedArray<Number>> stress;
+      dealii::VectorizedArray<Number>                         strain_energy;
+      if(not param.large_deformation)
+      {
+        stress        = material.second_piola_kirchhoff_stress_eval(grad_d, cell, q);
+        strain_energy = 0.5 * scalar_product(stress, grad_d);
+      }
+      else
+      {
+        auto const F = compute_F(grad_d);
+        if(param.spatial_integration and not param.force_material_residual)
+          stress = material.kirchhoff_stress_eval(grad_d, cell, q) * transpose(invert(F));
+        else
+          stress = F * material.second_piola_kirchhoff_stress_eval(grad_d, cell, q);
+        strain_energy = material.strain_energy_density_eval(grad_d, cell, q);
+      }
+
+      std::array<dealii::VectorizedArray<Number>, 4> const integrands{
+        {integrator.get_value(q).norm_square(),
+         grad_d.norm_square(),
+         stress.norm_square(),
+         strain_energy}};
+
+      for(unsigned int i = 0; i < integrands.size(); ++i)
+      {
+        auto const contribution = integrands[i] * integrator.JxW(q);
+        for(unsigned int v = 0; v < matrix_free->n_active_entries_per_cell_batch(cell); ++v)
+          integrals[i] += contribution[v];
+      }
+    }
+  }
+
+  if(not was_ghosted)
+    displacement.zero_out_ghost_values();
+
+  for(double & integral : integrals)
+    integral = dealii::Utilities::MPI::sum(integral, dof_handler.get_mpi_communicator());
+
+  SolutionNorms norms;
+  norms.displacement          = std::sqrt(integrals[0]);
+  norms.displacement_gradient = std::sqrt(integrals[1]);
+  norms.stress                = std::sqrt(integrals[2]);
+  norms.strain_energy         = integrals[3];
+
+  return norms;
+}
+
 template class Operator<2, float>;
 template class Operator<2, double>;
 

@@ -27,6 +27,7 @@
 
 // ExaDG
 #include <exadg/postprocessor/error_calculation.h>
+#include <exadg/postprocessor/time_control.h>
 #include <exadg/structure/postprocessor/output_generator.h>
 #include <exadg/structure/postprocessor/postprocessor_base.h>
 #include <exadg/structure/spatial_discretization/operator.h>
@@ -35,11 +36,26 @@ namespace ExaDG
 {
 namespace Structure
 {
+/*
+ * Print norms of the solution, see `Operator::compute_solution_norms()`. These
+ * serve as reference values if an analytical solution is not available.
+ */
+struct SolutionNormsData
+{
+  TimeControlData time_control_data;
+
+  // The stress and the strain energy can only be evaluated if the solution is
+  // the displacement of the undeformed configuration, which is not the case for
+  // an inverse analysis.
+  bool print_stress_and_strain_energy = true;
+};
+
 template<int dim>
 struct PostProcessorData
 {
   OutputData                output_data;
   ErrorCalculationData<dim> error_data;
+  SolutionNormsData         solution_norms_data;
 };
 
 template<int dim, typename Number>
@@ -78,6 +94,9 @@ public:
 
 private:
   void
+  print_solution_norms(VectorType const & solution, double const time, bool const unsteady) const;
+
+  void
   initialize_derived_fields();
 
   void
@@ -105,6 +124,8 @@ private:
 
   // calculate errors for verification purposes for problems with known analytical solution
   ErrorCalculator<dim, Number> error_calculator;
+
+  TimeControl time_control_solution_norms;
 };
 
 } // namespace Structure

@@ -65,6 +65,9 @@ PostProcessor<dim, Number>::setup(Operator<dim, Number> const & pde_operator_in,
                          pde_operator->get_mapping(),
                          pp_data.error_data,
                          restarted_simulation);
+
+  time_control_solution_norms.setup(pp_data.solution_norms_data.time_control_data,
+                                    restarted_simulation);
 }
 
 template<int dim, typename Number>
@@ -179,6 +182,38 @@ PostProcessor<dim, Number>::do_postprocessing(VectorType const &     solution,
    */
   if(error_calculator.time_control.needs_evaluation(time, time_step_number))
     error_calculator.evaluate(solution, time, Utilities::is_unsteady_timestep(time_step_number));
+
+  /*
+   *  print norms of the solution
+   */
+  if(time_control_solution_norms.needs_evaluation(time, time_step_number))
+    print_solution_norms(solution, time, Utilities::is_unsteady_timestep(time_step_number));
+}
+
+template<int dim, typename Number>
+void
+PostProcessor<dim, Number>::print_solution_norms(VectorType const & solution,
+                                                 double const       time,
+                                                 bool const         unsteady) const
+{
+  auto const norms = pde_operator->compute_solution_norms(solution);
+
+  dealii::ConditionalOStream pcout(std::cout,
+                                   dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0);
+
+  pcout << std::endl << "Norms of the solution";
+  if(unsteady)
+    pcout << " at time t = " << std::scientific << std::setprecision(4) << time;
+  else if(time_control_solution_norms.get_counter() == 0)
+    pcout << " for initial data";
+  pcout << ":" << std::endl
+        << std::scientific << std::setprecision(5)
+        << "  Displacement (L2-norm):          " << norms.displacement << std::endl
+        << "  Displacement gradient (L2-norm): " << norms.displacement_gradient << std::endl;
+
+  if(pp_data.solution_norms_data.print_stress_and_strain_energy)
+    pcout << "  Stress (L2-norm):                " << norms.stress << std::endl
+          << "  Strain energy:                   " << norms.strain_energy << std::endl;
 }
 
 template<int dim, typename Number>
