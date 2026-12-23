@@ -403,10 +403,11 @@ NonLinearOperator<dim, Number>::export_configuration(OutputData const & output_d
       // in the forward solver, one would need to multiply by -1, which is not
       // done here for the sake of generality.
 #if EXADG_WITH_EXADG_BIO
-      dealii::Mapping<dim> const & mapping_dummy        = get_linear_mapping(triangulation);
-      using NumberBinaryFile                            = float;
-      std::string const filename_binary                 = "vector_in_unmapped_grid";
-      bool constexpr point_ordering_from_support_points = false;
+      dealii::Mapping<dim> const & mapping_dummy = get_linear_mapping(triangulation);
+      using NumberBinaryFile                     = float;
+      std::string const filename_binary          = "vector_in_unmapped_grid";
+      bool const        point_ordering_from_support_points =
+        get_element_type(triangulation) != ElementType::Hypercube;
 
       // write_cell_data() evaluates the vector on the locally owned cells.
       VectorType vector_ghosted(vector);
