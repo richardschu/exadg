@@ -20,6 +20,7 @@
  */
 
 #include <exadg/time_integration/time_int_base.h>
+#include <exadg/utilities/create_directories.h>
 #include <iostream>
 
 #include <boost/serialization/string.hpp>
@@ -264,6 +265,8 @@ TimeIntBase::write_restart_now() const
         << print_horizontal_line() << std::endl
         << std::endl
         << " Writing restart file at time t = " << this->get_time() << ":" << std::endl;
+
+  create_directories(restart_data.directory, mpi_comm);
 
   std::string const filename =
     restart_data.directory + generate_restart_filename(restart_data.filename);
