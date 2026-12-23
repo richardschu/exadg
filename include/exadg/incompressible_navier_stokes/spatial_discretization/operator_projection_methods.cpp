@@ -570,7 +570,6 @@ OperatorProjectionMethods<dim, Number>::solve_linear_momentum_equation(
   if(this->param.convective_problem() and
      this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::LinearlyImplicit)
   {
-    transport_velocity.update_ghost_values();
     this->momentum_operator.set_solution_linearization(transport_velocity);
   }
 
@@ -600,7 +599,6 @@ OperatorProjectionMethods<dim, Number>::apply_linear_momentum_operator(
   if(this->param.convective_problem() and
      this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::LinearlyImplicit)
   {
-    transport_velocity.update_ghost_values();
     this->momentum_operator.set_solution_linearization(transport_velocity);
   }
 
@@ -634,6 +632,9 @@ OperatorProjectionMethods<dim, Number>::solve_nonlinear_momentum_equation(
   update.update_every_newton_iter = this->param.update_preconditioner_momentum_every_newton_iter;
 
   std::tuple<unsigned int, unsigned int> iter = this->momentum_newton_solver->solve(dst, update);
+
+  // The Newton solver uses dst as linearization point with ghost values.
+  dst.zero_out_ghost_values();
 
   return iter;
 }

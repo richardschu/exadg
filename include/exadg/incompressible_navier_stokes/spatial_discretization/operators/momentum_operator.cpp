@@ -276,6 +276,10 @@ template<int dim, typename Number>
 void
 MomentumOperator<dim, Number>::set_solution_linearization(VectorType const & velocity)
 {
+  // The velocity is read in face integrals including the ghost values.
+  if(operator_data.convective_problem)
+    velocity.update_ghost_values();
+
   this->set_velocity_ptr(velocity);
 }
 

@@ -292,11 +292,6 @@ OperatorCoupled<dim, Number>::solve_linear_problem(BlockVectorType &       dst,
   if(this->param.convective_problem() and
      this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::LinearlyImplicit)
   {
-    // The operators only store a pointer to the transport velocity and read
-    // it in face integrals, hence its ghost values need to be up to date.
-    // This matters for HDIV with nonzero normal Dirichlet data, which is set
-    // in the locally owned DoFs only.
-    transport_velocity.update_ghost_values();
     this->momentum_operator.set_solution_linearization(transport_velocity);
   }
 
@@ -345,7 +340,10 @@ OperatorCoupled<dim, Number>::rhs_linear_problem(BlockVectorType &  dst,
   if(this->param.convective_problem() and
      this->param.treatment_of_convective_term == TreatmentOfConvectiveTerm::LinearlyImplicit)
   {
-    // See solve_linear_problem() for the ghost values.
+    // The operator only stores a pointer to the transport velocity and reads
+    // it in face integrals, hence its ghost values need to be up to date.
+    // This matters for HDIV with nonzero normal Dirichlet data, which is set
+    // in the locally owned DoFs only.
     transport_velocity.update_ghost_values();
     this->convective_operator.set_velocity_ptr(transport_velocity);
     this->convective_operator.set_time(time);
