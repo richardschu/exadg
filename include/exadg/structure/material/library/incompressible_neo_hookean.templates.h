@@ -596,6 +596,40 @@ template<int dim,
          InvalidJacobianTreatment invalid_jacobian_treatment,
          bool                     stable_formulation,
          CacheLevel               cache_level>
+dealii::VectorizedArray<Number>
+IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulation, cache_level>::
+  strain_energy_density_eval(tensor const &     gradient_displacement,
+                             unsigned int const cell,
+                             unsigned int const q) const
+{
+  if(parameters_are_variable)
+  {
+    shear_modulus_stored = shear_modulus_coefficients.get_coefficient_cell(cell, q);
+    bulk_modulus_stored  = bulk_modulus_coefficients.get_coefficient_cell(cell, q);
+  }
+
+  auto const [F, Jm1] =
+    compute_modified_F_Jm1<dim, Number, invalid_jacobian_treatment, stable_formulation>(
+      gradient_displacement, jacobian_tolerance);
+  (void)F;
+
+  scalar const           log_J = fast_approx_log1p<Number, stable_formulation>(Jm1);
+  scalar const           J_pow = get_J_pow<true /* force_evaluation */>(Jm1, cell, q);
+  symmetric_tensor const E =
+    compute_E_scaled<dim, Number, Number, stable_formulation>(gradient_displacement, 1.0);
+
+  // Plane strain is assumed for `dim == 2`, see `compute_I_1()`.
+  return 0.25 * bulk_modulus_stored *
+           (compute_JJm1<Number, stable_formulation>(Jm1) - 2.0 * log_J) +
+         0.5 * shear_modulus_stored *
+           (J_pow * compute_I_1<dim, Number, stable_formulation>(E) - 3.0);
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
 dealii::SymmetricTensor<2, dim, dealii::VectorizedArray<Number>>
 IncompressibleNeoHookean<dim, Number, invalid_jacobian_treatment, stable_formulation, cache_level>::
   second_piola_kirchhoff_stress(unsigned int const cell, unsigned int const q) const

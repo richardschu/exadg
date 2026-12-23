@@ -24,7 +24,8 @@
  * cells for all materials. The displacement and the test function are quadratic
  * polynomials contained in the finite element space on all meshes. Hence:
  *   1. The virtual work and the strain energy equal those on a hypercube mesh
- *      up to the quadrature error.
+ *      up to the quadrature error. The virtual work equals the directional
+ *      derivative of the strain energy.
  *   2. The tangent equals a finite difference of the residual, including
  *      follower loads and a Robin boundary.
  *   3. The matrix-based operator equals the matrix-free operator.
@@ -108,6 +109,7 @@ struct Configuration
   bool                    loads                = false;
   bool                    pull_back_body_force = false;
   Structure::CacheLevel   cache_level          = Structure::CacheLevel::None;
+  bool                    stable_formulation   = false;
 };
 
 template<int dim>
@@ -193,6 +195,7 @@ create_problem(Configuration const & config,
   param.pull_back_traction   = config.loads;
   param.spatial_integration  = config.spatial_integration;
   param.cache_level          = config.cache_level;
+  param.stable_formulation   = config.stable_formulation;
 
   param.grid.triangulation_type     = TriangulationType::FullyDistributed;
   param.grid.element_type           = element_type;
@@ -305,6 +308,7 @@ struct Results
 {
   double virtual_work = 0.0;
   double energy       = 0.0;
+  double derivative   = 0.0;
   double tangent      = 0.0;
   double matrix       = 0.0;
 
@@ -342,6 +346,9 @@ evaluate(Configuration const & config, ElementType const element_type, MPI_Comm 
   u_minus.add(-epsilon, v);
   op.evaluate_nonlinear_residual(residual_plus, u_plus, zero, 0.0, 0.0, 0.0);
   op.evaluate_nonlinear_residual(residual_minus, u_minus, zero, 0.0, 0.0, 0.0);
+  results.derivative = (op.compute_step_mechanical_diagnostics(u_plus, zero).elastic_energy -
+                        op.compute_step_mechanical_diagnostics(u_minus, zero).elastic_energy) /
+                       (2.0 * epsilon);
   residual_plus -= residual_minus;
   residual_plus /= 2.0 * epsilon;
 
@@ -404,6 +411,7 @@ run(MPI_Comm const & mpi_comm)
     configurations.push_back({material, false, false, true, true});
     if(material != MaterialType::StVenantKirchhoff)
     {
+      configurations.push_back({material, false, false, false, false, CacheLevel::Scalars, true});
       configurations.push_back({material, true, false, false, false, CacheLevel::Scalars});
       configurations.push_back(
         {material, true, false, false, false, CacheLevel::ScalarsAndTensors});
@@ -418,6 +426,7 @@ run(MPI_Comm const & mpi_comm)
     pcout << "  " << Utilities::enum_to_string(config.material)
           << (config.spatial_integration ? ", spatial integration" : "")
           << (config.stiffness_scaling ? ", stiffness scaling" : "")
+          << (config.stable_formulation ? ", stable formulation" : "")
           << (config.loads ? ", loads" : "")
           << (config.pull_back_body_force ? ", pull back body force" : "") << ", cache level "
           << Utilities::enum_to_string(config.cache_level) << std::endl;
@@ -430,8 +439,9 @@ run(MPI_Comm const & mpi_comm)
 
       Results const results = evaluate<dim>(config, type, mpi_comm);
 
-      double const work   = std::abs(results.virtual_work / reference.virtual_work - 1.0);
-      double const energy = std::abs(results.energy / reference.energy - 1.0);
+      double const work       = std::abs(results.virtual_work / reference.virtual_work - 1.0);
+      double const energy     = std::abs(results.energy / reference.energy - 1.0);
+      double const derivative = std::abs(results.derivative / results.virtual_work - 1.0);
 
       auto const deviation = [](std::pair<double, double> const & range,
                                 std::pair<double, double> const & range_reference) {
@@ -443,20 +453,23 @@ run(MPI_Comm const & mpi_comm)
 
       if(verbose)
         pcout << "    " << Utilities::enum_to_string(type) << " work " << work << " energy "
-              << energy << " tangent " << results.tangent << " matrix " << results.matrix
-              << " jacobian " << jacobian << " stress " << stress << " (" << reference.stress.first
-              << ")" << std::endl;
+              << energy << " derivative " << derivative << " tangent " << results.tangent
+              << " matrix " << results.matrix << " jacobian " << jacobian << " stress " << stress
+              << " (" << reference.stress.first << ")" << std::endl;
 
       // The scaling of the stiffness depends on the mesh. The tangent does not
       // contain the derivative of the body force with respect to J. Powers of J
-      // are approximated in the tangent if they are not stored.
-      double const tolerance_tangent =
-        config.cache_level == Structure::CacheLevel::None ? 1.0e-3 : 1.0e-6;
+      // are approximated in the stress and the tangent if they are not stored.
+      bool const   J_pow_approximated   = config.cache_level == Structure::CacheLevel::None;
+      double const tolerance_tangent    = J_pow_approximated ? 1.0e-3 : 1.0e-6;
+      double const tolerance_derivative = J_pow_approximated ? 5.0e-3 : 1.0e-6;
       if(type == ElementType::Mixed)
         pcout << "    virtual work: "
               << (config.stiffness_scaling ? "-" : (work < 1.0e-3 ? "ok" : "FAILED"))
               << ", strain energy: "
               << (config.stiffness_scaling ? "-" : (energy < 1.0e-3 ? "ok" : "FAILED"))
+              << ", energy derivative: "
+              << (config.loads ? "-" : (derivative < tolerance_derivative ? "ok" : "FAILED"))
               << ", tangent: "
               << (config.pull_back_body_force ?
                     "-" :
