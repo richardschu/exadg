@@ -22,6 +22,9 @@
 #ifndef APPLICATIONS_FLUID_STRUCTURE_INTERACTION_PISTON_APPLICATION_H_
 #define APPLICATIONS_FLUID_STRUCTURE_INTERACTION_PISTON_APPLICATION_H_
 
+// ExaDG
+#include <exadg/grid/hyper_rectangle.h>
+
 /*
  * Rectangular elastic piston driving an incompressible Newtonian fluid, an
  * analytical solution of the fluid-structure interaction problem, see
@@ -54,6 +57,9 @@
  * the interface, such that the pressure error does not converge smoothly. A
  * spectral radius of 0 (GenAlpha) damps these modes and gives second order in
  * all fields.
+ *
+ * In 3D, the solution does not depend on z in (0,L), and the boundaries at
+ * z = 0, L are lateral boundaries.
  */
 
 namespace ExaDG
@@ -93,6 +99,9 @@ struct Data
       prm.add_parameter("Omega",            omega,             "Angular frequency omega of the interface displacement.", dealii::Patterns::Double(0.0));
       prm.add_parameter("SolverAbsTol",     abs_tol,           "Absolute tolerance of all linear and nonlinear solvers.", dealii::Patterns::Double(0.0));
       prm.add_parameter("SolverRelTol",     rel_tol,           "Relative tolerance of all linear and nonlinear solvers.", dealii::Patterns::Double(0.0));
+      prm.add_parameter("ElementType",      element_type,      "Element type: Hypercube, Simplex, or Mixed.");
+      prm.add_parameter("WriteRestart",     write_restart,     "Write restart files after 80% of the simulation time.",  dealii::Patterns::Bool());
+      prm.add_parameter("ReadRestart",      read_restart,      "Is this a restarted simulation?",                        dealii::Patterns::Bool());
     }
     prm.leave_subsection();
     // clang-format on
@@ -162,6 +171,19 @@ struct Data
            density_fluid * acceleration_fluid(t) * (y - displacement_interface(t));
   }
 
+  // restart with the discretization stored in the restart files
+  void
+  set_restart_data(RestartData &       restart_data,
+                   std::string const & directory,
+                   std::string const & filename) const
+  {
+    restart_data.write_restart            = write_restart;
+    restart_data.interval_time            = 0.8 * end_time;
+    restart_data.directory                = directory;
+    restart_data.filename                 = filename;
+    restart_data.discretization_identical = true;
+  }
+
   double end_time       = 0.5;
   double time_step_size = 0.0125;
   double error_interval = 0.05;
@@ -177,6 +199,11 @@ struct Data
 
   double abs_tol = 1.e-11;
   double rel_tol = 1.e-10;
+
+  ElementType element_type = ElementType::Hypercube;
+
+  bool write_restart = false;
+  bool read_restart  = false;
 };
 
 template<int dim>
@@ -258,12 +285,27 @@ void
 create_rectangle(dealii::Triangulation<dim> & tria,
                  double const                 y_min,
                  double const                 y_max,
-                 unsigned int const           global_refinements)
+                 unsigned int const           global_refinements,
+                 ElementType const            element_type)
 {
-  dealii::GridGenerator::subdivided_hyper_rectangle(tria,
-                                                    {N_CELLS_X, N_CELLS_Y},
-                                                    dealii::Point<dim>(0.0, y_min),
-                                                    dealii::Point<dim>(L, y_max));
+  dealii::Point<dim> p1, p2;
+  p1[1] = y_min;
+  p2[0] = L;
+  p2[1] = y_max;
+
+  std::vector<unsigned int> repetitions = {N_CELLS_X, N_CELLS_Y};
+  if(dim == 3)
+  {
+    p2[dim - 1] = L;
+    // four layers in the last direction contain all types of cells
+    repetitions.push_back(element_type == ElementType::Mixed ? 4 : N_CELLS_X);
+  }
+  else if(element_type == ElementType::Mixed)
+  {
+    repetitions[1] = 2;
+  }
+
+  create_subdivided_hyper_rectangle(tria, repetitions, p1, p2, element_type);
 
   double const tol = 1.e-10 * L;
   for(auto cell : tria.cell_iterators())
@@ -273,7 +315,8 @@ create_rectangle(dealii::Triangulation<dim> & tria,
       if(cell->face(f)->at_boundary())
       {
         dealii::Point<dim> const center = cell->face(f)->center();
-        if(std::abs(center[0]) < tol or std::abs(center[0] - L) < tol)
+        if(std::abs(center[0]) < tol or std::abs(center[0] - L) < tol or
+           (dim == 3 and (std::abs(center[dim - 1]) < tol or std::abs(center[dim - 1] - L) < tol)))
           cell->face(f)->set_boundary_id(BOUNDARY_ID_LATERAL);
         else if(std::abs(center[1]) < tol)
           cell->face(f)->set_boundary_id(BOUNDARY_ID_FSI);
@@ -284,6 +327,24 @@ create_rectangle(dealii::Triangulation<dim> & tria,
   }
 
   tria.refine_global(global_refinements);
+}
+
+// The coarsest level of simplex and mixed meshes might contain many cells.
+inline MultigridCoarseGridPreconditioner
+get_coarse_grid_preconditioner(ElementType const element_type)
+{
+  return element_type == ElementType::Hypercube ? MultigridCoarseGridPreconditioner::PointJacobi :
+                                                  MultigridCoarseGridPreconditioner::AMG;
+}
+
+// zero displacement normal to the lateral boundaries
+template<int dim>
+dealii::ComponentMask
+get_component_mask_lateral()
+{
+  dealii::ComponentMask mask(dim, true);
+  mask.set(1, false);
+  return mask;
 }
 
 } // namespace Piston
@@ -351,7 +412,7 @@ private:
     param.temporal_discretization       = temporal_discretization;
     param.treatment_of_convective_term  = treatment_of_convective_term;
     param.order_time_integrator         = order_time_integrator;
-    param.start_with_low_order          = true;
+    param.start_with_low_order          = not data.read_restart;
     param.adaptive_time_stepping        = false;
     param.calculation_of_time_step_size = TimeStepCalculation::UserSpecified;
     param.time_step_size                = data.time_step_size;
@@ -359,8 +420,19 @@ private:
     // output of solver information
     param.solver_info_data.interval_time = data.end_time / 10.0;
 
+    // restart
+    param.restarted_simulation = data.read_restart;
+    data.set_restart_data(param.restart_data,
+                          this->output_parameters.directory,
+                          this->output_parameters.filename + "_restart_fluid");
+
     // SPATIAL DISCRETIZATION
-    param.grid.triangulation_type     = TriangulationType::Distributed;
+    param.grid.triangulation_type = data.element_type == ElementType::Hypercube ?
+                                      TriangulationType::Distributed :
+                                      TriangulationType::FullyDistributed;
+    param.grid.element_type       = data.element_type;
+    if(data.element_type != ElementType::Hypercube)
+      param.grid.create_coarse_triangulations = true;
     param.mapping_degree              = 1;
     param.mapping_degree_coarse_grids = param.mapping_degree;
     param.degree_p                    = DegreePressure::MixedOrder;
@@ -388,6 +460,14 @@ private:
     param.continuity_penalty_use_boundary_data       = true;
     param.apply_penalty_terms_in_postprocessing_step = true;
 
+    // The matrix-free inverse mass operator on non-hypercube elements requires affine cells, which
+    // is violated by the deformed mapping of the ALE formulation.
+    if(param.grid.element_type != ElementType::Hypercube)
+    {
+      param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
+      param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
+    }
+
     // PROJECTION METHODS
 
     // pressure Poisson equation
@@ -400,7 +480,7 @@ private:
       PreconditionerSmoother::PointJacobi;
     param.multigrid_data_pressure_poisson.coarse_problem.solver = MultigridCoarseGridSolver::CG;
     param.multigrid_data_pressure_poisson.coarse_problem.preconditioner =
-      MultigridCoarseGridPreconditioner::PointJacobi;
+      Piston::get_coarse_grid_preconditioner(data.element_type);
 
     // projection step
     param.solver_data_projection = SolverData(1000, data.abs_tol, data.rel_tol, LinearSolver::CG);
@@ -449,7 +529,8 @@ private:
         (void)periodic_face_pairs;
         (void)vector_local_refinements;
 
-        Piston::create_rectangle(tria, 0.0, Piston::H, global_refinements);
+        Piston::create_rectangle(
+          tria, 0.0, Piston::H, global_refinements, this->param.grid.element_type);
       };
 
     GridUtilities::create_triangulation_with_multigrid<dim>(grid,
@@ -516,7 +597,7 @@ private:
     pp_data.output_data.write_boundary_IDs = true;
     pp_data.output_data.write_divergence   = true;
     pp_data.output_data.write_processor_id = true;
-    pp_data.output_data.write_higher_order = true;
+    pp_data.output_data.write_higher_order = data.element_type == ElementType::Hypercube;
     pp_data.output_data.degree             = this->param.degree_u;
 
     // errors in the absolute L2 norm, since the solution vanishes at t = 0,
@@ -558,7 +639,7 @@ private:
     param.multigrid_data.smoother_data.smoother = MultigridSmoother::Chebyshev;
     param.multigrid_data.coarse_problem.solver  = MultigridCoarseGridSolver::CG;
     param.multigrid_data.coarse_problem.preconditioner =
-      MultigridCoarseGridPreconditioner::PointJacobi;
+      Piston::get_coarse_grid_preconditioner(data.element_type);
   }
 
   void
@@ -616,7 +697,7 @@ private:
     param.multigrid_data.type = MultigridType::phMG;
     param.multigrid_data.coarse_problem.solver = MultigridCoarseGridSolver::CG;
     param.multigrid_data.coarse_problem.preconditioner =
-      MultigridCoarseGridPreconditioner::PointJacobi;
+      Piston::get_coarse_grid_preconditioner(data.element_type);
   }
 
   void
@@ -640,7 +721,7 @@ private:
     boundary_descriptor->dirichlet_bc_initial_acceleration.insert(
       pair(BOUNDARY_ID_LATERAL, new dealii::Functions::ZeroFunction<dim>(dim)));
     boundary_descriptor->dirichlet_bc_component_mask.insert(
-      pair_mask(BOUNDARY_ID_LATERAL, dealii::ComponentMask(std::vector<bool>{true, false})));
+      pair_mask(BOUNDARY_ID_LATERAL, get_component_mask_lateral<dim>()));
 
     boundary_descriptor->dirichlet_bc.insert(
       pair(BOUNDARY_ID_OUTER, new dealii::Functions::ZeroFunction<dim>(dim)));
@@ -741,7 +822,18 @@ private:
     param.spectral_radius                = spectral_radius;
     param.solver_info_data.interval_time = data.end_time / 10.0;
 
-    param.grid.triangulation_type     = TriangulationType::Distributed;
+    // restart
+    param.restarted_simulation = data.read_restart;
+    data.set_restart_data(param.restart_data,
+                          this->output_parameters.directory,
+                          this->output_parameters.filename + "_restart_structure");
+
+    param.grid.triangulation_type = data.element_type == ElementType::Hypercube ?
+                                      TriangulationType::Distributed :
+                                      TriangulationType::FullyDistributed;
+    param.grid.element_type       = data.element_type;
+    if(data.element_type != ElementType::Hypercube)
+      param.grid.create_coarse_triangulations = true;
     param.mapping_degree              = 1;
     param.mapping_degree_coarse_grids = param.mapping_degree;
 
@@ -751,7 +843,7 @@ private:
     param.multigrid_data.type = MultigridType::phMG;
     param.multigrid_data.coarse_problem.solver = MultigridCoarseGridSolver::CG;
     param.multigrid_data.coarse_problem.preconditioner =
-      MultigridCoarseGridPreconditioner::PointJacobi;
+      Piston::get_coarse_grid_preconditioner(data.element_type);
     param.update_preconditioner = false;
   }
 
@@ -769,7 +861,8 @@ private:
         (void)periodic_face_pairs;
         (void)vector_local_refinements;
 
-        Piston::create_rectangle(tria, -Piston::H, 0.0, global_refinements);
+        Piston::create_rectangle(
+          tria, -Piston::H, 0.0, global_refinements, this->param.grid.element_type);
       };
 
     GridUtilities::create_triangulation_with_multigrid<dim>(grid,
@@ -813,7 +906,7 @@ private:
     boundary_descriptor->dirichlet_bc_initial_acceleration.insert(
       pair(BOUNDARY_ID_LATERAL, new dealii::Functions::ZeroFunction<dim>(dim)));
     boundary_descriptor->dirichlet_bc_component_mask.insert(
-      pair_mask(BOUNDARY_ID_LATERAL, dealii::ComponentMask(std::vector<bool>{true, false})));
+      pair_mask(BOUNDARY_ID_LATERAL, get_component_mask_lateral<dim>()));
 
     // fluid-structure interface
     boundary_descriptor->neumann_cached_bc.insert(BOUNDARY_ID_FSI);
@@ -856,7 +949,7 @@ private:
     pp_data.output_data.time_control_data.trigger_interval = data.error_interval;
     pp_data.output_data.directory          = this->output_parameters.directory + "vtu/";
     pp_data.output_data.filename           = this->output_parameters.filename + "_structure";
-    pp_data.output_data.write_higher_order = true;
+    pp_data.output_data.write_higher_order = data.element_type == ElementType::Hypercube;
     pp_data.output_data.degree             = this->param.degree;
 
     pp_data.error_data.time_control_data.is_active        = true;
@@ -888,8 +981,6 @@ class Application : public ApplicationBase<dim, Number>
 public:
   Application(std::string input_file, MPI_Comm const & comm)
   {
-    AssertThrow(dim == 2, dealii::ExcMessage("The piston is implemented in 2D only."));
-
     this->structure = std::make_shared<StructureFSI::Application<dim, Number>>(input_file, comm);
     this->fluid     = std::make_shared<FluidFSI::Application<dim, Number>>(input_file, comm);
   }

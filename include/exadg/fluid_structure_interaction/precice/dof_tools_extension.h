@@ -45,6 +45,10 @@ map_boundary_dofs_to_support_points(
   ComponentMask const &                                in_mask,
   types::boundary_id const                             boundary_id)
 {
+  AssertThrow(dof_handler.get_fe_collection().size() == 1,
+              ExcMessage("The coupling via DoFs is not implemented for meshes with several types "
+                         "of cells. Use the coupling via quadrature points instead."));
+
   FiniteElement<dim, spacedim> const & fe = dof_handler.get_fe();
   // check whether every fe in the collection has support points
   Assert(fe.has_support_points(), typename FiniteElement<dim>::ExcFEHasNoSupportPoints());

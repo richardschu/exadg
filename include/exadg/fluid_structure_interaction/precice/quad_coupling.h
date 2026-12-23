@@ -27,6 +27,7 @@
 
 // ExaDG
 #include <exadg/fluid_structure_interaction/precice/coupling_base.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 
 namespace ExaDG
 {
@@ -149,7 +150,10 @@ QuadCoupling<dim, data_dim, VectorizedArrayType>::define_coupling_mesh()
   coupling_nodes_ids.reserve(this->matrix_free.n_boundary_face_batches() / 2);
 
   // Set up data structures
-  FEFaceIntegrator phi(this->matrix_free, true, mf_dof_index, mf_quad_index);
+  FaceIntegratorMixed<dim, data_dim, double>            phi_mixed(this->matrix_free,
+                                                       true,
+                                                       mf_dof_index,
+                                                       mf_quad_index);
   std::array<double, dim * VectorizedArrayType::size()> unrolled_vertices;
   std::array<int, VectorizedArrayType::size()>          node_ids;
   unsigned int                                          size = 0;
@@ -164,8 +168,9 @@ QuadCoupling<dim, data_dim, VectorizedArrayType>::define_coupling_mesh()
     if(boundary_id != this->dealii_boundary_surface_id)
       continue;
 
-    phi.reinit(face);
-    int const active_faces = this->matrix_free.n_active_entries_per_face_batch(face);
+    phi_mixed.reinit(face);
+    FEFaceIntegrator & phi          = phi_mixed.get();
+    int const          active_faces = this->matrix_free.n_active_entries_per_face_batch(face);
 
     // Loop over all quadrature points and pass the vertices to preCICE
     for(unsigned int q = 0; q < phi.n_q_points; ++q)
@@ -253,7 +258,10 @@ QuadCoupling<dim, data_dim, VectorizedArrayType>::write_data_factory(
   Assert(write_data_id != -1, dealii::ExcNotInitialized());
   Assert(coupling_nodes_ids.size() > 0, dealii::ExcNotInitialized());
   // Similar as in define_coupling_mesh
-  FEFaceIntegrator phi(this->matrix_free, true, mf_dof_index, mf_quad_index);
+  FaceIntegratorMixed<dim, data_dim, double> phi_mixed(this->matrix_free,
+                                                       true,
+                                                       mf_dof_index,
+                                                       mf_quad_index);
 
   // In order to unroll the vectorization
   std::array<double, data_dim * VectorizedArrayType::size()> unrolled_local_data;
@@ -273,7 +281,8 @@ QuadCoupling<dim, data_dim, VectorizedArrayType>::write_data_factory(
       continue;
 
     // Read and interpolate
-    phi.reinit(face);
+    phi_mixed.reinit(face);
+    FEFaceIntegrator & phi = phi_mixed.get();
     phi.read_dof_values_plain(data_vector);
     phi.evaluate(flags);
     int const active_faces = this->matrix_free.n_active_entries_per_face_batch(face);

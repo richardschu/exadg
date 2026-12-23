@@ -33,6 +33,7 @@
 #include <exadg/fluid_structure_interaction/monolithic/fsi_operator_diagnostics.h>
 #include <exadg/functions_and_boundary_conditions/interpolate.h>
 #include <exadg/grid/marked_vertices.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/structure/time_integration/driver_inverse_analysis.h>
 #include <exadg/time_integration/json_metadata.h>
 #include <exadg/time_integration/restart.h>
@@ -607,7 +608,10 @@ Driver<dim, Number>::compute_interface_velocity_jump_l2() const
 
   auto const & g_array = container->get_array_solution(quad_index_u);
 
-  FaceIntegrator<dim, dim, Number> integrator_u(matrix_free, true, dof_index_u, quad_index_u);
+  FaceIntegratorMixed<dim, dim, Number> integrator_u_mixed(matrix_free,
+                                                           true,
+                                                           dof_index_u,
+                                                           quad_index_u);
 
   double local_sq = 0.0;
   for(unsigned int face = matrix_free.n_inner_face_batches();
@@ -621,7 +625,8 @@ Driver<dim, Number>::compute_interface_velocity_jump_l2() const
     if(boundary_type != IncNS::BoundaryTypeU::DirichletCached)
       continue;
 
-    integrator_u.reinit(face);
+    integrator_u_mixed.reinit(face);
+    FaceIntegrator<dim, dim, Number> & integrator_u = integrator_u_mixed.get();
     integrator_u.gather_evaluate(u_np, dealii::EvaluationFlags::values);
 
     unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
@@ -665,7 +670,10 @@ Driver<dim, Number>::assemble_interface_net_volume_vector(VectorType & c_gamma) 
   std::vector<dealii::Tensor<1, dim, double>> normal_area_points(
     container->get_array_q_points(quad_index_u).size(), dealii::Tensor<1, dim, double>());
 
-  FaceIntegrator<dim, dim, Number> integrator_u(matrix_free, true, dof_index_u, quad_index_u);
+  FaceIntegratorMixed<dim, dim, Number> integrator_u_mixed(matrix_free,
+                                                           true,
+                                                           dof_index_u,
+                                                           quad_index_u);
 
   for(unsigned int face = matrix_free.n_inner_face_batches();
       face < matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches();
@@ -678,7 +686,8 @@ Driver<dim, Number>::assemble_interface_net_volume_vector(VectorType & c_gamma) 
     if(boundary_type != IncNS::BoundaryTypeU::DirichletCached)
       continue;
 
-    integrator_u.reinit(face);
+    integrator_u_mixed.reinit(face);
+    FaceIntegrator<dim, dim, Number> & integrator_u = integrator_u_mixed.get();
     unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
 
     for(unsigned int q = 0; q < integrator_u.n_q_points; ++q)
@@ -765,7 +774,10 @@ Driver<dim, Number>::compute_fluid_interface_power_uh(
   bool const         was_ghosted = u_np.has_ghost_elements();
   u_np.update_ghost_values();
 
-  FaceIntegrator<dim, dim, Number> integrator_u(matrix_free, true, dof_index_u, quad_index_u);
+  FaceIntegratorMixed<dim, dim, Number> integrator_u_mixed(matrix_free,
+                                                           true,
+                                                           dof_index_u,
+                                                           quad_index_u);
 
   double local_power = 0.0;
   for(unsigned int face = matrix_free.n_inner_face_batches();
@@ -779,7 +791,8 @@ Driver<dim, Number>::compute_fluid_interface_power_uh(
     if(boundary_type != IncNS::BoundaryTypeU::DirichletCached)
       continue;
 
-    integrator_u.reinit(face);
+    integrator_u_mixed.reinit(face);
+    FaceIntegrator<dim, dim, Number> & integrator_u = integrator_u_mixed.get();
     integrator_u.gather_evaluate(u_np, dealii::EvaluationFlags::values);
     unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
 
@@ -809,11 +822,12 @@ Driver<dim, Number>::compute_fluid_domain_volume() const
   auto const &                     mf      = fluid->pde_operator->get_matrix_free();
   unsigned int const               dof_idx = fluid->pde_operator->get_dof_index_velocity();
   unsigned int const               q_idx = fluid->pde_operator->get_quad_index_velocity_standard();
-  CellIntegrator<dim, dim, Number> integrator(mf, dof_idx, q_idx, 0);
+  CellIntegratorMixed<dim, dim, Number> integrator_mixed(mf, dof_idx, q_idx, 0);
   double                           local_vol = 0.0;
   for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
   {
-    integrator.reinit(cell);
+    integrator_mixed.reinit(cell);
+    CellIntegrator<dim, dim, Number> & integrator = integrator_mixed.get();
     unsigned int const n_lanes = mf.n_active_entries_per_cell_batch(cell);
     for(unsigned int q = 0; q < integrator.n_q_points; ++q)
     {

@@ -180,11 +180,14 @@ InterfaceCoupling<rank, dim, Number>::integrate_transposed(
   dof_vector_src = 0.0;
   dof_vector_src.zero_out_ghost_values();
 
-  dealii::FiniteElement<dim> const & fe = dof_handler_src->get_fe();
-  PointEvaluation point_evaluation(evaluator.get_mapping(), fe, dealii::update_values);
+  // one evaluator per type of cell
+  std::vector<std::unique_ptr<PointEvaluation>> point_evaluations;
+  for(dealii::FiniteElement<dim> const & fe : dof_handler_src->get_fe_collection())
+    point_evaluations.push_back(
+      std::make_unique<PointEvaluation>(evaluator.get_mapping(), fe, dealii::update_values));
 
-  dealii::Vector<Number>                       cell_vector(fe.n_dofs_per_cell());
-  std::vector<dealii::types::global_dof_index> dof_indices(fe.n_dofs_per_cell());
+  dealii::Vector<Number>                       cell_vector;
+  std::vector<dealii::types::global_dof_index> dof_indices;
 
   auto const integrate_function =
     [&](dealii::ArrayView<value_type const> const &                                   values_cells,
@@ -196,6 +199,10 @@ InterfaceCoupling<rank, dim, Number>::integrate_transposed(
 
         auto const unit_points = cell_data.get_unit_points(cell_index);
         auto const values_cell = cell_data.get_data_view(cell_index, values_cells);
+
+        PointEvaluation & point_evaluation = *point_evaluations[cell->active_fe_index()];
+        cell_vector.reinit(cell->get_fe().n_dofs_per_cell());
+        dof_indices.resize(cell->get_fe().n_dofs_per_cell());
 
         point_evaluation.reinit(cell, unit_points);
         for(unsigned int q = 0; q < unit_points.size(); ++q)

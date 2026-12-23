@@ -30,6 +30,7 @@
 
 // ExaDG
 #include <exadg/fluid_structure_interaction/monolithic/added_mass_dtn_operator.h>
+#include <exadg/matrix_free/integrators_mixed.h>
 
 namespace ExaDG
 {
@@ -240,7 +241,10 @@ AddedMassDtNOperator<dim, Number>::apply_normal_projection_to_pressure(VectorTyp
 
   auto const & g_array = container->get_array_solution(quad_index_u);
 
-  FaceIntegrator<dim, 1, Number> integrator_p(matrix_free, true, dof_index_p, quad_index_u);
+  FaceIntegratorMixed<dim, 1, Number> integrator_p_mixed(matrix_free,
+                                                         true,
+                                                         dof_index_p,
+                                                         quad_index_u);
 
   for(unsigned int face = matrix_free.n_inner_face_batches();
       face < matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches();
@@ -253,7 +257,8 @@ AddedMassDtNOperator<dim, Number>::apply_normal_projection_to_pressure(VectorTyp
     if(boundary_type != IncNS::BoundaryTypeU::DirichletCached)
       continue;
 
-    integrator_p.reinit(face);
+    integrator_p_mixed.reinit(face);
+    FaceIntegrator<dim, 1, Number> & integrator_p = integrator_p_mixed.get();
     unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
 
     for(unsigned int q = 0; q < integrator_p.n_q_points; ++q)
@@ -404,7 +409,10 @@ AddedMassDtNOperator<dim, Number>::apply_transposed_normal_projection_to_structu
 
   src_p.update_ghost_values();
 
-  FaceIntegrator<dim, 1, Number> integrator_p(matrix_free, true, dof_index_p, quad_index_u);
+  FaceIntegratorMixed<dim, 1, Number> integrator_p_mixed(matrix_free,
+                                                         true,
+                                                         dof_index_p,
+                                                         quad_index_u);
 
   for(unsigned int face = matrix_free.n_inner_face_batches();
       face < matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches();
@@ -417,7 +425,8 @@ AddedMassDtNOperator<dim, Number>::apply_transposed_normal_projection_to_structu
     if(boundary_type != IncNS::BoundaryTypeU::DirichletCached)
       continue;
 
-    integrator_p.reinit(face);
+    integrator_p_mixed.reinit(face);
+    FaceIntegrator<dim, 1, Number> & integrator_p = integrator_p_mixed.get();
     integrator_p.gather_evaluate(src_p, dealii::EvaluationFlags::values);
 
     unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
@@ -503,7 +512,10 @@ AddedMassDtNOperator<dim, Number>::apply_added_mass_and_viscous_add(VectorType &
     std::vector<dealii::Tensor<1, dim, double>> force_points(
       container->get_array_q_points(quad_index_u).size(), dealii::Tensor<1, dim, double>());
 
-    FaceIntegrator<dim, dim, Number> integrator_u(matrix_free, true, dof_index_u, quad_index_u);
+    FaceIntegratorMixed<dim, dim, Number> integrator_u_mixed(matrix_free,
+                                                             true,
+                                                             dof_index_u,
+                                                             quad_index_u);
     double const                     rho_f          = fluid_param.density;
     double const                     gamma0_over_dt = bdf_gamma0 / time_step_size;
 
@@ -516,7 +528,8 @@ AddedMassDtNOperator<dim, Number>::apply_added_mass_and_viscous_add(VectorType &
          IncNS::BoundaryTypeU::DirichletCached)
         continue;
 
-      integrator_u.reinit(face);
+      integrator_u_mixed.reinit(face);
+      FaceIntegrator<dim, dim, Number> & integrator_u = integrator_u_mixed.get();
       unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
 
       for(unsigned int q = 0; q < integrator_u.n_q_points; ++q)
@@ -577,7 +590,10 @@ AddedMassDtNOperator<dim, Number>::apply_local_interface_mass_add(
   std::vector<dealii::Tensor<1, dim, double>> force_points(
     container->get_array_q_points(quad_index_u).size(), dealii::Tensor<1, dim, double>());
 
-  FaceIntegrator<dim, dim, Number> integrator_u(matrix_free, true, dof_index_u, quad_index_u);
+  FaceIntegratorMixed<dim, dim, Number> integrator_u_mixed(matrix_free,
+                                                           true,
+                                                           dof_index_u,
+                                                           quad_index_u);
 
   double const rho_f          = fluid_param.density;
   double const gamma0_over_dt = bdf_gamma0 / time_step_size;
@@ -593,7 +609,8 @@ AddedMassDtNOperator<dim, Number>::apply_local_interface_mass_add(
     if(boundary_type != IncNS::BoundaryTypeU::DirichletCached)
       continue;
 
-    integrator_u.reinit(face);
+    integrator_u_mixed.reinit(face);
+    FaceIntegrator<dim, dim, Number> & integrator_u = integrator_u_mixed.get();
     unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
 
     for(unsigned int q = 0; q < integrator_u.n_q_points; ++q)
@@ -662,7 +679,10 @@ AddedMassDtNOperator<dim, Number>::compute_interface_measure() const
   unsigned int const dof_index_u  = fluid_op.get_dof_index_velocity();
   unsigned int const quad_index_u = fluid_op.get_quad_index_velocity_standard();
 
-  FaceIntegrator<dim, dim, Number> integrator_u(matrix_free, true, dof_index_u, quad_index_u);
+  FaceIntegratorMixed<dim, dim, Number> integrator_u_mixed(matrix_free,
+                                                           true,
+                                                           dof_index_u,
+                                                           quad_index_u);
 
   double local_measure = 0.0;
 
@@ -677,7 +697,8 @@ AddedMassDtNOperator<dim, Number>::compute_interface_measure() const
     if(boundary_type != IncNS::BoundaryTypeU::DirichletCached)
       continue;
 
-    integrator_u.reinit(face);
+    integrator_u_mixed.reinit(face);
+    FaceIntegrator<dim, dim, Number> & integrator_u = integrator_u_mixed.get();
     unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
 
     for(unsigned int q = 0; q < integrator_u.n_q_points; ++q)
@@ -716,7 +737,10 @@ AddedMassDtNOperator<dim, Number>::build_low_rank_basis(
   std::vector<dealii::Tensor<1, dim, double>> seed_points(
     container->get_array_q_points(quad_index_u).size(), dealii::Tensor<1, dim, double>());
 
-  FaceIntegrator<dim, 1, Number> integrator_p(matrix_free, true, dof_index_p, quad_index_u);
+  FaceIntegratorMixed<dim, 1, Number> integrator_p_mixed(matrix_free,
+                                                         true,
+                                                         dof_index_p,
+                                                         quad_index_u);
 
   for(unsigned int face = matrix_free.n_inner_face_batches();
       face < matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches();
@@ -729,7 +753,8 @@ AddedMassDtNOperator<dim, Number>::build_low_rank_basis(
     if(boundary_type != IncNS::BoundaryTypeU::DirichletCached)
       continue;
 
-    integrator_p.reinit(face);
+    integrator_p_mixed.reinit(face);
+    FaceIntegrator<dim, 1, Number> & integrator_p = integrator_p_mixed.get();
     unsigned int const n_filled_lanes = matrix_free.n_active_entries_per_face_batch(face);
 
     for(unsigned int q = 0; q < integrator_p.n_q_points; ++q)
