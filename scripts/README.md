@@ -81,6 +81,19 @@ Run the tests with `ctest -j4` in the build folders of ExaDG and ExaDG-Bio.
 For a debug build, use `make debug` instead of `make release`. Some files of ExaDG then need more
 than 4 GB of memory to compile, i.e. use at most one job per 5 GB of memory.
 
+## Optional: deal.II for the GPU
+
+ExaDG does not use the GPU, so this step is not needed. To try deal.II on an NVIDIA GPU, run
+
+```bash
+JOBS=16 $SCRIPTS/config_gpu.sh
+```
+
+It installs the CUDA compiler (no root permissions needed), Kokkos and a second, small deal.II in
+`$WORKING_DIRECTORY/gpu`, and checks with step-64 that the GPU is used. Set `GPU_ARCH` for another
+GPU than the RTX 50xx series. The deal.II build above does not change. Delete the folder `gpu` to
+remove everything again.
+
 ## Epetra and ML
 
 Trilinos 17 does not contain Epetra and ML anymore. ExaDG uses Tpetra and MueLu if deal.II was
