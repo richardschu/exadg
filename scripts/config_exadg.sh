@@ -31,11 +31,28 @@ rm -rf CMakeFiles/ CMakeCache.txt libexadg.so libexadg.a include/exadg/configura
 # folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
 WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
 
-# use the dealii/build directory (or the environment variable DEAL, e.g.
-# $WORKING_DIRECTORY/gpu/dealii-build for the GPU, see config_gpu.sh)
-DEAL="${DEAL:-$WORKING_DIRECTORY/dealii/build}"
-# or, alternatively, the dealii/install directory
-#DEAL=$WORKING_DIRECTORY/dealii/install
+# CPU version (GPU=OFF, default) or GPU version (GPU=ON, only for computers with an
+# NVIDIA GPU, install it with config_gpu.sh first). Do not edit this line, use
+# `GPU=ON <this script>` instead. See "CPU and GPU version" in README.md in this folder.
+GPU="${GPU:-OFF}"
+case "$GPU" in ON|OFF) ;; *) echo "GPU has to be ON or OFF."; exit 1 ;; esac
+# Run the script in the folder build for the CPU version, and in the folder
+# build_gpu for the GPU version, such that both can be used side by side.
+#
+# The compiler and the libraries are those of deal.II, i.e. only the path to
+# deal.II differs. The environment variable DEAL selects another deal.II.
+if [ "$GPU" = "ON" ]; then
+  DEAL="${DEAL:-$WORKING_DIRECTORY/gpu/dealii-build}"
+  PRECOMPILED_HEADERS=OFF # do not work with Clang and CUDA
+  set -- -D EXADG_WITH_GPU=ON "$@" # error if deal.II does not support the GPU
+else
+  DEAL="${DEAL:-$WORKING_DIRECTORY/dealii/build}"
+fi
+
+if [ ! -f "$DEAL/lib/cmake/deal.II/deal.IIConfig.cmake" ]; then
+  echo "deal.II not found in $DEAL, see README.md in the folder scripts of ExaDG."
+  exit 1
+fi
 
 EXADG_BIO=$WORKING_DIRECTORY/exadg-bio
 FFTW=$WORKING_DIRECTORY/fftw/install
@@ -46,8 +63,6 @@ LIKWID=$WORKING_DIRECTORY/likwid/install
 # build/CMakeFiles/exadg.dir/cmake_pch.hxx.gch (about 1 GB) and reused by the
 # library, the applications and the tests. OFF saves the disk space, but the
 # compilation takes longer.
-# They do not work with the GPU version of deal.II, set the environment variable
-# PRECOMPILED_HEADERS=OFF in this case.
 PRECOMPILED_HEADERS="${PRECOMPILED_HEADERS:-ON}"
 
 # ccache (optional, default OFF): ccache keeps the compiled object files in a
@@ -89,5 +104,6 @@ cmake \
     -D EXADG_WITH_PRECOMPILED_HEADERS=$PRECOMPILED_HEADERS \
     -D CMAKE_CXX_COMPILER_LAUNCHER="$COMPILER_LAUNCHER" \
     -D PICKUP_TESTS=ON \
+    "$@" \
     ../
 

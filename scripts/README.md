@@ -21,15 +21,14 @@ sudo apt install build-essential gfortran cmake git curl python3 m4 pkg-config \
 
 ## 2. Source code
 
-deal.II, ExaDG and ExaDG-Bio have to be on matching branches, here `trilinos17_muelu`.
+deal.II, ExaDG and ExaDG-Bio have to be on matching branches.
 
 ```bash
 export WORKING_DIRECTORY=~/dealii-candi   # needed in every new terminal
-export BRANCH=trilinos17_muelu
 mkdir -p $WORKING_DIRECTORY/exadg_for_exadg-bio && cd $WORKING_DIRECTORY
-git clone -b $BRANCH git@github.com:richardschu/dealii.git
-git clone -b $BRANCH git@github.com:richardschu/exadg-bio.git
-git clone -b $BRANCH git@github.com:richardschu/exadg.git exadg_for_exadg-bio/exadg
+git clone -b simplex_bdm git@github.com:richardschu/dealii.git
+git clone -b franricca git@github.com:richardschu/exadg-bio.git
+git clone -b franricca_GNNs git@github.com:richardschu/exadg.git exadg_for_exadg-bio/exadg
 export SCRIPTS=$WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/scripts
 ```
 
@@ -37,6 +36,9 @@ export SCRIPTS=$WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/scripts
 
 These scripts download, build and install. `JOBS` sets the number of parallel jobs (default: all
 cores).
+
+All scripts build the CPU version by default. For the GPU version, see [CPU and GPU
+version](#cpu-and-gpu-version) after these steps.
 
 ```bash
 $SCRIPTS/config_metis.sh
@@ -81,25 +83,69 @@ Run the tests with `ctest -j4` in the build folders of ExaDG and ExaDG-Bio.
 For a debug build, use `make debug` instead of `make release`. Some files of ExaDG then need more
 than 4 GB of memory to compile, i.e. use at most one job per 5 GB of memory.
 
-## Optional: Poisson solver on the GPU
+## CPU and GPU version
 
-ExaDG can solve the scalar and vector-valued Poisson equation with continuous elements on hypercubes
-(degree 1 to 6) on an NVIDIA GPU, including hanging nodes, periodic boundaries, and curved cells. All
-other solvers run on the CPU only. This needs a second build of deal.II and ExaDG; the builds above
-do not change.
+The steps above build the **CPU version. It is the default and all you need**, unless you want to solve
+large problems on an NVIDIA GPU. So far, only the Poisson equation can be solved on the GPU (see below).
+
+There is only one source code of deal.II, ExaDG and ExaDG-Bio. Kokkos allows to write a solver once for the
+CPU and the GPU, but it fixes the supported devices when it is compiled. Therefore, the GPU version is a
+second build of the same source code in separate folders:
+
+| | CPU version (default) | GPU version |
+|---|---|---|
+| Setting for the scripts | none (`GPU=OFF`) | `GPU=ON` |
+| Compiler | g++ | Clang 20 with CUDA 12.9.1 |
+| METIS, HDF5, p4est, PETSc | `$WORKING_DIRECTORY` | the same, reused |
+| Trilinos 17.3.0 with Kokkos 5.2.2 | `trilinos-17.3.0` | `gpu/trilinos-17.3.0` |
+| deal.II | `dealii/build` | `gpu/dealii-build` |
+| ExaDG | `exadg_for_exadg-bio/exadg/build` | `exadg_for_exadg-bio/exadg/build_gpu` |
+| ExaDG-Bio | `exadg-bio/build` | `exadg-bio/build_gpu` |
+| Runs on | every computer | only on computers with an NVIDIA GPU |
+| Solvers | everything on the CPU | everything on the CPU, and Poisson on the GPU |
+
+### Install the GPU version (once)
+
+Install the libraries of step 3 first. The following script downloads Clang and CUDA (no root permissions
+needed), and builds Trilinos and deal.II for the GPU. It takes less than an hour with 16 cores. Set
+`GPU_ARCH` if the GPU is not of the RTX 50xx series, see the script.
 
 ```bash
-JOBS=16 $SCRIPTS/config_gpu.sh   # Clang, CUDA, Kokkos, deal.II in $WORKING_DIRECTORY/gpu, runs step-64
+JOBS=16 $SCRIPTS/config_gpu.sh
+```
 
+### Switch between the versions
+
+Use the same scripts as above with `GPU=ON`, in the folder `build_gpu` instead of `build`:
+
+```bash
 mkdir -p $WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/build_gpu
 cd $WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/build_gpu
-DEAL=$WORKING_DIRECTORY/gpu/dealii-build PRECOMPILED_HEADERS=OFF $SCRIPTS/config_exadg.sh
+GPU=ON $SCRIPTS/config_exadg.sh
+make release
+make -j12
+
+mkdir -p $WORKING_DIRECTORY/exadg-bio/build_gpu && cd $WORKING_DIRECTORY/exadg-bio/build_gpu
+GPU=ON bash ../scripts/config_exadg-bio.sh
 make release
 make -j12
 ```
 
-Set `GPU_ARCH` for `config_gpu.sh` if the GPU is not of the RTX 50xx series. This deal.II build does
-not contain Trilinos and PETSc, i.e. there is no algebraic multigrid.
+Both versions can be used side by side: run the solver in `build` or in `build_gpu`, nothing has to be
+compiled again. In the GPU version, the input file decides for each run between CPU and GPU (see `Device`
+below, default `CPU`), i.e. one GPU version is sufficient for both on a computer with a GPU.
+
+Use the CPU version if in doubt:
+- The GPU version does not start without an NVIDIA GPU, even if everything runs on the CPU.
+- Every MPI rank of the GPU version occupies about 160 MB of GPU memory, also in runs on the CPU.
+- The solvers on the CPU are equally fast in both versions, but the setup takes about 20 % longer in the
+  GPU version.
+
+### Solvers on the GPU
+
+The scalar and vector-valued Poisson equation with continuous elements on hypercubes (degree 1 to 6) can be
+solved on the GPU, including hanging nodes, periodic boundaries, and curved cells. Everything else runs on the
+CPU, e.g. the Navier-Stokes and structure solvers, algebraic multigrid (MueLu, BoomerAMG), and direct solvers.
 
 The CMake option `EXADG_WITH_GPU` is `ON` by default if deal.II is compiled for a GPU, and `OFF`
 otherwise. The tests in `tests/gpu` only exist if it is `ON` (`ctest -R "^gpu/"`).
@@ -117,7 +163,8 @@ A solver that is not implemented for the GPU stops with an error message if `Dev
 includes problems without a Dirichlet boundary (for each component of a vector-valued problem), and
 meshes with a different refinement on the two sides of a periodic boundary.
 
-Use one rank per GPU: several ranks shorten the setup, but the solver is three to four times slower.
+Use one rank per GPU: several ranks shorten the setup, but the solver is much slower
+(8 ranks: 2.5 s instead of 0.35 s for 7.2 million unknowns).
 
 The operator is defined by a small kernel for one quadrature point, see `LaplaceKernel` in
 `include/exadg/poisson/device/laplace_operator.h` and `include/exadg/matrix_free/portable/cell_operator.h`.
@@ -129,9 +176,9 @@ multigrid with point Jacobi on the coarse grid) on an RTX 5070 Ti Laptop GPU and
 
 | Unknowns | CPU, 16 ranks | `GPU` + `GPU`, 1 rank | `GPU` + `CPU`, 16 ranks |
 |---|---|---|---|
-| 0.12 million | 0.007 s | 0.027 s | 0.10 s |
-| 0.91 million | 0.13 s | 0.10 s | 0.21 s |
-| 7.2 million | 2.1 s | 0.63 s | 2.0 s |
+| 0.12 million | 0.007 s | 0.024 s | 0.10 s |
+| 0.91 million | 0.13 s | 0.056 s | 0.20 s |
+| 7.2 million | 2.1 s | 0.35 s | 2.1 s |
 
 The setup runs on the CPU. It took 20 s with 1 rank for 7.2 million unknowns, i.e. the GPU only pays off for
 many solves with the same operator.

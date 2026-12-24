@@ -25,17 +25,18 @@
 #  along with this program. If not, see <https://www.gnu.org/licenses/>.
 #
 
-# OPTIONAL: only needed to solve the Poisson equation with continuous elements on
-# an NVIDIA GPU ("Device": "GPU" in the input file). Everything else in ExaDG runs
-# on the CPU and uses the deal.II build of config_dealii.sh.
-#
-# Installs a second deal.II for the GPU in $WORKING_DIRECTORY/gpu, and runs step-64
-# as a test:
+# OPTIONAL: installs everything for the GPU version in $WORKING_DIRECTORY/gpu, and
+# runs step-64 of deal.II as a test:
 #   sh <path to this script>
+# Afterwards, configure ExaDG with `GPU=ON <config_exadg.sh>`.
 #
-# The deal.II build for the CPU is not changed. The driver has to be installed
-# (check with nvidia-smi). The CUDA libraries and Clang are downloaded without root
-# permissions.
+# The normal CPU version does not need this script and is not changed by it. See "CPU
+# and GPU version" in README.md in this folder. Install the libraries of the CPU version
+# first, they are reused. Only Trilinos is compiled a second time, since its library
+# Kokkos needs GPU support. This takes less than an hour with 16 cores.
+#
+# The driver has to be installed (check with nvidia-smi). The CUDA libraries and Clang
+# are downloaded without root permissions.
 #
 # Clang is used instead of the compiler nvcc by NVIDIA, since deal.II switches off
 # the vectorization on the CPU with nvcc, and since nvcc can not compile the
@@ -43,36 +44,35 @@
 
 set -e
 
-# folder that contains dealii and p4est
+# folder that contains dealii and the libraries
 WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
 JOBS="${JOBS:-$(nproc)}"
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
 
 # architecture of the GPU as named by Kokkos, e.g. AMPERE86 (RTX 30xx), ADA89
 # (RTX 40xx), BLACKWELL120 (RTX 50xx)
-GPU_ARCH="${GPU_ARCH:-BLACKWELL120}"
+export GPU_ARCH="${GPU_ARCH:-BLACKWELL120}"
 
+# versions, tested with Trilinos 17.3.0 (contains Kokkos 5.2.2)
 CUDA_VERSION=12.9.1
 CLANG_VERSION=20
-KOKKOS_VERSION=4.7.01
 
 DEAL=$WORKING_DIRECTORY/dealii
-P4EST=$WORKING_DIRECTORY/p4est-2.3.2
-GPU=$WORKING_DIRECTORY/gpu
-KOKKOS=$GPU/kokkos-$KOKKOS_VERSION
+GPU_DIRECTORY=$WORKING_DIRECTORY/gpu
 
-mkdir -p "$GPU/src"
+mkdir -p "$GPU_DIRECTORY/src"
 
 # CUDA tools and libraries
-CUDA_ROOT=$GPU/cuda-$CUDA_VERSION
-if [ ! -e "$CUDA_ROOT/include/curand_mtgp32_kernel.h" ]; then
+CUDA_ROOT=$GPU_DIRECTORY/cuda-$CUDA_VERSION
+if [ ! -e "$CUDA_ROOT/include/cuda_profiler_api.h" ] || [ ! -e "$CUDA_ROOT/lib/libcufft.so" ]; then
   URL=https://developer.download.nvidia.com/compute/cuda/redist
-  mkdir -p "$CUDA_ROOT" "$GPU/src/cuda"
-  cd "$GPU/src/cuda"
+  mkdir -p "$CUDA_ROOT" "$GPU_DIRECTORY/src/cuda"
+  cd "$GPU_DIRECTORY/src/cuda"
   curl -fsSL "$URL/redistrib_$CUDA_VERSION.json" -o redistrib.json
   python3 -I -c "
 import json
 packages = json.load(open('redistrib.json'))
-for name in ('cuda_nvcc', 'cuda_cudart', 'cuda_cccl', 'cuda_nvml_dev', 'cuda_cuxxfilt', 'libcurand'):
+for name in ('cuda_nvcc', 'cuda_cudart', 'cuda_cccl', 'cuda_nvml_dev', 'cuda_cuxxfilt', 'cuda_profiler_api', 'libcurand', 'libcublas', 'libcufft'):
     p = packages[name]['linux-x86_64']
     print(p['sha256'], p['relative_path'])" > list
   while read -r SUM FILE; do
@@ -86,10 +86,10 @@ fi
 export CUDA_ROOT
 
 # Clang (packages of Ubuntu, extracted without installing them)
-CLANG=$GPU/clang-$CLANG_VERSION
+CLANG=$GPU_DIRECTORY/clang-$CLANG_VERSION
 if [ ! -d "$CLANG" ]; then
-  mkdir -p "$GPU/src/clang"
-  cd "$GPU/src/clang"
+  mkdir -p "$GPU_DIRECTORY/src/clang"
+  cd "$GPU_DIRECTORY/src/clang"
   apt-get download clang-$CLANG_VERSION clang-tools-$CLANG_VERSION libclang-cpp$CLANG_VERSION \
     libclang1-$CLANG_VERSION libclang-common-$CLANG_VERSION-dev libllvm$CLANG_VERSION
   for PACKAGE in *.deb; do
@@ -98,7 +98,7 @@ if [ ! -d "$CLANG" ]; then
 fi
 
 # Compiler wrapper that finds the CUDA tools
-CXX=$GPU/clang++-cuda
+CXX=$GPU_DIRECTORY/clang++-cuda
 cat > "$CXX" <<EOF
 #!/bin/sh
 export LD_LIBRARY_PATH=$CLANG/usr/lib/x86_64-linux-gnu:$CLANG/usr/lib/llvm-$CLANG_VERSION/lib:\$LD_LIBRARY_PATH
@@ -107,54 +107,43 @@ exec clang++ --cuda-path=$CUDA_ROOT -Wno-unknown-cuda-version -Wno-unused-comman
 EOF
 chmod +x "$CXX"
 
-# Kokkos
-if [ ! -d "$KOKKOS" ]; then
-  curl -fL "https://github.com/kokkos/kokkos/archive/refs/tags/$KOKKOS_VERSION.tar.gz" \
-    | tar xz -C "$GPU/src"
-  SOURCE=$GPU/src/kokkos-$KOKKOS_VERSION
-  cmake -S "$SOURCE" -B "$GPU/src/kokkos-build" \
-    -D CMAKE_BUILD_TYPE=Release \
-    -D CMAKE_CXX_COMPILER="$CXX" \
-    -D CMAKE_INSTALL_PREFIX="$KOKKOS" \
-    -D BUILD_SHARED_LIBS=ON \
-    -D CMAKE_CXX_STANDARD=17 \
-    -D Kokkos_ENABLE_SERIAL=ON \
-    -D Kokkos_ENABLE_CUDA=ON \
-    -D Kokkos_ENABLE_CUDA_CONSTEXPR=ON \
-    -D Kokkos_CUDA_DIR="$CUDA_ROOT" \
-    -D Kokkos_ARCH_"$GPU_ARCH"=ON
-  cmake --build "$GPU/src/kokkos-build" -j "$JOBS" --target install
+# The same for MPI
+MPICXX=$GPU_DIRECTORY/mpicxx-cuda
+cat > "$MPICXX" <<EOF
+#!/bin/sh
+export OMPI_CXX=$CXX
+exec mpicxx "\$@"
+EOF
+chmod +x "$MPICXX"
+
+# The scripts below use the GPU version with this setting
+export GPU=ON WORKING_DIRECTORY
+
+# Trilinos including Kokkos (about 2 GB of memory per job)
+if [ ! -d "$GPU_DIRECTORY/trilinos-17.3.0" ]; then
+  mkdir -p "$GPU_DIRECTORY/src/trilinos-build"
+  cd "$GPU_DIRECTORY/src/trilinos-build"
+  sh "$SCRIPTS/config_trilinos.sh"
+  PATH="$CUDA_ROOT/bin:$PATH" make -j "$JOBS" install
 fi
 
-# deal.II with few dependencies (about 2 GB of memory per job)
-cmake -S "$DEAL" -B "$GPU/dealii-build" \
-    -D CMAKE_BUILD_TYPE=DebugRelease \
-    -D CMAKE_CXX_COMPILER="$CXX" \
-    -D CMAKE_CXX_FLAGS="-march=native" \
-    -D CMAKE_INSTALL_PREFIX="$GPU/dealii-install" \
-    -D DEAL_II_ALLOW_AUTODETECTION=OFF \
-    -D DEAL_II_WITH_MPI=ON \
-    -D DEAL_II_WITH_LAPACK=ON \
-    -D DEAL_II_WITH_ZLIB=ON \
-    -D DEAL_II_WITH_P4EST=ON \
-    -D P4EST_DIR="$P4EST" \
-    -D DEAL_II_WITH_KOKKOS=ON \
-    -D KOKKOS_DIR="$KOKKOS" \
-    -D DEAL_II_COMPONENT_EXAMPLES=OFF \
-    -D DEAL_II_COMPONENT_DOCUMENTATION=OFF
-cmake --build "$GPU/dealii-build" -j "$JOBS"
+# deal.II (about 3 GB of memory per job)
+mkdir -p "$GPU_DIRECTORY/dealii-build"
+cd "$GPU_DIRECTORY/dealii-build"
+sh "$SCRIPTS/config_dealii.sh"
+make -j "$JOBS"
 
 # test: is the GPU used?
-mkdir -p "$GPU/step-64"
-cp "$DEAL/examples/step-64/step-64.cc" "$DEAL/examples/step-64/CMakeLists.txt" "$GPU/step-64"
-cd "$GPU/step-64"
-cmake -D DEAL_II_DIR="$GPU/dealii-build" -D CMAKE_BUILD_TYPE=Release .
+mkdir -p "$GPU_DIRECTORY/step-64"
+cp "$DEAL/examples/step-64/step-64.cc" "$DEAL/examples/step-64/CMakeLists.txt" "$GPU_DIRECTORY/step-64"
+cd "$GPU_DIRECTORY/step-64"
+cmake -D DEAL_II_DIR="$GPU_DIRECTORY/dealii-build" -D CMAKE_BUILD_TYPE=Release .
 make
 KOKKOS_PRINT_CONFIGURATION=1 ./step-64 > output.log 2>&1
 cat output.log
 if grep -q "Default Device.*Cuda" output.log; then
   echo "step-64 used the GPU, vectorization on the CPU:"
-  grep "Vectorization level" "$GPU/dealii-build/summary.log"
+  grep "Vectorization level" "$GPU_DIRECTORY/dealii-build/summary.log"
 else
   echo "step-64 did NOT use the GPU."
   exit 1

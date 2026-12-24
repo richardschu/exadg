@@ -27,20 +27,40 @@
 #########################################################################
 
 # Run it in the folder dealii/build after the other libraries were installed,
-# see README.md in this folder.
+# see README.md in this folder. The GPU version is built by config_gpu.sh.
 
 # folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
 WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
 
+# CPU version (GPU=OFF, default) or GPU version (GPU=ON, only for computers with an
+# NVIDIA GPU, install it with config_gpu.sh first). Do not edit this line, use
+# `GPU=ON <this script>` instead. See "CPU and GPU version" in README.md in this folder.
+GPU="${GPU:-OFF}"
+case "$GPU" in ON|OFF) ;; *) echo "GPU has to be ON or OFF."; exit 1 ;; esac
+
+# The source code is the same for both versions.
 DEAL=$WORKING_DIRECTORY/dealii
-DEAL_INSTALL=$WORKING_DIRECTORY/dealii/install
 
 # TPLs
 P4EST=$WORKING_DIRECTORY/p4est-2.3.2
 METIS=$WORKING_DIRECTORY/parmetis-4.0.3
-TRILINOS=$WORKING_DIRECTORY/trilinos-17.3.0
 PETSC=$WORKING_DIRECTORY/petsc-3.22.5
 HDF5=$WORKING_DIRECTORY/hdf5-1.12.2
+
+# Kokkos is part of Trilinos and decides if deal.II supports the GPU. Only
+# Trilinos and the compiler differ, the other libraries do not use Kokkos.
+if [ "$GPU" = "ON" ]; then
+  GPU_DIRECTORY=$WORKING_DIRECTORY/gpu
+  CUDA_ROOT="${CUDA_ROOT:-$GPU_DIRECTORY/cuda-12.9.1}"
+  export CUDA_ROOT
+  export PATH="$CUDA_ROOT/bin:$PATH"
+  TRILINOS=$GPU_DIRECTORY/trilinos-17.3.0
+  DEAL_INSTALL=$GPU_DIRECTORY/dealii-install
+  set -- -D CMAKE_CXX_COMPILER="$GPU_DIRECTORY/clang++-cuda" "$@"
+else
+  TRILINOS=$WORKING_DIRECTORY/trilinos-17.3.0
+  DEAL_INSTALL=$WORKING_DIRECTORY/dealii/install
+fi
 
 for DIRECTORY in "$DEAL" "$P4EST" "$METIS" "$TRILINOS" "$PETSC" "$HDF5"; do
   if [ ! -d "$DIRECTORY" ]; then
@@ -115,4 +135,5 @@ cmake \
     -D DEAL_II_COMPONENT_DOCUMENTATION="OFF" \
     -D DEAL_II_COMPONENT_EXAMPLES="OFF" \
     -D CMAKE_CXX_COMPILER_LAUNCHER="$COMPILER_LAUNCHER" \
+    "$@" \
     "$DEAL"

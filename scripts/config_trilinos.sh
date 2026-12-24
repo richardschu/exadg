@@ -41,13 +41,49 @@ set -e
 # folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
 WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
 
-VERSION=17.3.0
+# CPU version (GPU=OFF, default) or GPU version (GPU=ON, only for computers with an
+# NVIDIA GPU, install it with config_gpu.sh first). Do not edit this line, use
+# `GPU=ON <this script>` instead. See "CPU and GPU version" in README.md in this folder.
+GPU="${GPU:-OFF}"
+case "$GPU" in ON|OFF) ;; *) echo "GPU has to be ON or OFF."; exit 1 ;; esac
+
+VERSION=17.3.0 # contains Kokkos 5.2.2
 TAG=trilinos-release-$(echo $VERSION | tr . -)
 TRILINOS=$WORKING_DIRECTORY/src/Trilinos-$TAG
-TRILINOS_INSTALL=$WORKING_DIRECTORY/trilinos-$VERSION
 
 MPIDIR=/usr
 #MPIDIR=/usr/lib64/openmpi
+
+if [ "$GPU" = "ON" ]; then
+  # Kokkos and Tpetra for the CPU and the GPU, compiled with Clang and CUDA.
+  # CUBLAS, CUSPARSE and CUSOLVER are not needed: ExaDG uses the solvers of
+  # Trilinos on the CPU.
+  GPU_DIRECTORY=$WORKING_DIRECTORY/gpu
+  GPU_ARCH="${GPU_ARCH:-BLACKWELL120}" # see config_gpu.sh
+  CUDA_ROOT="${CUDA_ROOT:-$GPU_DIRECTORY/cuda-12.9.1}"
+  export CUDA_ROOT
+  export PATH="$CUDA_ROOT/bin:$PATH"
+  TRILINOS_INSTALL=$GPU_DIRECTORY/trilinos-$VERSION
+  MPICXX=$GPU_DIRECTORY/mpicxx-cuda
+  set -- \
+    -D TPL_ENABLE_CUDA:BOOL=ON \
+    -D CUDAToolkit_ROOT="$CUDA_ROOT" \
+    -D TPL_ENABLE_CUBLAS:BOOL=OFF \
+    -D TPL_ENABLE_CUSPARSE:BOOL=OFF \
+    -D TPL_ENABLE_CUSOLVER:BOOL=OFF \
+    -D Kokkos_ENABLE_SERIAL:BOOL=ON \
+    -D Kokkos_ENABLE_CUDA:BOOL=ON \
+    -D Kokkos_ENABLE_CUDA_CONSTEXPR:BOOL=ON \
+    -D Kokkos_CUDA_DIR="$CUDA_ROOT" \
+    -D Kokkos_ARCH_"$GPU_ARCH":BOOL=ON \
+    -D Tpetra_INST_SERIAL:BOOL=ON \
+    -D Tpetra_INST_CUDA:BOOL=ON \
+    -D Tpetra_ASSUME_GPU_AWARE_MPI:BOOL=OFF \
+    "$@"
+else
+  TRILINOS_INSTALL=$WORKING_DIRECTORY/trilinos-$VERSION
+  MPICXX=$MPIDIR/bin/mpicxx
+fi
 
 if [ ! -d "$TRILINOS" ]; then
   mkdir -p "$WORKING_DIRECTORY/src"
@@ -61,7 +97,7 @@ rm -rf CMakeFiles/ CMakeCache.txt
 # instantiated for the 64 bit indices of deal.II (DEAL_II_WITH_64BIT_INDICES).
 cmake \
     -D CMAKE_BUILD_TYPE:STRING="RELEASE" \
-    -D CMAKE_CXX_COMPILER:FILEPATH="$MPIDIR/bin/mpicxx" \
+    -D CMAKE_CXX_COMPILER:FILEPATH="$MPICXX" \
     -D CMAKE_C_COMPILER:FILEPATH="$MPIDIR/bin/mpicc" \
     -D CMAKE_Fortran_COMPILER:FILEPATH="$MPIDIR/bin/mpif90" \
     -D CMAKE_CXX_STANDARD:STRING=20 \
