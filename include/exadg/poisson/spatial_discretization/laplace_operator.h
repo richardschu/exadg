@@ -84,6 +84,17 @@ public:
   calculate_penalty_parameter(dealii::MatrixFree<dim, Number> const & matrix_free,
                               unsigned int const                      dof_index)
   {
+    // The penalty parameter is only needed for the face integrals of discontinuous elements, and
+    // it is expensive to compute.
+    if(matrix_free.get_dof_handler(dof_index).get_fe_collection()[0].n_dofs_per_vertex() > 0)
+    {
+      array_penalty_parameter.resize(0);
+      array_penalty_parameter.resize(matrix_free.n_cell_batches() +
+                                       matrix_free.n_ghost_cell_batches(),
+                                     dealii::make_vectorized_array<Number>(0.0));
+      return;
+    }
+
     IP::calculate_penalty_parameter<dim, Number>(array_penalty_parameter, matrix_free, dof_index);
   }
 
