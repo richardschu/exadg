@@ -109,19 +109,27 @@ The device is selected in the section `General` of the input file:
 | `PreconditionerDevice` | `GPU` (default) | preconditioner on the GPU: none, point Jacobi, multigrid |
 | | `CPU` | any preconditioner of ExaDG on the CPU, copies two vectors per iteration |
 
-A solver that is not implemented for the GPU stops with an error message if `Device` is `GPU`.
+A solver that is not implemented for the GPU stops with an error message if `Device` is `GPU`. This
+includes periodic boundaries, vector-valued problems, and problems without a Dirichlet boundary.
+
+Use one rank per GPU: several ranks shorten the setup, but the solver is three to four times slower.
+
+The operator is defined by a small kernel for one quadrature point, see `LaplaceKernel` in
+`include/exadg/poisson/device/laplace_operator.h` and `include/exadg/matrix_free/portable/cell_operator.h`.
+The kernels for the evaluation of the shape functions are part of `bundled/portable_multigrid`. There
+are no face integrals on the GPU yet.
 
 Time for the linear solver (`applications/poisson/gaussian`, 3D, curved mesh, degree 3, double precision,
 multigrid with point Jacobi on the coarse grid) on an RTX 5070 Ti Laptop GPU and a 16-core Ryzen 9 9955HX3D:
 
 | Unknowns | CPU, 16 ranks | `GPU` + `GPU`, 1 rank | `GPU` + `CPU`, 16 ranks |
 |---|---|---|---|
-| 0.12 million | 0.007 s | 0.037 s | 0.10 s |
-| 0.91 million | 0.13 s | 0.21 s | 0.21 s |
-| 7.2 million | 2.1 s | 1.55 s | 2.1 s |
+| 0.12 million | 0.007 s | 0.027 s | 0.10 s |
+| 0.91 million | 0.13 s | 0.10 s | 0.21 s |
+| 7.2 million | 2.1 s | 0.63 s | 2.0 s |
 
 The setup runs on the CPU. It took 20 s with 1 rank for 7.2 million unknowns, i.e. the GPU only pays off for
-many solves with the same operator. More ranks per GPU shorten the setup but slow down the solver.
+many solves with the same operator.
 
 ## Epetra and ML
 

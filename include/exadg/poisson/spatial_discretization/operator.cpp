@@ -440,6 +440,11 @@ Operator<dim, n_components, Number>::setup_device_solver()
       boundary_descriptor->dirichlet_cached_bc;
     fill_keys_of_map_into_set(dirichlet_boundary_ids, boundary_descriptor->dirichlet_bc);
 
+    // The vectors of the null space are not projected out on the device.
+    AssertThrow(not(dirichlet_boundary_ids.empty()),
+                dealii::ExcMessage(
+                  "Device = GPU is not implemented without Dirichlet boundary conditions."));
+
     iterative_solver = create_device_solver<dim, Number>(*get_mapping(),
                                                          dof_handler,
                                                          affine_constraints,

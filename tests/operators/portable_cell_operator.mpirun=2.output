@@ -1,0 +1,24 @@
+2D, degree 1, 2 points, 1 component(s), double:
+  operator ok
+  diagonal ok
+2D, degree 4, 5 points, 1 component(s), double:
+  operator ok
+  diagonal ok
+2D, degree 3, 4 points, 2 component(s), double:
+  operator ok
+  diagonal ok
+3D, degree 2, 3 points, 1 component(s), double:
+  operator ok
+  diagonal ok
+3D, degree 2, 4 points, 1 component(s), double:
+  operator ok
+  diagonal ok
+3D, degree 3, 4 points, 1 component(s), float:
+  operator ok
+  diagonal ok
+3D, degree 2, 3 points, 3 component(s), double:
+  operator ok
+  diagonal ok
+3D, degree 3, 4 points, 3 component(s), float:
+  operator ok
+  diagonal ok
