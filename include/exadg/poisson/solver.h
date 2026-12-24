@@ -111,7 +111,7 @@ main(int argc, char ** argv)
     }
   }
 
-  ExaDG::GeneralParameters                 general(input_file);
+  ExaDG::GeneralParameters                 general(input_file, true /* gpu_is_implemented */);
   ExaDG::SpatialResolutionParametersMinMax spatial(input_file);
 
   std::vector<ExaDG::SolverResult> results;

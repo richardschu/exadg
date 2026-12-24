@@ -29,6 +29,7 @@
 #include <exadg/operators/constraints.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/quadrature.h>
+#include <exadg/poisson/device/solver.h>
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
 #include <exadg/poisson/spatial_discretization/operator.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/additive_schwarz_preconditioner.h>
@@ -323,6 +324,13 @@ template<int dim, int n_components, typename Number>
 void
 Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
 {
+  // solve completely on the device
+  if(param.device == Device::GPU and param.preconditioner_device == Device::GPU)
+  {
+    setup_device_solver();
+    return;
+  }
+
   // initialize preconditioner
   if(param.preconditioner == Poisson::Preconditioner::None)
   {
@@ -399,6 +407,12 @@ Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
   }
 
   // initialize solver
+  if(param.device == Device::GPU)
+  {
+    setup_device_solver();
+    return;
+  }
+
   bool constexpr compute_performance_metrics = true;
   bool constexpr compute_eigenvalues         = false;
   bool const use_preconditioner = param.preconditioner != Poisson::Preconditioner::None;
@@ -411,6 +425,33 @@ Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
                                                   use_preconditioner,
                                                   compute_performance_metrics,
                                                   compute_eigenvalues);
+}
+
+template<int dim, int n_components, typename Number>
+void
+Operator<dim, n_components, Number>::setup_device_solver()
+{
+  if constexpr(n_components == 1)
+  {
+    AssertThrow(grid->periodic_face_pairs.empty(),
+                dealii::ExcMessage("Device = GPU is not implemented for periodic boundaries."));
+
+    std::set<dealii::types::boundary_id> dirichlet_boundary_ids =
+      boundary_descriptor->dirichlet_cached_bc;
+    fill_keys_of_map_into_set(dirichlet_boundary_ids, boundary_descriptor->dirichlet_bc);
+
+    iterative_solver = create_device_solver<dim, Number>(*get_mapping(),
+                                                         dof_handler,
+                                                         affine_constraints,
+                                                         dirichlet_boundary_ids,
+                                                         param,
+                                                         preconditioner);
+  }
+  else
+  {
+    AssertThrow(false,
+                dealii::ExcMessage("Device = GPU is only implemented for scalar equations."));
+  }
 }
 
 template<int dim, int n_components, typename Number>

@@ -39,6 +39,7 @@
 #include <exadg/poisson/user_interface/parameters.h>
 #include <exadg/postprocessor/output_parameters.h>
 #include <exadg/utilities/exceptions.h>
+#include <exadg/utilities/general_parameters.h>
 
 namespace ExaDG
 {
@@ -99,6 +100,7 @@ public:
     // parameters
     parse_parameters();
     set_parameters();
+    set_device_parameters();
     param.check();
     param.print(pcout, "List of parameters:");
 
@@ -179,6 +181,15 @@ protected:
   bool compute_aspect_ratio = false;
 
 private:
+  void
+  set_device_parameters()
+  {
+    GeneralParameters const general(parameter_file, true /* gpu_is_implemented */);
+
+    param.device                = general.device;
+    param.preconditioner_device = general.preconditioner_device;
+  }
+
   virtual void
   set_parameters() = 0;
 

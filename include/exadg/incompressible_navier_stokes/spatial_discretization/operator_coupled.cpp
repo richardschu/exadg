@@ -1121,6 +1121,7 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
     AssertThrow(not this->param.ale_formulation,
                 dealii::ExcMessage("BFBT is not implemented for moving meshes."));
 
+#ifdef DEAL_II_WITH_TRILINOS
     if constexpr(std::is_same_v<Number, double>)
     {
       BFBTPreconditionerData<dim> data;
@@ -1143,6 +1144,9 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
     {
       AssertThrow(false, dealii::ExcMessage("BFBT is implemented for double only."));
     }
+#else
+    AssertThrow(false, dealii::ExcMessage("BFBT requires deal.II with Trilinos."));
+#endif
   }
   else
   {

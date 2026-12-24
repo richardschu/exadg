@@ -24,8 +24,16 @@
 
 // deal.II
 #include <deal.II/base/parameter_handler.h>
+#include <deal.II/base/vectorization.h>
+
+// Kokkos
+#include <Kokkos_Core.hpp>
+
+// C/C++
+#include <type_traits>
 
 // ExaDG
+#include <exadg/utilities/device.h>
 #include <exadg/utilities/enum_patterns.h>
 
 namespace ExaDG
@@ -36,11 +44,44 @@ struct GeneralParameters
   {
   }
 
-  GeneralParameters(std::string const & input_file)
+  /**
+   * Reads the parameters and aborts if the device selected in the input file can not be used. A
+   * solver that is able to run on the GPU has to state this explicitly by @p gpu_is_implemented.
+   */
+  GeneralParameters(std::string const & input_file, bool const gpu_is_implemented = false)
   {
     dealii::ParameterHandler prm;
     add_parameters(prm);
     prm.parse_input(input_file, "", true, true);
+
+    check_device(gpu_is_implemented);
+  }
+
+  void
+  check_device(bool const gpu_is_implemented) const
+  {
+    // Is Kokkos (and hence deal.II) compiled for a GPU?
+    bool constexpr gpu_is_available =
+      not(std::is_same_v<Kokkos::DefaultExecutionSpace, Kokkos::DefaultHostExecutionSpace>);
+
+    if(device == Device::GPU)
+    {
+      AssertThrow(gpu_is_implemented,
+                  dealii::ExcMessage("The input file selects Device = GPU, but this solver is only "
+                                     "implemented for the CPU. Use Device = CPU."));
+
+      AssertThrow(gpu_is_available,
+                  dealii::ExcMessage("The input file selects Device = GPU, but deal.II is not "
+                                     "compiled with GPU support."));
+    }
+    else
+    {
+      // deal.II disables the vectorization on the CPU if it is compiled with nvcc.
+      AssertThrow(not(gpu_is_available) or dealii::VectorizedArray<double>::size() > 1,
+                  dealii::ExcMessage("The input file selects Device = CPU, but deal.II is compiled "
+                                     "for the GPU without vectorization on the CPU. Use a deal.II "
+                                     "build for the CPU."));
+    }
   }
 
   void
@@ -60,6 +101,16 @@ struct GeneralParameters
                         "Set to true if the program is run as a test.",
                         dealii::Patterns::Bool(),
                         false);
+      prm.add_parameter("Device",
+                        device,
+                        "Device used to solve linear systems of equations.",
+                        Patterns::Enum<Device>(),
+                        false);
+      prm.add_parameter("PreconditionerDevice",
+                        preconditioner_device,
+                        "Device used to apply the preconditioner, only relevant for Device = GPU.",
+                        Patterns::Enum<Device>(),
+                        false);
     }
     prm.leave_subsection();
   }
@@ -69,6 +120,10 @@ struct GeneralParameters
   unsigned int dim = 2;
 
   bool is_test = false;
+
+  Device device = Device::CPU;
+
+  Device preconditioner_device = Device::GPU;
 };
 
 } // namespace ExaDG

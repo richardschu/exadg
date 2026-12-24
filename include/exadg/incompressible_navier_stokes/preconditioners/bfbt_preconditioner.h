@@ -38,6 +38,7 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
 #include <exadg/solvers_and_preconditioners/solvers/solver_data.h>
 
+#ifdef DEAL_II_WITH_TRILINOS
 namespace ExaDG
 {
 namespace IncNS
@@ -132,5 +133,6 @@ private:
 
 } // namespace IncNS
 } // namespace ExaDG
+#endif
 
 #endif /* EXADG_INCOMPRESSIBLE_NAVIER_STOKES_PRECONDITIONERS_BFBT_PRECONDITIONER_H_ */

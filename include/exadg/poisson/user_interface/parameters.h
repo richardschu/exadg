@@ -28,6 +28,7 @@
 #include <exadg/poisson/user_interface/enum_types.h>
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #include <exadg/solvers_and_preconditioners/solvers/solver_data.h>
+#include <exadg/utilities/device.h>
 #include <exadg/utilities/print_functions.h>
 
 namespace ExaDG
@@ -121,6 +122,18 @@ public:
 
   // description: see declaration of MultigridData
   MultigridData multigrid_data;
+
+  // Device used by the Krylov solver. The setup and the right-hand side are always computed on the
+  // CPU.
+  Device device;
+
+  // Device used to apply the preconditioner, only relevant for `device == Device::GPU`. The
+  // multigrid preconditioner on the GPU is a geometric multigrid method with global coarsening and
+  // a constant polynomial degree, i.e. it does not consider the parameter `multigrid_data.type`.
+  Device preconditioner_device;
+
+  // maximum polynomial degree for `device == Device::GPU`
+  static unsigned int constexpr max_degree_device = 6;
 
   /**************************************************************************************/
   /*                                                                                    */

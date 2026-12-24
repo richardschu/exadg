@@ -1,0 +1,35 @@
+2D, degree 1, double:
+  None: solution ok, iterations ok
+  PointJacobi: solution ok, iterations ok
+  PointJacobi on the CPU: solution ok, iterations ok
+  Multigrid: solution ok, iterations ok
+2D, degree 3, double:
+  None: solution ok, iterations ok
+  PointJacobi: solution ok, iterations ok
+  PointJacobi on the CPU: solution ok, iterations ok
+  Multigrid: solution ok, iterations ok
+2D, degree 6, double:
+  None: solution ok, iterations ok
+  PointJacobi: solution ok, iterations ok
+  PointJacobi on the CPU: solution ok, iterations ok
+  Multigrid: solution ok, iterations ok
+2D, degree 2, float:
+  None: solution ok, iterations ok
+  PointJacobi: solution ok, iterations ok
+  PointJacobi on the CPU: solution ok, iterations ok
+  Multigrid: solution ok, iterations ok
+3D, degree 2, double:
+  None: solution ok, iterations ok
+  PointJacobi: solution ok, iterations ok
+  PointJacobi on the CPU: solution ok, iterations ok
+  Multigrid: solution ok, iterations ok
+3D, degree 4, double:
+  None: solution ok, iterations ok
+  PointJacobi: solution ok, iterations ok
+  PointJacobi on the CPU: solution ok, iterations ok
+  Multigrid: solution ok, iterations ok
+3D, degree 3, float:
+  None: solution ok, iterations ok
+  PointJacobi: solution ok, iterations ok
+  PointJacobi on the CPU: solution ok, iterations ok
+  Multigrid: solution ok, iterations ok

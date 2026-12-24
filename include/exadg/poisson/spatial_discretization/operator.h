@@ -187,6 +187,9 @@ private:
   void
   setup_preconditioner_and_solver();
 
+  void
+  setup_device_solver();
+
   /*
    * Grid
    */

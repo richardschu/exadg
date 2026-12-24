@@ -136,6 +136,10 @@ SET(TARGET_SRC
      include/exadg/poisson/spatial_discretization/laplace_operator.cpp
      include/exadg/poisson/preconditioners/multigrid_preconditioner.cpp
      include/exadg/poisson/postprocessor/postprocessor.cpp
+     include/exadg/poisson/device/solver_2d_float.cpp
+     include/exadg/poisson/device/solver_2d_double.cpp
+     include/exadg/poisson/device/solver_3d_float.cpp
+     include/exadg/poisson/device/solver_3d_double.cpp
      include/exadg/poisson/driver.cpp
      include/exadg/poisson/overset_grids/driver.cpp
      # convection-diffusion equation

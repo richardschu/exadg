@@ -31,7 +31,7 @@
 #include <deal.II/numerics/vector_tools_mean_value.h>
 
 // Trilinos
-#ifndef DEAL_II_TRILINOS_WITH_EPETRA
+#if defined(DEAL_II_WITH_TRILINOS) && !defined(DEAL_II_TRILINOS_WITH_EPETRA)
 DEAL_II_DISABLE_EXTRA_DIAGNOSTICS
 #  include <TpetraExt_MatrixMatrix.hpp>
 DEAL_II_ENABLE_EXTRA_DIAGNOSTICS
@@ -40,6 +40,7 @@ DEAL_II_ENABLE_EXTRA_DIAGNOSTICS
 // ExaDG
 #include <exadg/incompressible_navier_stokes/preconditioners/bfbt_preconditioner.h>
 
+#ifdef DEAL_II_WITH_TRILINOS
 namespace ExaDG
 {
 namespace IncNS
@@ -72,9 +73,9 @@ Tmmult_weighted(dealii::TrilinosWrappers::SparseMatrix &       result,
                 dealii::TrilinosWrappers::SparseMatrix const & B,
                 dealii::TrilinosWrappers::MPI::Vector const &  d)
 {
-#ifdef DEAL_II_TRILINOS_WITH_EPETRA
+#  ifdef DEAL_II_TRILINOS_WITH_EPETRA
   B.Tmmult(result, B, d);
-#else
+#  else
   using TpetraMatrix =
     dealii::LinearAlgebra::TpetraWrappers::TpetraTypes::MatrixType<double,
                                                                    dealii::MemorySpace::Host>;
@@ -118,7 +119,7 @@ Tmmult_weighted(dealii::TrilinosWrappers::SparseMatrix &       result,
     result.set(row, columns.size(), columns.data(), values.data());
   });
   result.compress(dealii::VectorOperation::insert);
-#endif
+#  endif
 }
 } // namespace
 
@@ -552,9 +553,9 @@ BFBTPreconditioner<dim, Number>::update()
 
   dealii::TrilinosWrappers::PreconditionAMG::AdditionalData amg_data;
   amg_data.elliptic = true;
-#ifdef DEAL_II_TRILINOS_WITH_EPETRA
+#  ifdef DEAL_II_TRILINOS_WITH_EPETRA
   amg_data.higher_order_elements = true;
-#endif
+#  endif
   amg_data.smoother_sweeps       = 2;
   amg_data.aggregation_threshold = 1e-4;
   amg.initialize(schur_matrix, amg_data);
@@ -620,3 +621,4 @@ template class BFBTPreconditioner<3, double>;
 
 } // namespace IncNS
 } // namespace ExaDG
+#endif

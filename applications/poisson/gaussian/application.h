@@ -204,6 +204,9 @@ public:
       prm.add_parameter("MinDegreeMatrixFree",
                         min_degree_matrix_free,
                         "Minimum polynomial degree for matrix-free operators in multigrid.");
+      prm.add_parameter("MultigridCoarseGridPreconditioner",
+                        multigrid_coarse_grid_preconditioner,
+                        "Preconditioner of the coarse grid solver in multigrid.");
     }
     prm.leave_subsection();
   }
@@ -236,9 +239,8 @@ private:
     this->param.multigrid_data.smoother_data.smoother   = MultigridSmoother::Chebyshev;
     this->param.multigrid_data.smoother_data.iterations = 5;
     // MG coarse grid solver
-    this->param.multigrid_data.coarse_problem.solver = MultigridCoarseGridSolver::CG;
-    this->param.multigrid_data.coarse_problem.preconditioner =
-      MultigridCoarseGridPreconditioner::AMG;
+    this->param.multigrid_data.coarse_problem.solver         = MultigridCoarseGridSolver::CG;
+    this->param.multigrid_data.coarse_problem.preconditioner = multigrid_coarse_grid_preconditioner;
     this->param.multigrid_data.coarse_problem.solver_data.rel_tol = 1.e-6;
     this->param.multigrid_data.min_degree_matrix_free             = min_degree_matrix_free;
 
@@ -406,6 +408,9 @@ private:
   bool                  use_matrix_based_operator = false;
   Preconditioner        preconditioner            = Preconditioner::Multigrid;
   unsigned int          min_degree_matrix_free    = 1;
+
+  MultigridCoarseGridPreconditioner multigrid_coarse_grid_preconditioner =
+    MultigridCoarseGridPreconditioner::AMG;
 };
 
 } // namespace Poisson

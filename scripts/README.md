@@ -81,18 +81,47 @@ Run the tests with `ctest -j4` in the build folders of ExaDG and ExaDG-Bio.
 For a debug build, use `make debug` instead of `make release`. Some files of ExaDG then need more
 than 4 GB of memory to compile, i.e. use at most one job per 5 GB of memory.
 
-## Optional: deal.II for the GPU
+## Optional: Poisson solver on the GPU
 
-ExaDG does not use the GPU, so this step is not needed. To try deal.II on an NVIDIA GPU, run
+ExaDG can solve the Poisson equation with continuous elements on hypercubes (degree 1 to 6) on an
+NVIDIA GPU. All other solvers run on the CPU only. This needs a second build of deal.II and ExaDG;
+the builds above do not change.
 
 ```bash
-JOBS=16 $SCRIPTS/config_gpu.sh
+JOBS=16 $SCRIPTS/config_gpu.sh   # Clang, CUDA, Kokkos, deal.II in $WORKING_DIRECTORY/gpu, runs step-64
+
+mkdir -p $WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/build_gpu
+cd $WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/build_gpu
+DEAL=$WORKING_DIRECTORY/gpu/dealii-build PRECOMPILED_HEADERS=OFF $SCRIPTS/config_exadg.sh
+make release
+make -j12
 ```
 
-It installs the CUDA compiler (no root permissions needed), Kokkos and a second, small deal.II in
-`$WORKING_DIRECTORY/gpu`, and checks with step-64 that the GPU is used. Set `GPU_ARCH` for another
-GPU than the RTX 50xx series. The deal.II build above does not change. Delete the folder `gpu` to
-remove everything again.
+Set `GPU_ARCH` for `config_gpu.sh` if the GPU is not of the RTX 50xx series. This deal.II build does
+not contain Trilinos and PETSc, i.e. there is no algebraic multigrid.
+
+The device is selected in the section `General` of the input file:
+
+| Parameter | Value | Meaning |
+|---|---|---|
+| `Device` | `CPU` (default) | everything on the CPU |
+| | `GPU` | conjugate gradient method and operator on the GPU |
+| `PreconditionerDevice` | `GPU` (default) | preconditioner on the GPU: none, point Jacobi, multigrid |
+| | `CPU` | any preconditioner of ExaDG on the CPU, copies two vectors per iteration |
+
+A solver that is not implemented for the GPU stops with an error message if `Device` is `GPU`.
+
+Time for the linear solver (`applications/poisson/gaussian`, 3D, curved mesh, degree 3, double precision,
+multigrid with point Jacobi on the coarse grid) on an RTX 5070 Ti Laptop GPU and a 16-core Ryzen 9 9955HX3D:
+
+| Unknowns | CPU, 16 ranks | `GPU` + `GPU`, 1 rank | `GPU` + `CPU`, 16 ranks |
+|---|---|---|---|
+| 0.12 million | 0.007 s | 0.037 s | 0.10 s |
+| 0.91 million | 0.13 s | 0.21 s | 0.21 s |
+| 7.2 million | 2.1 s | 1.55 s | 2.1 s |
+
+The setup runs on the CPU. It took 20 s with 1 rank for 7.2 million unknowns, i.e. the GPU only pays off for
+many solves with the same operator. More ranks per GPU shorten the setup but slow down the solver.
 
 ## Epetra and ML
 

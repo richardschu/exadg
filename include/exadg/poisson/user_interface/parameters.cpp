@@ -48,6 +48,8 @@ Parameters::Parameters()
     compute_performance_metrics(false),
     preconditioner(Preconditioner::Undefined),
     multigrid_data(MultigridData()),
+    device(Device::CPU),
+    preconditioner_device(Device::GPU),
     use_cell_based_face_loops(false)
 {
 }
@@ -76,6 +78,46 @@ Parameters::check() const
               dealii::ExcMessage("Parameter must be defined."));
   AssertThrow(preconditioner != Preconditioner::Undefined,
               dealii::ExcMessage("parameter must be defined."));
+
+  if(device == Device::GPU)
+  {
+    AssertThrow(spatial_discretization == SpatialDiscretization::CG,
+                dealii::ExcMessage("Device = GPU is only implemented for continuous elements "
+                                   "(SpatialDiscretization::CG)."));
+    AssertThrow(grid.element_type == ElementType::Hypercube,
+                dealii::ExcMessage("Device = GPU is only implemented for hypercube elements."));
+    AssertThrow(degree <= max_degree_device,
+                dealii::ExcMessage("Device = GPU is only implemented up to degree " +
+                                   std::to_string(max_degree_device) + "."));
+    AssertThrow(not(use_matrix_based_operator),
+                dealii::ExcMessage("Device = GPU is only implemented for matrix-free operators."));
+    AssertThrow(solver_data.linear_solver == LinearSolver::CG,
+                dealii::ExcMessage("Device = GPU is only implemented for LinearSolver::CG."));
+
+    if(preconditioner_device == Device::GPU)
+    {
+      AssertThrow(preconditioner == Preconditioner::None or
+                    preconditioner == Preconditioner::PointJacobi or
+                    preconditioner == Preconditioner::Multigrid,
+                  dealii::ExcMessage("This preconditioner is not implemented on the GPU. Use "
+                                     "PreconditionerDevice = CPU."));
+
+      if(preconditioner == Preconditioner::Multigrid)
+      {
+        AssertThrow(
+          grid.triangulation_type == TriangulationType::Distributed and
+            multigrid_data.smoother_data.smoother == MultigridSmoother::Chebyshev and
+            multigrid_data.smoother_data.preconditioner == PreconditionerSmoother::PointJacobi and
+            multigrid_data.coarse_problem.solver == MultigridCoarseGridSolver::CG and
+            multigrid_data.coarse_problem.preconditioner ==
+              MultigridCoarseGridPreconditioner::PointJacobi,
+          dealii::ExcMessage(
+            "Multigrid on the GPU is only implemented for TriangulationType::Distributed, the "
+            "Chebyshev smoother with point Jacobi, and the CG coarse grid solver with point "
+            "Jacobi. Use PreconditionerDevice = CPU for other settings."));
+      }
+    }
+  }
 }
 
 bool
@@ -151,6 +193,12 @@ Parameters::print_parameters_solver(dealii::ConditionalOStream const & pcout) co
 
   if(preconditioner == Preconditioner::Multigrid)
     multigrid_data.print(pcout);
+
+  if(device == Device::GPU)
+  {
+    print_parameter(pcout, "Device", device);
+    print_parameter(pcout, "Preconditioner device", preconditioner_device);
+  }
 }
 
 

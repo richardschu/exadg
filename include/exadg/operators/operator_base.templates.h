@@ -2245,13 +2245,12 @@ OperatorBase<dim, Number, n_components>::compute_patch_matrices_impl(
   internal_compute_patch_matrices<dealii::PETScWrappers::MPI::SparseMatrix, PatchNumber>(
     patch_dof_indices, patch_matrices);
 #else
-  AssertThrow(
-    n_mpi_processes == 1,
-    dealii::ExcMessage(
-      "If you want to use this function in parallel you have to compile deal.II with either "
-      "Trilinos or Petsc support for distributed sparse matrices."));
-  internal_compute_patch_matrices<dealii::SparseMatrix<PatchNumber>, PatchNumber>(patch_dof_indices,
-                                                                                  patch_matrices);
+  (void)patch_dof_indices;
+  (void)patch_matrices;
+  AssertThrow(false,
+              dealii::ExcMessage(
+                "The patch matrices are extracted from a distributed sparse matrix. "
+                "Compile deal.II with Trilinos or PETSc to use this function."));
 #endif
 }
 
@@ -2268,11 +2267,7 @@ OperatorBase<dim, Number, n_components>::internal_compute_patch_matrices(
   SparseMatrix                   system_matrix;
   dealii::DynamicSparsityPattern dsp;
   internal_init_system_matrix(system_matrix, dsp, dof_handler.get_mpi_communicator());
-#if defined(DEAL_II_WITH_TRILINOS) || defined(DEAL_II_WITH_PETSC)
-  this->calculate_system_matrix(system_matrix);
-#else
   internal_calculate_system_matrix(system_matrix);
-#endif
 
   dealii::SparseMatrixTools::restrict_to_full_matrices<SparseMatrix,
                                                        dealii::DynamicSparsityPattern,

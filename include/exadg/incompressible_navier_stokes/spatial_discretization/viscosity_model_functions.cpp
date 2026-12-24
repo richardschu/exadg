@@ -413,8 +413,9 @@ generalized_carreau_yasuda_model(dealii::VectorizedArray<Number> &       viscosi
                                  dealii::VectorizedArray<Number> const & shear_rate,
                                  GeneralizedNewtonianModelData const &   data)
 {
-  viscosity_factor = pow(data.kappa + pow(shear_rate * data.lambda, static_cast<Number>(data.a)),
-                         static_cast<Number>((data.n - 1.0) / data.a));
+  viscosity_factor =
+    std::pow(data.kappa + std::pow(shear_rate * data.lambda, static_cast<Number>(data.a)),
+             static_cast<Number>((data.n - 1.0) / data.a));
 }
 
 /**

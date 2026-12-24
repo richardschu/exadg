@@ -31,8 +31,9 @@ rm -rf CMakeFiles/ CMakeCache.txt libexadg.so libexadg.a include/exadg/configura
 # folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
 WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
 
-# use the dealii/build directory
-DEAL=$WORKING_DIRECTORY/dealii/build
+# use the dealii/build directory (or the environment variable DEAL, e.g.
+# $WORKING_DIRECTORY/gpu/dealii-build for the GPU, see config_gpu.sh)
+DEAL="${DEAL:-$WORKING_DIRECTORY/dealii/build}"
 # or, alternatively, the dealii/install directory
 #DEAL=$WORKING_DIRECTORY/dealii/install
 
@@ -45,7 +46,9 @@ LIKWID=$WORKING_DIRECTORY/likwid/install
 # build/CMakeFiles/exadg.dir/cmake_pch.hxx.gch (about 1 GB) and reused by the
 # library, the applications and the tests. OFF saves the disk space, but the
 # compilation takes longer.
-PRECOMPILED_HEADERS=ON
+# They do not work with the GPU version of deal.II, set the environment variable
+# PRECOMPILED_HEADERS=OFF in this case.
+PRECOMPILED_HEADERS="${PRECOMPILED_HEADERS:-ON}"
 
 # ccache (optional, default OFF): ccache keeps the compiled object files in a
 # cache (default ~/.cache/ccache) and reuses them when a file is compiled again

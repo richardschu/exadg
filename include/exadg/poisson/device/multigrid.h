@@ -1,0 +1,226 @@
+/*  ______________________________________________________________________
+ *
+ *  ExaDG - High-Order Discontinuous Galerkin for the Exa-Scale
+ *
+ *  Copyright (C) 2026 by the ExaDG authors
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *  ______________________________________________________________________
+ */
+
+#ifndef EXADG_POISSON_DEVICE_MULTIGRID_H_
+#define EXADG_POISSON_DEVICE_MULTIGRID_H_
+
+// deal.II
+#include <deal.II/dofs/dof_tools.h>
+#include <deal.II/fe/mapping_q.h>
+#include <deal.II/lac/precondition.h>
+#include <deal.II/lac/solver_cg.h>
+#include <deal.II/multigrid/mg_coarse.h>
+#include <deal.II/multigrid/mg_matrix.h>
+#include <deal.II/multigrid/mg_smoother.h>
+#include <deal.II/multigrid/mg_transfer_global_coarsening.h>
+#include <deal.II/multigrid/mg_transfer_matrix_free.h>
+#include <deal.II/multigrid/multigrid.h>
+#include <deal.II/multigrid/portable_mg_transfer_global_coarsening.h>
+
+// ExaDG
+#include <exadg/poisson/device/laplace_operator.h>
+#include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
+
+namespace ExaDG
+{
+namespace Poisson
+{
+namespace DeviceImplementation
+{
+/**
+ * Geometric multigrid V-cycle with global coarsening of the mesh on the device. The polynomial
+ * degree is the same on all levels. All levels use single precision.
+ */
+template<int dim, int degree>
+class MultigridPreconditioner
+{
+private:
+  typedef float                                Number;
+  typedef VectorDevice<Number>                 VectorType;
+  typedef LaplaceOperator<dim, degree, Number> LevelOperator;
+
+  typedef dealii::
+    PreconditionChebyshev<LevelOperator, VectorType, typename LevelOperator::DiagonalType>
+      ChebyshevSmoother;
+
+  /**
+   * Conjugate gradient method with point Jacobi preconditioner on the coarsest level.
+   */
+  class CoarseGridSolver : public dealii::MGCoarseGridBase<VectorType>
+  {
+  public:
+    void
+    initialize(LevelOperator const & level_operator_in, SolverData const & solver_data_in)
+    {
+      level_operator = &level_operator_in;
+      solver_data    = solver_data_in;
+    }
+
+    void
+    operator()(unsigned int const, VectorType & dst, VectorType const & src) const final
+    {
+      dealii::ReductionControl solver_control(solver_data.max_iter,
+                                              solver_data.abs_tol,
+                                              solver_data.rel_tol);
+
+      dealii::SolverCG<VectorType> solver(solver_control);
+
+      dst = Number(0.0);
+      solver.solve(*level_operator, dst, src, *level_operator->get_inverse_diagonal());
+    }
+
+  private:
+    LevelOperator const * level_operator = nullptr;
+    SolverData            solver_data;
+  };
+
+public:
+  MultigridPreconditioner(dealii::Mapping<dim> const &                 mapping,
+                          unsigned int const                           mapping_degree_coarse_grids,
+                          dealii::DoFHandler<dim> const &              dof_handler,
+                          dealii::AffineConstraints<Number> const &    affine_constraints,
+                          std::set<dealii::types::boundary_id> const & dirichlet_boundary_ids,
+                          MultigridData const &                        data)
+    : triangulations(dealii::MGTransferGlobalCoarseningTools::create_geometric_coarsening_sequence(
+        dof_handler.get_triangulation())),
+      max_level(triangulations.size() - 1)
+  {
+    unsigned int constexpr min_level = 0;
+
+    dealii::MappingQ<dim> const mapping_coarse_grids(mapping_degree_coarse_grids);
+
+    dof_handlers.resize(min_level, max_level);
+    constraints.resize(min_level, max_level);
+    operators.resize(min_level, max_level);
+
+    for(unsigned int level = min_level; level <= max_level; ++level)
+    {
+      if(level == max_level)
+      {
+        dof_handlers[level] = &dof_handler;
+        constraints[level].copy_from(affine_constraints);
+      }
+      else
+      {
+        auto level_dof_handler = std::make_shared<dealii::DoFHandler<dim>>(*triangulations[level]);
+        level_dof_handler->distribute_dofs(dof_handler.get_fe());
+        coarse_dof_handlers.push_back(level_dof_handler);
+        dof_handlers[level] = level_dof_handler.get();
+
+        dealii::AffineConstraints<Number> & level_constraints = constraints[level];
+        level_constraints.reinit(level_dof_handler->locally_owned_dofs(),
+                                 dealii::DoFTools::extract_locally_relevant_dofs(
+                                   *level_dof_handler));
+        dealii::DoFTools::make_hanging_node_constraints(*level_dof_handler, level_constraints);
+        for(auto const boundary_id : dirichlet_boundary_ids)
+          dealii::DoFTools::make_zero_boundary_constraints(*level_dof_handler,
+                                                           boundary_id,
+                                                           level_constraints);
+        level_constraints.close();
+      }
+
+      operators[level].initialize(level == max_level ? mapping : mapping_coarse_grids,
+                                  *dof_handlers[level],
+                                  constraints[level]);
+    }
+
+    // transfer
+    two_level_transfers.resize(min_level, max_level);
+    for(unsigned int level = min_level; level < max_level; ++level)
+      two_level_transfers[level + 1].reinit_geometric_transfer(*dof_handlers[level + 1],
+                                                               *dof_handlers[level],
+                                                               constraints[level + 1],
+                                                               constraints[level]);
+
+    transfer = std::make_shared<Transfer>(two_level_transfers,
+                                          [&](unsigned int const level, VectorType & vector) {
+                                            operators[level].initialize_dof_vector(vector);
+                                          });
+
+    // smoother
+    dealii::MGLevelObject<typename ChebyshevSmoother::AdditionalData> smoother_data(min_level,
+                                                                                    max_level);
+    for(unsigned int level = min_level; level <= max_level; ++level)
+    {
+      smoother_data[level].preconditioner  = operators[level].get_inverse_diagonal();
+      smoother_data[level].smoothing_range = data.smoother_data.smoothing_range;
+      smoother_data[level].degree          = data.smoother_data.iterations;
+      smoother_data[level].eig_cg_n_iterations =
+        data.smoother_data.iterations_eigenvalue_estimation;
+      smoother_data[level].constraints.copy_from(constraints[level]);
+    }
+    smoother.initialize(operators, smoother_data);
+
+    // coarse grid solver
+    coarse_grid_solver.initialize(operators[min_level], data.coarse_problem.solver_data);
+
+    // multigrid algorithm
+    matrix.initialize(operators);
+    multigrid = std::make_shared<dealii::Multigrid<VectorType>>(
+      matrix, coarse_grid_solver, *transfer, smoother, smoother, min_level, max_level);
+
+    multigrid->defect.resize(min_level, max_level);
+    for(unsigned int level = min_level; level <= max_level; ++level)
+      operators[level].initialize_dof_vector(multigrid->defect[level]);
+  }
+
+  template<typename NumberKrylov>
+  void
+  vmult(VectorDevice<NumberKrylov> & dst, VectorDevice<NumberKrylov> const & src) const
+  {
+    for(unsigned int level = 0; level < max_level; ++level)
+      multigrid->defect[level] = Number(0.0);
+    copy_on_device(multigrid->defect[max_level], src);
+
+    multigrid->cycle();
+
+    copy_on_device(dst, multigrid->solution[max_level]);
+  }
+
+private:
+  typedef dealii::MGTransferMatrixFree<dim, Number, dealii::MemorySpace::Default> Transfer;
+
+  std::vector<std::shared_ptr<dealii::Triangulation<dim> const>> triangulations;
+
+  unsigned int const max_level;
+
+  std::vector<std::shared_ptr<dealii::DoFHandler<dim>>>    coarse_dof_handlers;
+  dealii::MGLevelObject<dealii::DoFHandler<dim> const *>   dof_handlers;
+  dealii::MGLevelObject<dealii::AffineConstraints<Number>> constraints;
+  dealii::MGLevelObject<LevelOperator>                     operators;
+
+  dealii::MGLevelObject<dealii::Portable::MGTwoLevelTransfer<dim, VectorType>> two_level_transfers;
+  std::shared_ptr<Transfer>                                                    transfer;
+
+  dealii::MGSmootherRelaxation<LevelOperator, ChebyshevSmoother, VectorType> smoother;
+
+  CoarseGridSolver coarse_grid_solver;
+
+  dealii::mg::Matrix<VectorType> matrix;
+
+  std::shared_ptr<dealii::Multigrid<VectorType>> multigrid;
+};
+
+} // namespace DeviceImplementation
+} // namespace Poisson
+} // namespace ExaDG
+
+#endif /* EXADG_POISSON_DEVICE_MULTIGRID_H_ */
