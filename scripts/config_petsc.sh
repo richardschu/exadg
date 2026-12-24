@@ -26,17 +26,46 @@
 #
 #########################################################################
 
-./configure \
-  --with-cc=mpicc --with-fc=mpif90 \
-  --with-batch \
-  --with-cxx=mpicxx \
-  --known-mpi-shared-libraries=1 \
-  --known-64-bit-blas-indices=0 \
-  --with-64-bit-indices=1 \
-  --with-mpi \
-  --with-shared-libraries=1 \
-  --download-hypre=../hypre-v2.20.0.tar.gz \
+# Downloads, builds and installs PETSc with hypre (BoomerAMG) and MUMPS (direct
+# solver for coarse problems). Can be run from any folder. Needs METIS/ParMETIS,
+# see config_metis.sh.
+
+set -e
+
+# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
+WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
+JOBS="${JOBS:-$(nproc)}"
+
+# PETSc < 3.22 cannot be configured with Python >= 3.13
+VERSION=3.22.5
+INSTALL=$WORKING_DIRECTORY/petsc-$VERSION
+METIS=$WORKING_DIRECTORY/parmetis-4.0.3
+
+mkdir -p "$WORKING_DIRECTORY/src" && cd "$WORKING_DIRECTORY/src"
+if [ ! -d "petsc-$VERSION" ]; then
+  curl -fL -o "petsc-$VERSION.tar.gz" \
+    "https://web.cels.anl.gov/projects/petsc/download/release-snapshots/petsc-$VERSION.tar.gz"
+  tar xzf "petsc-$VERSION.tar.gz"
+fi
+
+cd "petsc-$VERSION"
+unset PETSC_DIR PETSC_ARCH
+python3 ./configure \
+  --prefix="$INSTALL" \
   --with-debugging=0 \
+  --with-shared-libraries=1 \
+  --with-mpi=1 \
+  --with-x=0 \
+  --with-64-bit-indices=0 \
+  --with-parmetis-dir="$METIS" \
+  --with-metis-dir="$METIS" \
+  --download-hypre=1 \
+  --download-scalapack=1 \
+  --download-mumps=1 \
+  --with-make-np="$JOBS" \
+  CC=mpicc CXX=mpicxx FC=mpif90 \
+  COPTFLAGS="-O3 -march=native" \
   CXXOPTFLAGS="-O3 -march=native" \
-  COPTFLAGS="-O3 -march=native -funroll-all-loops" \
-  FOPTFLAGS="-O3 -march=native -funroll-all-loops -malign-double"
+  FOPTFLAGS="-O3 -march=native"
+make all
+make install

@@ -28,7 +28,8 @@
 
 rm -rf CMakeFiles/ CMakeCache.txt libexadg.so libexadg.a include/exadg/configuration/config.h
 
-WORKING_DIRECTORY="/home/richardschu/dealii-candi"
+# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
+WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
 
 # use the dealii/build directory
 DEAL=$WORKING_DIRECTORY/dealii/build

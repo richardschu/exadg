@@ -1,0 +1,86 @@
+# Building ExaDG and ExaDG-Bio from scratch
+
+The scripts in this folder build everything below one folder, `$WORKING_DIRECTORY`
+(default: `~/dealii-candi`). Tested with Ubuntu 24.04 (GCC 13.3, CMake 3.28, Open MPI 4.1).
+
+| Library | Version | Script |
+|---|---|---|
+| METIS, ParMETIS | 5.1.0, 4.0.3 | `config_metis.sh` |
+| HDF5 | 1.12.2 | `config_hdf5.sh` |
+| p4est | 2.3.2 | `config_p4est.sh` |
+| PETSc with hypre and MUMPS | 3.22.5 | `config_petsc.sh` |
+| Trilinos (Tpetra, MueLu) | 17.3.0 | `config_trilinos.sh` |
+
+## 1. System packages
+
+```bash
+sudo apt install build-essential gfortran cmake git curl python3 m4 pkg-config \
+  libopenmpi-dev openmpi-bin libblas-dev liblapack-dev libboost-all-dev \
+  libsuitesparse-dev libnetcdf-dev zlib1g-dev gmsh numdiff
+```
+
+## 2. Source code
+
+deal.II, ExaDG and ExaDG-Bio have to be on matching branches, here `trilinos17_muelu`.
+
+```bash
+export WORKING_DIRECTORY=~/dealii-candi   # needed in every new terminal
+export BRANCH=trilinos17_muelu
+mkdir -p $WORKING_DIRECTORY/exadg_for_exadg-bio && cd $WORKING_DIRECTORY
+git clone -b $BRANCH git@github.com:richardschu/dealii.git
+git clone -b $BRANCH git@github.com:richardschu/exadg-bio.git
+git clone -b $BRANCH git@github.com:richardschu/exadg.git exadg_for_exadg-bio/exadg
+export SCRIPTS=$WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/scripts
+```
+
+## 3. Third-party libraries
+
+These scripts download, build and install. `JOBS` sets the number of parallel jobs (default: all
+cores).
+
+```bash
+$SCRIPTS/config_metis.sh
+$SCRIPTS/config_hdf5.sh
+$SCRIPTS/config_p4est.sh
+$SCRIPTS/config_petsc.sh
+```
+
+Trilinos is only downloaded and configured by the script. Allow about 2 GB of memory per job:
+
+```bash
+mkdir -p $WORKING_DIRECTORY/src/trilinos-build && cd $WORKING_DIRECTORY/src/trilinos-build
+$SCRIPTS/config_trilinos.sh
+make -j12 install
+```
+
+## 4. deal.II, ExaDG, ExaDG-Bio
+
+Some files of deal.II need more than 5 GB of memory to compile (due to
+`FE_EVAL_FACTORY_DEGREE_MAX=15`), several of them at the same time. Hence, use at most one job per
+6 GB of memory for deal.II, e.g. `-j10` with 64 GB.
+
+```bash
+mkdir -p $WORKING_DIRECTORY/dealii/build && cd $WORKING_DIRECTORY/dealii/build
+$SCRIPTS/config_dealii.sh
+make -j10
+
+mkdir -p $WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/build
+cd $WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/build
+$SCRIPTS/config_exadg.sh
+make release
+make -j12
+
+mkdir -p $WORKING_DIRECTORY/exadg-bio/build && cd $WORKING_DIRECTORY/exadg-bio/build
+bash ../scripts/config_exadg-bio.sh
+make release
+make -j12
+```
+
+Run the tests with `ctest -j4` in the build folders of ExaDG and ExaDG-Bio.
+
+## Epetra and ML
+
+Trilinos 17 does not contain Epetra and ML anymore. ExaDG uses Tpetra and MueLu if deal.II was
+configured with such a Trilinos version, and still Epetra and ML with Trilinos 16 or older. The
+names in ExaDG did not change: `AMGType::ML` and `ml_data` select MueLu, and the coarse solver
+`"Amesos-KLU"` is mapped to KLU2.

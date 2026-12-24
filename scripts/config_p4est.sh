@@ -26,7 +26,27 @@
 #
 #########################################################################
 
-DEALII=$WORKING_DIRECTORY/dealii
-P4EST=$WORKING_DIRECTORY/p4est
+# Downloads, builds and installs p4est (required by deal.II). Can be run from
+# any folder. Uses the setup script of deal.II, i.e., deal.II has to be cloned
+# first.
 
-$DEALII/doc/external-libs/p4est-setup.sh $P4EST/p4est-2.8.6.tar.gz `pwd`
+set -e
+
+# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
+WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
+JOBS="${JOBS:-$(nproc)}"
+
+VERSION=2.3.2
+DEALII=$WORKING_DIRECTORY/dealii
+INSTALL=$WORKING_DIRECTORY/p4est-$VERSION
+
+mkdir -p "$WORKING_DIRECTORY/src" && cd "$WORKING_DIRECTORY/src"
+if [ ! -f "p4est-$VERSION.tar.gz" ]; then
+  curl -fL -o "p4est-$VERSION.tar.gz" "https://p4est.github.io/release/p4est-$VERSION.tar.gz"
+fi
+
+export CFLAGS="-march=native"
+export P4EST_CFLAGS_FAST="-O2"
+export P4EST_CFLAGS_DEBUG="-O0 -g"
+export MAKEFLAGS="-j$JOBS"
+bash "$DEALII/doc/external-libs/p4est-setup.sh" "p4est-$VERSION.tar.gz" "$INSTALL"

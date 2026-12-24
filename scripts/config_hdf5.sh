@@ -26,15 +26,26 @@
 #
 #########################################################################
 
+# Downloads, builds and installs HDF5 with MPI (used by deal.II). Can be run
+# from any folder.
 
-./configure \
-  --prefix=$WORKING_DIRECTORY/hdf5/install/ \
-  --enable-unsupported \
-  --enable-symbols=yes \
-  --disable-threadsafe \
-  --disable-cxx \
-  --enable-hl \
-  --without-szlib \
-  --enable-parallel \
-  --enable-shared \
-  CC=mpicc
+set -e
+
+# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
+WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
+JOBS="${JOBS:-$(nproc)}"
+
+VERSION=1.12.2
+INSTALL=$WORKING_DIRECTORY/hdf5-$VERSION
+
+mkdir -p "$WORKING_DIRECTORY/src" && cd "$WORKING_DIRECTORY/src"
+if [ ! -d "hdf5-$VERSION" ]; then
+  curl -fL -o "hdf5-$VERSION.tar.gz" \
+    "https://support.hdfgroup.org/ftp/HDF5/releases/hdf5-1.12/hdf5-$VERSION/src/hdf5-$VERSION.tar.gz"
+  tar xzf "hdf5-$VERSION.tar.gz"
+fi
+
+mkdir -p "hdf5-$VERSION-build" && cd "hdf5-$VERSION-build"
+"../hdf5-$VERSION/configure" --prefix="$INSTALL" --enable-shared --enable-parallel CC=mpicc
+make -j"$JOBS"
+make install

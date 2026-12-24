@@ -26,98 +26,75 @@
 #
 #########################################################################
 
-rm -rf CMakeFiles/ CMakeCache.txt
+# Downloads Trilinos (if necessary) and configures it. Run it in an empty build
+# folder and build with `make -j<N> install` afterwards (about 1.5 GB of memory
+# per job):
+#   mkdir -p $WORKING_DIRECTORY/src/trilinos-build
+#   cd $WORKING_DIRECTORY/src/trilinos-build
+#   sh <path to this script> && make -j<N> install
+#
+# Trilinos 17 needs C++20 and does not contain Epetra, ML, Amesos, Ifpack and
+# AztecOO anymore. ExaDG uses Tpetra, MueLu, Amesos2 (KLU2) and Ifpack2 instead.
 
-TRILINOS=../
-TRILINOS_INSTALL=$WORKING_DIRECTORY/trilinos/Trilinos-trilinos-release-16-1-0/build
+set -e
+
+# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
+WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
+
+VERSION=17.3.0
+TAG=trilinos-release-$(echo $VERSION | tr . -)
+TRILINOS=$WORKING_DIRECTORY/src/Trilinos-$TAG
+TRILINOS_INSTALL=$WORKING_DIRECTORY/trilinos-$VERSION
 
 MPIDIR=/usr
 #MPIDIR=/usr/lib64/openmpi
 
-EXTRA_ARGS=$@
+if [ ! -d "$TRILINOS" ]; then
+  mkdir -p "$WORKING_DIRECTORY/src"
+  curl -fL "https://github.com/trilinos/Trilinos/archive/refs/tags/$TAG.tar.gz" \
+    | tar xz -C "$WORKING_DIRECTORY/src"
+fi
 
+rm -rf CMakeFiles/ CMakeCache.txt
+
+# SEACASExodus (needs NetCDF) is only required to read ExodusII grids. Tpetra is
+# instantiated for the 64 bit indices of deal.II (DEAL_II_WITH_64BIT_INDICES).
 cmake \
     -D CMAKE_BUILD_TYPE:STRING="RELEASE" \
     -D CMAKE_CXX_COMPILER:FILEPATH="$MPIDIR/bin/mpicxx" \
     -D CMAKE_C_COMPILER:FILEPATH="$MPIDIR/bin/mpicc" \
     -D CMAKE_Fortran_COMPILER:FILEPATH="$MPIDIR/bin/mpif90" \
+    -D CMAKE_CXX_STANDARD:STRING=20 \
     -D CMAKE_CXX_FLAGS="-march=native -O3" \
     -D CMAKE_C_FLAGS="-march=native -O3" \
-    -D CMAKE_FORTRAN_FLAGS="-march=native" \
+    -D CMAKE_Fortran_FLAGS="-march=native" \
     -D CMAKE_INSTALL_PREFIX:STRING="$TRILINOS_INSTALL" \
-    -D CMAKE_VERBOSE_MAKEFILE:BOOL=OFF \
-    -D CMAKE_COLOR_MAKEFILE:BOOL=ON \
     -D BUILD_SHARED_LIBS:BOOL=ON \
-    -D MPI_INCLUDE_PATH:FILEPATH="$MPIDIR/include" \
-    -D MPI_LIBRARY:FILEPATH="$MPIDIR" \
-    -D Gtest_SKIP_INSTALL:BOOL=FALSE \
     -D Trilinos_ASSERT_MISSING_PACKAGES=OFF \
-    -D Trilinos_VERBOSE_CONFIGURE:BOOL=OFF \
-    -D Trilinos_ENABLE_ALL_OPTIONAL_PACKAGES:BOOL=ON \
-    -D Trilinos_ENABLE_EXPLICIT_INSTANTIATION:BOOL=ON \
     -D Trilinos_ENABLE_ALL_PACKAGES:BOOL=OFF \
+    -D Trilinos_ENABLE_ALL_OPTIONAL_PACKAGES:BOOL=OFF \
+    -D Trilinos_ENABLE_EXPLICIT_INSTANTIATION:BOOL=ON \
     -D Trilinos_ENABLE_TESTS:BOOL=OFF \
     -D Trilinos_ENABLE_EXAMPLES:BOOL=OFF \
-    -D Trilinos_ENABLE_Amesos2:BOOL=OFF \
-    -D Trilinos_ENABLE_Amesos:BOOL=ON \
-    -D Trilinos_ENABLE_Anasazi:BOOL=ON \
-    -D Trilinos_ENABLE_AztecOO:BOOL=ON \
-    -D Trilinos_ENABLE_Belos:BOOL=ON \
-    -D Trilinos_ENABLE_Epetra:BOOL=ON \
-    -D Trilinos_ENABLE_EpetraExt:BOOL=ON \
-    -D Trilinos_ENABLE_Galeri:BOOL=OFF \
-    -D Trilinos_ENABLE_Ifpack2:BOOL=ON \
-    -D Trilinos_ENABLE_Ifpack:BOOL=ON \
-    -D Trilinos_ENABLE_Intrepid:BOOL=ON \
-    -D Trilinos_ENABLE_Isorropia:BOOL=ON \
-    -D Trilinos_ENABLE_Kokkos:BOOL=ON \
-    -D Trilinos_ENABLE_ML:BOOL=ON \
-    -D Trilinos_ENABLE_NOX:BOOL=ON \
-    -D Trilinos_ENABLE_Pamgen:BOOL=ON \
-    -D Trilinos_ENABLE_Phalanx:BOOL=ON \
-    -D Trilinos_ENABLE_RTOp:BOOL=ON \
-    -D Trilinos_ENABLE_STK:BOOL=OFF \
-    -D Trilinos_ENABLE_Sacado:BOOL=ON \
-    -D Trilinos_ENABLE_SEACAS:BOOL=ON \
-    -D Trilinos_ENABLE_SEACASExodus:BOOL=ON \
-    -D Trilinos_ENABLE_SEACASNemesis:BOOL=OFF \
-    -D Trilinos_ENABLE_SEACASExo2mat:BOOL=OFF \
-    -D Trilinos_ENABLE_SEACASMat2exo:BOOL=OFF \
-    -D Trilinos_ENABLE_Shards:BOOL=ON \
-    -D Trilinos_ENABLE_Stokhos:BOOL=OFF \
-    -D Trilinos_ENABLE_Stratimikos:BOOL=ON \
     -D Trilinos_ENABLE_Teuchos:BOOL=ON \
-    -D Trilinos_ENABLE_Thyra:BOOL=ON \
+    -D Trilinos_ENABLE_Kokkos:BOOL=ON \
     -D Trilinos_ENABLE_Tpetra:BOOL=ON \
-    -D Trilinos_ENABLE_TriKota:BOOL=OFF \
-    -D Trilinos_ENABLE_TrilinosCouplings:BOOL=ON \
-    -D Trilinos_ENABLE_Teko:BOOL=OFF \
-    -D Teko_ENABLE_TESTS:BOOL=OFF \
-    -D Trilinos_ENABLE_MueLu:BOOL=ON \
     -D Tpetra_INST_INT_LONG_LONG:BOOL=ON \
-    -D MueLu_ENABLE_TESTS:BOOL=OFF \
-    -D MueLu_ENABLE_EXAMPLES:BOOL=OFF \
-    -D MueLu_ENABLE_Experimental:BOOL=ON \
-    -D Xpetra_ENABLE_EXAMPLES:BOOL=OFF \
-    -D Xpetra_ENABLE_TESTS:BOOL=OFF \
-    -D Xpetra_ENABLE_Experimental=ON \
-    -D Trilinos_ENABLE_Triutils:BOOL=ON \
+    -D Tpetra_INST_INT_INT:BOOL=OFF \
+    -D Trilinos_ENABLE_Xpetra:BOOL=ON \
+    -D Trilinos_ENABLE_MueLu:BOOL=ON \
+    -D Trilinos_ENABLE_Amesos2:BOOL=ON \
+    -D Amesos2_ENABLE_KLU2:BOOL=ON \
+    -D Trilinos_ENABLE_Ifpack2:BOOL=ON \
+    -D Trilinos_ENABLE_Belos:BOOL=ON \
     -D Trilinos_ENABLE_Zoltan:BOOL=ON \
-    -D Trilinos_ENABLE_Zoltan2:BOOL=OFF \
-    -D TPL_ENABLE_Boost:BOOL=ON \
-    -D TPL_ENABLE_HDF5:BOOL=OFF \
+    -D Trilinos_ENABLE_Zoltan2:BOOL=ON \
+    -D Trilinos_ENABLE_Sacado:BOOL=ON \
+    -D Trilinos_ENABLE_SEACASExodus:BOOL=ON \
     -D TPL_ENABLE_MPI:BOOL=ON \
-    -D TPL_ENABLE_ParMETIS:BOOL=OFF \
-    -D TPL_ENABLE_Pthread:BOOL=ON \
-    -D TPL_ENABLE_UMFPACK:BOOL=OFF \
     -D TPL_ENABLE_Netcdf:BOOL=ON \
     -D TPL_Netcdf_PARALLEL:BOOL=OFF \
-    -D TPL_ENABLE_MATLAB:BOOL=OFF \
-    -D TPL_ENABLE_SuperLU:BOOL=OFF \
-    -D TPL_ENABLE_SuperLUDist:BOOL=OFF \
     -D TPL_ENABLE_X11:BOOL=OFF \
-    -D EpetraExt_BUILD_GRAPH_REORDERINGS:BOOL=ON \
-    -D EpetraExt_ENABLE_HDF5:BOOL=OFF \
-    $EXTRA_ARGS \
-    ${TRILINOS}
-
+    -D TPL_ENABLE_Matio:BOOL=OFF \
+    "$@" \
+    "$TRILINOS"

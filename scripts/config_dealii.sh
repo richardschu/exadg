@@ -26,17 +26,30 @@
 #
 #########################################################################
 
-rm -rf CMakeFiles/ CMakeCache.txt
+# Run it in the folder dealii/build after the other libraries were installed,
+# see README.md in this folder.
+
+# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
+WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
 
 DEAL=$WORKING_DIRECTORY/dealii
 DEAL_INSTALL=$WORKING_DIRECTORY/dealii/install
 
 # TPLs
-P4EST=$WORKING_DIRECTORY/p4est
-METIS=$WORKING_DIRECTORY/metis
-TRILINOS=$WORKING_DIRECTORY/trilinos/Trilinos-trilinos-release-16-1-0/build
-PETSC=$WORKING_DIRECTORY/petsc/petsc-3.14.5
+P4EST=$WORKING_DIRECTORY/p4est-2.3.2
+METIS=$WORKING_DIRECTORY/parmetis-4.0.3
+TRILINOS=$WORKING_DIRECTORY/trilinos-17.3.0
+PETSC=$WORKING_DIRECTORY/petsc-3.22.5
 HDF5=$WORKING_DIRECTORY/hdf5-1.12.2
+
+for DIRECTORY in "$DEAL" "$P4EST" "$METIS" "$TRILINOS" "$PETSC" "$HDF5"; do
+  if [ ! -d "$DIRECTORY" ]; then
+    echo "$DIRECTORY not found, see README.md in the folder scripts of ExaDG."
+    exit 1
+  fi
+done
+
+rm -rf CMakeFiles/ CMakeCache.txt
 
 # Note on compiler flags: Note that "-march=native" requires that the hardware
 # on which you compile the code is consistent with the hardware on which you
@@ -82,7 +95,7 @@ fi
 cmake \
     -D CMAKE_BUILD_TYPE="DebugRelease" \
     -D CMAKE_C_FLAGS="-march=native -Wno-array-bounds" \
-    -D CMAKE_CXX_FLAGS="-std=c++17 -march=native -Wno-array-bounds -Wno-literal-suffix -pthread -DFE_EVAL_FACTORY_DEGREE_MAX=15" \
+    -D CMAKE_CXX_FLAGS="-std=c++20 -march=native -Wno-array-bounds -Wno-literal-suffix -pthread -DFE_EVAL_FACTORY_DEGREE_MAX=15" \
     -D DEAL_II_CXX_FLAGS_RELEASE="-O3" \
     -D DEAL_II_CXX_FLAGS_DEBUG="-Og" \
     -D DEAL_II_WITH_MPI:BOOL="ON" \
@@ -99,8 +112,7 @@ cmake \
     -D TRILINOS_DIR:FILEPATH="$TRILINOS" \
     -D DEAL_II_WITH_PETSC:BOOL="ON" \
     -D PETSC_DIR="$PETSC" \
-    -D PETSC_ARCH="arch-linux-c-opt" \
     -D DEAL_II_COMPONENT_DOCUMENTATION="OFF" \
     -D DEAL_II_COMPONENT_EXAMPLES="OFF" \
     -D CMAKE_CXX_COMPILER_LAUNCHER="$COMPILER_LAUNCHER" \
-    $DEAL
+    "$DEAL"
