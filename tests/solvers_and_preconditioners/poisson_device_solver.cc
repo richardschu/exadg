@@ -141,8 +141,9 @@ test()
     param.preconditioner              = preconditioner;
 
     auto const solver =
-      Poisson::create_device_solver<dim, 1, Number>(mapping,
-                                                    dof_handler,
+      Poisson::create_device_solver<dim, 1, Number>(*matrix_free,
+                                                    0,
+                                                    0,
                                                     constraints,
                                                     {{0, dealii::ComponentMask()}},
                                                     {},

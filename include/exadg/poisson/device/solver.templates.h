@@ -83,8 +83,9 @@ private:
   };
 
 public:
-  ConjugateGradientSolver(dealii::Mapping<dim> const &              mapping,
-                          dealii::DoFHandler<dim> const &           dof_handler,
+  ConjugateGradientSolver(dealii::MatrixFree<dim, Number> const &   matrix_free,
+                          unsigned int const                        dof_index,
+                          unsigned int const                        quad_index,
                           dealii::AffineConstraints<Number> const & affine_constraints,
                           std::map<dealii::types::boundary_id, dealii::ComponentMask> const &
                             map_boundary_id_to_component_mask,
@@ -95,7 +96,7 @@ public:
       preconditioner_type(param.preconditioner),
       preconditioner_host(preconditioner_host)
   {
-    laplace_operator.initialize(mapping, dof_handler, affine_constraints);
+    laplace_operator.initialize(matrix_free, affine_constraints, dof_index, quad_index);
 
     laplace_operator.initialize_dof_vector(solution);
     laplace_operator.initialize_dof_vector(right_hand_side);
@@ -106,9 +107,10 @@ public:
       constraints_float.copy_from(affine_constraints);
 
       multigrid = std::make_shared<MultigridPreconditioner<dim, degree, n_components>>(
-        mapping,
+        matrix_free,
+        dof_index,
+        quad_index,
         param.mapping_degree_coarse_grids,
-        dof_handler,
         constraints_float,
         map_boundary_id_to_component_mask,
         periodic_face_pairs,
@@ -238,8 +240,9 @@ create_solver_for_degree(unsigned int const degree_runtime, Args const &... args
 
 template<int dim, int n_components, typename Number>
 std::shared_ptr<Krylov::SolverBase<dealii::LinearAlgebra::distributed::Vector<Number>>>
-create_device_solver(dealii::Mapping<dim> const &              mapping,
-                     dealii::DoFHandler<dim> const &           dof_handler,
+create_device_solver(dealii::MatrixFree<dim, Number> const &   matrix_free,
+                     unsigned int const                        dof_index,
+                     unsigned int const                        quad_index,
                      dealii::AffineConstraints<Number> const & affine_constraints,
                      std::map<dealii::types::boundary_id, dealii::ComponentMask> const &
                        map_boundary_id_to_component_mask,
@@ -249,8 +252,9 @@ create_device_solver(dealii::Mapping<dim> const &              mapping,
 {
   return DeviceImplementation::create_solver_for_degree<1, dim, n_components, Number>(
     param.degree,
-    mapping,
-    dof_handler,
+    matrix_free,
+    dof_index,
+    quad_index,
     affine_constraints,
     map_boundary_id_to_component_mask,
     periodic_face_pairs,
@@ -261,8 +265,9 @@ create_device_solver(dealii::Mapping<dim> const &              mapping,
 #define EXADG_INSTANTIATE_CREATE_DEVICE_SOLVER(dim, n_components, Number)                          \
   template std::shared_ptr<Krylov::SolverBase<dealii::LinearAlgebra::distributed::Vector<Number>>> \
   create_device_solver<dim, n_components, Number>(                                                 \
-    dealii::Mapping<dim> const &,                                                                  \
-    dealii::DoFHandler<dim> const &,                                                               \
+    dealii::MatrixFree<dim, Number> const &,                                                       \
+    unsigned int const,                                                                            \
+    unsigned int const,                                                                            \
     dealii::AffineConstraints<Number> const &,                                                     \
     std::map<dealii::types::boundary_id, dealii::ComponentMask> const &,                           \
     GridUtilities::PeriodicFacePairs<dim> const &,                                                 \

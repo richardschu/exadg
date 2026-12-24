@@ -23,11 +23,10 @@
 #define EXADG_POISSON_DEVICE_SOLVER_H_
 
 // deal.II
-#include <deal.II/dofs/dof_handler.h>
 #include <deal.II/fe/component_mask.h>
-#include <deal.II/fe/mapping.h>
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/la_parallel_vector.h>
+#include <deal.II/matrix_free/matrix_free.h>
 
 // ExaDG
 #include <exadg/grid/grid_utilities.h>
@@ -45,14 +44,18 @@ namespace Poisson
  * the CPU and copied internally. If deal.II is not compiled for a GPU, Kokkos runs the same code on
  * the CPU without vectorization, which is only useful for tests.
  *
+ * The geometry is copied from @p matrix_free, which needs gradients and JxW values on the cells for the
+ * given indices.
+ *
  * If @p preconditioner_host is a null pointer, the preconditioner is applied on the device as well
  * (Preconditioner::None, PointJacobi, or Multigrid). Otherwise, @p preconditioner_host is applied on
  * the CPU, i.e. one vector is copied in each direction in every iteration.
  */
 template<int dim, int n_components, typename Number>
 std::shared_ptr<Krylov::SolverBase<dealii::LinearAlgebra::distributed::Vector<Number>>>
-create_device_solver(dealii::Mapping<dim> const &              mapping,
-                     dealii::DoFHandler<dim> const &           dof_handler,
+create_device_solver(dealii::MatrixFree<dim, Number> const &   matrix_free,
+                     unsigned int const                        dof_index,
+                     unsigned int const                        quad_index,
                      dealii::AffineConstraints<Number> const & affine_constraints,
                      std::map<dealii::types::boundary_id, dealii::ComponentMask> const &
                        map_boundary_id_to_component_mask,

@@ -93,19 +93,23 @@ private:
   };
 
 public:
-  MultigridPreconditioner(dealii::Mapping<dim> const &              mapping,
-                          unsigned int const                        mapping_degree_coarse_grids,
-                          dealii::DoFHandler<dim> const &           dof_handler,
-                          dealii::AffineConstraints<Number> const & affine_constraints,
+  template<typename NumberHost>
+  MultigridPreconditioner(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
+                          unsigned int const                          dof_index,
+                          unsigned int const                          quad_index,
+                          unsigned int const                          mapping_degree_coarse_grids,
+                          dealii::AffineConstraints<Number> const &   affine_constraints,
                           std::map<dealii::types::boundary_id, dealii::ComponentMask> const &
                             map_boundary_id_to_component_mask,
                           GridUtilities::PeriodicFacePairs<dim> const & periodic_face_pairs,
                           MultigridData const &                         data)
     : triangulations(dealii::MGTransferGlobalCoarseningTools::create_geometric_coarsening_sequence(
-        dof_handler.get_triangulation())),
+        matrix_free.get_dof_handler(dof_index).get_triangulation())),
       max_level(triangulations.size() - 1)
   {
     unsigned int constexpr min_level = 0;
+
+    dealii::DoFHandler<dim> const & dof_handler = matrix_free.get_dof_handler(dof_index);
 
     dealii::MappingQ<dim> const mapping_coarse_grids(mapping_degree_coarse_grids);
 
@@ -119,6 +123,8 @@ public:
       {
         dof_handlers[level] = &dof_handler;
         constraints[level].copy_from(affine_constraints);
+
+        operators[level].initialize(matrix_free, constraints[level], dof_index, quad_index);
       }
       else
       {
@@ -135,11 +141,20 @@ public:
                                               *level_dof_handler,
                                               map_boundary_id_to_component_mask);
         level_constraints.close();
-      }
 
-      operators[level].initialize(level == max_level ? mapping : mapping_coarse_grids,
-                                  *dof_handlers[level],
-                                  constraints[level]);
+        dealii::MatrixFree<dim, Number>                          level_matrix_free;
+        typename dealii::MatrixFree<dim, Number>::AdditionalData additional_data;
+        additional_data.tasks_parallel_scheme =
+          dealii::MatrixFree<dim, Number>::AdditionalData::none;
+        additional_data.mapping_update_flags = dealii::update_gradients | dealii::update_JxW_values;
+        level_matrix_free.reinit(mapping_coarse_grids,
+                                 *level_dof_handler,
+                                 level_constraints,
+                                 dealii::QGauss<1>(degree + 1),
+                                 additional_data);
+
+        operators[level].initialize(level_matrix_free, level_constraints, 0, 0);
+      }
     }
 
     // transfer

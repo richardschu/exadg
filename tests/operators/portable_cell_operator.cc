@@ -33,6 +33,7 @@
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/mapping_q.h>
+#include <deal.II/fe/mapping_q_cache.h>
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/matrix_free/fe_evaluation.h>
 #include <deal.II/matrix_free/matrix_free.h>
@@ -216,7 +217,7 @@ test()
   Portable::copy_to_host(dst, dst_device);
   Portable::copy_to_host(diagonal, device_operator.get_inverse_diagonal()->get_vector());
 
-  double const tolerance = std::is_same_v<Number, double> ? 1.e-12 : 1.e-5;
+  double tolerance = std::is_same_v<Number, double> ? 1.e-12 : 1.e-5;
 
   auto const check = [&](std::string const &                  name,
                          Portable::VectorHost<Number> &       vector,
@@ -236,6 +237,35 @@ test()
   for(unsigned int i = 0; i < diagonal.locally_owned_size(); ++i)
     diagonal.local_element(i) = Number(1.0) / diagonal.local_element(i);
   check("diagonal", diagonal, diagonal_reference);
+
+  // Geometry copied from a CPU object with another number type. The mesh of the first setup is
+  // stretched, i.e. the result is only correct if the geometry is updated.
+  typedef std::conditional_t<std::is_same_v<Number, double>, float, double> NumberOther;
+
+  dealii::AffineConstraints<NumberOther> constraints_other;
+  constraints_other.copy_from(constraints);
+  typename dealii::MatrixFree<dim, NumberOther>::AdditionalData additional_data_other;
+  additional_data_other.mapping_update_flags = additional_data.mapping_update_flags;
+
+  dealii::MappingQCache<dim> mapping_stretched(degree);
+  mapping_stretched.initialize(
+    mapping,
+    triangulation,
+    [](auto const &, dealii::Point<dim> const & p) { return dealii::Point<dim>(0.1 * p); },
+    true);
+
+  dealii::MatrixFree<dim, NumberOther> matrix_free_other;
+  matrix_free_other.reinit(
+    mapping_stretched, dof_handler, constraints_other, quadrature, additional_data_other);
+  device_operator.initialize(matrix_free_other, constraints, 0, 0, kernel);
+  matrix_free_other.update_mapping(mapping);
+  device_operator.update_geometry(matrix_free_other);
+  device_operator.vmult(dst_device, src_device);
+  Portable::copy_to_host(dst, dst_device);
+
+  // the geometry has the lower accuracy of both number types
+  tolerance = 1.e-5;
+  check("operator, updated geometry of other number type", dst, dst_reference);
 }
 
 int

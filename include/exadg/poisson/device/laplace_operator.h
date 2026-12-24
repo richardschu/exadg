@@ -69,12 +69,14 @@ public:
   typedef ExaDG::Portable::CellOperator<dim, degree, n_components, Number, LaplaceKernel> Base;
   typedef typename Base::VectorType VectorType;
 
+  template<typename NumberHost>
   void
-  initialize(dealii::Mapping<dim> const &              mapping,
-             dealii::DoFHandler<dim> const &           dof_handler,
-             dealii::AffineConstraints<Number> const & affine_constraints)
+  initialize(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
+             dealii::AffineConstraints<Number> const &   affine_constraints,
+             unsigned int const                          dof_index,
+             unsigned int const                          quad_index)
   {
-    Base::initialize(mapping, dof_handler, affine_constraints, dealii::QGauss<1>(degree + 1));
+    Base::initialize(matrix_free, affine_constraints, dof_index, quad_index);
     Base::calculate_inverse_diagonal();
   }
 

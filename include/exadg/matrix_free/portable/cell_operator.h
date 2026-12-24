@@ -29,28 +29,23 @@
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/diagonal_matrix.h>
 #include <deal.II/matrix_free/portable_fe_evaluation.h>
-#include <deal.II/matrix_free/portable_matrix_free.h>
 #include <deal.II/matrix_free/tools.h>
 
 // portable multigrid
-#include <portable_multigrid/matrix_free_dealii/portable_batched_cell_loop.h>
 #include <portable_multigrid/matrix_free_dealii/portable_batched_fe_evaluation.h>
 
 // ExaDG
+#include <exadg/matrix_free/portable/matrix_free.h>
 #include <exadg/matrix_free/portable/vector.h>
 
 // C/C++
-#include <algorithm>
-#include <limits>
+#include <memory>
 #include <type_traits>
-#include <vector>
 
 namespace ExaDG
 {
 namespace Portable
 {
-namespace Batched = Copy::Portable::internal::batched;
-
 /**
  * Cell and quadrature point in this cell that belong to the index q passed to a kernel, e.g. to
  * access coefficients. The index q itself runs over the points of several cells in vmult(), but
@@ -110,6 +105,9 @@ public:
 
   static constexpr unsigned int n_q_points = dealii::Utilities::pow(n_q_points_1d, dim);
 
+  static constexpr dealii::EvaluationFlags::EvaluationFlags flags =
+    Kernel::evaluate | Kernel::integrate;
+
   void
   initialize(dealii::Mapping<dim> const &              mapping,
              dealii::DoFHandler<dim> const &           dof_handler,
@@ -117,33 +115,59 @@ public:
              dealii::Quadrature<1> const &             quadrature,
              Kernel const &                            kernel_in = Kernel())
   {
-    AssertThrow(quadrature.size() == n_q_points_1d,
+    dealii::MatrixFree<dim, Number>                          matrix_free_host;
+    typename dealii::MatrixFree<dim, Number>::AdditionalData additional_data;
+    additional_data.tasks_parallel_scheme = dealii::MatrixFree<dim, Number>::AdditionalData::none;
+    additional_data.mapping_update_flags  = dealii::update_JxW_values;
+    if(flags & dealii::EvaluationFlags::gradients)
+      additional_data.mapping_update_flags |= dealii::update_gradients;
+    matrix_free_host.reinit(mapping, dof_handler, affine_constraints, quadrature, additional_data);
+
+    initialize(matrix_free_host, affine_constraints, 0, 0, kernel_in);
+  }
+
+  /**
+   * Copies the geometry from `matrix_free_host`, which may use another number type.
+   */
+  template<typename NumberHost>
+  void
+  initialize(dealii::MatrixFree<dim, NumberHost> const & matrix_free_host,
+             dealii::AffineConstraints<Number> const &   affine_constraints,
+             unsigned int const                          dof_index,
+             unsigned int const                          quad_index,
+             Kernel const &                              kernel_in = Kernel())
+  {
+    auto const & fe = matrix_free_host.get_dof_handler(dof_index).get_fe();
+    AssertThrow(matrix_free_host.get_n_q_points(quad_index) == n_q_points,
                 dealii::ExcMessage("Number of quadrature points does not match."));
-    AssertThrow(dof_handler.get_fe().degree == degree and
-                  dof_handler.get_fe().n_components() == n_components,
+    AssertThrow(fe.degree == degree and fe.n_components() == n_components,
                 dealii::ExcMessage("Finite element does not match."));
 
     kernel = kernel_in;
 
-    typename dealii::Portable::MatrixFree<dim, Number>::AdditionalData additional_data;
-    additional_data.mapping_update_flags = dealii::update_JxW_values;
-    if((Kernel::evaluate | Kernel::integrate) & dealii::EvaluationFlags::values)
-      additional_data.mapping_update_flags |= dealii::update_values;
-    if((Kernel::evaluate | Kernel::integrate) & dealii::EvaluationFlags::gradients)
-      additional_data.mapping_update_flags |= dealii::update_gradients;
+    matrix_free.reinit(matrix_free_host, affine_constraints, dof_index, quad_index, flags);
+  }
 
-    // The team size chosen automatically by Kokkos is several times slower on NVIDIA GPUs. Only
-    // relevant for the diagonal.
-    if(not(std::is_same_v<Kokkos::DefaultExecutionSpace, Kokkos::DefaultHostExecutionSpace>))
-      additional_data.team_size = std::is_same_v<Number, float> ? 16 : 32;
+  /**
+   * Call this function after the mesh has been moved. The diagonal has to be calculated again.
+   */
+  template<typename NumberHost>
+  void
+  update_geometry(dealii::MatrixFree<dim, NumberHost> const & matrix_free_host)
+  {
+    matrix_free.update_geometry(matrix_free_host);
+  }
 
-    matrix_free.reinit(mapping, dof_handler, affine_constraints, quadrature, additional_data);
+  void
+  set_kernel(Kernel const & kernel_in)
+  {
+    kernel = kernel_in;
+  }
 
-    check_constraints(dof_handler, affine_constraints);
-
-    cell_loop_data = Batched::make_cell_loop_data(matrix_free);
-
-    n_dofs = dof_handler.n_dofs();
+  MatrixFree<dim, Number> const &
+  get_matrix_free() const
+  {
+    return matrix_free;
   }
 
   void
@@ -162,7 +186,8 @@ public:
     unsigned int const batch_size =
       Batched::default_batch_size(n_threads_per_cell, n_components == 1 ? 64 : 1);
 
-    Batched::cell_loop(cell_loop_data, CellOperation{kernel}, src, dst, batch_size);
+    Batched::cell_loop(
+      matrix_free.get_cell_loop_data(), CellOperation{kernel}, src, dst, batch_size);
 
     matrix_free.copy_constrained_values(src, dst);
   }
@@ -170,13 +195,13 @@ public:
   dealii::types::global_dof_index
   m() const
   {
-    return n_dofs;
+    return matrix_free.get_n_dofs();
   }
 
   dealii::types::global_dof_index
   n() const
   {
-    return n_dofs;
+    return matrix_free.get_n_dofs();
   }
 
   // Required by the interfaces of deal.II only.
@@ -194,8 +219,40 @@ public:
     VectorType & diagonal = inverse_diagonal->get_vector();
     initialize_dof_vector(diagonal);
 
-    dealii::MatrixFreeTools::compute_diagonal<dim, degree, n_q_points_1d, n_components, Number>(
-      matrix_free, diagonal, DiagonalOperation{kernel}, Kernel::evaluate, Kernel::integrate);
+    typedef dealii::MatrixFreeTools::internal::
+      ComputeDiagonalCellAction<dim, degree, n_q_points_1d, n_components, Number, DiagonalOperation>
+        Action;
+
+    Kokkos::Array<typename dealii::Portable::MatrixFree<dim, Number>::PrecomputedData,
+                  dealii::Portable::n_max_dof_handlers>
+      data;
+    data[0] = matrix_free.get_data();
+
+    if(data[0].n_cells > 0)
+    {
+      dealii::Portable::internal::ApplyKernel<dim, Number, Action, false> const apply_kernel(
+        Action(0, DiagonalOperation{kernel}, Kernel::evaluate, Kernel::integrate),
+        1,
+        data,
+        diagonal,
+        diagonal);
+
+      typedef Kokkos::TeamPolicy<dealii::MemorySpace::Default::kokkos_space::execution_space>
+        TeamPolicy;
+
+      // The team size chosen automatically by Kokkos is several times slower on NVIDIA GPUs.
+      bool constexpr is_device =
+        not(std::is_same_v<Kokkos::DefaultExecutionSpace, Kokkos::DefaultHostExecutionSpace>);
+      Kokkos::parallel_for("ExaDG::Portable::CellOperator::calculate_inverse_diagonal",
+                           is_device ?
+                             TeamPolicy(data[0].n_cells, std::is_same_v<Number, float> ? 16 : 32) :
+                             TeamPolicy(data[0].n_cells, Kokkos::AUTO),
+                           apply_kernel);
+      Kokkos::fence();
+    }
+    diagonal.compress(dealii::VectorOperation::add);
+
+    matrix_free.set_constrained_values(diagonal, Number(1.0));
 
     invert(diagonal);
   }
@@ -246,78 +303,6 @@ private:
     Kernel kernel;
   };
 
-  /**
-   * dealii::Portable::MatrixFree resolves homogeneous Dirichlet constraints, constraints to one
-   * other degree of freedom (periodicity), and hanging nodes on faces and edges between neighboring
-   * cells. It ignores all other constraints, i.e. the result would be wrong.
-   */
-  void
-  check_constraints(dealii::DoFHandler<dim> const &           dof_handler,
-                    dealii::AffineConstraints<Number> const & affine_constraints) const
-  {
-    typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
-
-    auto const & partitioner = matrix_free.get_vector_partitioner();
-
-    std::vector<unsigned int> indices;
-    for(auto const & line : affine_constraints.get_lines())
-    {
-      bool const is_resolved =
-        line.entries.empty() or
-        (line.entries.size() == 1 and std::abs(line.entries[0].second - Number(1.0)) <
-                                        Number(100.0) * std::numeric_limits<Number>::epsilon());
-
-      if(not(is_resolved))
-      {
-        if(partitioner == nullptr)
-          indices.push_back(line.index);
-        else if(partitioner->in_local_range(line.index) or partitioner->is_ghost_entry(line.index))
-          indices.push_back(partitioner->global_to_local(line.index));
-      }
-    }
-
-    // Is one of these degrees of freedom still accessed by a cell?
-    std::size_t n_accessed = 0;
-    if(not(indices.empty()))
-    {
-      Kokkos::View<bool *, MemorySpace> const has_constraint(
-        "has_constraint", *std::max_element(indices.begin(), indices.end()) + 1);
-      auto const has_constraint_host = Kokkos::create_mirror_view(has_constraint);
-      Kokkos::deep_copy(has_constraint_host, false);
-      for(unsigned int const i : indices)
-        has_constraint_host(i) = true;
-      Kokkos::deep_copy(has_constraint, has_constraint_host);
-
-      for(unsigned int color = 0; color < matrix_free.get_colored_graph().size(); ++color)
-      {
-        auto const        local_to_global = matrix_free.get_data(color).local_to_global;
-        std::size_t const n_dofs_per_cell = local_to_global.extent(0);
-
-        std::size_t n_accessed_color = 0;
-        Kokkos::parallel_reduce(
-          "ExaDG::Portable::CellOperator::check_constraints",
-          Kokkos::RangePolicy<typename MemorySpace::execution_space>(0,
-                                                                     n_dofs_per_cell *
-                                                                       local_to_global.extent(1)),
-          KOKKOS_LAMBDA(std::size_t const i, std::size_t & sum) {
-            // Dirichlet constraints are stored as an invalid index
-            auto const index = local_to_global(i % n_dofs_per_cell, i / n_dofs_per_cell);
-            if(index < has_constraint.extent(0) and has_constraint(index))
-              ++sum;
-          },
-          n_accessed_color);
-        n_accessed += n_accessed_color;
-      }
-    }
-
-    AssertThrow(
-      dealii::Utilities::MPI::max(static_cast<unsigned int>(n_accessed > 0),
-                                  dof_handler.get_mpi_communicator()) == 0,
-      dealii::ExcMessage(
-        "The operator on the device does not support these constraints. A mesh with periodic "
-        "boundaries needs the same refinement on both sides of a periodic boundary."));
-  }
-
   static void
   invert(VectorType & vector)
   {
@@ -329,12 +314,9 @@ private:
       KOKKOS_LAMBDA(int const i) { values[i] = Number(1.0) / values[i]; });
   }
 
-  dealii::Portable::MatrixFree<dim, Number> matrix_free;
-  Batched::CellLoopData<dim, Number>        cell_loop_data;
+  MatrixFree<dim, Number> matrix_free;
 
   Kernel kernel;
-
-  dealii::types::global_dof_index n_dofs = 0;
 
   std::shared_ptr<DiagonalType> inverse_diagonal;
 };

@@ -456,8 +456,9 @@ Operator<dim, n_components, Number>::setup_device_solver()
   }
 
   iterative_solver =
-    create_device_solver<dim, n_components, Number>(*get_mapping(),
-                                                    dof_handler,
+    create_device_solver<dim, n_components, Number>(*matrix_free,
+                                                    get_dof_index(),
+                                                    get_quad_index(),
                                                     affine_constraints,
                                                     map_boundary_id_to_component_mask,
                                                     grid->periodic_face_pairs,

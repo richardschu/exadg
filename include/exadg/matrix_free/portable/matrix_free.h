@@ -1,0 +1,475 @@
+/*  ______________________________________________________________________
+ *
+ *  ExaDG - High-Order Discontinuous Galerkin for the Exa-Scale
+ *
+ *  Copyright (C) 2026 by the ExaDG authors
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *  ______________________________________________________________________
+ */
+
+#ifndef EXADG_MATRIX_FREE_PORTABLE_MATRIX_FREE_H_
+#define EXADG_MATRIX_FREE_PORTABLE_MATRIX_FREE_H_
+
+// deal.II
+#include <deal.II/base/partitioner.h>
+#include <deal.II/dofs/dof_tools.h>
+#include <deal.II/lac/affine_constraints.h>
+#include <deal.II/matrix_free/evaluation_flags.h>
+#include <deal.II/matrix_free/hanging_nodes_internal.h>
+#include <deal.II/matrix_free/matrix_free.h>
+#include <deal.II/matrix_free/portable_matrix_free.h>
+#include <deal.II/matrix_free/portable_matrix_free.templates.h>
+#include <deal.II/matrix_free/shape_info.h>
+
+// portable multigrid
+#include <portable_multigrid/matrix_free_dealii/portable_batched_cell_loop.h>
+
+// ExaDG
+#include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/portable/vector.h>
+
+// C/C++
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace ExaDG
+{
+namespace Portable
+{
+namespace Batched = Copy::Portable::internal::batched;
+
+/**
+ * Data on the device (GPU, or CPU if deal.II is not compiled for a GPU) for loops over cells with
+ * tensor-product elements on hypercubes. In contrast to dealii::Portable::MatrixFree, the geometry
+ * is copied from a dealii::MatrixFree object on the CPU, i.e. the mapping is not evaluated again.
+ * This is much faster on curved meshes. The number type on the CPU may be different, e.g. to
+ * set up a multigrid level in single precision.
+ *
+ * The cells are numbered as on the CPU, see get_cell_index().
+ */
+template<int dim, typename Number>
+class MatrixFree
+{
+public:
+  typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
+  typedef typename MemorySpace::execution_space      ExecutionSpace;
+  typedef VectorDevice<Number>                       VectorType;
+  typedef Batched::CellLoopData<dim, Number>         CellLoopData;
+
+  /**
+   * `flags` contains the data needed in the quadrature points (values, gradients), which has to be
+   * available in `matrix_free`.
+   */
+  template<typename NumberHost>
+  void
+  reinit(dealii::MatrixFree<dim, NumberHost> const &      matrix_free,
+         dealii::AffineConstraints<Number> const &        affine_constraints,
+         unsigned int const                               dof_index,
+         unsigned int const                               quad_index,
+         dealii::EvaluationFlags::EvaluationFlags const & flags)
+  {
+    AssertThrow(matrix_free.get_mg_level() == dealii::numbers::invalid_unsigned_int,
+                dealii::ExcMessage("Not implemented for the levels of a triangulation."));
+
+    dealii::DoFHandler<dim> const & dof_handler = matrix_free.get_dof_handler(dof_index);
+
+    AssertThrow(dof_handler.get_fe_collection().size() == 1 and
+                  dof_handler.get_fe().reference_cell().is_hyper_cube(),
+                dealii::ExcMessage("Only implemented for hypercube elements."));
+
+    this->dof_index  = dof_index;
+    this->quad_index = quad_index;
+    this->flags      = flags;
+
+    n_dofs = dof_handler.n_dofs();
+
+    first_cell_of_batch.resize(matrix_free.n_cell_batches() + 1);
+    first_cell_of_batch[0] = 0;
+    for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
+      first_cell_of_batch[batch + 1] =
+        first_cell_of_batch[batch] + matrix_free.n_active_entries_per_cell_batch(batch);
+
+    data              = Batched::PrecomputedData<dim, Number>();
+    data.n_cells      = first_cell_of_batch.back();
+    data.n_components = dof_handler.get_fe().n_components();
+    data.first_cell   = 0;
+    data.use_coloring = false;
+
+    fill_shape_data(matrix_free, dof_handler.get_fe());
+    fill_dof_indices(matrix_free, dof_handler, affine_constraints);
+    update_geometry(matrix_free);
+  }
+
+  /**
+   * Copies the geometry after the mesh has been moved and `matrix_free` has been updated.
+   */
+  template<typename NumberHost>
+  void
+  update_geometry(dealii::MatrixFree<dim, NumberHost> const & matrix_free)
+  {
+    typedef dealii::internal::MatrixFreeFunctions::GeometryType GeometryType;
+
+    AssertThrow(matrix_free.n_cell_batches() + 1 == first_cell_of_batch.size(),
+                dealii::ExcMessage("The mesh has changed, call reinit()."));
+
+    bool const store_jacobians = flags & dealii::EvaluationFlags::gradients;
+
+    unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
+
+    auto const cell_type_host = create_view_host(data.cell_type, "cell_type", data.n_cells);
+    auto const offsets_host =
+      create_view_host(data.data_index_offsets, "data_index_offsets", data.n_cells);
+
+    auto const & mapping_info = matrix_free.get_mapping_info();
+    auto const & weights      = matrix_free.get_quadrature(quad_index).get_weights();
+
+    std::size_t n_entries = 0;
+    for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
+    {
+      GeometryType const type = mapping_info.get_cell_type(batch);
+      for(unsigned int c = first_cell_of_batch[batch]; c < first_cell_of_batch[batch + 1]; ++c)
+      {
+        cell_type_host(c) = type;
+        offsets_host(c)   = n_entries;
+        n_entries += type == dealii::internal::MatrixFreeFunctions::general ? n_q_points : 1;
+      }
+    }
+    AssertThrow(n_entries < std::numeric_limits<unsigned int>::max(),
+                dealii::ExcMessage("Too many quadrature points for one device."));
+
+    auto const JxW_host = create_view_host(data.JxW, "JxW", n_entries);
+    auto const inv_jacobian_host =
+      create_view_host(data.inv_jacobian, "inv_jacobian", store_jacobians ? n_entries : 0);
+
+    // The number of components does not matter for the geometry.
+    CellIntegrator<dim, 1, NumberHost> integrator(matrix_free, dof_index, quad_index);
+    for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
+    {
+      integrator.reinit(batch);
+
+      bool const is_general =
+        mapping_info.get_cell_type(batch) == dealii::internal::MatrixFreeFunctions::general;
+      unsigned int const n_lanes = first_cell_of_batch[batch + 1] - first_cell_of_batch[batch];
+
+      for(unsigned int q = 0; q < (is_general ? n_q_points : 1); ++q)
+      {
+        // the determinant without quadrature weight is stored for constant Jacobians
+        auto const JxW = integrator.JxW(q);
+        for(unsigned int v = 0; v < n_lanes; ++v)
+          JxW_host(offsets_host(first_cell_of_batch[batch] + v) + q) =
+            is_general ? JxW[v] : JxW[v] / static_cast<NumberHost>(weights[q]);
+
+        if(store_jacobians)
+        {
+          // transposed inverse of the Jacobian
+          auto const inv_jacobian = integrator.inverse_jacobian(q);
+          for(unsigned int d = 0; d < dim; ++d)
+            for(unsigned int e = 0; e < dim; ++e)
+              for(unsigned int v = 0; v < n_lanes; ++v)
+                inv_jacobian_host(offsets_host(first_cell_of_batch[batch] + v) + q, e, d) =
+                  inv_jacobian[d][e][v];
+        }
+      }
+    }
+
+    Kokkos::deep_copy(data.cell_type, cell_type_host);
+    Kokkos::deep_copy(data.data_index_offsets, offsets_host);
+    Kokkos::deep_copy(data.JxW, JxW_host);
+    Kokkos::deep_copy(data.inv_jacobian, inv_jacobian_host);
+
+    cell_loop_data.colors      = {data};
+    cell_loop_data.partitioner = partitioner;
+  }
+
+  void
+  initialize_dof_vector(VectorType & vector) const
+  {
+    vector.reinit(partitioner);
+  }
+
+  /**
+   * Data for Batched::cell_loop().
+   */
+  CellLoopData const &
+  get_cell_loop_data() const
+  {
+    return cell_loop_data;
+  }
+
+  /**
+   * Data for the integrators of deal.II that work on one cell, e.g. to compute the diagonal.
+   */
+  typename dealii::Portable::MatrixFree<dim, Number>::PrecomputedData
+  get_data() const
+  {
+    typename dealii::Portable::MatrixFree<dim, Number>::PrecomputedData result = data;
+
+    // dealii::Portable::MatrixFree uses 64 bit integers for the indices
+    auto const         dof_indices     = data.dof_indices;
+    unsigned int const n_dofs_per_cell = dof_indices.extent(0);
+    result.local_to_global =
+      decltype(result.local_to_global)("local_to_global", n_dofs_per_cell, data.n_cells);
+    auto const local_to_global = result.local_to_global;
+    Kokkos::parallel_for(
+      "ExaDG::Portable::MatrixFree::get_data",
+      Kokkos::RangePolicy<ExecutionSpace>(0, std::size_t(n_dofs_per_cell) * data.n_cells),
+      KOKKOS_LAMBDA(std::size_t const i) {
+        unsigned int const index = dof_indices(i % n_dofs_per_cell, i / n_dofs_per_cell);
+        local_to_global(i % n_dofs_per_cell, i / n_dofs_per_cell) =
+          index == dealii::numbers::invalid_unsigned_int ? dealii::numbers::invalid_dof_index :
+                                                           index;
+      });
+    Kokkos::fence();
+
+    return result;
+  }
+
+  void
+  copy_constrained_values(VectorType const & src, VectorType & dst) const
+  {
+    Number const * src_ptr = src.get_values();
+    Number *       dst_ptr = dst.get_values();
+    auto const     indices = constrained_dofs;
+    Kokkos::parallel_for(
+      "ExaDG::Portable::MatrixFree::copy_constrained_values",
+      Kokkos::RangePolicy<ExecutionSpace>(0, indices.extent(0)),
+      KOKKOS_LAMBDA(std::size_t const i) { dst_ptr[indices(i)] = src_ptr[indices(i)]; });
+    Kokkos::fence();
+  }
+
+  void
+  set_constrained_values(VectorType & dst, Number const value) const
+  {
+    Number *   dst_ptr = dst.get_values();
+    auto const indices = constrained_dofs;
+    Kokkos::parallel_for(
+      "ExaDG::Portable::MatrixFree::set_constrained_values",
+      Kokkos::RangePolicy<ExecutionSpace>(0, indices.extent(0)),
+      KOKKOS_LAMBDA(std::size_t const i) { dst_ptr[indices(i)] = value; });
+    Kokkos::fence();
+  }
+
+  unsigned int
+  n_cells() const
+  {
+    return data.n_cells;
+  }
+
+  /**
+   * Index of a cell on the device for entry `v` of a cell batch on the CPU.
+   */
+  unsigned int
+  get_cell_index(unsigned int const cell_batch, unsigned int const v) const
+  {
+    return first_cell_of_batch[cell_batch] + v;
+  }
+
+  dealii::types::global_dof_index
+  get_n_dofs() const
+  {
+    return n_dofs;
+  }
+
+private:
+  /**
+   * Allocates `view` if the size has changed and returns a view on the CPU to fill it.
+   */
+  template<typename View, typename... Sizes>
+  static typename View::host_mirror_type
+  create_view_host(View & view, std::string const & name, Sizes const... sizes)
+  {
+    unsigned int i         = 0;
+    bool const   same_size = ((view.extent(i++) == std::size_t(sizes)) and ...);
+    if(not(same_size) or view.data() == nullptr)
+      view = View(Kokkos::view_alloc(name, Kokkos::WithoutInitializing), sizes...);
+    return Kokkos::create_mirror_view(Kokkos::WithoutInitializing, view);
+  }
+
+  template<typename View, typename Values>
+  static void
+  copy_values(View & view, std::string const & name, Values const & values, std::size_t const n)
+  {
+    AssertThrow(values.size() >= n, dealii::ExcInternalError());
+    auto const view_host = create_view_host(view, name, n);
+    for(std::size_t i = 0; i < n; ++i)
+      view_host(i) = values[i];
+    Kokkos::deep_copy(view, view_host);
+  }
+
+  template<typename NumberHost>
+  void
+  fill_shape_data(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
+                  dealii::FiniteElement<dim> const &          fe)
+  {
+    dealii::Quadrature<1> const quadrature =
+      matrix_free.get_quadrature(quad_index).get_tensor_basis()[0];
+
+    dealii::internal::MatrixFreeFunctions::ShapeInfo<Number> const shape_info(quadrature, fe);
+    auto const & shape_data = shape_info.data.front();
+
+    unsigned int const n_dofs_1d     = fe.degree + 1;
+    unsigned int const n_q_points_1d = quadrature.size();
+
+    AssertThrow(n_dofs_1d <= n_q_points_1d,
+                dealii::ExcMessage("At least degree + 1 quadrature points are required."));
+
+    lexicographic_numbering = shape_info.lexicographic_numbering;
+
+    data.element_type     = shape_info.element_type;
+    data.scratch_pad_size = dealii::Portable::internal::compute_scratch_pad_size(
+      shape_info.element_type, dim, fe.degree, n_q_points_1d);
+
+    unsigned int const n = n_dofs_1d * n_q_points_1d;
+    copy_values(data.shape_values, "shape_values", shape_data.shape_values, n);
+    copy_values(data.shape_gradients, "shape_gradients", shape_data.shape_gradients, n);
+    copy_values(data.co_shape_gradients,
+                "co_shape_gradients",
+                shape_data.shape_gradients_collocation,
+                n_q_points_1d * n_q_points_1d);
+    copy_values(data.constraint_weights,
+                "constraint_weights",
+                shape_data.subface_interpolation_matrices[0],
+                shape_data.subface_interpolation_matrices[0].size());
+    copy_values(data.q_weights,
+                "q_weights",
+                matrix_free.get_quadrature(quad_index).get_weights(),
+                matrix_free.get_quadrature(quad_index).size());
+  }
+
+  /**
+   * Resolves homogeneous Dirichlet constraints, constraints to one other degree of freedom
+   * (periodicity), and hanging nodes on faces and edges between neighboring cells.
+   */
+  template<typename NumberHost>
+  void
+  fill_dof_indices(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
+                   dealii::DoFHandler<dim> const &             dof_handler,
+                   dealii::AffineConstraints<Number> const &   affine_constraints)
+  {
+    typedef dealii::internal::MatrixFreeFunctions::ConstraintKinds ConstraintKinds;
+
+    dealii::IndexSet const relevant_dofs =
+      dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);
+    partitioner =
+      std::make_shared<dealii::Utilities::MPI::Partitioner>(dof_handler.locally_owned_dofs(),
+                                                            relevant_dofs,
+                                                            dof_handler.get_mpi_communicator());
+
+    unsigned int const n_dofs_per_cell = dof_handler.get_fe().n_dofs_per_cell();
+
+    auto const dof_indices_host =
+      create_view_host(data.dof_indices, "dof_indices", n_dofs_per_cell, data.n_cells);
+    auto const constraint_mask_host =
+      create_view_host(data.constraint_mask, "constraint_mask", data.n_cells * data.n_components);
+    Kokkos::deep_copy(constraint_mask_host, ConstraintKinds::unconstrained);
+
+    dealii::internal::MatrixFreeFunctions::HangingNodes<dim> const hanging_nodes(
+      dof_handler.get_triangulation());
+
+    std::vector<dealii::types::global_dof_index> indices(n_dofs_per_cell);
+    std::vector<dealii::types::global_dof_index> indices_lexicographic(n_dofs_per_cell);
+
+    bool all_constraints_resolved = true;
+
+    for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
+    {
+      for(unsigned int c = first_cell_of_batch[batch]; c < first_cell_of_batch[batch + 1]; ++c)
+      {
+        auto const cell =
+          matrix_free.get_cell_iterator(batch, c - first_cell_of_batch[batch], dof_index);
+
+        cell->get_dof_indices(indices);
+        for(unsigned int i = 0; i < n_dofs_per_cell; ++i)
+          indices_lexicographic[i] =
+            partitioner->global_to_local(indices[lexicographic_numbering[i]]);
+
+        dealii::ArrayView<ConstraintKinds> const mask(&constraint_mask_host(c * data.n_components),
+                                                      data.n_components);
+        hanging_nodes.setup_constraints(
+          cell, partitioner, {lexicographic_numbering}, indices_lexicographic, mask);
+
+        for(unsigned int d = 0; d < data.n_components; ++d)
+          if(mask[d] != ConstraintKinds::unconstrained)
+            data.has_hanging_nodes = true;
+
+        for(unsigned int i = 0; i < n_dofs_per_cell; ++i)
+        {
+          unsigned int                          index        = indices_lexicographic[i];
+          dealii::types::global_dof_index const global_index = partitioner->local_to_global(index);
+
+          if(affine_constraints.can_store_line(global_index) and
+             affine_constraints.is_constrained(global_index))
+          {
+            auto const & entries = *affine_constraints.get_constraint_entries(global_index);
+            if(entries.empty())
+              index = dealii::numbers::invalid_unsigned_int;
+            else if(entries.size() == 1 and
+                    std::abs(entries[0].second - Number(1.0)) <
+                      Number(100.0) * std::numeric_limits<Number>::epsilon())
+              index = partitioner->global_to_local(entries[0].first);
+            else
+              all_constraints_resolved = false;
+          }
+
+          dof_indices_host(i, c) = index;
+        }
+      }
+    }
+
+    AssertThrow(
+      dealii::Utilities::MPI::min(static_cast<unsigned int>(all_constraints_resolved),
+                                  dof_handler.get_mpi_communicator()) == 1,
+      dealii::ExcMessage(
+        "The operator on the device does not support these constraints. A mesh with periodic "
+        "boundaries needs the same refinement on both sides of a periodic boundary."));
+
+    Kokkos::deep_copy(data.dof_indices, dof_indices_host);
+    Kokkos::deep_copy(data.constraint_mask, constraint_mask_host);
+
+    // locally owned constrained degrees of freedom
+    std::vector<unsigned int> constrained;
+    for(auto const & line : affine_constraints.get_lines())
+      if(partitioner->in_local_range(line.index))
+        constrained.push_back(partitioner->global_to_local(line.index));
+    copy_values(constrained_dofs, "constrained_dofs", constrained, constrained.size());
+  }
+
+  unsigned int                             dof_index  = 0;
+  unsigned int                             quad_index = 0;
+  dealii::EvaluationFlags::EvaluationFlags flags      = dealii::EvaluationFlags::nothing;
+
+  dealii::types::global_dof_index n_dofs = 0;
+
+  std::shared_ptr<dealii::Utilities::MPI::Partitioner const> partitioner;
+
+  std::vector<unsigned int> lexicographic_numbering;
+
+  // index of the first cell of each batch of cells on the CPU
+  std::vector<unsigned int> first_cell_of_batch;
+
+  Batched::PrecomputedData<dim, Number> data;
+
+  Kokkos::View<unsigned int *, MemorySpace> constrained_dofs;
+
+  CellLoopData cell_loop_data;
+};
+
+} // namespace Portable
+} // namespace ExaDG
+
+#endif /* EXADG_MATRIX_FREE_PORTABLE_MATRIX_FREE_H_ */
