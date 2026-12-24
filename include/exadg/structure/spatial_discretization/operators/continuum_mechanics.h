@@ -28,7 +28,6 @@
 #define FOUR_THIRDS 1.33333333333333333333
 #define ONE_NINTH   0.11111111111111111111
 #define TWO_NINTHS  0.22222222222222222222
-#define LOG2E       1.442695040888963387
 // clang-format on
 
 // C++
@@ -43,6 +42,7 @@
 #include <deal.II/base/numbers.h>
 #include <deal.II/base/tensor.h>
 #include <deal.II/base/symmetric_tensor.h>
+#include <deal.II/base/vectorization.h>
 #include <deal.II/physics/transformations.h>
 
 // ExaDG
@@ -432,7 +432,7 @@ static constexpr inline DEAL_II_ALWAYS_INLINE //
   dealii::VectorizedArray<Number>
   fast_approx_exp(dealii::VectorizedArray<Number> x)
 {
-  x *= LOG2E;
+  x *= dealii::numbers::LOG2E;
 
   dealii::VectorizedArray<Number> fractional_part = x - floor(x);
 
@@ -536,7 +536,7 @@ inline DEAL_II_ALWAYS_INLINE //
   if constexpr(option == 0)
   {
     // Just use pow().
-    return pow(1.0 + x, e);
+    return std::pow(1.0 + x, e);
   }
   else if(option == 1)
   {
