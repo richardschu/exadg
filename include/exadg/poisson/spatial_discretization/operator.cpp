@@ -98,23 +98,10 @@ Operator<dim, n_components, Number>::initialize_dof_handler_and_constraints()
     // Dirichlet boundary conditions
     affine_constraints.copy_from(affine_constraints_periodicity_and_hanging_nodes);
 
-    // use all the component masks defined by the user
-    std::map<dealii::types::boundary_id, dealii::ComponentMask> map_bid_to_mask =
-      boundary_descriptor->dirichlet_bc_component_mask;
-
-    // collect all Dirichlet boundary IDs in a set:
-    // DirichletCached boundary IDs are already provided as a set
-    std::set<dealii::types::boundary_id> all_dirichlet_bids =
-      boundary_descriptor->dirichlet_cached_bc;
-
-    // standard Dirichlet boundaries: extract keys from map
-    fill_keys_of_map_into_set(all_dirichlet_bids, boundary_descriptor->dirichlet_bc);
-
-    // fill with default mask if no mask has been defined
-    fill_map_bid_to_mask_with_default_mask(map_bid_to_mask, all_dirichlet_bids);
-
     // call deal.II utility function to add Dirichlet constraints
-    add_homogeneous_dirichlet_constraints(affine_constraints, dof_handler, map_bid_to_mask);
+    add_homogeneous_dirichlet_constraints(affine_constraints,
+                                          dof_handler,
+                                          get_map_dirichlet_boundary_id_to_component_mask());
 
     // compress constraints *once after* complete setup, since affine constraints to copy from need
     // to be non-closed to add further constraints
@@ -138,6 +125,28 @@ Operator<dim, n_components, Number>::initialize_dof_handler_and_constraints()
   print_parameter(pcout, "degree of 1D polynomials", param.degree);
   print_parameter(pcout, "number of dofs per cell", fe->max_dofs_per_cell());
   print_parameter(pcout, "number of dofs (total)", dof_handler.n_dofs());
+}
+
+template<int dim, int n_components, typename Number>
+std::map<dealii::types::boundary_id, dealii::ComponentMask>
+Operator<dim, n_components, Number>::get_map_dirichlet_boundary_id_to_component_mask() const
+{
+  // use all the component masks defined by the user
+  std::map<dealii::types::boundary_id, dealii::ComponentMask> map_bid_to_mask =
+    boundary_descriptor->dirichlet_bc_component_mask;
+
+  // collect all Dirichlet boundary IDs in a set:
+  // DirichletCached boundary IDs are already provided as a set
+  std::set<dealii::types::boundary_id> all_dirichlet_bids =
+    boundary_descriptor->dirichlet_cached_bc;
+
+  // standard Dirichlet boundaries: extract keys from map
+  fill_keys_of_map_into_set(all_dirichlet_bids, boundary_descriptor->dirichlet_bc);
+
+  // fill with default mask if no mask has been defined
+  fill_map_bid_to_mask_with_default_mask(map_bid_to_mask, all_dirichlet_bids);
+
+  return map_bid_to_mask;
 }
 
 template<int dim, int n_components, typename Number>
@@ -431,32 +440,29 @@ template<int dim, int n_components, typename Number>
 void
 Operator<dim, n_components, Number>::setup_device_solver()
 {
-  if constexpr(n_components == 1)
+  std::map<dealii::types::boundary_id, dealii::ComponentMask> const
+    map_boundary_id_to_component_mask = get_map_dirichlet_boundary_id_to_component_mask();
+
+  // The vectors of the null space are not projected out on the device.
+  for(unsigned int c = 0; c < n_components; ++c)
   {
-    AssertThrow(grid->periodic_face_pairs.empty(),
-                dealii::ExcMessage("Device = GPU is not implemented for periodic boundaries."));
+    bool has_dirichlet_boundary = false;
+    for(auto const & it : map_boundary_id_to_component_mask)
+      has_dirichlet_boundary = has_dirichlet_boundary or it.second[c];
 
-    std::set<dealii::types::boundary_id> dirichlet_boundary_ids =
-      boundary_descriptor->dirichlet_cached_bc;
-    fill_keys_of_map_into_set(dirichlet_boundary_ids, boundary_descriptor->dirichlet_bc);
-
-    // The vectors of the null space are not projected out on the device.
-    AssertThrow(not(dirichlet_boundary_ids.empty()),
+    AssertThrow(has_dirichlet_boundary,
                 dealii::ExcMessage(
                   "Device = GPU is not implemented without Dirichlet boundary conditions."));
+  }
 
-    iterative_solver = create_device_solver<dim, Number>(*get_mapping(),
-                                                         dof_handler,
-                                                         affine_constraints,
-                                                         dirichlet_boundary_ids,
-                                                         param,
-                                                         preconditioner);
-  }
-  else
-  {
-    AssertThrow(false,
-                dealii::ExcMessage("Device = GPU is only implemented for scalar equations."));
-  }
+  iterative_solver =
+    create_device_solver<dim, n_components, Number>(*get_mapping(),
+                                                    dof_handler,
+                                                    affine_constraints,
+                                                    map_boundary_id_to_component_mask,
+                                                    grid->periodic_face_pairs,
+                                                    param,
+                                                    preconditioner);
 }
 
 template<int dim, int n_components, typename Number>

@@ -24,11 +24,13 @@
 
 // deal.II
 #include <deal.II/dofs/dof_handler.h>
+#include <deal.II/fe/component_mask.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/la_parallel_vector.h>
 
 // ExaDG
+#include <exadg/grid/grid_utilities.h>
 #include <exadg/poisson/user_interface/parameters.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
 #include <exadg/solvers_and_preconditioners/solvers/iterative_solvers_dealii_wrapper.h>
@@ -38,7 +40,7 @@ namespace ExaDG
 namespace Poisson
 {
 /**
- * Creates a conjugate gradient solver that runs on the device (GPU) for the scalar Poisson equation
+ * Creates a conjugate gradient solver that runs on the device (GPU) for the Poisson equation
  * discretized by continuous elements on hypercubes. The vectors passed to `solve()` are stored on
  * the CPU and copied internally. If deal.II is not compiled for a GPU, Kokkos runs the same code on
  * the CPU without vectorization, which is only useful for tests.
@@ -47,14 +49,16 @@ namespace Poisson
  * (Preconditioner::None, PointJacobi, or Multigrid). Otherwise, @p preconditioner_host is applied on
  * the CPU, i.e. one vector is copied in each direction in every iteration.
  */
-template<int dim, typename Number>
+template<int dim, int n_components, typename Number>
 std::shared_ptr<Krylov::SolverBase<dealii::LinearAlgebra::distributed::Vector<Number>>>
-create_device_solver(dealii::Mapping<dim> const &                 mapping,
-                     dealii::DoFHandler<dim> const &              dof_handler,
-                     dealii::AffineConstraints<Number> const &    affine_constraints,
-                     std::set<dealii::types::boundary_id> const & dirichlet_boundary_ids,
-                     Parameters const &                           param,
-                     std::shared_ptr<PreconditionerBase<Number>>  preconditioner_host = nullptr);
+create_device_solver(dealii::Mapping<dim> const &              mapping,
+                     dealii::DoFHandler<dim> const &           dof_handler,
+                     dealii::AffineConstraints<Number> const & affine_constraints,
+                     std::map<dealii::types::boundary_id, dealii::ComponentMask> const &
+                       map_boundary_id_to_component_mask,
+                     GridUtilities::PeriodicFacePairs<dim> const & periodic_face_pairs,
+                     Parameters const &                            param,
+                     std::shared_ptr<PreconditionerBase<Number>>   preconditioner_host = nullptr);
 
 } // namespace Poisson
 } // namespace ExaDG

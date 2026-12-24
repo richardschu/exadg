@@ -140,6 +140,10 @@ SET(TARGET_SRC
      include/exadg/poisson/device/solver_2d_double.cpp
      include/exadg/poisson/device/solver_3d_float.cpp
      include/exadg/poisson/device/solver_3d_double.cpp
+     include/exadg/poisson/device/solver_vector_2d_float.cpp
+     include/exadg/poisson/device/solver_vector_2d_double.cpp
+     include/exadg/poisson/device/solver_vector_3d_float.cpp
+     include/exadg/poisson/device/solver_vector_3d_double.cpp
      include/exadg/poisson/driver.cpp
      include/exadg/poisson/overset_grids/driver.cpp
      # convection-diffusion equation
@@ -334,6 +338,20 @@ ADD_CUSTOM_TARGET(release
 DEAL_II_INITIALIZE_CACHED_VARIABLES()
 
 DEAL_II_SETUP_TARGET(exadg)
+
+# GPU
+# Solvers on the GPU and their tests require that deal.II, i.e. Kokkos, is compiled for a GPU.
+EXADG_CHECK_DEAL_II_GPU_SUPPORT(EXADG_DEAL_II_HAS_GPU_SUPPORT)
+OPTION(EXADG_WITH_GPU "Allow to run solvers on the GPU" ${EXADG_DEAL_II_HAS_GPU_SUPPORT})
+IF(${EXADG_WITH_GPU})
+    IF(NOT ${EXADG_DEAL_II_HAS_GPU_SUPPORT})
+      MESSAGE(FATAL_ERROR "\n"
+        "*** EXADG_WITH_GPU=ON requires a deal.II installation with GPU support. ***\n\n"
+        "Kokkos used by deal.II is not compiled for a GPU, see scripts/config_gpu.sh.")
+    ENDIF()
+    TARGET_COMPILE_DEFINITIONS(exadg PUBLIC EXADG_WITH_GPU)
+ENDIF()
+MESSAGE(STATUS "EXADG_WITH_GPU: ${EXADG_WITH_GPU}")
 
 # Precompiled headers: the deal.II headers that ExaDG includes frequently are
 # parsed once instead of in every source file. The executables reuse them, see

@@ -83,9 +83,10 @@ than 4 GB of memory to compile, i.e. use at most one job per 5 GB of memory.
 
 ## Optional: Poisson solver on the GPU
 
-ExaDG can solve the Poisson equation with continuous elements on hypercubes (degree 1 to 6) on an
-NVIDIA GPU. All other solvers run on the CPU only. This needs a second build of deal.II and ExaDG;
-the builds above do not change.
+ExaDG can solve the scalar and vector-valued Poisson equation with continuous elements on hypercubes
+(degree 1 to 6) on an NVIDIA GPU, including hanging nodes, periodic boundaries, and curved cells. All
+other solvers run on the CPU only. This needs a second build of deal.II and ExaDG; the builds above
+do not change.
 
 ```bash
 JOBS=16 $SCRIPTS/config_gpu.sh   # Clang, CUDA, Kokkos, deal.II in $WORKING_DIRECTORY/gpu, runs step-64
@@ -100,6 +101,9 @@ make -j12
 Set `GPU_ARCH` for `config_gpu.sh` if the GPU is not of the RTX 50xx series. This deal.II build does
 not contain Trilinos and PETSc, i.e. there is no algebraic multigrid.
 
+The CMake option `EXADG_WITH_GPU` is `ON` by default if deal.II is compiled for a GPU, and `OFF`
+otherwise. The tests in `tests/gpu` only exist if it is `ON` (`ctest -R "^gpu/"`).
+
 The device is selected in the section `General` of the input file:
 
 | Parameter | Value | Meaning |
@@ -110,7 +114,8 @@ The device is selected in the section `General` of the input file:
 | | `CPU` | any preconditioner of ExaDG on the CPU, copies two vectors per iteration |
 
 A solver that is not implemented for the GPU stops with an error message if `Device` is `GPU`. This
-includes periodic boundaries, vector-valued problems, and problems without a Dirichlet boundary.
+includes problems without a Dirichlet boundary (for each component of a vector-valued problem), and
+meshes with a different refinement on the two sides of a periodic boundary.
 
 Use one rank per GPU: several ranks shorten the setup, but the solver is three to four times slower.
 

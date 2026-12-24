@@ -23,7 +23,6 @@
 #define EXADG_POISSON_DEVICE_MULTIGRID_H_
 
 // deal.II
-#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/mapping_q.h>
 #include <deal.II/lac/precondition.h>
 #include <deal.II/lac/solver_cg.h>
@@ -36,6 +35,7 @@
 #include <deal.II/multigrid/portable_mg_transfer_global_coarsening.h>
 
 // ExaDG
+#include <exadg/operators/constraints.h>
 #include <exadg/poisson/device/laplace_operator.h>
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 
@@ -49,13 +49,13 @@ namespace DeviceImplementation
  * Geometric multigrid V-cycle with global coarsening of the mesh on the device. The polynomial
  * degree is the same on all levels. All levels use single precision.
  */
-template<int dim, int degree>
+template<int dim, int degree, int n_components>
 class MultigridPreconditioner
 {
 private:
-  typedef float                                Number;
-  typedef VectorDevice<Number>                 VectorType;
-  typedef LaplaceOperator<dim, degree, Number> LevelOperator;
+  typedef float                                              Number;
+  typedef VectorDevice<Number>                               VectorType;
+  typedef LaplaceOperator<dim, degree, n_components, Number> LevelOperator;
 
   typedef dealii::
     PreconditionChebyshev<LevelOperator, VectorType, typename LevelOperator::DiagonalType>
@@ -93,12 +93,14 @@ private:
   };
 
 public:
-  MultigridPreconditioner(dealii::Mapping<dim> const &                 mapping,
-                          unsigned int const                           mapping_degree_coarse_grids,
-                          dealii::DoFHandler<dim> const &              dof_handler,
-                          dealii::AffineConstraints<Number> const &    affine_constraints,
-                          std::set<dealii::types::boundary_id> const & dirichlet_boundary_ids,
-                          MultigridData const &                        data)
+  MultigridPreconditioner(dealii::Mapping<dim> const &              mapping,
+                          unsigned int const                        mapping_degree_coarse_grids,
+                          dealii::DoFHandler<dim> const &           dof_handler,
+                          dealii::AffineConstraints<Number> const & affine_constraints,
+                          std::map<dealii::types::boundary_id, dealii::ComponentMask> const &
+                            map_boundary_id_to_component_mask,
+                          GridUtilities::PeriodicFacePairs<dim> const & periodic_face_pairs,
+                          MultigridData const &                         data)
     : triangulations(dealii::MGTransferGlobalCoarseningTools::create_geometric_coarsening_sequence(
         dof_handler.get_triangulation())),
       max_level(triangulations.size() - 1)
@@ -126,14 +128,12 @@ public:
         dof_handlers[level] = level_dof_handler.get();
 
         dealii::AffineConstraints<Number> & level_constraints = constraints[level];
-        level_constraints.reinit(level_dof_handler->locally_owned_dofs(),
-                                 dealii::DoFTools::extract_locally_relevant_dofs(
-                                   *level_dof_handler));
-        dealii::DoFTools::make_hanging_node_constraints(*level_dof_handler, level_constraints);
-        for(auto const boundary_id : dirichlet_boundary_ids)
-          dealii::DoFTools::make_zero_boundary_constraints(*level_dof_handler,
-                                                           boundary_id,
-                                                           level_constraints);
+        add_hanging_node_and_periodicity_constraints(level_constraints,
+                                                     periodic_face_pairs,
+                                                     *level_dof_handler);
+        add_homogeneous_dirichlet_constraints(level_constraints,
+                                              *level_dof_handler,
+                                              map_boundary_id_to_component_mask);
         level_constraints.close();
       }
 

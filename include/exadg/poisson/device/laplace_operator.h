@@ -61,12 +61,13 @@ struct LaplaceKernel
 /**
  * Weak Laplace operator with homogeneous boundary conditions for continuous elements.
  */
-template<int dim, int degree, typename Number>
-class LaplaceOperator : public ExaDG::Portable::CellOperator<dim, degree, 1, Number, LaplaceKernel>
+template<int dim, int degree, int n_components, typename Number>
+class LaplaceOperator
+  : public ExaDG::Portable::CellOperator<dim, degree, n_components, Number, LaplaceKernel>
 {
 public:
-  typedef ExaDG::Portable::CellOperator<dim, degree, 1, Number, LaplaceKernel> Base;
-  typedef typename Base::VectorType                                            VectorType;
+  typedef ExaDG::Portable::CellOperator<dim, degree, n_components, Number, LaplaceKernel> Base;
+  typedef typename Base::VectorType VectorType;
 
   void
   initialize(dealii::Mapping<dim> const &              mapping,

@@ -36,30 +36,42 @@ namespace ExaDG
  */
 template<int dim, typename Number>
 void
-add_hanging_node_and_periodicity_constraints(dealii::AffineConstraints<Number> & affine_constraints,
-                                             Grid<dim> const &                   grid,
-                                             dealii::DoFHandler<dim> const &     dof_handler)
+add_hanging_node_and_periodicity_constraints(
+  dealii::AffineConstraints<Number> &           affine_constraints,
+  GridUtilities::PeriodicFacePairs<dim> const & periodic_face_pairs,
+  dealii::DoFHandler<dim> const &               dof_handler)
 {
   dealii::IndexSet const locally_relevant_dofs =
     dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);
   affine_constraints.reinit(dof_handler.locally_owned_dofs(), locally_relevant_dofs);
 
   // hanging nodes (needs to be done before imposing periodicity constraints
-  if(grid.triangulation->has_hanging_nodes())
+  if(dof_handler.get_triangulation().has_hanging_nodes())
   {
     dealii::DoFTools::make_hanging_node_constraints(dof_handler, affine_constraints);
   }
 
   // constraints from periodic boundary conditions
-  if(not(grid.periodic_face_pairs.empty()))
+  if(not(periodic_face_pairs.empty()))
   {
     auto periodic_faces_dof =
-      GridUtilities::transform_periodic_face_pairs_to_dof_cell_iterator(grid.periodic_face_pairs,
+      GridUtilities::transform_periodic_face_pairs_to_dof_cell_iterator(periodic_face_pairs,
                                                                         dof_handler);
 
     dealii::DoFTools::make_periodicity_constraints<dim, dim, Number>(periodic_faces_dof,
                                                                      affine_constraints);
   }
+}
+
+template<int dim, typename Number>
+void
+add_hanging_node_and_periodicity_constraints(dealii::AffineConstraints<Number> & affine_constraints,
+                                             Grid<dim> const &                   grid,
+                                             dealii::DoFHandler<dim> const &     dof_handler)
+{
+  add_hanging_node_and_periodicity_constraints(affine_constraints,
+                                               grid.periodic_face_pairs,
+                                               dof_handler);
 }
 
 /**

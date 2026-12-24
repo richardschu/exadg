@@ -37,11 +37,11 @@ namespace Poisson
 {
 namespace DeviceImplementation
 {
-template<int dim, int degree, typename Number>
+template<int dim, int degree, int n_components, typename Number>
 class ConjugateGradientSolver : public Krylov::SolverBase<VectorHost<Number>>
 {
 private:
-  typedef LaplaceOperator<dim, degree, Number> Operator;
+  typedef LaplaceOperator<dim, degree, n_components, Number> Operator;
 
   /**
    * Applies a preconditioner that is implemented on the CPU.
@@ -83,12 +83,14 @@ private:
   };
 
 public:
-  ConjugateGradientSolver(dealii::Mapping<dim> const &                 mapping,
-                          dealii::DoFHandler<dim> const &              dof_handler,
-                          dealii::AffineConstraints<Number> const &    affine_constraints,
-                          std::set<dealii::types::boundary_id> const & dirichlet_boundary_ids,
-                          Parameters const &                           param,
-                          std::shared_ptr<PreconditionerBase<Number>>  preconditioner_host)
+  ConjugateGradientSolver(dealii::Mapping<dim> const &              mapping,
+                          dealii::DoFHandler<dim> const &           dof_handler,
+                          dealii::AffineConstraints<Number> const & affine_constraints,
+                          std::map<dealii::types::boundary_id, dealii::ComponentMask> const &
+                            map_boundary_id_to_component_mask,
+                          GridUtilities::PeriodicFacePairs<dim> const & periodic_face_pairs,
+                          Parameters const &                            param,
+                          std::shared_ptr<PreconditionerBase<Number>>   preconditioner_host)
     : solver_data(param.solver_data),
       preconditioner_type(param.preconditioner),
       preconditioner_host(preconditioner_host)
@@ -103,13 +105,14 @@ public:
       dealii::AffineConstraints<float> constraints_float;
       constraints_float.copy_from(affine_constraints);
 
-      multigrid =
-        std::make_shared<MultigridPreconditioner<dim, degree>>(mapping,
-                                                               param.mapping_degree_coarse_grids,
-                                                               dof_handler,
-                                                               constraints_float,
-                                                               dirichlet_boundary_ids,
-                                                               param.multigrid_data);
+      multigrid = std::make_shared<MultigridPreconditioner<dim, degree, n_components>>(
+        mapping,
+        param.mapping_degree_coarse_grids,
+        dof_handler,
+        constraints_float,
+        map_boundary_id_to_component_mask,
+        periodic_face_pairs,
+        param.multigrid_data);
     }
   }
 
@@ -211,54 +214,60 @@ private:
 
   std::shared_ptr<PreconditionerBase<Number>> preconditioner_host;
 
-  std::shared_ptr<MultigridPreconditioner<dim, degree>> multigrid;
+  std::shared_ptr<MultigridPreconditioner<dim, degree, n_components>> multigrid;
 
   // avoid memory allocations in every solve
   mutable VectorDevice<Number> solution, right_hand_side;
   mutable VectorHost<Number>   src_host, dst_host;
 };
 
-template<int degree, int dim, typename Number, typename... Args>
+template<int degree, int dim, int n_components, typename Number, typename... Args>
 std::shared_ptr<Krylov::SolverBase<VectorHost<Number>>>
 create_solver_for_degree(unsigned int const degree_runtime, Args const &... args)
 {
   if(degree_runtime == degree)
-    return std::make_shared<ConjugateGradientSolver<dim, degree, Number>>(args...);
+    return std::make_shared<ConjugateGradientSolver<dim, degree, n_components, Number>>(args...);
 
   if constexpr(degree < Parameters::max_degree_device)
-    return create_solver_for_degree<degree + 1, dim, Number>(degree_runtime, args...);
+    return create_solver_for_degree<degree + 1, dim, n_components, Number>(degree_runtime, args...);
 
   AssertThrow(false, dealii::ExcMessage("Polynomial degree is not implemented on the device."));
   return nullptr;
 }
 } // namespace DeviceImplementation
 
-template<int dim, typename Number>
+template<int dim, int n_components, typename Number>
 std::shared_ptr<Krylov::SolverBase<dealii::LinearAlgebra::distributed::Vector<Number>>>
-create_device_solver(dealii::Mapping<dim> const &                 mapping,
-                     dealii::DoFHandler<dim> const &              dof_handler,
-                     dealii::AffineConstraints<Number> const &    affine_constraints,
-                     std::set<dealii::types::boundary_id> const & dirichlet_boundary_ids,
-                     Parameters const &                           param,
-                     std::shared_ptr<PreconditionerBase<Number>>  preconditioner_host)
+create_device_solver(dealii::Mapping<dim> const &              mapping,
+                     dealii::DoFHandler<dim> const &           dof_handler,
+                     dealii::AffineConstraints<Number> const & affine_constraints,
+                     std::map<dealii::types::boundary_id, dealii::ComponentMask> const &
+                       map_boundary_id_to_component_mask,
+                     GridUtilities::PeriodicFacePairs<dim> const & periodic_face_pairs,
+                     Parameters const &                            param,
+                     std::shared_ptr<PreconditionerBase<Number>>   preconditioner_host)
 {
-  return DeviceImplementation::create_solver_for_degree<1, dim, Number>(param.degree,
-                                                                        mapping,
-                                                                        dof_handler,
-                                                                        affine_constraints,
-                                                                        dirichlet_boundary_ids,
-                                                                        param,
-                                                                        preconditioner_host);
+  return DeviceImplementation::create_solver_for_degree<1, dim, n_components, Number>(
+    param.degree,
+    mapping,
+    dof_handler,
+    affine_constraints,
+    map_boundary_id_to_component_mask,
+    periodic_face_pairs,
+    param,
+    preconditioner_host);
 }
 
-#define EXADG_INSTANTIATE_CREATE_DEVICE_SOLVER(dim, Number)                                        \
+#define EXADG_INSTANTIATE_CREATE_DEVICE_SOLVER(dim, n_components, Number)                          \
   template std::shared_ptr<Krylov::SolverBase<dealii::LinearAlgebra::distributed::Vector<Number>>> \
-  create_device_solver<dim, Number>(dealii::Mapping<dim> const &,                                  \
-                                    dealii::DoFHandler<dim> const &,                               \
-                                    dealii::AffineConstraints<Number> const &,                     \
-                                    std::set<dealii::types::boundary_id> const &,                  \
-                                    Parameters const &,                                            \
-                                    std::shared_ptr<PreconditionerBase<Number>>);
+  create_device_solver<dim, n_components, Number>(                                                 \
+    dealii::Mapping<dim> const &,                                                                  \
+    dealii::DoFHandler<dim> const &,                                                               \
+    dealii::AffineConstraints<Number> const &,                                                     \
+    std::map<dealii::types::boundary_id, dealii::ComponentMask> const &,                           \
+    GridUtilities::PeriodicFacePairs<dim> const &,                                                 \
+    Parameters const &,                                                                            \
+    std::shared_ptr<PreconditionerBase<Number>>);
 
 } // namespace Poisson
 } // namespace ExaDG

@@ -25,6 +25,6 @@ namespace ExaDG
 {
 namespace Poisson
 {
-EXADG_INSTANTIATE_CREATE_DEVICE_SOLVER(3, float)
+EXADG_INSTANTIATE_CREATE_DEVICE_SOLVER(3, 1, float)
 } // namespace Poisson
 } // namespace ExaDG

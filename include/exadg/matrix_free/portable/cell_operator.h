@@ -40,7 +40,10 @@
 #include <exadg/matrix_free/portable/vector.h>
 
 // C/C++
+#include <algorithm>
+#include <limits>
 #include <type_traits>
+#include <vector>
 
 namespace ExaDG
 {
@@ -88,8 +91,9 @@ get_quadrature_point(Integrator & integrator, int const q)
  * The integrator has the interface of dealii::Portable::FEEvaluation. A kernel is copied to the
  * device and may own data there (Kokkos::View), see get_quadrature_point().
  *
- * Constraints (homogeneous Dirichlet boundary conditions, hanging nodes) are treated as in
- * OperatorBase::vmult(), i.e. the diagonal entries of constrained degrees of freedom are one.
+ * Constraints (homogeneous Dirichlet boundary conditions, hanging nodes, periodicity) are treated
+ * as in OperatorBase::vmult(), i.e. the diagonal entries of constrained degrees of freedom are one.
+ * Different refinement on the two sides of a periodic boundary is not implemented.
  */
 template<int dim,
          int degree,
@@ -134,6 +138,8 @@ public:
       additional_data.team_size = std::is_same_v<Number, float> ? 16 : 32;
 
     matrix_free.reinit(mapping, dof_handler, affine_constraints, quadrature, additional_data);
+
+    check_constraints(dof_handler, affine_constraints);
 
     cell_loop_data = Batched::make_cell_loop_data(matrix_free);
 
@@ -239,6 +245,78 @@ private:
 
     Kernel kernel;
   };
+
+  /**
+   * dealii::Portable::MatrixFree resolves homogeneous Dirichlet constraints, constraints to one
+   * other degree of freedom (periodicity), and hanging nodes on faces and edges between neighboring
+   * cells. It ignores all other constraints, i.e. the result would be wrong.
+   */
+  void
+  check_constraints(dealii::DoFHandler<dim> const &           dof_handler,
+                    dealii::AffineConstraints<Number> const & affine_constraints) const
+  {
+    typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
+
+    auto const & partitioner = matrix_free.get_vector_partitioner();
+
+    std::vector<unsigned int> indices;
+    for(auto const & line : affine_constraints.get_lines())
+    {
+      bool const is_resolved =
+        line.entries.empty() or
+        (line.entries.size() == 1 and std::abs(line.entries[0].second - Number(1.0)) <
+                                        Number(100.0) * std::numeric_limits<Number>::epsilon());
+
+      if(not(is_resolved))
+      {
+        if(partitioner == nullptr)
+          indices.push_back(line.index);
+        else if(partitioner->in_local_range(line.index) or partitioner->is_ghost_entry(line.index))
+          indices.push_back(partitioner->global_to_local(line.index));
+      }
+    }
+
+    // Is one of these degrees of freedom still accessed by a cell?
+    std::size_t n_accessed = 0;
+    if(not(indices.empty()))
+    {
+      Kokkos::View<bool *, MemorySpace> const has_constraint(
+        "has_constraint", *std::max_element(indices.begin(), indices.end()) + 1);
+      auto const has_constraint_host = Kokkos::create_mirror_view(has_constraint);
+      Kokkos::deep_copy(has_constraint_host, false);
+      for(unsigned int const i : indices)
+        has_constraint_host(i) = true;
+      Kokkos::deep_copy(has_constraint, has_constraint_host);
+
+      for(unsigned int color = 0; color < matrix_free.get_colored_graph().size(); ++color)
+      {
+        auto const        local_to_global = matrix_free.get_data(color).local_to_global;
+        std::size_t const n_dofs_per_cell = local_to_global.extent(0);
+
+        std::size_t n_accessed_color = 0;
+        Kokkos::parallel_reduce(
+          "ExaDG::Portable::CellOperator::check_constraints",
+          Kokkos::RangePolicy<typename MemorySpace::execution_space>(0,
+                                                                     n_dofs_per_cell *
+                                                                       local_to_global.extent(1)),
+          KOKKOS_LAMBDA(std::size_t const i, std::size_t & sum) {
+            // Dirichlet constraints are stored as an invalid index
+            auto const index = local_to_global(i % n_dofs_per_cell, i / n_dofs_per_cell);
+            if(index < has_constraint.extent(0) and has_constraint(index))
+              ++sum;
+          },
+          n_accessed_color);
+        n_accessed += n_accessed_color;
+      }
+    }
+
+    AssertThrow(
+      dealii::Utilities::MPI::max(static_cast<unsigned int>(n_accessed > 0),
+                                  dof_handler.get_mpi_communicator()) == 0,
+      dealii::ExcMessage(
+        "The operator on the device does not support these constraints. A mesh with periodic "
+        "boundaries needs the same refinement on both sides of a periodic boundary."));
+  }
 
   static void
   invert(VectorType & vector)

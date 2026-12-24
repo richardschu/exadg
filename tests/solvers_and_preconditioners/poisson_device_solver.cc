@@ -140,8 +140,14 @@ test()
     param.solver_data                 = SolverData(1e4, 1.e-20, tolerance, LinearSolver::CG);
     param.preconditioner              = preconditioner;
 
-    auto const solver = Poisson::create_device_solver<dim, Number>(
-      mapping, dof_handler, constraints, {0}, param, preconditioner_host);
+    auto const solver =
+      Poisson::create_device_solver<dim, 1, Number>(mapping,
+                                                    dof_handler,
+                                                    constraints,
+                                                    {{0, dealii::ComponentMask()}},
+                                                    {},
+                                                    param,
+                                                    preconditioner_host);
 
     VectorHost<Number> solution(rhs);
     solution                        = 0.0;

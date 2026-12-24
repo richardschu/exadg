@@ -190,6 +190,13 @@ private:
   void
   setup_device_solver();
 
+  /**
+   * Returns all boundary IDs with (cached) Dirichlet boundary conditions and the components they
+   * apply to.
+   */
+  std::map<dealii::types::boundary_id, dealii::ComponentMask>
+  get_map_dirichlet_boundary_id_to_component_mask() const;
+
   /*
    * Grid
    */

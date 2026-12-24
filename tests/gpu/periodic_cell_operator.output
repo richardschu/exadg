@@ -1,0 +1,32 @@
+2D, degree 1, 1 component(s), double, 2 coarse cell(s) per direction, no hanging nodes:
+  operator ok
+  diagonal ok
+2D, degree 4, 1 component(s), double, 3 coarse cell(s) per direction, hanging nodes:
+  operator ok
+  diagonal ok
+2D, degree 3, 2 component(s), double, 2 coarse cell(s) per direction, hanging nodes:
+  operator ok
+  diagonal ok
+3D, degree 2, 1 component(s), double, 2 coarse cell(s) per direction, hanging nodes:
+  operator ok
+  diagonal ok
+3D, degree 3, 1 component(s), float, 2 coarse cell(s) per direction, hanging nodes:
+  operator ok
+  diagonal ok
+3D, degree 1, 3 component(s), double, 2 coarse cell(s) per direction, hanging nodes:
+  operator ok
+  diagonal ok
+3D, degree 2, 3 component(s), double, 3 coarse cell(s) per direction, hanging nodes:
+  operator ok
+  diagonal ok
+3D, degree 3, 3 component(s), float, 2 coarse cell(s) per direction, no hanging nodes:
+  operator ok
+  diagonal ok
+2D, degree 3, 1 component(s), double, 1 coarse cell(s) per direction, no hanging nodes:
+  operator ok
+3D, degree 2, 3 component(s), double, 1 coarse cell(s) per direction, no hanging nodes:
+  operator ok
+2D, degree 2, 1 component(s), double, 2 coarse cell(s) per direction, asymmetric refinement:
+  stopped as expected
+3D, degree 2, 3 component(s), double, 2 coarse cell(s) per direction, asymmetric refinement:
+  stopped as expected

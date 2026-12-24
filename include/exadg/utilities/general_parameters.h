@@ -61,8 +61,15 @@ struct GeneralParameters
   check_device(bool const gpu_is_implemented) const
   {
     // Is Kokkos (and hence deal.II) compiled for a GPU?
-    bool constexpr gpu_is_available =
+    bool constexpr deal_ii_supports_gpu =
       not(std::is_same_v<Kokkos::DefaultExecutionSpace, Kokkos::DefaultHostExecutionSpace>);
+
+#ifdef EXADG_WITH_GPU
+    bool constexpr gpu_is_available = true;
+    static_assert(deal_ii_supports_gpu, "EXADG_WITH_GPU requires a deal.II build for the GPU.");
+#else
+    bool constexpr gpu_is_available = false;
+#endif
 
     if(device == Device::GPU)
     {
@@ -71,13 +78,14 @@ struct GeneralParameters
                                      "implemented for the CPU. Use Device = CPU."));
 
       AssertThrow(gpu_is_available,
-                  dealii::ExcMessage("The input file selects Device = GPU, but deal.II is not "
-                                     "compiled with GPU support."));
+                  dealii::ExcMessage("The input file selects Device = GPU, but ExaDG is not "
+                                     "compiled with GPU support (EXADG_WITH_GPU), which requires a "
+                                     "deal.II build for the GPU."));
     }
     else
     {
       // deal.II disables the vectorization on the CPU if it is compiled with nvcc.
-      AssertThrow(not(gpu_is_available) or dealii::VectorizedArray<double>::size() > 1,
+      AssertThrow(not(deal_ii_supports_gpu) or dealii::VectorizedArray<double>::size() > 1,
                   dealii::ExcMessage("The input file selects Device = CPU, but deal.II is compiled "
                                      "for the GPU without vectorization on the CPU. Use a deal.II "
                                      "build for the CPU."));
