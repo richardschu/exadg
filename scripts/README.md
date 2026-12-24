@@ -78,6 +78,9 @@ make -j12
 
 Run the tests with `ctest -j4` in the build folders of ExaDG and ExaDG-Bio.
 
+For a debug build, use `make debug` instead of `make release`. Some files of ExaDG then need more
+than 4 GB of memory to compile, i.e. use at most one job per 5 GB of memory.
+
 ## Epetra and ML
 
 Trilinos 17 does not contain Epetra and ML anymore. ExaDG uses Tpetra and MueLu if deal.II was
