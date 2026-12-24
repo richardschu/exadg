@@ -269,11 +269,18 @@ transform_periodic_face_pairs_to_dof_cell_iterator(
     dealii::GridTools::PeriodicFacePair<typename dealii::DoFHandler<dim>::cell_iterator>
       face_pair_dof_hander;
 
-    // the cells of the face pairs may be refined (coarse-grid face pairs),
-    // so we create level iterators instead of active ones
+    // The cells of the face pairs may be refined (coarse-grid face pairs), so we create level
+    // iterators instead of active ones. The face pairs may belong to a finer triangulation with
+    // the same coarse cells than the one of the DoFHandler (coarse triangulations of multigrid).
     for(unsigned int i = 0; i < 2; ++i)
+    {
+      AssertThrow(it.cell[i]->level() == 0 or
+                    &it.cell[i]->get_triangulation() == &dof_handler.get_triangulation(),
+                  dealii::ExcMessage("The periodic face pairs need to consist of coarse cells."));
+
       face_pair_dof_hander.cell[i] = typename dealii::DoFHandler<dim>::cell_iterator(
-        &it.cell[i]->get_triangulation(), it.cell[i]->level(), it.cell[i]->index(), &dof_handler);
+        &dof_handler.get_triangulation(), it.cell[i]->level(), it.cell[i]->index(), &dof_handler);
+    }
 
     face_pair_dof_hander.face_idx[0] = it.face_idx[0];
     face_pair_dof_hander.face_idx[1] = it.face_idx[1];
