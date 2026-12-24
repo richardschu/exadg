@@ -506,8 +506,17 @@ public:
       system_matrix = 0.0;
       pde_operator.calculate_system_matrix(system_matrix);
 
+#  ifdef DEAL_II_TRILINOS_WITH_EPETRA
       dealii::TrilinosWrappers::SolverDirect::AdditionalData additional_data(false, "Amesos_Klu");
       solver = std::make_unique<dealii::TrilinosWrappers::SolverDirect>(additional_data);
+#  else
+      dealii::TrilinosWrappers::SolverDirect::AdditionalData additional_data("KLU2");
+      solver =
+        std::make_unique<dealii::TrilinosWrappers::SolverDirect>(solver_control, additional_data);
+      dealii::IndexSet const owned = system_matrix.locally_owned_domain_indices();
+      tpetra_src.reinit(owned, system_matrix.get_mpi_communicator());
+      tpetra_dst.reinit(owned, system_matrix.get_mpi_communicator());
+#  endif
       solver->initialize(system_matrix);
 #else
       AssertThrow(
@@ -605,7 +614,13 @@ public:
         src,
         [&](dealii::LinearAlgebra::distributed::Vector<double> &       dst_double,
             dealii::LinearAlgebra::distributed::Vector<double> const & src_double) {
+#  ifdef DEAL_II_TRILINOS_WITH_EPETRA
           solver->vmult(dst_double, src_double);
+#  else
+          copy_to_tpetra(tpetra_src, src_double);
+          solver->solve(tpetra_dst, tpetra_src);
+          copy_from_tpetra(dst_double, tpetra_dst);
+#  endif
         });
 #else
       (void)dst;
@@ -665,6 +680,10 @@ private:
 #ifdef DEAL_II_WITH_TRILINOS
   dealii::TrilinosWrappers::SparseMatrix                  system_matrix;
   std::unique_ptr<dealii::TrilinosWrappers::SolverDirect> solver;
+#  ifndef DEAL_II_TRILINOS_WITH_EPETRA
+  dealii::SolverControl                         solver_control;
+  mutable dealii::TrilinosWrappers::MPI::Vector tpetra_src, tpetra_dst;
+#  endif
 #endif
 
 #ifdef DEAL_II_WITH_PETSC

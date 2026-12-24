@@ -33,7 +33,9 @@
 // Trilinos
 #ifdef DEAL_II_WITH_TRILINOS
 DEAL_II_DISABLE_EXTRA_DIAGNOSTICS
-#  include <ml_MultiLevelPreconditioner.h>
+#  ifdef DEAL_II_TRILINOS_WITH_EPETRA
+#    include <ml_MultiLevelPreconditioner.h>
+#  endif
 DEAL_II_ENABLE_EXTRA_DIAGNOSTICS
 #endif
 
@@ -86,7 +88,7 @@ create_subcommunicator(dealii::DoFHandler<dim, spacedim> const & dof_handler,
   }
 }
 
-#ifdef DEAL_II_WITH_TRILINOS
+#if defined(DEAL_II_WITH_TRILINOS) && defined(DEAL_II_TRILINOS_WITH_EPETRA)
 inline Teuchos::ParameterList
 get_ML_parameter_list(dealii::TrilinosWrappers::PreconditionAMG::AdditionalData const & ml_data,
                       int const                                                         dimension)
@@ -150,14 +152,75 @@ get_ML_parameter_list(dealii::TrilinosWrappers::PreconditionAMG::AdditionalData 
 
   return parameter_list;
 }
+#endif
 
+#if defined(DEAL_II_WITH_TRILINOS) && !defined(DEAL_II_TRILINOS_WITH_EPETRA)
+inline void
+copy_to_tpetra(dealii::TrilinosWrappers::MPI::Vector &                    dst,
+               dealii::LinearAlgebra::distributed::Vector<double> const & src)
+{
+  auto view = dst.trilinos_vector().getLocalViewHost(Tpetra::Access::OverwriteAll);
+  for(unsigned int i = 0; i < src.locally_owned_size(); ++i)
+    view(i, 0) = src.local_element(i);
+}
+
+inline void
+copy_from_tpetra(dealii::LinearAlgebra::distributed::Vector<double> & dst,
+                 dealii::TrilinosWrappers::MPI::Vector const &        src)
+{
+  auto view = src.trilinos_vector().getLocalViewHost(Tpetra::Access::ReadOnly);
+  for(unsigned int i = 0; i < dst.locally_owned_size(); ++i)
+    dst.local_element(i) = view(i, 0);
+}
+
+// MueLu counterpart of get_ML_parameter_list()
+inline Teuchos::ParameterList
+get_MueLu_parameter_list(TrilinosAMGData const & data)
+{
+  Teuchos::ParameterList list;
+  list.set("verbosity", data.output_details ? "high" : "none");
+  list.set("multigrid algorithm", data.elliptic ? "sa" : "unsmoothed");
+  list.set("problem: symmetric", data.elliptic);
+  list.set("cycle type", data.w_cycle ? "W" : "V");
+  list.set("aggregation: type", "uncoupled");
+  list.set("aggregation: drop tol", data.aggregation_threshold);
+  list.set("coarse: max size", 2000);
+  list.set("smoother: overlap", static_cast<int>(data.smoother_overlap));
+
+  std::string const        smoother = data.smoother_type;
+  Teuchos::ParameterList & params   = list.sublist("smoother: params");
+  if(smoother == "Chebyshev")
+  {
+    list.set("smoother: type", "CHEBYSHEV");
+    params.set("chebyshev: degree", static_cast<int>(data.smoother_sweeps));
+    params.set("chebyshev: ratio eigenvalue", 10.0);
+  }
+  else if(smoother == "ILU")
+  {
+    list.set("smoother: type", "RILUK");
+  }
+  else
+  {
+    AssertThrow(false, dealii::ExcMessage("Smoother type not implemented for MueLu."));
+  }
+
+  // "Amesos-KLU" is the name of the direct solver in ML
+  std::string const coarse = data.coarse_type;
+  AssertThrow(coarse == "Amesos-KLU" or coarse == "KLU2",
+              dealii::ExcMessage("Coarse solver type not implemented for MueLu."));
+  list.set("coarse: type", "KLU2");
+  return list;
+}
+#endif
+
+#ifdef DEAL_II_WITH_TRILINOS
 template<typename Operator>
 class PreconditionerML : public PreconditionerBase<double>
 {
 private:
   typedef dealii::LinearAlgebra::distributed::Vector<double> VectorType;
 
-  typedef dealii::TrilinosWrappers::PreconditionAMG::AdditionalData MLData;
+  typedef TrilinosAMGData MLData;
 
 public:
   // distributed sparse system matrix
@@ -183,7 +246,21 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const override
   {
+#  ifdef DEAL_II_TRILINOS_WITH_EPETRA
     amg.vmult(dst, src);
+#  else
+    copy_to_tpetra(tpetra_src, src);
+    amg.vmult(tpetra_dst, tpetra_src);
+    // further cycles are applied to the residual
+    for(unsigned int cycle = 1; cycle < ml_data.n_cycles; ++cycle)
+    {
+      system_matrix.vmult(tpetra_residual, tpetra_dst);
+      tpetra_residual.sadd(-1.0, 1.0, tpetra_src);
+      amg.vmult(tpetra_update, tpetra_residual);
+      tpetra_dst += tpetra_update;
+    }
+    copy_from_tpetra(dst, tpetra_dst);
+#  endif
   }
 
   unsigned int
@@ -230,8 +307,12 @@ public:
     pde_operator.calculate_system_matrix(system_matrix);
 
     // Construct AMG preconditioner based on `Teuchos::ParameterList`.
-    unsigned int const     dimension      = pde_operator.get_matrix_free().dimension;
+    unsigned int const dimension = pde_operator.get_matrix_free().dimension;
+#  ifdef DEAL_II_TRILINOS_WITH_EPETRA
     Teuchos::ParameterList parameter_list = get_ML_parameter_list(ml_data, dimension);
+#  else
+    Teuchos::ParameterList parameter_list = get_MueLu_parameter_list(ml_data);
+#  endif
 
     // Add near null space basis vectors to `Teuchos::ParameterList`.
     // If the `std::vector<std::vector<double>> constant_modes_values`
@@ -268,10 +349,51 @@ public:
 
     // Add near null space basis vectors to `Teuchos::ParameterList`.
     // `ptr_distributed_modes` must stay alive for amg.initialize()
+#  ifdef DEAL_II_TRILINOS_WITH_EPETRA
     std::unique_ptr<Epetra_MultiVector> ptr_operator_modes;
     ml_data.set_operator_null_space(parameter_list,
                                     ptr_operator_modes,
                                     system_matrix.trilinos_matrix());
+#  else
+    auto const             domain_map     = system_matrix.trilinos_rcp()->getDomainMap();
+    unsigned int const     n_modes =
+      dealii::Utilities::MPI::max(static_cast<unsigned int>(
+                                    std::max(ml_data.constant_modes.size(),
+                                             ml_data.constant_modes_values.size())),
+                                  mpi_comm);
+    auto null_space = Teuchos::rcp(
+      new Tpetra::MultiVector<
+        double,
+        dealii::LinearAlgebra::TpetraWrappers::TpetraTypes::LO,
+        dealii::LinearAlgebra::TpetraWrappers::TpetraTypes::GO,
+        dealii::LinearAlgebra::TpetraWrappers::TpetraTypes::NodeType<dealii::MemorySpace::Host>>(
+        domain_map, n_modes));
+    {
+      auto view = null_space->getLocalViewHost(Tpetra::Access::OverwriteAll);
+      for(unsigned int d = 0; d < n_modes; ++d)
+        for(unsigned int i = 0; i < domain_map->getLocalNumElements(); ++i)
+          view(i, d) = some_constant_mode_set ? double(ml_data.constant_modes[d][i]) :
+                                                ml_data.constant_modes_values[d][i];
+    }
+    parameter_list.sublist("user data").set("Nullspace", null_space);
+    // translations only, or translations and rotations (3 modes in 2D, 6 in 3D)
+    unsigned int const n_rigid_body_modes = dimension * (dimension + 1) / 2;
+    parameter_list.set(
+      "number of equations",
+      static_cast<int>((not some_constant_mode_set and n_modes == n_rigid_body_modes) ? dimension :
+                                                                                        n_modes));
+
+    // size() == 0 is not a collective decision, reinit() is collective
+    if(not tpetra_vectors_initialized)
+    {
+      tpetra_vectors_initialized   = true;
+      dealii::IndexSet const owned = system_matrix.locally_owned_domain_indices();
+      tpetra_src.reinit(owned, mpi_comm);
+      tpetra_dst.reinit(owned, mpi_comm);
+      tpetra_residual.reinit(owned, mpi_comm);
+      tpetra_update.reinit(owned, mpi_comm);
+    }
+#  endif
 
     // Initialize with the `Teuchos::ParameterList`.
     amg.initialize(system_matrix, parameter_list);
@@ -284,6 +406,12 @@ private:
   Operator const & pde_operator;
 
   MLData ml_data;
+
+#  ifndef DEAL_II_TRILINOS_WITH_EPETRA
+  mutable dealii::TrilinosWrappers::MPI::Vector tpetra_src, tpetra_dst, tpetra_residual,
+    tpetra_update;
+  bool tpetra_vectors_initialized = false;
+#  endif
 };
 #endif
 

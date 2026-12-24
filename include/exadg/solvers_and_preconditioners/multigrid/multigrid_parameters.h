@@ -111,6 +111,21 @@ enum class MultigridCoarseGridPreconditioner
   VertexPatch
 };
 
+#ifdef DEAL_II_WITH_TRILINOS
+#  ifdef DEAL_II_TRILINOS_WITH_EPETRA
+using TrilinosAMGData = dealii::TrilinosWrappers::PreconditionAMG::AdditionalData;
+#  else
+// Trilinos >= 17: MueLu instead of ML. Keeps the ML parameters that the MueLu wrapper of deal.II
+// does not have, so that the applications do not have to be changed.
+struct TrilinosAMGData : public dealii::TrilinosWrappers::PreconditionAMG::AdditionalData
+{
+  unsigned int                     n_cycles              = 1;
+  bool                             higher_order_elements = false; // no MueLu equivalent, unused
+  std::vector<std::vector<double>> constant_modes_values;
+};
+#  endif
+#endif
+
 struct AMGData
 {
   AMGData()
@@ -142,8 +157,8 @@ struct AMGData
   AMGType amg_type;
 
 #ifdef DEAL_II_WITH_TRILINOS
-  AMGOperatorType                                           amg_operator_type;
-  dealii::TrilinosWrappers::PreconditionAMG::AdditionalData ml_data;
+  AMGOperatorType amg_operator_type;
+  TrilinosAMGData ml_data;
 #endif
 
 #ifdef DEAL_II_WITH_PETSC

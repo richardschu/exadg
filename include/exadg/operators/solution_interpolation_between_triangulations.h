@@ -144,8 +144,7 @@ private:
           }
           else
           {
-            component_dof_values[i] =
-              std::move(dealii::Vector<double>(ptr->begin_raw(), ptr->end_raw()));
+            ptr->unroll(component_dof_values[i].begin(), component_dof_values[i].end());
           }
 
           ++ptr;

@@ -23,11 +23,19 @@
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_interface_values.h>
 #include <deal.II/fe/fe_values.h>
+#include <deal.II/lac/dynamic_sparsity_pattern.h>
 #include <deal.II/lac/full_matrix.h>
 #include <deal.II/lac/solver_cg.h>
 #include <deal.II/lac/solver_control.h>
-#include <deal.II/lac/trilinos_sparsity_pattern.h>
+#include <deal.II/lac/sparsity_tools.h>
 #include <deal.II/numerics/vector_tools_mean_value.h>
+
+// Trilinos
+#ifndef DEAL_II_TRILINOS_WITH_EPETRA
+DEAL_II_DISABLE_EXTRA_DIAGNOSTICS
+#  include <TpetraExt_MatrixMatrix.hpp>
+DEAL_II_ENABLE_EXTRA_DIAGNOSTICS
+#endif
 
 // ExaDG
 #include <exadg/incompressible_navier_stokes/preconditioners/bfbt_preconditioner.h>
@@ -55,6 +63,62 @@ copy_from_trilinos(dealii::LinearAlgebra::distributed::Vector<Number> & dst,
 {
   for(unsigned int i = 0; i < dst.locally_owned_size(); ++i)
     dst.local_element(i) = src[dst.get_partitioner()->local_to_global(i)];
+}
+
+// result = B^T diag(d) B. The Epetra matrices of deal.II provide this product as Tmmult(), the
+// Tpetra matrices do not.
+void
+Tmmult_weighted(dealii::TrilinosWrappers::SparseMatrix &       result,
+                dealii::TrilinosWrappers::SparseMatrix const & B,
+                dealii::TrilinosWrappers::MPI::Vector const &  d)
+{
+#ifdef DEAL_II_TRILINOS_WITH_EPETRA
+  B.Tmmult(result, B, d);
+#else
+  using TpetraMatrix =
+    dealii::LinearAlgebra::TpetraWrappers::TpetraTypes::MatrixType<double,
+                                                                   dealii::MemorySpace::Host>;
+
+  TpetraMatrix const & B_tpetra = B.trilinos_matrix();
+
+  TpetraMatrix d_B(B_tpetra, Teuchos::Copy);
+  d_B.leftScale(d.trilinos_vector());
+
+  TpetraMatrix product(B_tpetra.getDomainMap(), 0);
+  Tpetra::MatrixMatrix::Multiply(B_tpetra, true, d_B, false, product);
+
+  // copy the locally owned rows to the matrix of deal.II
+  auto const & row_map = *product.getRowMap();
+  auto const & col_map = *product.getColMap();
+
+  auto const loop_rows = [&](auto const & process_row) {
+    std::vector<dealii::types::global_dof_index> columns;
+    for(unsigned int row = 0; row < row_map.getLocalNumElements(); ++row)
+    {
+      typename TpetraMatrix::local_inds_host_view_type indices;
+      typename TpetraMatrix::values_host_view_type     values;
+      product.getLocalRowView(row, indices, values);
+
+      columns.resize(indices.extent(0));
+      for(unsigned int i = 0; i < columns.size(); ++i)
+        columns[i] = col_map.getGlobalElement(indices(i));
+
+      process_row(row_map.getGlobalElement(row), columns, values);
+    }
+  };
+
+  dealii::IndexSet const         owned = B.locally_owned_domain_indices();
+  dealii::DynamicSparsityPattern sparsity(owned.size(), owned.size(), owned);
+  loop_rows([&](auto const row, auto const & columns, auto const &) {
+    sparsity.add_entries(row, columns.begin(), columns.end());
+  });
+
+  result.reinit(owned, owned, sparsity, B.get_mpi_communicator());
+  loop_rows([&](auto const row, auto const & columns, auto const & values) {
+    result.set(row, columns.size(), columns.data(), values.data());
+  });
+  result.compress(dealii::VectorOperation::insert);
+#endif
 }
 } // namespace
 
@@ -169,17 +233,15 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
                                                 dealii::update_values | dealii::update_JxW_values |
                                                   dealii::update_normal_vectors);
   dealii::FEFaceValues<dim>      fe_face_p(*mapping, fe_p, face_quadrature, dealii::update_values);
-  dealii::FESubfaceValues<dim>   fe_subface_p(*mapping,
-                                            fe_p,
-                                            face_quadrature,
-                                            dealii::update_values);
+  dealii::FESubfaceValues<dim> fe_subface_p(*mapping, fe_p, face_quadrature, dealii::update_values);
 
   std::vector<dealii::types::global_dof_index> dof_indices_u, dof_indices_p;
 
   dealii::IndexSet const relevant_u =
     dealii::DoFTools::extract_locally_relevant_dofs(dof_handler_u);
-  dealii::TrilinosWrappers::SparsityPattern sparsity(
-    dof_handler_u.locally_owned_dofs(), dof_handler_p.locally_owned_dofs(), relevant_u, comm, 0);
+  dealii::DynamicSparsityPattern sparsity(dof_handler_u.n_dofs(),
+                                          dof_handler_p.n_dofs(),
+                                          relevant_u);
 
   // Each locally owned cell K contributes the rows of the pressure test
   // functions of K, i.e., the columns of K in B^T, from its cell integral and
@@ -320,8 +382,8 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
                   dealii::Tensor<1, dim> const flux = 0.5 * (u_m + u_p);
                   double const                 flux_normal =
                     (data.divergence_data.formulation == FormulationVelocityDivergenceTerm::Weak) ?
-                      flux * normal :
-                      (flux - u_m) * normal;
+                                      flux * normal :
+                                      (flux - u_m) * normal;
                   for(unsigned int j = 0; j < n_dofs_p; ++j)
                     local_matrix(i, j) +=
                       flux_normal * fe_face_values_p.shape_value(j, q) * fe_face_values_u.JxW(q);
@@ -422,23 +484,18 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
               AssertThrow(neighbor_child->is_active(),
                           dealii::ExcMessage(
                             "BFBT expects 2:1 face-balanced meshes across hanging subfaces."));
-              fe_interface_u.reinit(cell_u,
-                                    f,
-                                    subface_no,
-                                    neighbor_child,
-                                    nf,
-                                    dealii::numbers::invalid_unsigned_int);
+              fe_interface_u.reinit(
+                cell_u, f, subface_no, neighbor_child, nf, dealii::numbers::invalid_unsigned_int);
               fe_subface_p.reinit(cell_p, f, subface_no);
               assemble_single_facet(fe_subface_p);
             }
           }
           else
           {
-            bool const neighbor_is_coarser =
-              is_periodic ? cell_u->periodic_neighbor_is_coarser(f) :
-                            cell_u->neighbor_is_coarser(f);
-            unsigned int nf               = dealii::numbers::invalid_unsigned_int;
-            unsigned int neighbor_subface = dealii::numbers::invalid_unsigned_int;
+            bool const neighbor_is_coarser = is_periodic ? cell_u->periodic_neighbor_is_coarser(f) :
+                                                           cell_u->neighbor_is_coarser(f);
+            unsigned int nf                = dealii::numbers::invalid_unsigned_int;
+            unsigned int neighbor_subface  = dealii::numbers::invalid_unsigned_int;
             if(neighbor_is_coarser)
             {
               auto const nf_sub = is_periodic ?
@@ -464,8 +521,14 @@ BFBTPreconditioner<dim, Number>::assemble_divergence_matrix_transpose()
   };
 
   loop(false);
-  sparsity.compress();
-  divergence_matrix_transpose.reinit(sparsity);
+  dealii::SparsityTools::distribute_sparsity_pattern(sparsity,
+                                                     dof_handler_u.locally_owned_dofs(),
+                                                     comm,
+                                                     relevant_u);
+  divergence_matrix_transpose.reinit(dof_handler_u.locally_owned_dofs(),
+                                     dof_handler_p.locally_owned_dofs(),
+                                     sparsity,
+                                     comm);
   loop(true);
   divergence_matrix_transpose.compress(dealii::VectorOperation::add);
 }
@@ -485,13 +548,13 @@ BFBTPreconditioner<dim, Number>::update()
   copy_to_trilinos(inverse_diagonal_trilinos, inverse_diagonal);
 
   // B C^{-1} B^T = (B^T)^T C^{-1} B^T
-  divergence_matrix_transpose.Tmmult(schur_matrix,
-                                     divergence_matrix_transpose,
-                                     inverse_diagonal_trilinos);
+  Tmmult_weighted(schur_matrix, divergence_matrix_transpose, inverse_diagonal_trilinos);
 
   dealii::TrilinosWrappers::PreconditionAMG::AdditionalData amg_data;
-  amg_data.elliptic              = true;
+  amg_data.elliptic = true;
+#ifdef DEAL_II_TRILINOS_WITH_EPETRA
   amg_data.higher_order_elements = true;
+#endif
   amg_data.smoother_sweeps       = 2;
   amg_data.aggregation_threshold = 1e-4;
   amg.initialize(schur_matrix, amg_data);

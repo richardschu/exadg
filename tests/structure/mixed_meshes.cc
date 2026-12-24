@@ -245,11 +245,10 @@ create_problem(Configuration const & config,
 
   auto const zero = std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim);
 
-  dealii::Tensor<1, dim> load;
+  dealii::Vector<double> load(dim);
   for(unsigned int d = 0; d < dim and config.loads; ++d)
     load[d] = 10.0 * (d + 1);
-  auto const constant = std::make_shared<dealii::Functions::ConstantFunction<dim>>(
-    dealii::Vector<double>(load.begin_raw(), load.end_raw()));
+  auto const constant = std::make_shared<dealii::Functions::ConstantFunction<dim>>(load);
 
   P.bc = std::make_shared<Structure::BoundaryDescriptor<dim>>();
   P.bc->dirichlet_bc.emplace(0, zero);

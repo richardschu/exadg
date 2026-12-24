@@ -41,6 +41,32 @@ namespace ExaDG
 {
 namespace IncNS
 {
+#ifdef DEAL_II_WITH_TRILINOS
+namespace
+{
+// dst += factor * src, where dst was set up with dst.reinit(src). With Tpetra, SparseMatrix::add()
+// and SparseMatrix::copy_from() lead to matrices without a fixed sparsity pattern. The assembly
+// into such matrices crashes if contributions are sent to other processes.
+void
+add_matrix_with_same_sparsity(dealii::TrilinosWrappers::SparseMatrix &       dst,
+                              double const                                   factor,
+                              dealii::TrilinosWrappers::SparseMatrix const & src)
+{
+#  ifdef DEAL_II_TRILINOS_WITH_EPETRA
+  dst.add(factor, src);
+#  else
+  AssertThrow(dst.trilinos_matrix().getCrsGraph() == src.trilinos_matrix().getCrsGraph(),
+              dealii::ExcMessage("The matrices need to share the same sparsity pattern."));
+
+  auto const dst_values = dst.trilinos_matrix().getLocalValuesHost(Tpetra::Access::ReadWrite);
+  auto const src_values = src.trilinos_matrix().getLocalValuesHost(Tpetra::Access::ReadOnly);
+  for(size_t i = 0; i < src_values.extent(0); ++i)
+    dst_values(i) += factor * src_values(i);
+#  endif
+}
+} // namespace
+#endif
+
 namespace
 {
 /*
@@ -2489,7 +2515,7 @@ AugmentedMomentumOperator<dim, Number>::init_system_matrix(
   MPI_Comm const &) const
 {
   ensure_augmented_matrix_initialized();
-  system_matrix.copy_from(augmented_matrix);
+  system_matrix.reinit(augmented_matrix);
   system_matrix = 0.0;
 }
 
@@ -2501,7 +2527,7 @@ AugmentedMomentumOperator<dim, Number>::calculate_system_matrix(
   ensure_augmented_matrix_initialized();
   this->internal_calculate_system_matrix(system_matrix);
   if(augmentation_data.gamma != 0.0)
-    system_matrix.add(augmentation_data.gamma, augmented_matrix);
+    add_matrix_with_same_sparsity(system_matrix, augmentation_data.gamma, augmented_matrix);
 }
 
 template<int dim, typename Number>
@@ -2514,8 +2540,9 @@ AugmentedMomentumOperator<dim, Number>::compute_patch_matrices_cached(
   ensure_augmented_matrix_initialized();
 
   dealii::TrilinosWrappers::SparseMatrix system_matrix;
-  system_matrix.copy_from(augmented_matrix);
-  system_matrix *= augmentation_data.gamma;
+  system_matrix.reinit(augmented_matrix);
+  system_matrix = 0.0;
+  add_matrix_with_same_sparsity(system_matrix, augmentation_data.gamma, augmented_matrix);
   this->internal_calculate_system_matrix(system_matrix);
 
   dealii::SparseMatrixTools::restrict_to_full_matrices<dealii::TrilinosWrappers::SparseMatrix,
