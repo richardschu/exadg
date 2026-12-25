@@ -85,7 +85,7 @@ installed is in the folder `libs`:
 ## CPU and GPU version
 
 The CPU version is **the default and all you need**, unless you want to solve large problems on an NVIDIA
-GPU. So far, only the Poisson equation can be solved on the GPU (see below).
+GPU. [Solvers on the GPU](#solvers-on-the-gpu) lists what can be solved on the GPU.
 
 There is only one source code of deal.II, ExaDG and ExaDG-Bio. Kokkos allows to write a solver once for the
 CPU and the GPU, but it fixes the supported devices when it is compiled. Therefore, the GPU version is a
@@ -97,7 +97,7 @@ second build of the same source code in separate folders:
 | Build folders of ExaDG and ExaDG-Bio | `build` | `build_gpu` |
 | Compiler | g++ | Clang 20 with CUDA 12.9.1 |
 | Runs on | every computer | only on computers with an NVIDIA GPU |
-| Solvers | everything on the CPU | everything on the CPU, and Poisson on the GPU |
+| Solvers | everything on the CPU | everything on the CPU, several solvers also on the GPU |
 
 The GPU version needs the driver of the GPU (check with `nvidia-smi`), everything else is downloaded without
 root permissions. Set `GPU_ARCH` in [settings.sh](settings.sh) if the GPU is not of the RTX 50xx series.
@@ -114,45 +114,77 @@ Use the CPU version if in doubt:
 
 ### Solvers on the GPU
 
-The scalar and vector-valued Poisson equation with continuous elements on hypercubes (degree 1 to 6) can be
-solved on the GPU, including hanging nodes, periodic boundaries, and curved cells. Everything else runs on the
-CPU, e.g. the Navier-Stokes and structure solvers, algebraic multigrid (MueLu, BoomerAMG), and direct solvers.
+| Module | On the GPU | Elements, degree |
+|---|---|---|
+| Poisson (scalar, vector-valued) | linear solver | continuous and discontinuous: hypercubes 1-6, simplices and mixed meshes 1-3 |
+| Structure (linear and nonlinear, all materials) | linear solver | hypercubes 1-4, simplices and mixed meshes 1-3 |
+| Compressible Navier-Stokes | complete explicit Runge-Kutta time integration | hypercubes 1-5 |
+| Incompressible Navier-Stokes (dual splitting, pressure correction) | linear solvers: pressure Poisson equation, projection step, viscous step | `SpatialDiscretization::L2`, hypercubes with velocity degree 2-6, simplices 2-3 (projection step on the CPU) |
+
+The setup, right-hand sides, boundary conditions, Newton's method, coarse grid solvers of multigrid, and
+postprocessing run on the CPU. Curved cells, hanging nodes, periodic boundaries, moving meshes, and variable
+viscosity are possible.
+
+Not on the GPU (stops with an error message if `Device` is `GPU`): all other modules, implicit convective
+term, coupled solver and consistent splitting, H(div) elements, algebraic multigrid (MueLu, BoomerAMG) as
+preconditioner on the finest level, block Jacobi, multigrid for the viscous step, Poisson problems without a
+Dirichlet boundary (for each component of a vector-valued problem), and continuous elements on meshes with a
+different refinement on the two sides of a periodic boundary.
 
 The CMake option `EXADG_WITH_GPU` is `ON` by default if deal.II is compiled for a GPU, and `OFF`
-otherwise. The tests in `tests/gpu` only exist if it is `ON` (`ctest -R "^gpu/"`).
+otherwise. The tests in `tests/gpu` only exist if it is `ON` (`ctest -R "^gpu/"`). They compare the
+operators and the solutions with the ones of the CPU.
 
 The device is selected in the section `General` of the input file:
 
 | Parameter | Value | Meaning |
 |---|---|---|
 | `Device` | `CPU` (default) | everything on the CPU |
-| | `GPU` | conjugate gradient method and operator on the GPU |
-| `PreconditionerDevice` | `GPU` (default) | preconditioner on the GPU: none, point Jacobi, multigrid |
+| | `GPU` | Krylov solver and operator (compressible flow: time integration) on the GPU |
+| `PreconditionerDevice` | `GPU` (default) | preconditioner on the GPU: none, point Jacobi, inverse mass matrix, multigrid |
 | | `CPU` | any preconditioner of ExaDG on the CPU, copies two vectors per iteration |
 
-A solver that is not implemented for the GPU stops with an error message if `Device` is `GPU`. This
-includes problems without a Dirichlet boundary (for each component of a vector-valued problem), and
-meshes with a different refinement on the two sides of a periodic boundary.
+For good performance:
+- Use one rank per GPU: several ranks shorten the setup, but the solver is much slower.
+- GeForce GPUs are slow in double precision. Multigrid always uses single precision, and the Krylov solvers of
+  the incompressible Navier-Stokes solver do so for all corrections (`mixed_precision_device` in the
+  parameters, default `true`). The tolerance is checked in double precision, i.e. the accuracy is the same.
+- `export GLIBC_TUNABLES=glibc.malloc.mmap_max=0:glibc.malloc.trim_threshold=1000000000000` made the
+  incompressible Navier-Stokes solver about 20 % faster, since memory on the CPU is reused.
 
-Use one rank per GPU: several ranks shorten the setup, but the solver is much slower
-(8 ranks: 2.5 s instead of 0.35 s for 7.2 million unknowns).
+An operator is defined by a small kernel for one quadrature point, see
+`include/exadg/matrix_free/portable`: `cell_operator.h` (cell integrals), `discontinuous_operator.h` (cell and
+face integrals), `quadrature_point_operator.h` (any operator with symmetric cell integrals, e.g. all
+materials, without writing a kernel), and `matrix_operator.h` (sparse matrix, for discontinuous elements on
+simplices). The evaluation of the shape functions on continuous hypercubes is part of
+`bundled/portable_multigrid`.
 
-The operator is defined by a small kernel for one quadrature point, see `LaplaceKernel` in
-`include/exadg/poisson/device/laplace_operator.h` and `include/exadg/matrix_free/portable/cell_operator.h`.
-The kernels for the evaluation of the shape functions are part of `bundled/portable_multigrid`. There
-are no face integrals on the GPU yet.
+### Is the GPU faster?
 
-Time for the linear solver (`applications/poisson/gaussian`, 3D, curved mesh, degree 3, double precision,
-multigrid with point Jacobi on the coarse grid) on an RTX 5070 Ti Laptop GPU and a 16-core Ryzen 9 9955HX3D:
+Only for large problems. All times are for 3D and double precision, on a laptop with an RTX 5070 Ti (1 rank) and
+a 16-core Ryzen 9 9955HX3D (16 ranks). A GPU for data centers is much faster in double precision.
 
-| Unknowns | CPU, 16 ranks | `GPU` + `GPU`, 1 rank | `GPU` + `CPU`, 16 ranks |
+| Problem | Unknowns | GPU | CPU |
 |---|---|---|---|
-| 0.12 million | 0.007 s | 0.024 s | 0.10 s |
-| 0.91 million | 0.13 s | 0.056 s | 0.20 s |
-| 7.2 million | 2.1 s | 0.35 s | 2.1 s |
+| Poisson, degree 3, one solve | 0.91 million | 0.042 s | 0.033 s |
+| | 7.2 million | **0.28 s** | 0.60 s |
+| Poisson, degree 3, curved cells, one solve | 0.91 million | **0.060 s** | 0.13 s |
+| Poisson, discontinuous, degree 3, one solve | 2.1 million | 0.15 s | 0.11 s |
+| | 16.8 million | **1.4 s** | 1.6 s |
+| Poisson, discontinuous, degree 3, curved cells, one solve | 2.1 million | **0.18 s** | 0.37 s |
+| Linear elasticity, degree 2, one solve | 0.82 million | 0.61 s | 0.12 s |
+| | 6.4 million | 4.5 s | 1.6 s |
+| Compressible neo-Hookean, degree 2, 10 load steps | 0.11 million | 1.9 s | 0.47 s |
+| | 0.82 million | 10.8 s | 5.2 s |
+| Compressible neo-Hookean, degree 3, 10 load steps | 0.35 million | 5.4 s | 1.7 s |
+| Fibrous tissue, degree 2, 10 load steps | 0.82 million | 20 s | 18 s |
+| Compressible Navier-Stokes, degree 3, 50 time steps | 10.5 million | 17 s | 9.0 s |
+| the same in single precision | 10.5 million | 4.3 s | 3.3 s |
+| Incompressible Navier-Stokes, degree 3, 20 time steps | 0.90 million | 1.2 s | 0.47 s |
+| | 7.2 million | **8.5 s** | 10.1 s |
 
-The setup runs on the CPU. It took 20 s with 1 rank for 7.2 million unknowns, i.e. the GPU only pays off for
-many solves with the same operator.
+The setup is not included. It runs on one core of the CPU if one rank is used: 4.3 s instead of 0.7 s for
+Poisson with 7.2 million unknowns, i.e. the GPU only pays off for many solves with the same operator.
 
 ## Epetra and ML
 
