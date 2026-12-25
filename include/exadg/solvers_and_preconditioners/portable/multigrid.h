@@ -31,6 +31,7 @@
 // ExaDG
 #include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
+#include <exadg/solvers_and_preconditioners/portable/coarse_grid_solver.h>
 
 // C/C++
 #include <memory>
@@ -52,17 +53,18 @@ namespace Portable
  * Multigrid V-cycle on the device for continuous elements. The levels are defined by the multigrid
  * preconditioner on the CPU (MultigridPreconditionerBase), i.e. all combinations of h- and p-levels
  * are possible with global coarsening. The operators, the Chebyshev smoother with point Jacobi, and
- * the transfer run on the device. The coarse grid solver runs on the CPU, so that all solvers
- * available there can be used for the (small) problem on the coarsest level.
+ * the transfer run on the device. The coarse grid solver runs on the CPU unless it is implemented
+ * on the device (algebraic multigrid), so that all solvers available there can be used for the
+ * (small) problem on the coarsest level.
  */
 template<int dim, typename Number>
 class Multigrid
 {
 public:
-  typedef VectorDevice<Number>                         VectorType;
-  typedef OperatorBase<Number>                         Operator;
-  typedef SmootherBase<VectorType>                     Smoother;
-  typedef dealii::MGCoarseGridBase<VectorHost<Number>> CoarseGridSolverHost;
+  typedef VectorDevice<Number>              VectorType;
+  typedef OperatorBase<Number>              Operator;
+  typedef SmootherBase<VectorType>          Smoother;
+  typedef CoarseGridSolverInterface<Number> CoarseGridSolverHost;
 
   Multigrid(
     dealii::MGLevelObject<std::shared_ptr<Operator>> const &                          operators,

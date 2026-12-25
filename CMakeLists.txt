@@ -114,6 +114,7 @@ SET(TARGET_SRC
      include/exadg/functions_and_boundary_conditions/container_interface_data.cpp
      include/exadg/functions_and_boundary_conditions/linear_interpolation.cpp
      include/exadg/functions_and_boundary_conditions/interface_coupling.cpp
+     include/exadg/solvers_and_preconditioners/portable/algebraic_multigrid.cpp
      include/exadg/solvers_and_preconditioners/portable/multigrid.cpp
      include/exadg/solvers_and_preconditioners/portable/polynomial_transfer.cpp
      include/exadg/solvers_and_preconditioners/multigrid/multigrid_preconditioner_base.cpp

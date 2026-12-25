@@ -41,9 +41,11 @@ DEAL_II_ENABLE_EXTRA_DIAGNOSTICS
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
+#include <exadg/solvers_and_preconditioners/portable/algebraic_multigrid.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
 #include <exadg/solvers_and_preconditioners/solvers/iterative_solvers_dealii_wrapper.h>
 #include <exadg/solvers_and_preconditioners/utilities/linear_algebra_utilities.h>
+#include <exadg/utilities/device.h>
 #include <exadg/utilities/print_functions.h>
 
 namespace ExaDG
@@ -230,9 +232,24 @@ private:
   dealii::TrilinosWrappers::PreconditionAMG amg;
 
 public:
-  PreconditionerML(Operator const & op, bool const initialize, MLData ml_data = MLData())
-    : pde_operator(op), ml_data(ml_data)
+  /**
+   * The matrix is assembled on the CPU. With `Device::GPU`, the setup and the application of AMG
+   * run on the GPU.
+   */
+  PreconditionerML(Operator const & op,
+                   bool const       initialize,
+                   MLData           ml_data = MLData(),
+                   Device const     device  = Device::CPU)
+    : pde_operator(op), ml_data(ml_data), device(device)
   {
+#  ifdef EXADG_WITH_PORTABLE_ALGEBRAIC_MULTIGRID
+    if(device == Device::GPU)
+      amg_device = std::make_unique<Portable::AlgebraicMultigrid>();
+#  else
+    AssertThrow(device == Device::CPU,
+                dealii::ExcMessage("AMG on the GPU requires Trilinos with MueLu for Tpetra."));
+#  endif
+
     // initialize system matrix
     pde_operator.init_system_matrix(system_matrix,
                                     op.get_matrix_free().get_dof_handler().get_mpi_communicator());
@@ -249,6 +266,9 @@ public:
 #  ifdef DEAL_II_TRILINOS_WITH_EPETRA
     amg.vmult(dst, src);
 #  else
+    AssertThrow(device == Device::CPU,
+                dealii::ExcMessage("AMG is set up for the GPU, use vmult_device()."));
+
     copy_to_tpetra(tpetra_src, src);
     amg.vmult(tpetra_dst, tpetra_src);
     // further cycles are applied to the residual
@@ -260,6 +280,42 @@ public:
       tpetra_dst += tpetra_update;
     }
     copy_from_tpetra(dst, tpetra_dst);
+#  endif
+  }
+
+  /**
+   * Same as `vmult()` and `apply_krylov_solver_with_amg_preconditioner()` for vectors on the GPU.
+   */
+  template<typename Number>
+  void
+  vmult_device(Portable::VectorDevice<Number> &       dst,
+               Portable::VectorDevice<Number> const & src) const
+  {
+    AssertThrow(device == Device::GPU, dealii::ExcMessage("AMG is set up for the CPU."));
+#  ifdef EXADG_WITH_PORTABLE_ALGEBRAIC_MULTIGRID
+    amg_device->vmult(dst, src);
+#  else
+    (void)dst;
+    (void)src;
+#  endif
+  }
+
+  template<typename Number>
+  unsigned int
+  solve_device(Portable::VectorDevice<Number> &       dst,
+               Portable::VectorDevice<Number> const & src,
+               MultigridCoarseGridSolver const &      solver_type,
+               SolverData const &                     solver_data) const
+  {
+    AssertThrow(device == Device::GPU, dealii::ExcMessage("AMG is set up for the CPU."));
+#  ifdef EXADG_WITH_PORTABLE_ALGEBRAIC_MULTIGRID
+    return amg_device->solve(dst, src, solver_type, solver_data);
+#  else
+    (void)dst;
+    (void)src;
+    (void)solver_type;
+    (void)solver_data;
+    return 0;
 #  endif
   }
 
@@ -361,6 +417,34 @@ public:
                                     std::max(ml_data.constant_modes.size(),
                                              ml_data.constant_modes_values.size())),
                                   mpi_comm);
+    // translations only, or translations and rotations (3 modes in 2D, 6 in 3D)
+    unsigned int const n_rigid_body_modes = dimension * (dimension + 1) / 2;
+    parameter_list.set(
+      "number of equations",
+      static_cast<int>((not some_constant_mode_set and n_modes == n_rigid_body_modes) ? dimension :
+                                                                                        n_modes));
+
+    auto const get_mode = [&](unsigned int const mode, unsigned int const i) -> double {
+      return some_constant_mode_set ? double(ml_data.constant_modes[mode][i]) :
+                                      ml_data.constant_modes_values[mode][i];
+    };
+
+#    ifdef EXADG_WITH_PORTABLE_ALGEBRAIC_MULTIGRID
+    if(device == Device::GPU)
+    {
+      std::vector<std::vector<double>> modes(
+        n_modes, std::vector<double>(domain_map->getLocalNumElements()));
+      for(unsigned int mode = 0; mode < n_modes; ++mode)
+        for(unsigned int i = 0; i < modes[mode].size(); ++i)
+          modes[mode][i] = get_mode(mode, i);
+
+      amg_device->initialize(system_matrix, parameter_list, modes, ml_data.n_cycles);
+
+      this->update_needed = false;
+      return;
+    }
+#    endif
+
     auto null_space = Teuchos::rcp(
       new Tpetra::MultiVector<
         double,
@@ -372,16 +456,9 @@ public:
       auto view = null_space->getLocalViewHost(Tpetra::Access::OverwriteAll);
       for(unsigned int d = 0; d < n_modes; ++d)
         for(unsigned int i = 0; i < domain_map->getLocalNumElements(); ++i)
-          view(i, d) = some_constant_mode_set ? double(ml_data.constant_modes[d][i]) :
-                                                ml_data.constant_modes_values[d][i];
+          view(i, d) = get_mode(d, i);
     }
     parameter_list.sublist("user data").set("Nullspace", null_space);
-    // translations only, or translations and rotations (3 modes in 2D, 6 in 3D)
-    unsigned int const n_rigid_body_modes = dimension * (dimension + 1) / 2;
-    parameter_list.set(
-      "number of equations",
-      static_cast<int>((not some_constant_mode_set and n_modes == n_rigid_body_modes) ? dimension :
-                                                                                        n_modes));
 
     // size() == 0 is not a collective decision, reinit() is collective
     if(not tpetra_vectors_initialized)
@@ -406,6 +483,12 @@ private:
   Operator const & pde_operator;
 
   MLData ml_data;
+
+  Device const device;
+
+#  ifdef EXADG_WITH_PORTABLE_ALGEBRAIC_MULTIGRID
+  std::unique_ptr<Portable::AlgebraicMultigrid> amg_device;
+#  endif
 
 #  ifndef DEAL_II_TRILINOS_WITH_EPETRA
   mutable dealii::TrilinosWrappers::MPI::Vector tpetra_src, tpetra_dst, tpetra_residual,
@@ -593,8 +676,15 @@ private:
   typedef typename PreconditionerBase<Number>::VectorType VectorType;
 
 public:
-  PreconditionerAMG(Operator const & pde_operator, bool const initialize, AMGData const & data)
+  PreconditionerAMG(Operator const & pde_operator,
+                    bool const       initialize,
+                    AMGData const &  data,
+                    Device const     device = Device::CPU)
+    : device(device)
   {
+    AssertThrow(device == Device::CPU or data.amg_type == AMGType::ML,
+                dealii::ExcMessage("AMG on the GPU is only implemented for AMGType::ML."));
+
     (void)pde_operator;
     (void)initialize;
     this->data = data;
@@ -613,8 +703,10 @@ public:
     else if(data.amg_type == AMGType::ML)
     {
 #ifdef DEAL_II_WITH_TRILINOS
-      preconditioner_ml =
-        std::make_shared<PreconditionerML<Operator>>(pde_operator, initialize, data.ml_data);
+      preconditioner_ml = std::make_shared<PreconditionerML<Operator>>(pde_operator,
+                                                                       initialize,
+                                                                       data.ml_data,
+                                                                       device);
 #else
       AssertThrow(false, dealii::ExcMessage("deal.II is not compiled with Trilinos!"));
 #endif
@@ -639,6 +731,16 @@ public:
     else if(data.amg_type == AMGType::ML)
     {
 #ifdef DEAL_II_WITH_TRILINOS
+      if(device == Device::GPU)
+      {
+        Portable::VectorDevice<Number> dst_device(dst.get_partitioner()),
+          src_device(src.get_partitioner());
+        Portable::copy_to_device(src_device, src);
+        vmult_device(dst_device, src_device);
+        Portable::copy_to_host(dst, dst_device);
+        return;
+      }
+
       apply_function_in_double_precision(
         dst,
         src,
@@ -654,6 +756,46 @@ public:
     {
       AssertThrow(false, dealii::ExcNotImplemented());
     }
+  }
+
+  bool
+  is_implemented_on_device() const final
+  {
+    return device == Device::GPU;
+  }
+
+  void
+  vmult_device(Portable::VectorDevice<Number> &       dst,
+               Portable::VectorDevice<Number> const & src) const final
+  {
+#ifdef DEAL_II_WITH_TRILINOS
+    get_preconditioner_ml().vmult_device(dst, src);
+#else
+    (void)dst;
+    (void)src;
+    AssertThrow(false, dealii::ExcMessage("deal.II is not compiled with Trilinos!"));
+#endif
+  }
+
+  /**
+   * Same as `apply_krylov_solver_with_amg_preconditioner()` for vectors on the GPU.
+   */
+  unsigned int
+  solve_device(Portable::VectorDevice<Number> &       dst,
+               Portable::VectorDevice<Number> const & src,
+               MultigridCoarseGridSolver const &      solver_type,
+               SolverData const &                     solver_data) const
+  {
+#ifdef DEAL_II_WITH_TRILINOS
+    return get_preconditioner_ml().solve_device(dst, src, solver_type, solver_data);
+#else
+    (void)dst;
+    (void)src;
+    (void)solver_type;
+    (void)solver_data;
+    AssertThrow(false, dealii::ExcMessage("deal.II is not compiled with Trilinos!"));
+    return 0;
+#endif
   }
 
   unsigned int
@@ -732,7 +874,18 @@ public:
   }
 
 private:
+#ifdef DEAL_II_WITH_TRILINOS
+  PreconditionerML<Operator> const &
+  get_preconditioner_ml() const
+  {
+    AssertThrow(data.amg_type == AMGType::ML, dealii::ExcNotImplemented());
+    return static_cast<PreconditionerML<Operator> const &>(*preconditioner_ml);
+  }
+#endif
+
   AMGData data;
+
+  Device const device;
 
   std::shared_ptr<PreconditionerBase<Number>> preconditioner_boomer;
 

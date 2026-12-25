@@ -236,8 +236,8 @@ template<typename Number>
 class CoarseGridSolver : public dealii::MGCoarseGridBase<VectorDevice<Number>>
 {
 public:
-  CoarseGridSolver(dealii::MGCoarseGridBase<VectorHost<Number>> const & solver_host,
-                   VectorHost<Number> const &                           vector)
+  CoarseGridSolver(CoarseGridSolverInterface<Number> const & solver_host,
+                   VectorHost<Number> const &                vector)
     : solver_host(solver_host), src_host(vector), dst_host(vector)
   {
   }
@@ -247,13 +247,19 @@ public:
              VectorDevice<Number> &       dst,
              VectorDevice<Number> const & src) const final
   {
+    if(solver_host.is_implemented_on_device())
+    {
+      solver_host.solve_device(dst, src);
+      return;
+    }
+
     copy_to_host(src_host, src);
     solver_host(level, dst_host, src_host);
     copy_to_device(dst, dst_host);
   }
 
 private:
-  dealii::MGCoarseGridBase<VectorHost<Number>> const & solver_host;
+  CoarseGridSolverInterface<Number> const & solver_host;
 
   mutable VectorHost<Number> src_host, dst_host;
 };

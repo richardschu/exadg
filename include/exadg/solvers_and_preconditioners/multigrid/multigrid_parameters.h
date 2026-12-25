@@ -156,6 +156,12 @@ struct AMGData
 
   AMGType amg_type;
 
+  // Multigrid on the GPU: AMG for the coarse grid problem runs on the GPU if the number of unknowns
+  // is larger than this value (only AMGType::ML with MueLu). A smaller problem is faster on the
+  // CPU. The other parameters are the same for the CPU and the GPU. The smoother "Chebyshev" is
+  // recommended for the GPU, since "ILU" is slow there.
+  unsigned int min_unknowns_device = 2000;
+
 #ifdef DEAL_II_WITH_TRILINOS
   AMGOperatorType amg_operator_type;
   TrilinosAMGData ml_data;

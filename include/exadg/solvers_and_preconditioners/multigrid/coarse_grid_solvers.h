@@ -42,6 +42,7 @@
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/smoothers/chebyshev_smoother.h>
+#include <exadg/solvers_and_preconditioners/portable/coarse_grid_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_amg.h>
@@ -59,8 +60,7 @@ namespace ExaDG
  */
 template<typename Operator>
 class CoarseGridSolverBase
-  : public dealii::MGCoarseGridBase<
-      dealii::LinearAlgebra::distributed::Vector<typename Operator::value_type>>
+  : public Portable::CoarseGridSolverInterface<typename Operator::value_type>
 {
 public:
   virtual ~CoarseGridSolverBase(){};
@@ -118,6 +118,9 @@ public:
     // Configuration of AMG settings
     AMGData amg_data;
 
+    // Device used by the AMG preconditioner and by the Krylov solver with this preconditioner
+    Device device_amg = Device::CPU;
+
     // Configuration of vertex-patch settings (for MultigridCoarseGridPreconditioner::VertexPatch)
     VertexPatchData vertex_patch;
   };
@@ -143,10 +146,8 @@ public:
     }
     else if(additional_data.preconditioner == MultigridCoarseGridPreconditioner::AMG)
     {
-      preconditioner =
-        std::make_shared<PreconditionerAMG<Operator, Number>>(pde_operator,
-                                                              initialize,
-                                                              additional_data.amg_data);
+      preconditioner = std::make_shared<PreconditionerAMG<Operator, Number>>(
+        pde_operator, initialize, additional_data.amg_data, additional_data.device_amg);
     }
     else if(additional_data.preconditioner == MultigridCoarseGridPreconditioner::VertexPatch)
     {
@@ -187,9 +188,46 @@ public:
     }
   }
 
+  bool
+  is_implemented_on_device() const final
+  {
+    return additional_data.preconditioner == MultigridCoarseGridPreconditioner::AMG and
+           additional_data.device_amg == Device::GPU;
+  }
+
+  // Same as operator() for vectors on the GPU, see the comments there.
+  void
+  solve_device(Portable::VectorDevice<Number> &       dst,
+               Portable::VectorDevice<Number> const & src) const final
+  {
+    AssertThrow(is_implemented_on_device(), dealii::ExcMessage("Not implemented on the device."));
+
+    Portable::VectorDevice<Number> r(src);
+    if(additional_data.operator_is_singular)
+      r.add(-r.mean_value());
+
+    dst = Number(0.0);
+
+    double const r_norm = r.l2_norm();
+    if(r_norm == 0.0)
+      return;
+
+    SolverData solver_data = additional_data.solver_data;
+    solver_data.abs_tol    = std::min(solver_data.abs_tol, solver_data.rel_tol * r_norm);
+
+    auto const & preconditioner_amg =
+      static_cast<PreconditionerAMG<Operator, Number> const &>(*preconditioner);
+    this->coarse_solver_iterations +=
+      preconditioner_amg.solve_device(dst, r, additional_data.solver_type, solver_data);
+    ++this->coarse_solve_calls;
+  }
+
   void
   operator()(unsigned int const, VectorType & dst, VectorType const & src) const final
   {
+    AssertThrow(not is_implemented_on_device(),
+                dealii::ExcMessage("The coarse grid solver is set up for the GPU."));
+
     VectorType r(src);
     if(additional_data.operator_is_singular)
       dealii::VectorTools::subtract_mean_value(r);
@@ -403,10 +441,28 @@ private:
   typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
 
 public:
-  MGCoarseAMG(Operator const & op, bool const initialize, AMGData data = AMGData())
+  MGCoarseAMG(Operator const & op,
+              bool const       initialize,
+              AMGData          data   = AMGData(),
+              Device const     device = Device::CPU)
   {
     amg_preconditioner =
-      std::make_shared<PreconditionerAMG<Operator, Number>>(op, initialize, data);
+      std::make_shared<PreconditionerAMG<Operator, Number>>(op, initialize, data, device);
+  }
+
+  bool
+  is_implemented_on_device() const final
+  {
+    return amg_preconditioner->is_implemented_on_device();
+  }
+
+  void
+  solve_device(Portable::VectorDevice<Number> &       dst,
+               Portable::VectorDevice<Number> const & src) const final
+  {
+    amg_preconditioner->vmult_device(dst, src);
+    ++this->coarse_solve_calls;
+    ++this->coarse_solver_iterations;
   }
 
   void

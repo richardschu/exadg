@@ -263,7 +263,9 @@ Parameters::check() const
     {
       AssertThrow(preconditioner == Preconditioner::None or
                     preconditioner == Preconditioner::PointJacobi or
-                    preconditioner == Preconditioner::Multigrid,
+                    preconditioner == Preconditioner::Multigrid or
+                    (preconditioner == Preconditioner::AMG and
+                     multigrid_data.coarse_problem.amg_data.amg_type == AMGType::ML),
                   dealii::ExcMessage("This preconditioner is not implemented on the GPU. Use "
                                      "PreconditionerDevice = CPU."));
 

@@ -130,16 +130,33 @@ public:
   // Device used to apply the preconditioner, only relevant for `device == Device::GPU`. For
   // continuous elements on hypercubes, the multigrid preconditioner on the GPU is a geometric
   // multigrid method with global coarsening and a constant polynomial degree, i.e. it does not
-  // consider the parameter `multigrid_data.type`.
+  // consider the parameter `multigrid_data.type`, unless AMG is used as coarse grid solver.
   Device preconditioner_device;
 
   // Continuous elements on hypercubes use a solver with its own multigrid method on the device. All
-  // other elements use the same multigrid method as on the CPU.
+  // other elements, and algebraic multigrid on the device, use the same method as on the CPU.
   bool
   use_continuous_hypercube_solver_device() const
   {
     return device == Device::GPU and spatial_discretization == SpatialDiscretization::CG and
-           grid.element_type == ElementType::Hypercube;
+           grid.element_type == ElementType::Hypercube and not(uses_amg_device());
+  }
+
+  // Algebraic multigrid on the device as preconditioner or coarse grid solver
+  bool
+  uses_amg_device() const
+  {
+    auto const & coarse_problem = multigrid_data.coarse_problem;
+
+    bool const uses_amg =
+      preconditioner == Preconditioner::AMG or
+      (preconditioner == Preconditioner::Multigrid and
+       (coarse_problem.solver == MultigridCoarseGridSolver::AMG or
+        ((coarse_problem.solver == MultigridCoarseGridSolver::CG or
+          coarse_problem.solver == MultigridCoarseGridSolver::GMRES) and
+         coarse_problem.preconditioner == MultigridCoarseGridPreconditioner::AMG)));
+
+    return device == Device::GPU and preconditioner_device == Device::GPU and uses_amg;
   }
 
   // maximum polynomial degree on hypercubes for `device == Device::GPU`

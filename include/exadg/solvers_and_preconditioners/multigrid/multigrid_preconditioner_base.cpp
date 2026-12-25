@@ -1095,6 +1095,13 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_coarse_sol
 {
   Operator & coarse_operator = *operators[0];
 
+  // small problems are faster on the CPU
+  AMGData const & amg_data   = data.coarse_problem.amg_data;
+  Device const    device_amg = (device == Device::GPU and amg_data.amg_type == AMGType::ML and
+                             dof_handlers[0]->n_dofs() > amg_data.min_unknowns_device) ?
+                                 Device::GPU :
+                                 Device::CPU;
+
   switch(data.coarse_problem.solver)
   {
     case MultigridCoarseGridSolver::Chebyshev:
@@ -1118,6 +1125,7 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_coarse_sol
       additional_data.operator_is_singular = operator_is_singular;
       additional_data.preconditioner       = data.coarse_problem.preconditioner;
       additional_data.amg_data             = data.coarse_problem.amg_data;
+      additional_data.device_amg           = device_amg;
       additional_data.vertex_patch         = data.smoother_data.vertex_patch;
 
       coarse_grid_solver = std::make_shared<MGCoarseKrylov<dim, Operator>>(
@@ -1130,10 +1138,8 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_coarse_sol
       if(data.coarse_problem.amg_data.amg_type == AMGType::ML or
          data.coarse_problem.amg_data.amg_type == AMGType::BoomerAMG)
       {
-        coarse_grid_solver =
-          std::make_shared<MGCoarseAMG<dim, Operator>>(coarse_operator,
-                                                       initialize_preconditioners,
-                                                       data.coarse_problem.amg_data);
+        coarse_grid_solver = std::make_shared<MGCoarseAMG<dim, Operator>>(
+          coarse_operator, initialize_preconditioners, data.coarse_problem.amg_data, device_amg);
       }
       else
       {
