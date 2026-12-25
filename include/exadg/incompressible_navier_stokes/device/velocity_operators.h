@@ -40,6 +40,8 @@ namespace IncNS
  * With `mixed_precision`, the operators are also provided in single precision, see
  * Portable::KrylovSolver.
  *
+ * The momentum operator on simplices is a sparse matrix, see Portable::MatrixOperator.
+ *
  * Not implemented for the momentum operator: implicit convective term, grad-div term, and penalty
  * terms.
  */

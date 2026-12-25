@@ -2403,7 +2403,7 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
   if(param.use_divergence_penalty == false and param.use_continuity_penalty == false)
     return;
 
-  if(param.device == Device::GPU)
+  if(param.device == Device::GPU and param.velocity_operators_device_are_matrix_free())
   {
     setup_projection_solver_device();
     return;

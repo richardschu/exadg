@@ -333,6 +333,9 @@ protected:
   std::shared_ptr<Portable::OperatorBase<Number>> laplace_operator_device;
   std::shared_ptr<Portable::OperatorBase<Number>> momentum_operator_device;
 
+  // scaling factor of the mass operator currently used by momentum_operator_device
+  double scaling_factor_mass_device = 0.0;
+
   /*
    * Momentum equation.
    */

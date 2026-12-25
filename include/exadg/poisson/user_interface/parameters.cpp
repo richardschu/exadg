@@ -81,11 +81,6 @@ Parameters::check() const
 
   if(device == Device::GPU)
   {
-    AssertThrow(spatial_discretization == SpatialDiscretization::CG or
-                  grid.element_type == ElementType::Hypercube,
-                dealii::ExcMessage("Device = GPU is only implemented for continuous elements "
-                                   "(SpatialDiscretization::CG), and for discontinuous elements on "
-                                   "hypercubes."));
     unsigned int const max_degree = get_max_degree_device(grid.element_type);
     AssertThrow(degree <= max_degree,
                 dealii::ExcMessage("Device = GPU is only implemented up to degree " +

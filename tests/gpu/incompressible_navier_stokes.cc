@@ -22,7 +22,7 @@
 /*
  * Compares the incompressible Navier-Stokes solver on the device (GPU, or CPU if deal.II is not
  * compiled for a GPU) with the one on the CPU on a mesh with curved cells, hanging nodes, and
- * periodic boundaries.
+ * periodic boundaries, and on simplices.
  *   1. Operators of the momentum equation and the projection step, their diagonals, and the inverse
  *      mass preconditioner, for all formulations and types of boundary conditions.
  *   2. Solution after a few time steps for the dual splitting and the pressure-correction scheme,
@@ -151,6 +151,7 @@ struct Configuration
   bool only_dirichlet        = false;
   bool preconditioner_on_cpu = false;
   bool mixed_precision       = true;
+  bool simplices             = false;
 };
 
 template<int dim, typename Number>
@@ -200,7 +201,13 @@ private:
     param.time_step_size                  = 1.0e-3;
     param.max_velocity                    = 1.0;
 
-    param.grid.triangulation_type           = TriangulationType::Distributed;
+    if(config.simplices)
+    {
+      param.grid.triangulation_type = TriangulationType::FullyDistributed;
+      param.grid.element_type       = ElementType::Simplex;
+    }
+    else
+      param.grid.triangulation_type = TriangulationType::Distributed;
     param.grid.n_refine_global              = 1;
     param.grid.create_coarse_triangulations = true;
     param.mapping_degree                    = 2;
@@ -229,6 +236,12 @@ private:
       model.lambda           = 0.5;
       model.a                = 2.0;
       model.n                = 0.4;
+    }
+
+    if(config.simplices)
+    {
+      param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
+      param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
     }
 
     // The solutions are only comparable if the errors of the solvers are small.
@@ -277,6 +290,25 @@ private:
           GridUtilities::PeriodicFacePairs<dim> & periodic_face_pairs,
           unsigned int const                      n_refine_global,
           std::vector<unsigned int> const &) {
+        if(config.simplices)
+        {
+          // no periodic boundaries and hanging nodes
+          dealii::GridGenerator::subdivided_hyper_cube_with_simplices(tria, 2);
+          for(auto const & cell : tria.cell_iterators())
+            for(unsigned int const f : cell->face_indices())
+              if(cell->face(f)->at_boundary())
+              {
+                dealii::Point<dim> const center = cell->face(f)->center();
+                for(unsigned int d = 0; d < dim; ++d)
+                  for(unsigned int side = 0; side < 2; ++side)
+                    if(std::abs(center[d] - side) < 1.0e-10)
+                      cell->face(f)->set_all_boundary_ids(2 * d + side +
+                                                          ((d > 0 and center[0] > 0.5) ? 10 : 0));
+              }
+          tria.refine_global(n_refine_global);
+          return;
+        }
+
         // Every boundary has two cells in the direction of the first coordinate at least.
         dealii::GridGenerator::subdivided_hyper_cube(tria, 2, 0.0, 1.0, false);
         for(auto const & cell : tria.cell_iterators())
@@ -337,6 +369,15 @@ private:
   void
   set_boundary_descriptor() final
   {
+    if(config.simplices)
+      for(unsigned int id = 0; id < 2; ++id)
+      {
+        this->boundary_descriptor->velocity->dirichlet_bc.emplace(id,
+                                                                  std::make_shared<Wave<dim>>(dim,
+                                                                                              1.1));
+        this->boundary_descriptor->pressure->neumann_bc.insert(id);
+      }
+
     unsigned int counter = 0;
     for(unsigned int f = 2; f < 2 * dim; ++f)
       for(unsigned int const id : {f, f + 10})
@@ -789,6 +830,14 @@ run()
 
     config.moving_mesh = true;
     test_solve<dim>(name + ", moving mesh", config, pcout);
+    config.moving_mesh = false;
+
+    config.simplices = true;
+    test_solve<dim>(name + ", simplices", config, pcout);
+
+    config.preconditioner_momentum = MomentumPreconditioner::PointJacobi;
+    config.variable_viscosity      = true;
+    test_solve<dim>(name + ", simplices, variable viscosity, point Jacobi", config, pcout);
   }
 }
 

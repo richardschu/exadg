@@ -758,14 +758,17 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                    temporal_discretization == TemporalDiscretization::BDFPressureCorrection),
                 dealii::ExcMessage("Device = GPU is only implemented for the dual splitting and "
                                    "the pressure-correction scheme."));
-    AssertThrow(grid.element_type == ElementType::Hypercube and
+    AssertThrow((grid.element_type == ElementType::Hypercube or
+                 grid.element_type == ElementType::Simplex) and
                   spatial_discretization == SpatialDiscretization::L2,
                 dealii::ExcMessage("Device = GPU is only implemented for SpatialDiscretization::L2 "
-                                   "on hypercube elements."));
-    AssertThrow(degree_u <= max_degree_device and get_degree_p(degree_u) >= 1,
+                                   "on hypercube or simplex elements."));
+    unsigned int const max_degree =
+      velocity_operators_device_are_matrix_free() ? max_degree_device : max_degree_device_simplex;
+    AssertThrow(degree_u <= max_degree and get_degree_p(degree_u) >= 1,
                 dealii::ExcMessage("Device = GPU is only implemented up to degree " +
-                                   std::to_string(max_degree_device) +
-                                   " and for a degree of the pressure of at least 1."));
+                                   std::to_string(max_degree) + " for this type of elements, " +
+                                   "and for a degree of the pressure of at least 1."));
     AssertThrow(not(non_explicit_convective_problem()),
                 dealii::ExcMessage("Device = GPU is only implemented for an explicit treatment of "
                                    "the convective term."));
@@ -816,6 +819,12 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
     AssertThrow(treatment_of_variable_viscosity != TreatmentOfVariableViscosity::Undefined,
                 dealii::ExcMessage("Parameter must be defined."));
   }
+}
+
+bool
+Parameters::velocity_operators_device_are_matrix_free() const
+{
+  return grid.element_type == ElementType::Hypercube;
 }
 
 bool

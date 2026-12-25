@@ -26,6 +26,7 @@
 #include <exadg/incompressible_navier_stokes/device/velocity_operators.h>
 #include <exadg/incompressible_navier_stokes/user_interface/parameters.h>
 #include <exadg/matrix_free/portable/discontinuous_operator.h>
+#include <exadg/matrix_free/portable/matrix_operator.h>
 #include <exadg/matrix_free/portable/view.h>
 #include <exadg/solvers_and_preconditioners/portable/inverse_mass_preconditioner.h>
 
@@ -625,6 +626,14 @@ std::shared_ptr<Portable::OperatorBase<Number>>
 create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_operator,
                                 bool const                            mixed_precision)
 {
+  // The operator is constant if the time step size and the viscosity are constant.
+  if(not(momentum_operator.get_matrix_free()
+           .get_dof_handler(momentum_operator.get_dof_index())
+           .get_fe(0)
+           .reference_cell()
+           .is_hyper_cube()))
+    return Portable::create_matrix_operator<Number>(momentum_operator);
+
   unsigned int const degree = DeviceImplementation::get_degree<dim>(momentum_operator);
 
   auto const operator_device = DeviceImplementation::create_operator_for_degree<

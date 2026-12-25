@@ -69,6 +69,7 @@ OperatorProjectionMethods<dim, Number>::reset_for_amr()
   momentum_operator_rows.reset();
   momentum_preconditioner.reset();
   momentum_operator_device.reset();
+  scaling_factor_mass_device = 0.0;
   pressure_poisson_solver.reset();
   preconditioner_pressure_poisson.reset();
   laplace_operator_device.reset();
@@ -99,6 +100,7 @@ OperatorProjectionMethods<dim, Number>::update_after_grid_motion(bool const upda
     momentum_operator_device->set_update_needed();
 
     if(this->param.preconditioner_device == Device::GPU and
+       this->param.velocity_operators_device_are_matrix_free() and
        this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
       momentum_preconditioner->update();
   }
@@ -304,7 +306,7 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
   bool const preconditioner_on_device =
     momentum_operator_device != nullptr and this->param.preconditioner_device == Device::GPU;
 
-  if(preconditioner_on_device and
+  if(preconditioner_on_device and this->param.velocity_operators_device_are_matrix_free() and
      this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
   {
     momentum_preconditioner =
@@ -644,9 +646,12 @@ OperatorProjectionMethods<dim, Number>::solve_linear_momentum_equation(
   // function via the vector rhs.
   this->momentum_operator.set_scaling_factor_mass_operator(scaling_factor_mass);
 
-  // The viscosity and the scaling factor might have changed.
-  if(momentum_operator_device != nullptr)
+  if(momentum_operator_device != nullptr and
+     (this->param.viscosity_is_variable() or scaling_factor_mass != scaling_factor_mass_device))
+  {
     momentum_operator_device->set_update_needed(false /* geometry_has_changed */);
+    scaling_factor_mass_device = scaling_factor_mass;
+  }
 
   // linearly implicit convective term
   if(this->param.convective_problem() and

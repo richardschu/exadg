@@ -540,7 +540,15 @@ public:
   bool mixed_precision_device;
 
   // maximum polynomial degree for `device == Device::GPU`
-  static unsigned int constexpr max_degree_device = 6;
+  static unsigned int constexpr max_degree_device         = 6;
+  static unsigned int constexpr max_degree_device_simplex = 3;
+
+  // The GPU applies the velocity operators matrix-free on hypercubes. On simplices, the momentum
+  // equation is solved with a sparse matrix on the GPU, the projection step is solved on the CPU
+  // since its coefficients change in every time step, and the inverse mass matrix is applied on the
+  // CPU.
+  bool
+  velocity_operators_device_are_matrix_free() const;
 
   /**************************************************************************************/
   /*                                                                                    */

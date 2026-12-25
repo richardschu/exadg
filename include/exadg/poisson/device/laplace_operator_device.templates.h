@@ -24,6 +24,7 @@
 
 // ExaDG
 #include <exadg/matrix_free/portable/discontinuous_operator.h>
+#include <exadg/matrix_free/portable/matrix_operator.h>
 #include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/matrix_free/portable/view.h>
 #include <exadg/poisson/device/laplace_operator.h>
@@ -164,10 +165,9 @@ create_laplace_operator_device(LaplaceOperator<dim, Number, n_components> const 
   if(dof_handler.get_fe(0).n_dofs_per_vertex() > 0)
     return Portable::create_quadrature_point_operator<dim, n_components, Number>(laplace_operator);
 
-  AssertThrow(dof_handler.get_fe_collection().size() == 1 and
-                dof_handler.get_fe().reference_cell().is_hyper_cube(),
-              dealii::ExcMessage("Discontinuous elements are only implemented on the device for "
-                                 "hypercubes."));
+  if(dof_handler.get_fe_collection().size() > 1 or
+     not(dof_handler.get_fe(0).reference_cell().is_hyper_cube()))
+    return Portable::create_matrix_operator<Number>(laplace_operator);
 
   return DeviceImplementation::create_laplace_operator_dg_for_degree<1>(
     laplace_operator, dof_handler.get_fe().degree);

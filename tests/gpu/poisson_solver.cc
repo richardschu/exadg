@@ -328,6 +328,42 @@ run_all(MPI_Comm const & mpi_comm)
     }
   }
 
+  // discontinuous elements on other types of cells
+  for(auto const & [element_type, elements] : {std::make_pair(ElementType::Simplex, "simplices"),
+                                               std::make_pair(ElementType::Mixed, "mixed")})
+    for(unsigned int degree = 1; degree <= (element_type == ElementType::Mixed ? 2 : 3); ++degree)
+    {
+      auto const add = [&](std::string const &  name,
+                           Preconditioner const preconditioner,
+                           MultigridType const  multigrid_type = MultigridType::Undefined,
+                           Device const         device         = Device::GPU) {
+        configurations.push_back({"DG, " + std::string(elements) + ", " + name,
+                                  element_type,
+                                  degree,
+                                  preconditioner,
+                                  multigrid_type,
+                                  device,
+                                  true /* is_dg */});
+      };
+      add("None", Preconditioner::None);
+      add("PointJacobi", Preconditioner::PointJacobi);
+      if(element_type == ElementType::Mixed)
+      {
+        if(degree > 1)
+          add("p-multigrid", Preconditioner::Multigrid, MultigridType::pMG);
+        continue;
+      }
+      add("cph-multigrid", Preconditioner::Multigrid, MultigridType::cphMG);
+      add("cph-multigrid on the CPU", Preconditioner::Multigrid, MultigridType::cphMG, Device::CPU);
+      if(degree == 2)
+      {
+        add("ph-multigrid", Preconditioner::Multigrid, MultigridType::phMG);
+        add("h-multigrid", Preconditioner::Multigrid, MultigridType::hMG);
+        add("cp-multigrid", Preconditioner::Multigrid, MultigridType::cpMG);
+        add("pc-multigrid", Preconditioner::Multigrid, MultigridType::pcMG);
+      }
+    }
+
   for(auto const & config : configurations)
   {
     run<dim, 1>(config, mpi_comm);
