@@ -534,6 +534,11 @@ public:
   // Device used to apply the preconditioners, only relevant for `device == Device::GPU`.
   Device preconditioner_device;
 
+  // Compute the corrections of the velocity (momentum and projection step) in single precision on
+  // the GPU. The tolerances of the solvers are checked in double precision, see
+  // Portable::KrylovSolver. Only relevant for `device == Device::GPU`.
+  bool mixed_precision_device;
+
   // maximum polynomial degree for `device == Device::GPU`
   static unsigned int constexpr max_degree_device = 6;
 

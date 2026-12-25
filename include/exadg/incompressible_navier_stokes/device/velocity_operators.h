@@ -37,16 +37,21 @@ namespace IncNS
  * for discontinuous elements on hypercubes up to degree Parameters::max_degree_device. The operator
  * on the CPU has to exist as long as the operator on the device is used.
  *
+ * With `mixed_precision`, the operators are also provided in single precision, see
+ * Portable::KrylovSolver.
+ *
  * Not implemented for the momentum operator: implicit convective term, grad-div term, and penalty
  * terms.
  */
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>
-create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_operator);
+create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_operator,
+                                bool const                            mixed_precision);
 
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>
-create_projection_operator_device(ProjectionOperator<dim, Number> const & projection_operator);
+create_projection_operator_device(ProjectionOperator<dim, Number> const & projection_operator,
+                                  bool const                              mixed_precision);
 
 /**
  * Creates an inverse mass preconditioner for the velocity on the device. `update()` has to be
@@ -56,7 +61,8 @@ template<int dim, typename Number>
 std::shared_ptr<PreconditionerBase<Number>>
 create_inverse_mass_preconditioner_device(dealii::MatrixFree<dim, Number> const & matrix_free,
                                           unsigned int const                      dof_index,
-                                          unsigned int const                      quad_index);
+                                          unsigned int const                      quad_index,
+                                          bool const                              mixed_precision);
 
 } // namespace IncNS
 } // namespace ExaDG

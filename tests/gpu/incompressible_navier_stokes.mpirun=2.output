@@ -1,52 +1,95 @@
 2D, operators:
+  Laplace formulation, degree 2, momentum operator, single precision: OK
   Laplace formulation, degree 2, momentum operator: OK
+  Laplace formulation, degree 2, projection operator, single precision: OK
   Laplace formulation, degree 2, projection operator: OK
   Laplace formulation, degree 2, inverse mass: OK
+  Laplace formulation, degree 2, inverse mass, single precision: OK
+  divergence formulation, degree 2, momentum operator, single precision: OK
   divergence formulation, degree 2, momentum operator: OK
+  divergence formulation, degree 2, projection operator, single precision: OK
   divergence formulation, degree 2, projection operator: OK
   divergence formulation, degree 2, inverse mass: OK
+  divergence formulation, degree 2, inverse mass, single precision: OK
+  Laplace formulation, degree 3, momentum operator, single precision: OK
   Laplace formulation, degree 3, momentum operator: OK
+  Laplace formulation, degree 3, projection operator, single precision: OK
   Laplace formulation, degree 3, projection operator: OK
   Laplace formulation, degree 3, inverse mass: OK
+  Laplace formulation, degree 3, inverse mass, single precision: OK
+  divergence formulation, degree 3, momentum operator, single precision: OK
   divergence formulation, degree 3, momentum operator: OK
+  divergence formulation, degree 3, projection operator, single precision: OK
   divergence formulation, degree 3, projection operator: OK
   divergence formulation, degree 3, inverse mass: OK
+  divergence formulation, degree 3, inverse mass, single precision: OK
+  Laplace formulation, degree 4, momentum operator, single precision: OK
   Laplace formulation, degree 4, momentum operator: OK
+  Laplace formulation, degree 4, projection operator, single precision: OK
   Laplace formulation, degree 4, projection operator: OK
   Laplace formulation, degree 4, inverse mass: OK
+  Laplace formulation, degree 4, inverse mass, single precision: OK
+  divergence formulation, degree 4, momentum operator, single precision: OK
   divergence formulation, degree 4, momentum operator: OK
+  divergence formulation, degree 4, projection operator, single precision: OK
   divergence formulation, degree 4, projection operator: OK
   divergence formulation, degree 4, inverse mass: OK
+  divergence formulation, degree 4, inverse mass, single precision: OK
+  Laplace formulation, degree 5, momentum operator, single precision: OK
   Laplace formulation, degree 5, momentum operator: OK
+  Laplace formulation, degree 5, projection operator, single precision: OK
   Laplace formulation, degree 5, projection operator: OK
   Laplace formulation, degree 5, inverse mass: OK
+  Laplace formulation, degree 5, inverse mass, single precision: OK
+  divergence formulation, degree 5, momentum operator, single precision: OK
   divergence formulation, degree 5, momentum operator: OK
+  divergence formulation, degree 5, projection operator, single precision: OK
   divergence formulation, degree 5, projection operator: OK
   divergence formulation, degree 5, inverse mass: OK
+  divergence formulation, degree 5, inverse mass, single precision: OK
+  Laplace formulation, degree 6, momentum operator, single precision: OK
   Laplace formulation, degree 6, momentum operator: OK
+  Laplace formulation, degree 6, projection operator, single precision: OK
   Laplace formulation, degree 6, projection operator: OK
   Laplace formulation, degree 6, inverse mass: OK
+  Laplace formulation, degree 6, inverse mass, single precision: OK
+  divergence formulation, degree 6, momentum operator, single precision: OK
   divergence formulation, degree 6, momentum operator: OK
+  divergence formulation, degree 6, projection operator, single precision: OK
   divergence formulation, degree 6, projection operator: OK
   divergence formulation, degree 6, inverse mass: OK
+  divergence formulation, degree 6, inverse mass, single precision: OK
   variable viscosity, degree 3, float, momentum operator: OK
   variable viscosity, degree 3, float, projection operator: OK
   variable viscosity, degree 3, float, inverse mass: OK
+  variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
+  variable viscosity, degree 3, projection operator, single precision: OK
   variable viscosity, degree 3, projection operator: OK
   variable viscosity, degree 3, inverse mass: OK
+  variable viscosity, degree 3, inverse mass, single precision: OK
+  not symmetrized, all components, degree 3, momentum operator, single precision: OK
   not symmetrized, all components, degree 3, momentum operator: OK
+  not symmetrized, all components, degree 3, projection operator, single precision: OK
   not symmetrized, all components, degree 3, projection operator: OK
   not symmetrized, all components, degree 3, inverse mass: OK
+  not symmetrized, all components, degree 3, inverse mass, single precision: OK
+  Laplace formulation, variable viscosity, divergence penalty, degree 3, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, momentum operator: OK
+  Laplace formulation, variable viscosity, divergence penalty, degree 3, projection operator, single precision: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, projection operator: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, inverse mass: OK
+  Laplace formulation, variable viscosity, divergence penalty, degree 3, inverse mass, single precision: OK
+  Laplace formulation, variable viscosity, continuity penalty, degree 3, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, momentum operator: OK
+  Laplace formulation, variable viscosity, continuity penalty, degree 3, projection operator, single precision: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, projection operator: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, inverse mass: OK
+  Laplace formulation, variable viscosity, continuity penalty, degree 3, inverse mass, single precision: OK
 2D, time steps:
   dual splitting: OK
   dual splitting, preconditioners on the CPU: OK
+  dual splitting, double precision: OK
   dual splitting, point Jacobi: OK
   dual splitting, variable viscosity: OK
   dual splitting, no pressure boundary: OK
@@ -54,48 +97,80 @@
   dual splitting, moving mesh: OK
   pressure correction: OK
   pressure correction, preconditioners on the CPU: OK
+  pressure correction, double precision: OK
   pressure correction, point Jacobi: OK
   pressure correction, variable viscosity: OK
   pressure correction, no pressure boundary: OK
   pressure correction, divergence penalty only: OK
   pressure correction, moving mesh: OK
 3D, operators:
+  Laplace formulation, degree 2, momentum operator, single precision: OK
   Laplace formulation, degree 2, momentum operator: OK
+  Laplace formulation, degree 2, projection operator, single precision: OK
   Laplace formulation, degree 2, projection operator: OK
   Laplace formulation, degree 2, inverse mass: OK
+  Laplace formulation, degree 2, inverse mass, single precision: OK
+  divergence formulation, degree 2, momentum operator, single precision: OK
   divergence formulation, degree 2, momentum operator: OK
+  divergence formulation, degree 2, projection operator, single precision: OK
   divergence formulation, degree 2, projection operator: OK
   divergence formulation, degree 2, inverse mass: OK
+  divergence formulation, degree 2, inverse mass, single precision: OK
+  Laplace formulation, degree 3, momentum operator, single precision: OK
   Laplace formulation, degree 3, momentum operator: OK
+  Laplace formulation, degree 3, projection operator, single precision: OK
   Laplace formulation, degree 3, projection operator: OK
   Laplace formulation, degree 3, inverse mass: OK
+  Laplace formulation, degree 3, inverse mass, single precision: OK
+  divergence formulation, degree 3, momentum operator, single precision: OK
   divergence formulation, degree 3, momentum operator: OK
+  divergence formulation, degree 3, projection operator, single precision: OK
   divergence formulation, degree 3, projection operator: OK
   divergence formulation, degree 3, inverse mass: OK
+  divergence formulation, degree 3, inverse mass, single precision: OK
+  Laplace formulation, degree 4, momentum operator, single precision: OK
   Laplace formulation, degree 4, momentum operator: OK
+  Laplace formulation, degree 4, projection operator, single precision: OK
   Laplace formulation, degree 4, projection operator: OK
   Laplace formulation, degree 4, inverse mass: OK
+  Laplace formulation, degree 4, inverse mass, single precision: OK
+  divergence formulation, degree 4, momentum operator, single precision: OK
   divergence formulation, degree 4, momentum operator: OK
+  divergence formulation, degree 4, projection operator, single precision: OK
   divergence formulation, degree 4, projection operator: OK
   divergence formulation, degree 4, inverse mass: OK
+  divergence formulation, degree 4, inverse mass, single precision: OK
   variable viscosity, degree 3, float, momentum operator: OK
   variable viscosity, degree 3, float, projection operator: OK
   variable viscosity, degree 3, float, inverse mass: OK
+  variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
+  variable viscosity, degree 3, projection operator, single precision: OK
   variable viscosity, degree 3, projection operator: OK
   variable viscosity, degree 3, inverse mass: OK
+  variable viscosity, degree 3, inverse mass, single precision: OK
+  not symmetrized, all components, degree 3, momentum operator, single precision: OK
   not symmetrized, all components, degree 3, momentum operator: OK
+  not symmetrized, all components, degree 3, projection operator, single precision: OK
   not symmetrized, all components, degree 3, projection operator: OK
   not symmetrized, all components, degree 3, inverse mass: OK
+  not symmetrized, all components, degree 3, inverse mass, single precision: OK
+  Laplace formulation, variable viscosity, divergence penalty, degree 3, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, momentum operator: OK
+  Laplace formulation, variable viscosity, divergence penalty, degree 3, projection operator, single precision: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, projection operator: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, inverse mass: OK
+  Laplace formulation, variable viscosity, divergence penalty, degree 3, inverse mass, single precision: OK
+  Laplace formulation, variable viscosity, continuity penalty, degree 3, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, momentum operator: OK
+  Laplace formulation, variable viscosity, continuity penalty, degree 3, projection operator, single precision: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, projection operator: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, inverse mass: OK
+  Laplace formulation, variable viscosity, continuity penalty, degree 3, inverse mass, single precision: OK
 3D, time steps:
   dual splitting: OK
   dual splitting, preconditioners on the CPU: OK
+  dual splitting, double precision: OK
   dual splitting, point Jacobi: OK
   dual splitting, variable viscosity: OK
   dual splitting, no pressure boundary: OK
@@ -103,6 +178,7 @@
   dual splitting, moving mesh: OK
   pressure correction: OK
   pressure correction, preconditioners on the CPU: OK
+  pressure correction, double precision: OK
   pressure correction, point Jacobi: OK
   pressure correction, variable viscosity: OK
   pressure correction, no pressure boundary: OK

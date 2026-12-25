@@ -27,6 +27,11 @@
 #include <exadg/matrix_free/portable/face_operator.h>
 #include <exadg/matrix_free/portable/operator_base.h>
 
+// C/C++
+#include <memory>
+#include <type_traits>
+#include <utility>
+
 namespace ExaDG
 {
 namespace Portable
@@ -42,7 +47,7 @@ namespace Portable
  *   void
  *   update(OperatorHost const & operator_host, FaceOperator const & face_operator);
  *
- * OperatorHost is a class derived from ExaDG::OperatorBase.
+ * OperatorHost is a class derived from ExaDG::OperatorBase, which may use another number type.
  */
 template<typename OperatorHost,
          int dim,
@@ -56,6 +61,10 @@ class DiscontinuousOperator : public OperatorBase<Number>
 public:
   typedef typename OperatorBase<Number>::VectorType   VectorType;
   typedef typename OperatorBase<Number>::DiagonalType DiagonalType;
+
+  // number type on the CPU
+  typedef typename std::remove_cvref_t<decltype(
+    std::declval<OperatorHost const &>().get_matrix_free())>::value_type NumberHost;
 
   DiscontinuousOperator(OperatorHost const & operator_host) : operator_host(operator_host)
   {
@@ -122,7 +131,7 @@ public:
   calculate_inverse_diagonal() final
   {
     // The ghost entries on the device may be different from the ones of dealii::MatrixFree.
-    VectorHost<Number> diagonal;
+    VectorHost<NumberHost> diagonal;
     operator_host.initialize_dof_vector(diagonal);
     operator_host.calculate_inverse_diagonal(diagonal);
 

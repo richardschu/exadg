@@ -79,11 +79,11 @@ struct VelocityKernel
       return normal_gradient_m;
   }
 
-  template<typename FaceOperator>
+  template<typename NumberHost, typename FaceOperator>
   void
-  update_boundary_types(dealii::MatrixFree<dim, Number> const & matrix_free,
-                        BoundaryDescriptorU<dim> const &        boundary_descriptor,
-                        FaceOperator const &                    face_operator)
+  update_boundary_types(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
+                        BoundaryDescriptorU<dim> const &            boundary_descriptor,
+                        FaceOperator const &                        face_operator)
   {
     n_inner_faces = face_operator.n_inner_faces();
 
@@ -109,17 +109,17 @@ struct VelocityKernel
    * Calls `function(batch, integrator_m)` for all faces after `kernel_host` has been initialized
    * for this face.
    */
-  template<typename KernelHost, typename Function, typename... Arguments>
+  template<typename NumberHost, typename KernelHost, typename Function, typename... Arguments>
   static void
-  for_each_face_batch(dealii::MatrixFree<dim, Number> const & matrix_free,
-                      unsigned int const                      dof_index,
-                      unsigned int const                      quad_index,
-                      KernelHost const &                      kernel_host,
-                      Function const &                        function,
+  for_each_face_batch(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
+                      unsigned int const                          dof_index,
+                      unsigned int const                          quad_index,
+                      KernelHost const &                          kernel_host,
+                      Function const &                            function,
                       Arguments const &... arguments)
   {
-    FaceIntegrator<dim, dim, Number> integrator_m(matrix_free, true, dof_index, quad_index);
-    FaceIntegrator<dim, dim, Number> integrator_p(matrix_free, false, dof_index, quad_index);
+    FaceIntegrator<dim, dim, NumberHost> integrator_m(matrix_free, true, dof_index, quad_index);
+    FaceIntegrator<dim, dim, NumberHost> integrator_p(matrix_free, false, dof_index, quad_index);
 
     unsigned int const n_inner_batches = matrix_free.n_inner_face_batches();
     for(unsigned int batch = 0; batch < n_inner_batches + matrix_free.n_boundary_face_batches();
@@ -235,10 +235,10 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     point_m.submit_value(-value_flux);
   }
 
-  template<typename FaceOperator>
+  template<typename NumberHost, typename FaceOperator>
   void
-  update(MomentumOperator<dim, Number> const & momentum_operator,
-         FaceOperator const &                  face_operator)
+  update(MomentumOperator<dim, NumberHost> const & momentum_operator,
+         FaceOperator const &                      face_operator)
   {
     MomentumOperatorData<dim> const & data = momentum_operator.get_data();
 
@@ -247,7 +247,7 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
                 dealii::ExcMessage("The momentum operator on the device is only implemented for "
                                    "the mass operator and the viscous term."));
 
-    dealii::MatrixFree<dim, Number> const & matrix_free = momentum_operator.get_matrix_free();
+    dealii::MatrixFree<dim, NumberHost> const & matrix_free = momentum_operator.get_matrix_free();
 
     // coefficients that change in every time step
     scaling_factor_mass =
@@ -266,7 +266,7 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
       return;
     }
 
-    Operators::ViscousKernel<dim, Number> const & viscous_kernel =
+    Operators::ViscousKernel<dim, NumberHost> const & viscous_kernel =
       *momentum_operator.get_viscous_kernel();
     Operators::ViscousKernelData const & viscous_data = viscous_kernel.get_data();
 
@@ -459,14 +459,14 @@ struct ProjectionKernel : public VelocityKernel<dim, Number>
     point_m.submit_value(calculate_flux(point_m, jump));
   }
 
-  template<typename FaceOperator>
+  template<typename NumberHost, typename FaceOperator>
   void
-  update(ProjectionOperator<dim, Number> const & projection_operator,
-         FaceOperator const &                    face_operator)
+  update(ProjectionOperator<dim, NumberHost> const & projection_operator,
+         FaceOperator const &                        face_operator)
   {
     ProjectionOperatorData<dim> const data = projection_operator.get_data();
 
-    dealii::MatrixFree<dim, Number> const & matrix_free = projection_operator.get_matrix_free();
+    dealii::MatrixFree<dim, NumberHost> const & matrix_free = projection_operator.get_matrix_free();
 
     Number const time_step_size = projection_operator.get_time_step_size();
 
@@ -495,7 +495,7 @@ struct ProjectionKernel : public VelocityKernel<dim, Number>
       Portable::create_view_host(continuity_penalty, "continuity_penalty", face_operator.n_faces());
     if(data.use_continuity_penalty)
     {
-      Operators::ContinuityPenaltyKernel<dim, Number> const & kernel_host =
+      Operators::ContinuityPenaltyKernel<dim, NumberHost> const & kernel_host =
         *projection_operator.get_continuity_kernel();
 
       normal_component_only =
@@ -555,7 +555,7 @@ create_operator_for_degree(OperatorHost const & operator_host, unsigned int cons
   return Creator<degree>::create(operator_host);
 }
 
-template<int dim, typename Number, typename OperatorHost>
+template<int dim, typename OperatorHost>
 unsigned int
 get_degree(OperatorHost const & operator_host)
 {
@@ -571,14 +571,14 @@ get_degree(OperatorHost const & operator_host)
   return dof_handler.get_fe().degree;
 }
 
-template<int dim, typename Number>
+template<int dim, typename Number, typename NumberHost>
 struct Creators
 {
   template<int degree>
   struct Momentum
   {
     static std::shared_ptr<Portable::OperatorBase<Number>>
-    create(MomentumOperator<dim, Number> const & momentum_operator)
+    create(MomentumOperator<dim, NumberHost> const & momentum_operator)
     {
       if(momentum_operator.get_data().viscous_kernel_data.formulation_viscous_term ==
          FormulationViscousTerm::DivergenceFormulation)
@@ -589,10 +589,10 @@ struct Creators
 
     template<bool divergence_formulation>
     static std::shared_ptr<Portable::OperatorBase<Number>>
-    create(MomentumOperator<dim, Number> const & momentum_operator)
+    create(MomentumOperator<dim, NumberHost> const & momentum_operator)
     {
       return std::make_shared<
-        Portable::DiscontinuousOperator<MomentumOperator<dim, Number>,
+        Portable::DiscontinuousOperator<MomentumOperator<dim, NumberHost>,
                                         dim,
                                         degree,
                                         dim,
@@ -606,9 +606,9 @@ struct Creators
   struct Projection
   {
     static std::shared_ptr<Portable::OperatorBase<Number>>
-    create(ProjectionOperator<dim, Number> const & projection_operator)
+    create(ProjectionOperator<dim, NumberHost> const & projection_operator)
     {
-      return std::make_shared<Portable::DiscontinuousOperator<ProjectionOperator<dim, Number>,
+      return std::make_shared<Portable::DiscontinuousOperator<ProjectionOperator<dim, NumberHost>,
                                                               dim,
                                                               degree,
                                                               dim,
@@ -622,32 +622,56 @@ struct Creators
 
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>
-create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_operator)
+create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_operator,
+                                bool const                            mixed_precision)
 {
-  return DeviceImplementation::create_operator_for_degree<
-    DeviceImplementation::Creators<dim, Number>::template Momentum,
-    1>(momentum_operator, DeviceImplementation::get_degree<dim, Number>(momentum_operator));
+  unsigned int const degree = DeviceImplementation::get_degree<dim>(momentum_operator);
+
+  auto const operator_device = DeviceImplementation::create_operator_for_degree<
+    DeviceImplementation::Creators<dim, Number, Number>::template Momentum,
+    1>(momentum_operator, degree);
+
+  if constexpr(not(std::is_same_v<Number, float>))
+    if(mixed_precision)
+      operator_device->set_single_precision_operator(
+        DeviceImplementation::create_operator_for_degree<
+          DeviceImplementation::Creators<dim, float, Number>::template Momentum,
+          1>(momentum_operator, degree));
+
+  return operator_device;
 }
 
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>
-create_projection_operator_device(ProjectionOperator<dim, Number> const & projection_operator)
+create_projection_operator_device(ProjectionOperator<dim, Number> const & projection_operator,
+                                  bool const                              mixed_precision)
 {
-  return DeviceImplementation::create_operator_for_degree<
-    DeviceImplementation::Creators<dim, Number>::template Projection,
-    1>(projection_operator, DeviceImplementation::get_degree<dim, Number>(projection_operator));
+  unsigned int const degree = DeviceImplementation::get_degree<dim>(projection_operator);
+
+  auto const operator_device = DeviceImplementation::create_operator_for_degree<
+    DeviceImplementation::Creators<dim, Number, Number>::template Projection,
+    1>(projection_operator, degree);
+
+  if constexpr(not(std::is_same_v<Number, float>))
+    if(mixed_precision)
+      operator_device->set_single_precision_operator(
+        DeviceImplementation::create_operator_for_degree<
+          DeviceImplementation::Creators<dim, float, Number>::template Projection,
+          1>(projection_operator, degree));
+
+  return operator_device;
 }
 
 template<int dim, typename Number>
 std::shared_ptr<PreconditionerBase<Number>>
 create_inverse_mass_preconditioner_device(dealii::MatrixFree<dim, Number> const & matrix_free,
                                           unsigned int const                      dof_index,
-                                          unsigned int const                      quad_index)
+                                          unsigned int const                      quad_index,
+                                          bool const                              mixed_precision)
 {
   return Portable::
-    create_inverse_mass_preconditioner<dim, dim, Number, Parameters::max_degree_device>(matrix_free,
-                                                                                        dof_index,
-                                                                                        quad_index);
+    create_inverse_mass_preconditioner<dim, dim, Number, Parameters::max_degree_device>(
+      matrix_free, dof_index, quad_index, mixed_precision);
 }
 
 } // namespace IncNS

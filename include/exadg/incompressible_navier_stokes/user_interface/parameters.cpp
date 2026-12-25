@@ -156,6 +156,7 @@ Parameters::Parameters()
     quad_rule_linearization(QuadratureRuleLinearization::Overintegration32k),
     device(Device::CPU),
     preconditioner_device(Device::GPU),
+    mixed_precision_device(true),
 
     // PROJECTION METHODS
 
@@ -1352,6 +1353,7 @@ Parameters::print_parameters_numerical_parameters(dealii::ConditionalOStream con
   {
     print_parameter(pcout, "Device", device);
     print_parameter(pcout, "Preconditioner device", preconditioner_device);
+    print_parameter(pcout, "Mixed precision", mixed_precision_device);
   }
 }
 

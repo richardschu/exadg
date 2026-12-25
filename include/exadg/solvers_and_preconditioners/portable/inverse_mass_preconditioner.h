@@ -26,31 +26,45 @@
 #include <exadg/matrix_free/portable/inverse_mass_operator.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
 
+// C/C++
+#include <memory>
+#include <type_traits>
+
 namespace ExaDG
 {
 namespace Portable
 {
 /**
- * Inverse mass preconditioner on the device for discontinuous elements on hypercubes.
+ * Inverse mass preconditioner on the device for discontinuous elements on hypercubes. The number
+ * type on the CPU (NumberHost) may be different.
  */
-template<int dim, int degree, int n_components, typename Number>
+template<int dim, int degree, int n_components, typename Number, typename NumberHost = Number>
 class InverseMassPreconditioner : public PreconditionerBase<Number>
 {
 public:
   typedef typename PreconditionerBase<Number>::VectorType VectorType;
 
   /**
-   * `matrix_free` has to exist as long as this object is used.
+   * `matrix_free` has to exist as long as this object is used. The preconditioner is also provided
+   * in single precision if `with_single_precision`.
    */
-  InverseMassPreconditioner(dealii::MatrixFree<dim, Number> const & matrix_free,
-                            unsigned int const                      dof_index,
-                            unsigned int const                      quad_index)
+  InverseMassPreconditioner(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
+                            unsigned int const                          dof_index,
+                            unsigned int const                          quad_index,
+                            bool const                                  with_single_precision)
     : matrix_free(matrix_free)
   {
     inverse_mass_operator.initialize(matrix_free,
                                      dof_index,
                                      quad_index,
                                      *matrix_free.get_vector_partitioner(dof_index));
+
+    if constexpr(not(std::is_same_v<Number, float>))
+      if(with_single_precision)
+        single_precision = std::make_shared<SinglePrecision>(matrix_free,
+                                                             dof_index,
+                                                             quad_index,
+                                                             false /* with_single_precision */);
 
     this->update_needed = false;
   }
@@ -76,18 +90,31 @@ public:
     inverse_mass_operator.apply(dst, src);
   }
 
+  PreconditionerBase<float> const *
+  get_single_precision_preconditioner() const final
+  {
+    return single_precision.get();
+  }
+
   void
   update() final
   {
     inverse_mass_operator.update(matrix_free);
 
+    if(single_precision != nullptr)
+      single_precision->update();
+
     this->update_needed = false;
   }
 
 private:
-  dealii::MatrixFree<dim, Number> const & matrix_free;
+  typedef InverseMassPreconditioner<dim, degree, n_components, float, NumberHost> SinglePrecision;
+
+  dealii::MatrixFree<dim, NumberHost> const & matrix_free;
 
   InverseMassOperator<dim, degree, n_components, Number> inverse_mass_operator;
+
+  std::shared_ptr<PreconditionerBase<float>> single_precision;
 };
 
 /**
@@ -97,15 +124,16 @@ template<int dim, int n_components, typename Number, int max_degree, int degree 
 std::shared_ptr<PreconditionerBase<Number>>
 create_inverse_mass_preconditioner(dealii::MatrixFree<dim, Number> const & matrix_free,
                                    unsigned int const                      dof_index,
-                                   unsigned int const                      quad_index)
+                                   unsigned int const                      quad_index,
+                                   bool const with_single_precision = false)
 {
   if(matrix_free.get_dof_handler(dof_index).get_fe().degree == degree)
     return std::make_shared<InverseMassPreconditioner<dim, degree, n_components, Number>>(
-      matrix_free, dof_index, quad_index);
+      matrix_free, dof_index, quad_index, with_single_precision);
 
   if constexpr(degree < max_degree)
     return create_inverse_mass_preconditioner<dim, n_components, Number, max_degree, degree + 1>(
-      matrix_free, dof_index, quad_index);
+      matrix_free, dof_index, quad_index, with_single_precision);
 
   AssertThrow(false, dealii::ExcMessage("Polynomial degree is not implemented on the device."));
   return nullptr;

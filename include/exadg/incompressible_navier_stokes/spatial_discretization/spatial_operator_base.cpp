@@ -2621,7 +2621,8 @@ template<int dim, typename Number>
 void
 SpatialOperatorBase<dim, Number>::setup_projection_solver_device()
 {
-  projection_operator_device = create_projection_operator_device(*projection_operator);
+  projection_operator_device =
+    create_projection_operator_device(*projection_operator, param.mixed_precision_device);
 
   bool const preconditioner_on_device = param.preconditioner_device == Device::GPU;
 
@@ -2632,7 +2633,8 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver_device()
       preconditioner_projection =
         create_inverse_mass_preconditioner_device(*matrix_free,
                                                   get_dof_index_velocity(),
-                                                  get_quad_index_velocity_standard());
+                                                  get_quad_index_velocity_standard(),
+                                                  param.mixed_precision_device);
     }
     else
     {

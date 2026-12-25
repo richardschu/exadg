@@ -150,6 +150,7 @@ struct Configuration
   bool moving_mesh           = false;
   bool only_dirichlet        = false;
   bool preconditioner_on_cpu = false;
+  bool mixed_precision       = true;
 };
 
 template<int dim, typename Number>
@@ -250,7 +251,9 @@ private:
     // only relevant for a divergence penalty without continuity penalty
     if(not(config.use_continuity_penalty))
       param.solver_projection = SolverProjection::CG;
-    param.solver_data_projection           = solver_data;
+    param.solver_data_projection = solver_data;
+    param.mixed_precision_device = config.mixed_precision;
+
     param.preconditioner_projection        = config.preconditioner_projection;
     param.update_preconditioner_projection = true;
 
@@ -509,7 +512,8 @@ public:
     // momentum equation, the coefficients are changed once
     auto const & momentum = pde_operator->momentum_operator;
     pde_operator->momentum_operator.set_scaling_factor_mass_operator(1.0);
-    auto const momentum_device = create_momentum_operator_device(momentum);
+    auto const momentum_device =
+      create_momentum_operator_device(momentum, true /* mixed_precision */);
     pde_operator->momentum_operator.set_scaling_factor_mass_operator(150.0);
     if(application->get_parameters().viscosity_is_variable())
     {
@@ -521,8 +525,9 @@ public:
     // projection step
     if(pde_operator->projection_operator != nullptr)
     {
-      auto const & projection        = *pde_operator->projection_operator;
-      auto const   projection_device = create_projection_operator_device(projection);
+      auto const & projection = *pde_operator->projection_operator;
+      auto const   projection_device =
+        create_projection_operator_device(projection, true /* mixed_precision */);
       pde_operator->update_projection_operator(velocity, 0.01);
       compare("projection operator", projection, *projection_device);
     }
@@ -531,7 +536,8 @@ public:
     auto const preconditioner =
       create_inverse_mass_preconditioner_device(pde_operator->get_matrix_free(),
                                                 pde_operator->get_dof_index_velocity(),
-                                                pde_operator->get_quad_index_velocity_standard());
+                                                pde_operator->get_quad_index_velocity_standard(),
+                                                true /* mixed_precision */);
     VectorType src, dst, dst_device;
     momentum.initialize_dof_vector(src);
     momentum.initialize_dof_vector(dst);
@@ -540,6 +546,24 @@ public:
     pde_operator->apply_inverse_mass_operator(dst, src);
     preconditioner->vmult(dst_device, src);
     print_result(name + ", inverse mass", relative_difference(dst, dst_device), tolerance, pcout);
+
+    auto const * const preconditioner_single =
+      preconditioner->get_single_precision_preconditioner();
+    if(preconditioner_single != nullptr)
+    {
+      auto const operator_single = momentum_device->get_single_precision_operator();
+
+      Portable::VectorDevice<float> src_single, dst_single;
+      operator_single->initialize_dof_vector(src_single);
+      operator_single->initialize_dof_vector(dst_single);
+      Portable::copy_to_device(src_single, src);
+      preconditioner_single->vmult_device(dst_single, src_single);
+      copy_to_host(dst_device, dst_single);
+      print_result(name + ", inverse mass, single precision",
+                   relative_difference(dst, dst_device),
+                   tolerance_single,
+                   pcout);
+    }
   }
 
 private:
@@ -576,6 +600,25 @@ private:
     operator_host.vmult(dst, src);
     double difference = relative_difference(dst, result);
 
+    if(operator_device.get_single_precision_operator() != nullptr)
+    {
+      auto & operator_single = *operator_device.get_single_precision_operator();
+
+      Portable::VectorDevice<float> src_single, dst_single;
+      operator_single.initialize_dof_vector(src_single);
+      operator_single.initialize_dof_vector(dst_single);
+      Portable::copy_to_device(src_single, src);
+
+      // has been marked by the operator in double precision
+      operator_single.update_if_needed();
+      operator_single.vmult(dst_single, src_single);
+      copy_to_host(result, dst_single);
+      print_result(name + ", " + operator_name + ", single precision",
+                   relative_difference(dst, result),
+                   tolerance_single,
+                   pcout);
+    }
+
     // diagonal
     operator_device.calculate_inverse_diagonal();
     operator_device.get_inverse_diagonal()->vmult(dst_device, src_device);
@@ -587,7 +630,18 @@ private:
     print_result(name + ", " + operator_name, difference, tolerance, pcout);
   }
 
-  double const tolerance = std::is_same_v<Number, double> ? 1.0e-12 : 1.0e-4;
+  static void
+  copy_to_host(VectorType & dst, Portable::VectorDevice<float> const & src)
+  {
+    dealii::LinearAlgebra::distributed::Vector<float> temp;
+    temp.reinit(src.locally_owned_size());
+    Portable::copy_to_host(temp, src);
+    for(unsigned int i = 0; i < temp.locally_owned_size(); ++i)
+      dst.local_element(i) = temp.local_element(i);
+  }
+
+  double const tolerance        = std::is_same_v<Number, double> ? 1.0e-12 : 1.0e-4;
+  double const tolerance_single = 1.0e-4;
 
   std::string const            name;
   dealii::ConditionalOStream & pcout;
@@ -707,6 +761,10 @@ run()
     config.preconditioner_on_cpu = true;
     test_solve<dim>(name + ", preconditioners on the CPU", config, pcout);
     config.preconditioner_on_cpu = false;
+
+    config.mixed_precision = false;
+    test_solve<dim>(name + ", double precision", config, pcout);
+    config.mixed_precision = true;
 
     config.preconditioner_pressure   = PreconditionerPressurePoisson::PointJacobi;
     config.preconditioner_projection = PreconditionerProjection::PointJacobi;

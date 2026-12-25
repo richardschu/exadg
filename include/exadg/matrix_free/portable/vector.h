@@ -25,6 +25,10 @@
 // deal.II
 #include <deal.II/lac/la_parallel_vector.h>
 
+// C/C++
+#include <algorithm>
+#include <type_traits>
+
 namespace ExaDG
 {
 namespace Portable
@@ -39,17 +43,27 @@ using VectorDevice =
 /**
  * Copies the locally owned entries, which are numbered identically on the CPU and on the device.
  */
-template<typename Number>
+template<typename Number, typename NumberHost>
 void
-copy_to_device(VectorDevice<Number> & dst, VectorHost<Number> const & src)
+copy_to_device(VectorDevice<Number> & dst, VectorHost<NumberHost> const & src)
 {
   AssertDimension(dst.locally_owned_size(), src.locally_owned_size());
 
-  using Unmanaged = Kokkos::MemoryTraits<Kokkos::Unmanaged>;
-  Kokkos::deep_copy(Kokkos::View<Number *, dealii::MemorySpace::Default::kokkos_space, Unmanaged>(
-                      dst.get_values(), dst.locally_owned_size()),
-                    Kokkos::View<Number const *, Kokkos::HostSpace, Unmanaged>(
-                      src.get_values(), src.locally_owned_size()));
+  if constexpr(not(std::is_same_v<Number, NumberHost>))
+  {
+    VectorHost<Number> src_converted;
+    src_converted.reinit(src.locally_owned_size());
+    std::copy(src.begin(), src.end(), src_converted.begin());
+    copy_to_device(dst, src_converted);
+  }
+  else
+  {
+    using Unmanaged = Kokkos::MemoryTraits<Kokkos::Unmanaged>;
+    Kokkos::deep_copy(Kokkos::View<Number *, dealii::MemorySpace::Default::kokkos_space, Unmanaged>(
+                        dst.get_values(), dst.locally_owned_size()),
+                      Kokkos::View<Number const *, Kokkos::HostSpace, Unmanaged>(
+                        src.get_values(), src.locally_owned_size()));
+  }
 }
 
 template<typename Number>

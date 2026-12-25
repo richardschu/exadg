@@ -110,8 +110,9 @@ OperatorProjectionMethods<dim, Number>::setup_preconditioners_and_solvers()
 {
   if(this->param.device == Device::GPU)
   {
-    laplace_operator_device  = Poisson::create_laplace_operator_device(laplace_operator);
-    momentum_operator_device = create_momentum_operator_device(this->momentum_operator);
+    laplace_operator_device = Poisson::create_laplace_operator_device(laplace_operator);
+    momentum_operator_device =
+      create_momentum_operator_device(this->momentum_operator, this->param.mixed_precision_device);
   }
 
   setup_preconditioner_pressure_poisson();
@@ -309,7 +310,8 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
     momentum_preconditioner =
       create_inverse_mass_preconditioner_device(this->get_matrix_free(),
                                                 this->get_dof_index_velocity(),
-                                                this->get_quad_index_velocity_standard());
+                                                this->get_quad_index_velocity_standard(),
+                                                this->param.mixed_precision_device);
   }
   else if(preconditioner_on_device and
           this->param.preconditioner_momentum == MomentumPreconditioner::PointJacobi)

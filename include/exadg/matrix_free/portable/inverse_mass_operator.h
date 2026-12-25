@@ -59,8 +59,12 @@ public:
   static constexpr unsigned int n_lines          = dealii::Utilities::pow(n, dim - 1);
   static constexpr unsigned int n_lines_per_cell = n_components * n_lines;
 
+  /**
+   * `matrix_free` may use another number type.
+   */
+  template<typename NumberHost>
   void
-  initialize(dealii::MatrixFree<dim, Number> const &     matrix_free,
+  initialize(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
              unsigned int const                          dof_index,
              unsigned int const                          quad_index,
              dealii::Utilities::MPI::Partitioner const & partitioner)
@@ -120,8 +124,9 @@ public:
   /**
    * Copies the geometry after the mesh has been moved and `matrix_free` has been updated.
    */
+  template<typename NumberHost>
   void
-  update(dealii::MatrixFree<dim, Number> const & matrix_free)
+  update(dealii::MatrixFree<dim, NumberHost> const & matrix_free)
   {
     // One factor per cell if the Jacobian is constant (relative to the quadrature weights), all
     // quadrature points otherwise.
@@ -131,7 +136,7 @@ public:
 
     auto const & weights = matrix_free.get_quadrature(quad_index).get_weights();
 
-    CellIntegrator<dim, 1, Number> integrator(matrix_free, dof_index, quad_index);
+    CellIntegrator<dim, 1, NumberHost> integrator(matrix_free, dof_index, quad_index);
 
     data.is_constant       = Kokkos::View<bool *, MemorySpace>("is_constant", n_cells);
     auto const is_constant = Kokkos::create_mirror_view(data.is_constant);
@@ -147,7 +152,7 @@ public:
         offsets_vector[cell] = values.size();
         is_constant(cell)    = constant;
         for(unsigned int q = 0; q < (constant ? 1 : n_dofs); ++q)
-          values.push_back(Number(weights[q]) / integrator.JxW(q)[v]);
+          values.push_back(NumberHost(weights[q]) / integrator.JxW(q)[v]);
       }
     }
     Kokkos::deep_copy(data.is_constant, is_constant);

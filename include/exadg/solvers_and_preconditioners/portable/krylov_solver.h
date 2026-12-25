@@ -88,6 +88,13 @@ private:
  *
  * `operator_device` has to be equivalent to `operator_host`, and
  * `operator_device->set_update_needed()` has to be called whenever `operator_host` has changed.
+ *
+ * If `operator_device` provides an operator in single precision, the solver uses mixed precision:
+ * The Krylov solver computes corrections in single precision, while the residual, the solution, and
+ * the check of the tolerances use the precision of `Number`. The accuracy of the solution is the
+ * same as without mixed precision, but the number of iterations may be slightly different. This is
+ * faster if the solver is limited by the memory bandwidth, and in particular on GPUs with a low
+ * performance in double precision.
  */
 template<typename OperatorHost, typename Number>
 class KrylovSolver
@@ -95,6 +102,8 @@ class KrylovSolver
 {
 public:
   typedef Krylov::KrylovSolver<OperatorHost, PreconditionerBase<Number>, VectorHost<Number>> Base;
+
+  typedef dealii::MemorySpace::Default::kokkos_space::execution_space ExecutionSpace;
 
   KrylovSolver(OperatorHost const &                  operator_host,
                std::shared_ptr<OperatorBase<Number>> operator_device,
@@ -117,6 +126,13 @@ public:
     {
       operator_host.initialize_dof_vector(src_host);
       operator_host.initialize_dof_vector(dst_host);
+    }
+
+    if(operator_device->get_single_precision_operator() != nullptr)
+    {
+      operator_device->initialize_dof_vector(residual);
+      operator_device->get_single_precision_operator()->initialize_dof_vector(residual_single);
+      operator_device->get_single_precision_operator()->initialize_dof_vector(correction_single);
     }
   }
 
@@ -142,6 +158,32 @@ private:
     VectorHost<Number> & dst_host;
   };
 
+  /**
+   * Applies the preconditioner to vectors in single precision.
+   */
+  struct PreconditionerSinglePrecision
+  {
+    void
+    vmult(VectorDevice<float> & dst, VectorDevice<float> const & src) const
+    {
+      if(single_precision != nullptr)
+        single_precision->vmult_device(dst, src);
+      else
+      {
+        copy_on_device(src_double, src);
+        preconditioner.vmult(dst_double, src_double);
+        copy_on_device(dst, dst_double);
+      }
+    }
+
+    PreconditionerBase<float> const * single_precision;
+
+    PreconditionerDevice const & preconditioner;
+
+    VectorDevice<Number> & src_double;
+    VectorDevice<Number> & dst_double;
+  };
+
   void
   do_solve(Krylov::PrintingReductionControl & solver_control,
            VectorHost<Number> &               dst,
@@ -156,25 +198,169 @@ private:
       copy_to_device(solution, dst);
 
     if(this->use_preconditioner)
-      this->run_solver(solver_control,
-                       *operator_device,
-                       solution,
-                       right_hand_side,
-                       PreconditionerDevice{this->preconditioner, src_host, dst_host});
+      solve_on_device(solver_control,
+                      PreconditionerDevice{this->preconditioner, src_host, dst_host});
     else
-      this->run_solver(solver_control,
-                       *operator_device,
-                       solution,
-                       right_hand_side,
-                       dealii::PreconditionIdentity());
+      solve_on_device(solver_control, dealii::PreconditionIdentity());
 
     copy_to_host(dst, solution);
+  }
+
+  template<typename PreconditionerType>
+  void
+  solve_on_device(Krylov::PrintingReductionControl & solver_control,
+                  PreconditionerType const &         preconditioner_) const
+  {
+    auto const operator_single = operator_device->get_single_precision_operator();
+    if(operator_single == nullptr)
+    {
+      this->run_solver(
+        solver_control, *operator_device, solution, right_hand_side, preconditioner_);
+      return;
+    }
+
+    operator_single->update_if_needed();
+
+    if constexpr(std::is_same_v<PreconditionerType, dealii::PreconditionIdentity>)
+      solve_mixed_precision(solver_control, *operator_single, preconditioner_, preconditioner_);
+    else
+    {
+      PreconditionerBase<float> const * preconditioner_single =
+        this->preconditioner.get_single_precision_preconditioner();
+
+      if(preconditioner_single == nullptr and src_converted.size() == 0)
+      {
+        operator_device->initialize_dof_vector(src_converted);
+        operator_device->initialize_dof_vector(dst_converted);
+      }
+
+      solve_mixed_precision(solver_control,
+                            *operator_single,
+                            preconditioner_,
+                            PreconditionerSinglePrecision{preconditioner_single,
+                                                          preconditioner_,
+                                                          src_converted,
+                                                          dst_converted});
+    }
+  }
+
+  /**
+   * Iterative refinement, where the corrections are computed in single precision.
+   */
+  template<typename PreconditionerType, typename PreconditionerTypeSingle>
+  void
+  solve_mixed_precision(Krylov::PrintingReductionControl & solver_control,
+                        OperatorBase<float> const &        operator_single,
+                        PreconditionerType const &         preconditioner_,
+                        PreconditionerTypeSingle const &   preconditioner_single) const
+  {
+    // accuracy that is certainly reached by one solve in single precision
+    double constexpr min_reduction = 1.e-5;
+
+    auto const calculate_residual = [&]() -> double {
+      operator_device->vmult(residual, solution);
+      residual.sadd(Number(-1.0), Number(1.0), right_hand_side);
+      return residual.l2_norm();
+    };
+
+    double       norm       = calculate_residual();
+    unsigned int iterations = 0;
+
+    dealii::SolverControl::State state = solver_control.check(iterations, norm);
+    double const                 tolerance =
+      std::max(solver_control.tolerance(), solver_control.reduction() * norm);
+
+    while(state == dealii::SolverControl::iterate)
+    {
+      // The norm of the right-hand side is one, i.e. the range of the numbers is not critical.
+      scale_and_convert(residual_single, residual, 1.0 / norm);
+      correction_single = 0.0f;
+
+      Krylov::PrintingReductionControl control_single(
+        dealii::ReductionControl(solver_control.max_steps() - iterations,
+                                 std::max(0.9 * tolerance / norm, min_reduction),
+                                 0.0),
+        0 /* print_every_n_iterations */,
+        "");
+      try
+      {
+        this->run_solver(control_single,
+                         operator_single,
+                         correction_single,
+                         residual_single,
+                         preconditioner_single);
+      }
+      catch(dealii::SolverControl::NoConvergence const &)
+      {
+        // The residual is computed below.
+      }
+      iterations += control_single.last_step();
+
+      double const norm_old = norm;
+      if(std::isfinite(control_single.last_value()))
+      {
+        add_scaled(solution, correction_single, norm);
+        norm = calculate_residual();
+      }
+      state = solver_control.check(iterations, norm);
+
+      // Continue in double precision if single precision is not sufficient, e.g. for
+      // ill-conditioned operators.
+      if(state == dealii::SolverControl::iterate and not(norm < 0.1 * norm_old))
+      {
+        Krylov::PrintingReductionControl control_double(
+          dealii::ReductionControl(solver_control.max_steps() - iterations, tolerance, 0.0),
+          0 /* print_every_n_iterations */,
+          "");
+        this->run_solver(
+          control_double, *operator_device, solution, right_hand_side, preconditioner_);
+        state = solver_control.check(iterations + control_double.last_step(),
+                                     control_double.last_value());
+        break;
+      }
+    }
+
+    AssertThrow(state == dealii::SolverControl::success,
+                dealii::SolverControl::NoConvergence(solver_control.last_step(),
+                                                     solver_control.last_value()));
+  }
+
+  static void
+  scale_and_convert(VectorDevice<float> &        dst,
+                    VectorDevice<Number> const & src,
+                    Number const                 factor)
+  {
+    float *        dst_ptr = dst.get_values();
+    Number const * src_ptr = src.get_values();
+
+    Kokkos::parallel_for(
+      "ExaDG::Portable::KrylovSolver::scale_and_convert",
+      Kokkos::RangePolicy<ExecutionSpace>(0, dst.locally_owned_size()),
+      KOKKOS_LAMBDA(int const i) { dst_ptr[i] = static_cast<float>(factor * src_ptr[i]); });
+    Kokkos::fence();
+  }
+
+  static void
+  add_scaled(VectorDevice<Number> & dst, VectorDevice<float> const & src, Number const factor)
+  {
+    Number *      dst_ptr = dst.get_values();
+    float const * src_ptr = src.get_values();
+
+    Kokkos::parallel_for(
+      "ExaDG::Portable::KrylovSolver::add_scaled",
+      Kokkos::RangePolicy<ExecutionSpace>(0, dst.locally_owned_size()),
+      KOKKOS_LAMBDA(int const i) { dst_ptr[i] += factor * static_cast<Number>(src_ptr[i]); });
+    Kokkos::fence();
   }
 
   std::shared_ptr<OperatorBase<Number>> operator_device;
 
   // avoid memory allocations in every solve
   mutable VectorDevice<Number> solution, right_hand_side;
+
+  // vectors for mixed precision
+  mutable VectorDevice<Number> residual, src_converted, dst_converted;
+  mutable VectorDevice<float>  residual_single, correction_single;
 
   // vectors for preconditioners on the CPU
   mutable VectorHost<Number> src_host, dst_host;

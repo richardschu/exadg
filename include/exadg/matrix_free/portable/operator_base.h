@@ -113,6 +113,9 @@ public:
   {
     update_needed          = true;
     geometry_update_needed = geometry_update_needed or geometry_has_changed;
+
+    if(single_precision_operator != nullptr)
+      single_precision_operator->set_update_needed(geometry_has_changed);
   }
 
   void
@@ -123,6 +126,22 @@ public:
     else if(update_needed)
       update_coefficients();
     set_updated();
+  }
+
+  /**
+   * Same operator in single precision, which is used by the solvers with mixed precision (if
+   * available, see KrylovSolver). It is updated together with this operator.
+   */
+  void
+  set_single_precision_operator(std::shared_ptr<OperatorBase<float>> operator_in)
+  {
+    single_precision_operator = operator_in;
+  }
+
+  std::shared_ptr<OperatorBase<float>>
+  get_single_precision_operator() const
+  {
+    return single_precision_operator;
   }
 
   virtual void
@@ -147,6 +166,8 @@ protected:
   std::shared_ptr<DiagonalType> inverse_diagonal;
 
 private:
+  std::shared_ptr<OperatorBase<float>> single_precision_operator;
+
   bool update_needed = true, geometry_update_needed = true;
 };
 

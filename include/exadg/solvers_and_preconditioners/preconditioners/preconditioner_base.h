@@ -93,6 +93,17 @@ public:
     AssertThrow(false, dealii::ExcMessage("This preconditioner is not implemented on the device."));
   }
 
+  /*
+   * Returns the preconditioner in single precision for the solvers with mixed precision on the
+   * device (GPU), which convert the vectors and call `vmult_device()` if it is not available. It
+   * has to be updated by `update()`.
+   */
+  virtual PreconditionerBase<float> const *
+  get_single_precision_preconditioner() const
+  {
+    return nullptr;
+  }
+
   virtual void
   update() = 0;
 

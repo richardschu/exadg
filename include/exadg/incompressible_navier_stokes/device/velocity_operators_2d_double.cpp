@@ -26,15 +26,16 @@ namespace ExaDG
 namespace IncNS
 {
 template std::shared_ptr<Portable::OperatorBase<double>>
-create_momentum_operator_device(MomentumOperator<2, double> const &);
+create_momentum_operator_device(MomentumOperator<2, double> const &, bool const);
 
 template std::shared_ptr<Portable::OperatorBase<double>>
-create_projection_operator_device(ProjectionOperator<2, double> const &);
+create_projection_operator_device(ProjectionOperator<2, double> const &, bool const);
 
 template std::shared_ptr<PreconditionerBase<double>>
 create_inverse_mass_preconditioner_device(dealii::MatrixFree<2, double> const &,
                                           unsigned int const,
-                                          unsigned int const);
+                                          unsigned int const,
+                                          bool const);
 
 } // namespace IncNS
 } // namespace ExaDG
