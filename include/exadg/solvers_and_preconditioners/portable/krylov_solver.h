@@ -56,6 +56,12 @@ public:
     copy_to_host(dst, dst_device);
   }
 
+  bool
+  is_implemented_on_device() const final
+  {
+    return true;
+  }
+
   void
   vmult_device(VectorDevice<Number> & dst, VectorDevice<Number> const & src) const final
   {
@@ -77,8 +83,8 @@ private:
 
 /**
  * Krylov solver that runs on the device (GPU). The vectors passed to `solve()` are stored on the
- * CPU and copied internally. The preconditioner is applied by `PreconditionerBase::vmult_device()`,
- * i.e. preconditioners that are only implemented for the CPU can be used as well.
+ * CPU and copied internally. Preconditioners that are only implemented for the CPU can be used as
+ * well, the vectors are copied in this case.
  *
  * `operator_device` has to be equivalent to `operator_host`, and
  * `operator_device->set_update_needed()` has to be called whenever `operator_host` has changed.
@@ -105,6 +111,13 @@ public:
   {
     operator_device->initialize_dof_vector(solution);
     operator_device->initialize_dof_vector(right_hand_side);
+
+    // The ghost entries on the CPU and on the device may be different.
+    if(use_preconditioner and not(preconditioner.is_implemented_on_device()))
+    {
+      operator_host.initialize_dof_vector(src_host);
+      operator_host.initialize_dof_vector(dst_host);
+    }
   }
 
 private:
@@ -113,10 +126,20 @@ private:
     void
     vmult(VectorDevice<Number> & dst, VectorDevice<Number> const & src) const
     {
-      preconditioner.vmult_device(dst, src);
+      if(preconditioner.is_implemented_on_device())
+        preconditioner.vmult_device(dst, src);
+      else
+      {
+        copy_to_host(src_host, src);
+        preconditioner.vmult(dst_host, src_host);
+        copy_to_device(dst, dst_host);
+      }
     }
 
     PreconditionerBase<Number> const & preconditioner;
+
+    VectorHost<Number> & src_host;
+    VectorHost<Number> & dst_host;
   };
 
   void
@@ -137,7 +160,7 @@ private:
                        *operator_device,
                        solution,
                        right_hand_side,
-                       PreconditionerDevice{this->preconditioner});
+                       PreconditionerDevice{this->preconditioner, src_host, dst_host});
     else
       this->run_solver(solver_control,
                        *operator_device,
@@ -152,6 +175,9 @@ private:
 
   // avoid memory allocations in every solve
   mutable VectorDevice<Number> solution, right_hand_side;
+
+  // vectors for preconditioners on the CPU
+  mutable VectorHost<Number> src_host, dst_host;
 };
 
 } // namespace Portable

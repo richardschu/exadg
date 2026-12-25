@@ -945,16 +945,13 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::vmult_device(
   Portable::VectorDevice<Number> &       dst,
   Portable::VectorDevice<Number> const & src) const
 {
-  if(device == Device::CPU)
-    PreconditionerBase<Number>::vmult_device(dst, src);
-  else
-  {
-    AssertThrow(not this->update_needed,
-                dealii::ExcMessage(
-                  "Multigrid preconditioner can not be applied because it needs to be updated."));
+  AssertThrow(device == Device::GPU, dealii::ExcMessage("Multigrid is set up for the CPU."));
 
-    multigrid_device->vmult(dst, src);
-  }
+  AssertThrow(not this->update_needed,
+              dealii::ExcMessage(
+                "Multigrid preconditioner can not be applied because it needs to be updated."));
+
+  multigrid_device->vmult(dst, src);
 }
 
 template<int dim, typename Number, typename MultigridNumber>

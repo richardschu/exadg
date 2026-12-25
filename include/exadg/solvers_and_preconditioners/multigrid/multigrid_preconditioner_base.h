@@ -141,6 +141,12 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const override;
 
+  bool
+  is_implemented_on_device() const override
+  {
+    return device == Device::GPU;
+  }
+
   void
   vmult_device(Portable::VectorDevice<Number> &       dst,
                Portable::VectorDevice<Number> const & src) const override;

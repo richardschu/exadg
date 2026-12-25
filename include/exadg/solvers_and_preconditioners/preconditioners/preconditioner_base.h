@@ -74,17 +74,23 @@ public:
   vmult(VectorType & dst, VectorType const & src) const = 0;
 
   /*
-   * Same as `vmult()` for vectors on the device (GPU). By default, the vectors are copied and the
-   * preconditioner is applied on the CPU.
+   * Returns true if `vmult_device()` is implemented. Otherwise, the solvers on the device (GPU)
+   * copy the vectors and call `vmult()`.
+   */
+  virtual bool
+  is_implemented_on_device() const
+  {
+    return false;
+  }
+
+  /*
+   * Same as `vmult()` for vectors on the device (GPU).
    */
   virtual void
-  vmult_device(Portable::VectorDevice<value_type> &       dst,
-               Portable::VectorDevice<value_type> const & src) const
+  vmult_device(Portable::VectorDevice<value_type> &,
+               Portable::VectorDevice<value_type> const &) const
   {
-    VectorType src_host(src.get_partitioner()), dst_host(src.get_partitioner());
-    Portable::copy_to_host(src_host, src);
-    vmult(dst_host, src_host);
-    Portable::copy_to_device(dst, dst_host);
+    AssertThrow(false, dealii::ExcMessage("This preconditioner is not implemented on the device."));
   }
 
   virtual void
