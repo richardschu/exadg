@@ -87,12 +87,12 @@ fill_inhomogeneous_level_constraints(dealii::AffineConstraints<MultigridNumber> 
         dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);
       constraints.reinit(dof_handler.locally_owned_dofs(), relevant_dofs);
       dealii::DoFTools::make_hanging_node_constraints(dof_handler, constraints);
-      if(not grid.periodic_face_pairs.empty())
+      if(not grid.periodic_face_pairs.empty() and relevant_dofs.n_elements() > 0)
       {
         auto const & periodic_faces = (lvl.h_level() == finest_h_level) ?
                                         grid.periodic_face_pairs :
                                         grid.coarse_periodic_face_pairs[lvl.h_level()];
-        auto periodic_faces_dof =
+        auto         periodic_faces_dof =
           GridUtilities::transform_periodic_face_pairs_to_dof_cell_iterator(periodic_faces,
                                                                             dof_handler);
         dealii::DoFTools::make_periodicity_constraints<dim, dim, MultigridNumber>(
@@ -104,8 +104,10 @@ fill_inhomogeneous_level_constraints(dealii::AffineConstraints<MultigridNumber> 
       dealii::IndexSet const relevant_dofs =
         dealii::DoFTools::extract_locally_relevant_level_dofs(dof_handler, lvl.h_level());
       constraints.reinit(dof_handler.locally_owned_mg_dofs(lvl.h_level()), relevant_dofs);
-      ConstraintUtil::add_periodicity_constraints<dim, MultigridNumber>(
-        dof_handler, lvl.h_level(), grid.periodic_face_pairs, constraints);
+      ConstraintUtil::add_periodicity_constraints<dim, MultigridNumber>(dof_handler,
+                                                                        lvl.h_level(),
+                                                                        grid.periodic_face_pairs,
+                                                                        constraints);
     }
   }
   constraints.close();

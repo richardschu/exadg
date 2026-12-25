@@ -672,8 +672,9 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::fill_level_constraint
   // conditions)
   dealii::DoFTools::make_hanging_node_constraints(dof_handler, affine_constraints);
 
-  // constraints from periodic boundary conditions
-  if(not(grid->periodic_face_pairs.empty()))
+  // constraints from periodic boundary conditions, processes without cells on this level do not
+  // have the DoF indices accessed by deal.II
+  if(not(grid->periodic_face_pairs.empty()) and locally_relevant_dofs.n_elements() > 0)
   {
     std::vector<
       dealii::GridTools::PeriodicFacePair<typename dealii::Triangulation<dim>::cell_iterator>>

@@ -51,8 +51,9 @@ add_hanging_node_and_periodicity_constraints(
     dealii::DoFTools::make_hanging_node_constraints(dof_handler, affine_constraints);
   }
 
-  // constraints from periodic boundary conditions
-  if(not(periodic_face_pairs.empty()))
+  // constraints from periodic boundary conditions, processes without cells do not have the DoF
+  // indices accessed by deal.II
+  if(not(periodic_face_pairs.empty()) and locally_relevant_dofs.n_elements() > 0)
   {
     auto periodic_faces_dof =
       GridUtilities::transform_periodic_face_pairs_to_dof_cell_iterator(periodic_face_pairs,

@@ -628,13 +628,12 @@ MultigridPreconditioner<dim, Number>::initialize_dof_handler_and_constraints(
           constraints_inhomogeneous[level]->reinit(dof_handler.locally_owned_dofs(), relevant_dofs);
           dealii::DoFTools::make_hanging_node_constraints(dof_handler,
                                                           *constraints_inhomogeneous[level]);
-          if(not this->grid->periodic_face_pairs.empty())
+          if(not this->grid->periodic_face_pairs.empty() and relevant_dofs.n_elements() > 0)
           {
-            auto const & periodic_faces =
-              (lvl.h_level() == this->level_info.back().h_level()) ?
-                this->grid->periodic_face_pairs :
-                this->grid->coarse_periodic_face_pairs[lvl.h_level()];
-            auto periodic_faces_dof =
+            auto const & periodic_faces = (lvl.h_level() == this->level_info.back().h_level()) ?
+                                            this->grid->periodic_face_pairs :
+                                            this->grid->coarse_periodic_face_pairs[lvl.h_level()];
+            auto         periodic_faces_dof =
               GridUtilities::transform_periodic_face_pairs_to_dof_cell_iterator(periodic_faces,
                                                                                 dof_handler);
             dealii::DoFTools::make_periodicity_constraints<dim, dim, MultigridNumber>(
