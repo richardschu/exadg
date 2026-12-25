@@ -710,7 +710,7 @@ OperatorConsistentSplitting<dim, Number>::setup_preconditioners()
     std::make_shared<Krylov::KrylovSolver<SplittingMomentumOperator<dim, Number>,
                                           PreconditionerBase<Number>,
                                           VectorType>>(momentum_operator,
-                                                       *momentum_preconditioner,
+                                                       momentum_preconditioner.get(),
                                                        mom_solver_data,
                                                        param.preconditioner != Preconditioner::None,
                                                        false,
@@ -791,7 +791,7 @@ OperatorConsistentSplitting<dim, Number>::setup_preconditioners()
     std::make_shared<Krylov::KrylovSolver<SplittingPressurePoissonOperator<dim, Number>,
                                           PreconditionerBase<Number>,
                                           VectorType>>(ppe_operator,
-                                                       *ppe_preconditioner,
+                                                       ppe_preconditioner.get(),
                                                        p_solver_data,
                                                        param.pressure_preconditioner !=
                                                          Preconditioner::None,

@@ -449,7 +449,7 @@ Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
     iterative_solver =
       std::make_shared<Portable::KrylovSolver<Laplace, Number>>(laplace_operator,
                                                                 operator_device,
-                                                                *preconditioner,
+                                                                preconditioner.get(),
                                                                 param.solver_data,
                                                                 use_preconditioner,
                                                                 compute_performance_metrics);
@@ -459,7 +459,7 @@ Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
   typedef Krylov::KrylovSolver<Laplace, PreconditionerBase<Number>, VectorType> SolverType;
 
   iterative_solver = std::make_shared<SolverType>(laplace_operator,
-                                                  *preconditioner,
+                                                  preconditioner.get(),
                                                   param.solver_data,
                                                   use_preconditioner,
                                                   compute_performance_metrics,

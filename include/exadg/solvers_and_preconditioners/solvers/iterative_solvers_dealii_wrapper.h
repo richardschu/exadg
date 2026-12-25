@@ -165,6 +165,24 @@ public:
                bool const         use_preconditioner_in,
                bool const         compute_performance_metrics_in = false,
                bool const         compute_eigenvalues_in         = false)
+    : KrylovSolver(underlying_operator_in,
+                   &preconditioner_in,
+                   solver_data_in,
+                   use_preconditioner_in,
+                   compute_performance_metrics_in,
+                   compute_eigenvalues_in)
+  {
+  }
+
+  /*
+   * `preconditioner_in` may be a nullptr if no preconditioner is used.
+   */
+  KrylovSolver(Operator const &   underlying_operator_in,
+               Preconditioner *   preconditioner_in,
+               SolverData const & solver_data_in,
+               bool const         use_preconditioner_in,
+               bool const         compute_performance_metrics_in = false,
+               bool const         compute_eigenvalues_in         = false)
     : underlying_operator(underlying_operator_in),
       preconditioner(preconditioner_in),
       solver_data(solver_data_in),
@@ -173,6 +191,9 @@ public:
       compute_performance_metrics(compute_performance_metrics_in),
       compute_eigenvalues(compute_eigenvalues_in)
   {
+    AssertThrow(preconditioner != nullptr or not(use_preconditioner),
+                dealii::ExcMessage("The preconditioner is not initialized."));
+
     update_controller.reinit(solver_data.preconditioner_update);
   }
 
@@ -186,11 +207,11 @@ public:
     if(use_preconditioner)
     {
       PreconditionerUpdateController::Trigger const trigger = update_controller.get_trigger();
-      if(preconditioner.needs_update() or update_preconditioner or
+      if(preconditioner->needs_update() or update_preconditioner or
          trigger != PreconditionerUpdateController::Trigger::None)
       {
         dealii::Timer timer;
-        preconditioner.update();
+        preconditioner->update();
         // the time is reduced over the processes in the next solve
         rebuild_time_local = timer.wall_time();
         rebuild_trigger =
@@ -223,13 +244,13 @@ public:
     dealii::Timer timer;
 
     // The iterative solvers only update the owned entries of `dst`. If the initial guess was marked
-    // as ghosted, operators would not update its ghost values, e.g., when the residual is recomputed
-    // at a restart of (F)GMRES.
+    // as ghosted, operators would not update its ghost values, e.g., when the residual is
+    // recomputed at a restart of (F)GMRES.
     dst.zero_out_ghost_values();
 
     double const min_safe_abs_tol =
-      10.0 * std::sqrt(
-               static_cast<double>(std::numeric_limits<typename VectorType::value_type>::min()));
+      10.0 *
+      std::sqrt(static_cast<double>(std::numeric_limits<typename VectorType::value_type>::min()));
     double const effective_abs_tol = std::max(solver_data.abs_tol, min_safe_abs_tol);
 
     PrintingReductionControl solver_control(create_solver_control(solver_data.max_iter,
@@ -275,7 +296,7 @@ public:
       update_controller.record_stopped_solve(solver_control.last_step());
 
       dealii::Timer timer_rebuild;
-      preconditioner.update();
+      preconditioner->update();
       rebuild_time_local = timer_rebuild.wall_time();
       rebuild_trigger    = PreconditionerUpdateController::Trigger::ConvergenceFailure;
 
@@ -290,8 +311,16 @@ public:
     // be used to compute eigenvalues for debugging.
     if(compute_eigenvalues == true)
     {
-      estimate_eigenvalues_gmres(
-        underlying_operator, preconditioner, initial_guess, rhs, solver_data, true /* print */);
+      if(use_preconditioner)
+        estimate_eigenvalues_gmres(
+          underlying_operator, *preconditioner, initial_guess, rhs, solver_data, true /* print */);
+      else
+        estimate_eigenvalues_gmres(underlying_operator,
+                                   dealii::PreconditionIdentity(),
+                                   initial_guess,
+                                   rhs,
+                                   solver_data,
+                                   true /* print */);
     }
 
     AssertThrow(std::isfinite(solver_control.last_value()),
@@ -318,7 +347,7 @@ public:
   {
     if(use_preconditioner)
     {
-      this->timer_tree->insert({"Solver (" + solver_name + ")"}, preconditioner.get_timings());
+      this->timer_tree->insert({"Solver (" + solver_name + ")"}, preconditioner->get_timings());
     }
 
     return this->timer_tree;
@@ -348,7 +377,7 @@ protected:
     }
     else
     {
-      run_solver(solver_control, underlying_operator, solution, rhs, preconditioner);
+      run_solver(solver_control, underlying_operator, solution, rhs, *preconditioner);
     }
 
     if(start_from_zero)
@@ -418,7 +447,7 @@ private:
 
 protected:
   Operator const &   underlying_operator;
-  Preconditioner &   preconditioner;
+  Preconditioner *   preconditioner;
   mutable SolverData solver_data;
 
   bool use_preconditioner;

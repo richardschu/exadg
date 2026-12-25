@@ -2599,7 +2599,7 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
         std::make_shared<Krylov::KrylovSolver<OperatorWithIdentityRows<ProjOperator, VectorType>,
                                               PreconditionerBase<Number>,
                                               VectorType>>(*projection_operator_rows,
-                                                           *preconditioner_projection_rows,
+                                                           preconditioner_projection_rows.get(),
                                                            param.solver_data_projection,
                                                            use_preconditioner,
                                                            compute_performance_metrics,
@@ -2608,7 +2608,7 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
     else
     {
       projection_solver = std::make_shared<SolverType>(*projection_operator,
-                                                       *preconditioner_projection,
+                                                       preconditioner_projection.get(),
                                                        param.solver_data_projection,
                                                        use_preconditioner,
                                                        compute_performance_metrics,
@@ -2668,7 +2668,7 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver_device()
   projection_solver = std::make_shared<Portable::KrylovSolver<ProjOperator, Number>>(
     *projection_operator,
     projection_operator_device,
-    *preconditioner_projection,
+    preconditioner_projection.get(),
     param.solver_data_projection,
     param.preconditioner_projection != PreconditionerProjection::None);
 }

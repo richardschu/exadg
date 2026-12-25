@@ -220,7 +220,7 @@ InverseMassOperator<dim, n_components, Number>::initialize(
         SolverType;
 
       global_solver = std::make_shared<SolverType>(mass_operator,
-                                                   *global_preconditioner,
+                                                   global_preconditioner.get(),
                                                    data.solver_data,
                                                    use_preconditioner,
                                                    compute_performance_metrics,

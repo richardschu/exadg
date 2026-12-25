@@ -107,7 +107,7 @@ public:
 
   KrylovSolver(OperatorHost const &                  operator_host,
                std::shared_ptr<OperatorBase<Number>> operator_device,
-               PreconditionerBase<Number> &          preconditioner,
+               PreconditionerBase<Number> *          preconditioner,
                SolverData const &                    solver_data,
                bool const                            use_preconditioner,
                bool const                            compute_performance_metrics = false)
@@ -122,7 +122,7 @@ public:
     operator_device->initialize_dof_vector(right_hand_side);
 
     // The ghost entries on the CPU and on the device may be different.
-    if(use_preconditioner and not(preconditioner.is_implemented_on_device()))
+    if(use_preconditioner and not(preconditioner->is_implemented_on_device()))
     {
       operator_host.initialize_dof_vector(src_host);
       operator_host.initialize_dof_vector(dst_host);
@@ -199,7 +199,7 @@ private:
 
     if(this->use_preconditioner)
       solve_on_device(solver_control,
-                      PreconditionerDevice{this->preconditioner, src_host, dst_host});
+                      PreconditionerDevice{*this->preconditioner, src_host, dst_host});
     else
       solve_on_device(solver_control, dealii::PreconditionIdentity());
 
@@ -226,7 +226,7 @@ private:
     else
     {
       PreconditionerBase<float> const * preconditioner_single =
-        this->preconditioner.get_single_precision_preconditioner();
+        this->preconditioner->get_single_precision_preconditioner();
 
       if(preconditioner_single == nullptr and src_converted.size() == 0)
       {

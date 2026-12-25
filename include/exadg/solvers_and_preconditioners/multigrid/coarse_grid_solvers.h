@@ -276,7 +276,7 @@ public:
       typedef Krylov::KrylovSolver<Operator, PreconditionerBase<Number>, VectorType> SolverType;
 
       SolverType solver(pde_operator,
-                        *preconditioner,
+                        preconditioner.get(),
                         solver_data,
                         use_preconditioner,
                         compute_performance_metrics,

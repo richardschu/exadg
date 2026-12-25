@@ -506,7 +506,7 @@ Operator<dim, Number>::setup_solver()
 
   // initialize solver
   iterative_solver = std::make_shared<SolverType>(combined_operator,
-                                                  *preconditioner,
+                                                  preconditioner.get(),
                                                   param.solver_data,
                                                   use_preconditioner,
                                                   compute_performance_metrics,

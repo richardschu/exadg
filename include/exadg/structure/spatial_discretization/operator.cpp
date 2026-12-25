@@ -867,7 +867,7 @@ Operator<dim, Number>::setup_solver()
         std::make_shared<Portable::KrylovSolver<NonLinearOperator<dim, Number>, Number>>(
           elasticity_operator_nonlinear,
           operator_device,
-          *preconditioner,
+          preconditioner.get(),
           param.solver_data,
           use_preconditioner,
           compute_performance_metrics);
@@ -875,7 +875,7 @@ Operator<dim, Number>::setup_solver()
       linear_solver = std::make_shared<Portable::KrylovSolver<LinearOperator<dim, Number>, Number>>(
         elasticity_operator_linear,
         operator_device,
-        *preconditioner,
+        preconditioner.get(),
         param.solver_data,
         use_preconditioner,
         compute_performance_metrics);
@@ -886,7 +886,7 @@ Operator<dim, Number>::setup_solver()
       KrylovSolver<NonLinearOperator<dim, Number>, PreconditionerBase<Number>, VectorType>
         SolverType;
     linear_solver = std::make_shared<SolverType>(elasticity_operator_nonlinear,
-                                                 *preconditioner,
+                                                 preconditioner.get(),
                                                  param.solver_data,
                                                  use_preconditioner,
                                                  compute_performance_metrics,
@@ -898,7 +898,7 @@ Operator<dim, Number>::setup_solver()
       KrylovSolver<LinearOperator<dim, Number>, PreconditionerBase<Number>, VectorType>
         SolverType;
     linear_solver = std::make_shared<SolverType>(elasticity_operator_linear,
-                                                 *preconditioner,
+                                                 preconditioner.get(),
                                                  param.solver_data,
                                                  use_preconditioner,
                                                  compute_performance_metrics,

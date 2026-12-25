@@ -283,7 +283,7 @@ OperatorProjectionMethods<dim, Number>::setup_solver_pressure_poisson()
       std::make_shared<Portable::KrylovSolver<Poisson::LaplaceOperator<dim, Number, 1>, Number>>(
         laplace_operator,
         laplace_operator_device,
-        *preconditioner_pressure_poisson,
+        preconditioner_pressure_poisson.get(),
         this->param.solver_data_pressure_poisson,
         use_preconditioner,
         compute_performance_metrics);
@@ -292,7 +292,7 @@ OperatorProjectionMethods<dim, Number>::setup_solver_pressure_poisson()
 
   // initialize solver
   pressure_poisson_solver = std::make_shared<SolverType>(laplace_operator,
-                                                         *preconditioner_pressure_poisson,
+                                                         preconditioner_pressure_poisson.get(),
                                                          this->param.solver_data_pressure_poisson,
                                                          use_preconditioner,
                                                          compute_performance_metrics,
@@ -444,7 +444,7 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_solver()
       std::make_shared<Portable::KrylovSolver<MomentumOperator<dim, Number>, Number>>(
         this->momentum_operator,
         momentum_operator_device,
-        *momentum_preconditioner,
+        momentum_preconditioner.get(),
         this->param.solver_data_momentum,
         use_preconditioner,
         compute_performance_metrics);
@@ -463,7 +463,7 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_solver()
       Krylov::KrylovSolver<OperatorWithIdentityRows<MomentumOperator<dim, Number>, VectorType>,
                            PreconditionerBase<Number>,
                            VectorType>>(*momentum_operator_rows,
-                                        *momentum_preconditioner_rows,
+                                        momentum_preconditioner_rows.get(),
                                         this->param.solver_data_momentum,
                                         use_preconditioner,
                                         compute_performance_metrics,
@@ -472,7 +472,7 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_solver()
   else
   {
     momentum_linear_solver = std::make_shared<SolverType>(this->momentum_operator,
-                                                          *momentum_preconditioner,
+                                                          momentum_preconditioner.get(),
                                                           this->param.solver_data_momentum,
                                                           use_preconditioner,
                                                           compute_performance_metrics,
