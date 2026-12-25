@@ -247,7 +247,9 @@ private:
 
     param.quad_rule_linearization = QuadratureRuleLinearization::Standard;
 
-    param.solver_projection                = SolverProjection::CG;
+    // only relevant for a divergence penalty without continuity penalty
+    if(not(config.use_continuity_penalty))
+      param.solver_projection = SolverProjection::CG;
     param.solver_data_projection           = solver_data;
     param.preconditioner_projection        = config.preconditioner_projection;
     param.update_preconditioner_projection = true;

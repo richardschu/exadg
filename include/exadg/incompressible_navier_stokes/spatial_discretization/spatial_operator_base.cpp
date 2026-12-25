@@ -2621,9 +2621,6 @@ template<int dim, typename Number>
 void
 SpatialOperatorBase<dim, Number>::setup_projection_solver_device()
 {
-  AssertThrow(param.solver_projection == SolverProjection::CG,
-              dealii::ExcMessage("Specified projection solver not implemented."));
-
   projection_operator_device = create_projection_operator_device(*projection_operator);
 
   bool const preconditioner_on_device = param.preconditioner_device == Device::GPU;
