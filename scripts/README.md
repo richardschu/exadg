@@ -1,15 +1,7 @@
 # Building ExaDG and ExaDG-Bio from scratch
 
-The scripts in this folder build everything below one folder, `$WORKING_DIRECTORY`
-(default: `~/dealii-candi`). Tested with Ubuntu 24.04 (GCC 13.3, CMake 3.28, Open MPI 4.1).
-
-| Library | Version | Script |
-|---|---|---|
-| METIS, ParMETIS | 5.1.0, 4.0.3 | `config_metis.sh` |
-| HDF5 | 1.12.2 | `config_hdf5.sh` |
-| p4est | 2.3.2 | `config_p4est.sh` |
-| PETSc with hypre and MUMPS | 3.22.5 | `config_petsc.sh` |
-| Trilinos (Tpetra, MueLu) | 17.3.0 | `config_trilinos.sh` |
+One command downloads, compiles and installs everything: libraries, deal.II, ExaDG and ExaDG-Bio. Tested
+with Ubuntu 24.04 (GCC 13.3, CMake 3.28, Open MPI 4.1).
 
 ## 1. System packages
 
@@ -21,72 +13,79 @@ sudo apt install build-essential gfortran cmake git curl python3 m4 pkg-config \
 
 ## 2. Source code
 
-deal.II, ExaDG and ExaDG-Bio have to be on matching branches.
+Choose any folder instead of `~/dealii-candi`. The names of the folders below it are fixed. deal.II, ExaDG and
+ExaDG-Bio have to be on matching branches.
 
 ```bash
-export WORKING_DIRECTORY=~/dealii-candi   # needed in every new terminal
-mkdir -p $WORKING_DIRECTORY/exadg_for_exadg-bio && cd $WORKING_DIRECTORY
+mkdir -p ~/dealii-candi/exadg_for_exadg-bio && cd ~/dealii-candi
 git clone -b simplex_bdm git@github.com:richardschu/dealii.git
 git clone -b franricca git@github.com:richardschu/exadg-bio.git
 git clone -b franricca_GNNs git@github.com:richardschu/exadg.git exadg_for_exadg-bio/exadg
-export SCRIPTS=$WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/scripts
 ```
 
-## 3. Third-party libraries
-
-These scripts download, build and install. `JOBS` sets the number of parallel jobs (default: all
-cores).
-
-All scripts build the CPU version by default. For the GPU version, see [CPU and GPU
-version](#cpu-and-gpu-version) after these steps.
+## 3. Compile everything
 
 ```bash
-$SCRIPTS/config_metis.sh
-$SCRIPTS/config_hdf5.sh
-$SCRIPTS/config_p4est.sh
-$SCRIPTS/config_petsc.sh
+exadg_for_exadg-bio/exadg/scripts/setup.sh         # CPU version
+exadg_for_exadg-bio/exadg/scripts/setup.sh gpu     # GPU version, only if needed (see below)
 ```
 
-Trilinos is only downloaded and configured by the script. Allow about 2 GB of memory per job:
+That is all. ExaDG and ExaDG-Bio are compiled in release mode, `setup.sh cpu debug` selects the debug mode.
+Then run the tests with `ctest -j4` in the folder `build` (GPU version: `build_gpu`) of ExaDG and ExaDG-Bio.
+
+- No environment variables are needed, and it does not matter from which folder the script is started.
+- After an error or an update of the source code, run the same command again. Libraries that are complete are
+  skipped.
+- The number of parallel jobs follows from the free memory. `JOBS=8 .../setup.sh` overrides it.
+
+## 4. Compile ExaDG or ExaDG-Bio again
+
+This is only needed to change the options in the config scripts. **The name of the build folder selects the
+version**: `build` is the CPU version, `build_gpu` the GPU version. The scripts are the same.
 
 ```bash
-mkdir -p $WORKING_DIRECTORY/src/trilinos-build && cd $WORKING_DIRECTORY/src/trilinos-build
-$SCRIPTS/config_trilinos.sh
-make -j12 install
-```
+cd ~/dealii-candi/exadg_for_exadg-bio/exadg/build     # or build_gpu
+../scripts/config_exadg.sh
+make release                                          # or debug
+make -j8                                              # about 5 GB of memory per job
 
-## 4. deal.II, ExaDG, ExaDG-Bio
-
-Some files of deal.II need more than 5 GB of memory to compile (due to
-`FE_EVAL_FACTORY_DEGREE_MAX=15`), several of them at the same time. Hence, use at most one job per
-6 GB of memory for deal.II, e.g. `-j10` with 64 GB.
-
-```bash
-mkdir -p $WORKING_DIRECTORY/dealii/build && cd $WORKING_DIRECTORY/dealii/build
-$SCRIPTS/config_dealii.sh
-make -j10
-
-mkdir -p $WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/build
-cd $WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/build
-$SCRIPTS/config_exadg.sh
+cd ~/dealii-candi/exadg-bio/build                     # or build_gpu
+../scripts/config_exadg-bio.sh
 make release
-make -j12
-
-mkdir -p $WORKING_DIRECTORY/exadg-bio/build && cd $WORKING_DIRECTORY/exadg-bio/build
-bash ../scripts/config_exadg-bio.sh
-make release
-make -j12
+make -j8
 ```
 
-Run the tests with `ctest -j4` in the build folders of ExaDG and ExaDG-Bio.
+The scripts stop with an error message if something is missing, or if deal.II was compiled from another branch
+than the one in the folder `dealii`.
 
-For a debug build, use `make debug` instead of `make release`. Some files of ExaDG then need more
-than 4 GB of memory to compile, i.e. use at most one job per 5 GB of memory.
+## Where is what?
+
+All paths and versions are defined in one file, [settings.sh](settings.sh). Everything that is
+installed is in the folder `libs`:
+
+| | Version | Folder | Script |
+|---|---|---|---|
+| METIS, ParMETIS | 5.1.0, 4.0.3 | `libs/parmetis-4.0.3` | `config_metis.sh` |
+| HDF5 | 1.12.2 | `libs/hdf5-1.12.2` | `config_hdf5.sh` |
+| p4est | 2.3.2 | `libs/p4est-2.3.2` | `config_p4est.sh` |
+| PETSc with hypre and MUMPS | 3.22.5 | `libs/petsc-3.22.5` | `config_petsc.sh` |
+| Trilinos with Kokkos 5.2.2 | 17.3.0 | `libs/trilinos-17.3.0` | `config_trilinos.sh` |
+| deal.II | branch in `dealii` | `libs/dealii` | `config_dealii.sh` |
+| only GPU: CUDA, Clang | 12.9.1, 20 | `libs/gpu` | `config_cuda.sh` |
+| only GPU: Trilinos | 17.3.0 | `libs/trilinos-17.3.0-gpu` | `config_trilinos.sh gpu` |
+| only GPU: deal.II | branch in `dealii` | `libs/dealii-gpu` | `config_dealii.sh gpu` |
+
+- To install a library again, delete its folder and run `setup.sh`.
+- The downloads in `libs/src` can be deleted after the installation.
+- After changes in deal.II, `setup.sh` (or `make` in `libs/dealii`) compiles what has changed.
+- `libs/dealii` uses the header files in `dealii`: stay on the same branch, or compile deal.II again.
+- Other installations are not touched, e.g. deal.II with an older Trilinos in `dealii/build`. To use it, run
+  `../scripts/config_exadg.sh -D DEAL_II_DIR=<path>`.
 
 ## CPU and GPU version
 
-The steps above build the **CPU version. It is the default and all you need**, unless you want to solve
-large problems on an NVIDIA GPU. So far, only the Poisson equation can be solved on the GPU (see below).
+The CPU version is **the default and all you need**, unless you want to solve large problems on an NVIDIA
+GPU. So far, only the Poisson equation can be solved on the GPU (see below).
 
 There is only one source code of deal.II, ExaDG and ExaDG-Bio. Kokkos allows to write a solver once for the
 CPU and the GPU, but it fixes the supported devices when it is compiled. Therefore, the GPU version is a
@@ -94,42 +93,14 @@ second build of the same source code in separate folders:
 
 | | CPU version (default) | GPU version |
 |---|---|---|
-| Setting for the scripts | none (`GPU=OFF`) | `GPU=ON` |
+| Install | `setup.sh` | `setup.sh gpu` |
+| Build folders of ExaDG and ExaDG-Bio | `build` | `build_gpu` |
 | Compiler | g++ | Clang 20 with CUDA 12.9.1 |
-| METIS, HDF5, p4est, PETSc | `$WORKING_DIRECTORY` | the same, reused |
-| Trilinos 17.3.0 with Kokkos 5.2.2 | `trilinos-17.3.0` | `gpu/trilinos-17.3.0` |
-| deal.II | `dealii/build` | `gpu/dealii-build` |
-| ExaDG | `exadg_for_exadg-bio/exadg/build` | `exadg_for_exadg-bio/exadg/build_gpu` |
-| ExaDG-Bio | `exadg-bio/build` | `exadg-bio/build_gpu` |
 | Runs on | every computer | only on computers with an NVIDIA GPU |
 | Solvers | everything on the CPU | everything on the CPU, and Poisson on the GPU |
 
-### Install the GPU version (once)
-
-Install the libraries of step 3 first. The following script downloads Clang and CUDA (no root permissions
-needed), and builds Trilinos and deal.II for the GPU. It takes less than an hour with 16 cores. Set
-`GPU_ARCH` if the GPU is not of the RTX 50xx series, see the script.
-
-```bash
-JOBS=16 $SCRIPTS/config_gpu.sh
-```
-
-### Switch between the versions
-
-Use the same scripts as above with `GPU=ON`, in the folder `build_gpu` instead of `build`:
-
-```bash
-mkdir -p $WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/build_gpu
-cd $WORKING_DIRECTORY/exadg_for_exadg-bio/exadg/build_gpu
-GPU=ON $SCRIPTS/config_exadg.sh
-make release
-make -j12
-
-mkdir -p $WORKING_DIRECTORY/exadg-bio/build_gpu && cd $WORKING_DIRECTORY/exadg-bio/build_gpu
-GPU=ON bash ../scripts/config_exadg-bio.sh
-make release
-make -j12
-```
+The GPU version needs the driver of the GPU (check with `nvidia-smi`), everything else is downloaded without
+root permissions. Set `GPU_ARCH` in [settings.sh](settings.sh) if the GPU is not of the RTX 50xx series.
 
 Both versions can be used side by side: run the solver in `build` or in `build_gpu`, nothing has to be
 compiled again. In the GPU version, the input file decides for each run between CPU and GPU (see `Device`

@@ -26,37 +26,36 @@
 #
 #########################################################################
 
+# Configures ExaDG. Run it in a build folder of ExaDG, its name selects the version:
+#   build       CPU version (default)
+#   build_gpu   GPU version, only for computers with an NVIDIA GPU
+# Then compile with `make release` or `make debug`, and `make -j<N>`. Both folders can be
+# used side by side. See README.md in the folder scripts.
+#
+# Arguments are passed to CMake, e.g. -D DEAL_II_DIR=<path> to use another deal.II.
+
+set -e
+
+[ -f ../scripts/settings.sh ] || { echo "ERROR: run this script in the folder build or build_gpu of ExaDG."; exit 1; }
+SCRIPTS=$(cd ../scripts && pwd)
+. "$SCRIPTS/settings.sh"
+
+select_version_by_folder
+case "$*" in
+  *DEAL_II_DIR*) ;;
+  *) check_dealii ;;
+esac
+
+if [ "$VERSION" = "gpu" ]; then
+  EXADG_WITH_GPU=ON # error if deal.II does not support the GPU
+  PRECOMPILED_HEADERS=OFF # do not work with Clang and CUDA
+else
+  EXADG_WITH_GPU=OFF
+fi
+
 rm -rf CMakeFiles/ CMakeCache.txt libexadg.so libexadg.a include/exadg/configuration/config.h
 
-# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
-WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
-
-# CPU version (GPU=OFF, default) or GPU version (GPU=ON, only for computers with an
-# NVIDIA GPU, install it with config_gpu.sh first). Do not edit this line, use
-# `GPU=ON <this script>` instead. See "CPU and GPU version" in README.md in this folder.
-GPU="${GPU:-OFF}"
-case "$GPU" in ON|OFF) ;; *) echo "GPU has to be ON or OFF."; exit 1 ;; esac
-# Run the script in the folder build for the CPU version, and in the folder
-# build_gpu for the GPU version, such that both can be used side by side.
-#
-# The compiler and the libraries are those of deal.II, i.e. only the path to
-# deal.II differs. The environment variable DEAL selects another deal.II.
-if [ "$GPU" = "ON" ]; then
-  DEAL="${DEAL:-$WORKING_DIRECTORY/gpu/dealii-build}"
-  PRECOMPILED_HEADERS=OFF # do not work with Clang and CUDA
-  set -- -D EXADG_WITH_GPU=ON "$@" # error if deal.II does not support the GPU
-else
-  DEAL="${DEAL:-$WORKING_DIRECTORY/dealii/build}"
-fi
-
-if [ ! -f "$DEAL/lib/cmake/deal.II/deal.IIConfig.cmake" ]; then
-  echo "deal.II not found in $DEAL, see README.md in the folder scripts of ExaDG."
-  exit 1
-fi
-
 EXADG_BIO=$WORKING_DIRECTORY/exadg-bio
-FFTW=$WORKING_DIRECTORY/fftw/install
-LIKWID=$WORKING_DIRECTORY/likwid/install
 
 # Precompiled headers (option in CMakeLists.txt, default ON): the deal.II
 # headers that ExaDG includes in most files are compiled once into
@@ -92,6 +91,7 @@ fi
 
 cmake \
     -D DEAL_II_DIR="$DEAL" \
+    -D EXADG_WITH_GPU=$EXADG_WITH_GPU \
     -D EXADG_WITH_EXADG_BIO=ON \
     -D EXADG_BIO_INCLUDE="$EXADG_BIO/include" \
     -D EXADG_WITH_FFTW=OFF \
@@ -107,3 +107,4 @@ cmake \
     "$@" \
     ../
 
+echo "Configured the $VERSION version of ExaDG in $PWD"

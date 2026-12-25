@@ -32,21 +32,21 @@
 
 set -e
 
-# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
-WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
-JOBS="${JOBS:-$(nproc)}"
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+. "$SCRIPTS/settings.sh"
 
-VERSION=2.3.2
-DEALII=$WORKING_DIRECTORY/dealii
-INSTALL=$WORKING_DIRECTORY/p4est-$VERSION
+INSTALL=$P4EST
 
-mkdir -p "$WORKING_DIRECTORY/src" && cd "$WORKING_DIRECTORY/src"
-if [ ! -f "p4est-$VERSION.tar.gz" ]; then
-  curl -fL -o "p4est-$VERSION.tar.gz" "https://p4est.github.io/release/p4est-$VERSION.tar.gz"
+mkdir -p "$SRC" && cd "$SRC"
+if [ ! -f "p4est-$P4EST_VERSION.tar.gz" ]; then
+  curl -fL -o tmp-p4est.tar.gz "https://p4est.github.io/release/p4est-$P4EST_VERSION.tar.gz"
+  mv tmp-p4est.tar.gz "p4est-$P4EST_VERSION.tar.gz"
 fi
 
 export CFLAGS="-march=native"
 export P4EST_CFLAGS_FAST="-O2"
 export P4EST_CFLAGS_DEBUG="-O0 -g"
-export MAKEFLAGS="-j$JOBS"
-bash "$DEALII/doc/external-libs/p4est-setup.sh" "p4est-$VERSION.tar.gz" "$INSTALL"
+export MAKEFLAGS="-j$(jobs 1)"
+bash "$DEALII/doc/external-libs/p4est-setup.sh" "p4est-$P4EST_VERSION.tar.gz" "$INSTALL"
+
+touch "$INSTALL/.installed"

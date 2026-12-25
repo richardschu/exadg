@@ -31,33 +31,33 @@
 
 set -e
 
-# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
-WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
-JOBS="${JOBS:-$(nproc)}"
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+. "$SCRIPTS/settings.sh"
 
-VERSION=4.0.3
-INSTALL=$WORKING_DIRECTORY/parmetis-$VERSION
+INSTALL=$PARMETIS
 
-mkdir -p "$WORKING_DIRECTORY/src" && cd "$WORKING_DIRECTORY/src"
-if [ ! -d "parmetis-$VERSION" ]; then
-  curl -fL -o "parmetis-$VERSION.tar.gz" \
-    "https://karypis.github.io/glaros/files/sw/parmetis/parmetis-$VERSION.tar.gz"
-  tar xzf "parmetis-$VERSION.tar.gz"
-  # build METIS as shared library as well
+download "https://karypis.github.io/glaros/files/sw/parmetis/parmetis-$PARMETIS_VERSION.tar.gz" \
+  "parmetis-$PARMETIS_VERSION"
+cd "$SRC"
+
+# build METIS as shared library as well
+if ! grep -q "set(METIS_LIBRARY_TYPE SHARED)" "parmetis-$PARMETIS_VERSION/CMakeLists.txt"; then
   sed -i -e 's/set(ParMETIS_LIBRARY_TYPE SHARED)/&\n  set(METIS_LIBRARY_TYPE SHARED)/' \
          -e 's/set(ParMETIS_LIBRARY_TYPE STATIC)/&\n  set(METIS_LIBRARY_TYPE STATIC)/' \
-         "parmetis-$VERSION/CMakeLists.txt"
+         "parmetis-$PARMETIS_VERSION/CMakeLists.txt"
 fi
 
 # The old CMake files need CMAKE_POLICY_VERSION_MINIMUM with CMake 4.
 export CMAKE_POLICY_VERSION_MINIMUM=3.5
 
-cd "parmetis-$VERSION/metis"
+cd "parmetis-$PARMETIS_VERSION/metis"
 make config prefix="$INSTALL" shared=1
-make -j"$JOBS"
+make -j"$(jobs 1)"
 make install
 
 cd ..
 make config prefix="$INSTALL" shared=1 cc=mpicc cxx=mpicxx
-make -j"$JOBS"
+make -j"$(jobs 1)"
 make install
+
+touch "$INSTALL/.installed"

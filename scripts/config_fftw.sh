@@ -26,6 +26,11 @@
 #
 #########################################################################
 
-FFTW_INSTALL=$WORKING_DIRECTORY/fftw/install
+# Optional: configures FFTW, run it in the folder with the source code of FFTW.
 
-./configure --enable-mpi --enable-shared --enable-static --enable-avx512 --prefix=$FFTW_INSTALL
+set -e
+
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+. "$SCRIPTS/settings.sh"
+
+./configure --enable-mpi --enable-shared --enable-static --enable-avx512 --prefix="$FFTW"

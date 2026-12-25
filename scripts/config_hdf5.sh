@@ -31,21 +31,19 @@
 
 set -e
 
-# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
-WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
-JOBS="${JOBS:-$(nproc)}"
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+. "$SCRIPTS/settings.sh"
 
-VERSION=1.12.2
-INSTALL=$WORKING_DIRECTORY/hdf5-$VERSION
+INSTALL=$HDF5
 
-mkdir -p "$WORKING_DIRECTORY/src" && cd "$WORKING_DIRECTORY/src"
-if [ ! -d "hdf5-$VERSION" ]; then
-  curl -fL -o "hdf5-$VERSION.tar.gz" \
-    "https://support.hdfgroup.org/ftp/HDF5/releases/hdf5-1.12/hdf5-$VERSION/src/hdf5-$VERSION.tar.gz"
-  tar xzf "hdf5-$VERSION.tar.gz"
-fi
+download \
+  "https://support.hdfgroup.org/ftp/HDF5/releases/hdf5-1.12/hdf5-$HDF5_VERSION/src/hdf5-$HDF5_VERSION.tar.gz" \
+  "hdf5-$HDF5_VERSION"
+cd "$SRC"
 
-mkdir -p "hdf5-$VERSION-build" && cd "hdf5-$VERSION-build"
-"../hdf5-$VERSION/configure" --prefix="$INSTALL" --enable-shared --enable-parallel CC=mpicc
-make -j"$JOBS"
+mkdir -p "hdf5-$HDF5_VERSION-build" && cd "hdf5-$HDF5_VERSION-build"
+"../hdf5-$HDF5_VERSION/configure" --prefix="$INSTALL" --enable-shared --enable-parallel CC=mpicc
+make -j"$(jobs 1)"
 make install
+
+touch "$INSTALL/.installed"

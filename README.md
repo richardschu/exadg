@@ -17,6 +17,10 @@ Our motto is to provide a software that is intuitive to use and where changes an
 
 The wiki page [Installation](https://github.com/exadg/exadg/wiki/Installation) contains a detailed description of the installation steps of **ExaDG** and the required third-party libraries. To get familar with the code, see also the [doxygen documentation](https://exadg.github.io/exadg/index.html).
 
+#### Installation with the scripts of this repository
+
+One command compiles the third-party libraries, *deal.II*, **ExaDG** and ExaDG-Bio, see [scripts/README.md](scripts/README.md).
+
 #### For the impatient ...
 
 For those already working with [**deal.II**](https://github.com/dealii), only a few steps are required to get **ExaDG** running:
@@ -26,8 +30,7 @@ git clone git@github.com:exadg/exadg.git
 cd exadg/
 mkdir build
 cd build/
-cp ../scripts/config_exadg.sh .
-bash ./config_exadg.sh
+../scripts/config_exadg.sh -D DEAL_II_DIR=<path to deal.II>
 make release
 make -j<N>
 ```

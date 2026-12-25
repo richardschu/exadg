@@ -32,23 +32,17 @@
 
 set -e
 
-# folder that contains dealii, exadg_for_exadg-bio, exadg-bio, and the libraries
-WORKING_DIRECTORY="${WORKING_DIRECTORY:-$HOME/dealii-candi}"
-JOBS="${JOBS:-$(nproc)}"
+SCRIPTS=$(cd "$(dirname "$0")" && pwd)
+. "$SCRIPTS/settings.sh"
 
-# PETSc < 3.22 cannot be configured with Python >= 3.13
-VERSION=3.22.5
-INSTALL=$WORKING_DIRECTORY/petsc-$VERSION
-METIS=$WORKING_DIRECTORY/parmetis-4.0.3
+INSTALL=$PETSC
+need "$PARMETIS"
 
-mkdir -p "$WORKING_DIRECTORY/src" && cd "$WORKING_DIRECTORY/src"
-if [ ! -d "petsc-$VERSION" ]; then
-  curl -fL -o "petsc-$VERSION.tar.gz" \
-    "https://web.cels.anl.gov/projects/petsc/download/release-snapshots/petsc-$VERSION.tar.gz"
-  tar xzf "petsc-$VERSION.tar.gz"
-fi
+download \
+  "https://web.cels.anl.gov/projects/petsc/download/release-snapshots/petsc-$PETSC_VERSION.tar.gz" \
+  "petsc-$PETSC_VERSION"
 
-cd "petsc-$VERSION"
+cd "$SRC/petsc-$PETSC_VERSION"
 unset PETSC_DIR PETSC_ARCH
 python3 ./configure \
   --prefix="$INSTALL" \
@@ -57,15 +51,17 @@ python3 ./configure \
   --with-mpi=1 \
   --with-x=0 \
   --with-64-bit-indices=0 \
-  --with-parmetis-dir="$METIS" \
-  --with-metis-dir="$METIS" \
+  --with-parmetis-dir="$PARMETIS" \
+  --with-metis-dir="$PARMETIS" \
   --download-hypre=1 \
   --download-scalapack=1 \
   --download-mumps=1 \
-  --with-make-np="$JOBS" \
+  --with-make-np="$(jobs 1)" \
   CC=mpicc CXX=mpicxx FC=mpif90 \
   COPTFLAGS="-O3 -march=native" \
   CXXOPTFLAGS="-O3 -march=native" \
   FOPTFLAGS="-O3 -march=native"
 make all
 make install
+
+touch "$INSTALL/.installed"

@@ -347,7 +347,7 @@ IF(${EXADG_WITH_GPU})
     IF(NOT ${EXADG_DEAL_II_HAS_GPU_SUPPORT})
       MESSAGE(FATAL_ERROR "\n"
         "*** EXADG_WITH_GPU=ON requires a deal.II installation with GPU support. ***\n\n"
-        "Kokkos used by deal.II is not compiled for a GPU, see scripts/config_gpu.sh.")
+        "Kokkos used by deal.II is not compiled for a GPU, see scripts/README.md.")
     ENDIF()
     TARGET_COMPILE_DEFINITIONS(exadg PUBLIC EXADG_WITH_GPU)
 ENDIF()
