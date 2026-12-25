@@ -224,7 +224,7 @@ private:
     this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
 
     this->param.grid.create_coarse_triangulations =
-      adaptive_refinement ? true : false; // required for adaptive refinement
+      global_coarsening or adaptive_refinement; // required for adaptive refinement
 
     this->param.spatial_discretization = spatial_discretization;
     this->param.IP_factor              = 1.0e0;
