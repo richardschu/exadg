@@ -24,6 +24,7 @@
 
 // ExaDG
 #include <exadg/matrix_free/portable/cell_operator.h>
+#include <exadg/matrix_free/portable/diagonal.h>
 #include <exadg/matrix_free/portable/quadrature_point_maps.h>
 #include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/matrix_free/portable/quadrature_point_operator_general.h>
@@ -117,11 +118,6 @@ public:
   }
 
 protected:
-  /**
-   * The diagonal entry of the shape function i is the sum over all quadrature points of
-   *   D_ab d_a(phi_i) d_b(phi_i) + c phi_i phi_i.
-   * Every term is a tensor product, i.e. sum factorization is possible.
-   */
   bool
   add_diagonal_of_cell_integrals(typename Base::VectorType & diagonal) const final
   {
@@ -129,97 +125,39 @@ protected:
     if(data.has_hanging_nodes)
       return false;
 
-    add_diagonal_sum_factorization(diagonal);
+    add_diagonal_sum_factorization<dim, degree, n_components, with_values>(
+      data, DiagonalCoefficients{kernel}, diagonal.get_values());
     return true;
   }
 
-public:
-  // public since lambda functions executed on the device can not be part of protected functions
-  void
-  add_diagonal_sum_factorization(typename Base::VectorType & diagonal) const
-  {
-    auto const & data = this->get_matrix_free().get_cell_loop_data().colors[0];
-
-    auto const dof_indices     = data.dof_indices;
-    auto const shape_values    = data.shape_values;
-    auto const shape_gradients = data.shape_gradients;
-    auto const gradient_maps   = kernel.gradient_maps;
-    auto const value_factors   = kernel.value_factors;
-
-    Number * const dst = diagonal.get_values();
-
-    unsigned int constexpr n_1d   = degree + 1;
-    unsigned int constexpr n_dofs = Base::n_q_points;
-
-    Kokkos::parallel_for(
-      "ExaDG::Portable::QuadraturePointOperator::add_diagonal",
-      Kokkos::RangePolicy<dealii::MemorySpace::Default::kokkos_space::execution_space>(
-        0, data.n_cells * n_components),
-      KOKKOS_LAMBDA(int const index) {
-        unsigned int const cell = index / n_components;
-        unsigned int const c    = index % n_components;
-
-        Number result[n_dofs] = {};
-
-        // a = b = dim: values
-        for(unsigned int a = 0; a < (with_values ? dim + 1 : dim); ++a)
-          for(unsigned int b = (a == dim ? dim : 0); b <= a; ++b)
-          {
-            Number values[n_dofs];
-            if(a == dim)
-            {
-              if constexpr(with_values)
-                for(unsigned int q = 0; q < n_dofs; ++q)
-                  values[q] = value_factors(q, cell);
-            }
-            else
-            {
-              unsigned int const row   = c * dim + a;
-              unsigned int const entry = row * (row + 1) / 2 + c * dim + b;
-              // the map is symmetric
-              Number const factor = a == b ? 1.0 : 2.0;
-              for(unsigned int q = 0; q < n_dofs; ++q)
-                values[q] = factor * gradient_maps(q, entry, cell);
-            }
-
-            unsigned int stride = 1;
-            for(unsigned int d = 0; d < dim; ++d, stride *= n_1d)
-            {
-              auto const & shape_a = a == d ? shape_gradients : shape_values;
-              auto const & shape_b = b == d ? shape_gradients : shape_values;
-
-              for(unsigned int line = 0; line < n_dofs / n_1d; ++line)
-              {
-                unsigned int const begin = (line / stride) * stride * n_1d + line % stride;
-
-                Number in[n_1d];
-                for(unsigned int q = 0; q < n_1d; ++q)
-                  in[q] = values[begin + q * stride];
-                for(unsigned int i = 0; i < n_1d; ++i)
-                {
-                  Number sum = 0.0;
-                  for(unsigned int q = 0; q < n_1d; ++q)
-                    sum += shape_a(i * n_1d + q) * shape_b(i * n_1d + q) * in[q];
-                  values[begin + i * stride] = sum;
-                }
-              }
-            }
-
-            for(unsigned int i = 0; i < n_dofs; ++i)
-              result[i] += values[i];
-          }
-
-        for(unsigned int i = 0; i < n_dofs; ++i)
-        {
-          unsigned int const dof = dof_indices(c * n_dofs + i, cell);
-          if(dof != dealii::numbers::invalid_unsigned_int)
-            Kokkos::atomic_add(&dst[dof], result[i]);
-        }
-      });
-    Kokkos::fence();
-  }
-
 private:
+  struct DiagonalCoefficients
+  {
+    DEAL_II_HOST_DEVICE void
+    operator()(Number * const     values,
+               unsigned int const cell,
+               unsigned int const c,
+               unsigned int const a,
+               unsigned int const b) const
+    {
+      if(a == dim)
+      {
+        if constexpr(with_values)
+          for(unsigned int q = 0; q < Base::n_q_points; ++q)
+            values[q] = kernel.value_factors(q, cell);
+      }
+      else
+      {
+        unsigned int const row   = c * dim + a;
+        unsigned int const entry = row * (row + 1) / 2 + c * dim + b;
+        for(unsigned int q = 0; q < Base::n_q_points; ++q)
+          values[q] = kernel.gradient_maps(q, entry, cell);
+      }
+    }
+
+    Kernel kernel;
+  };
+
   void
   update_cell_integrals()
   {

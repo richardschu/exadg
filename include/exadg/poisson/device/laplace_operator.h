@@ -27,6 +27,7 @@
 
 // ExaDG
 #include <exadg/matrix_free/portable/cell_operator.h>
+#include <exadg/matrix_free/portable/diagonal.h>
 
 namespace ExaDG
 {
@@ -79,6 +80,46 @@ public:
     Base::initialize(matrix_free, affine_constraints, dof_index, quad_index);
     Base::calculate_inverse_diagonal();
   }
+
+protected:
+  bool
+  add_diagonal_of_cell_integrals(VectorType & diagonal) const final
+  {
+    auto const & data = this->get_matrix_free().get_cell_loop_data().colors[0];
+    if(data.has_hanging_nodes)
+      return false;
+
+    ExaDG::Portable::add_diagonal_sum_factorization<dim, degree, n_components, false>(
+      data, DiagonalCoefficients{data}, diagonal.get_values());
+    return true;
+  }
+
+private:
+  struct DiagonalCoefficients
+  {
+    DEAL_II_HOST_DEVICE void
+    operator()(Number * const     values,
+               unsigned int const cell,
+               unsigned int const,
+               unsigned int const a,
+               unsigned int const b) const
+    {
+      bool const is_general =
+        data.cell_type(cell) == dealii::internal::MatrixFreeFunctions::general;
+
+      for(unsigned int q = 0; q < Base::n_q_points; ++q)
+      {
+        unsigned int const index = data.data_index_offsets(cell) + (is_general ? q : 0);
+
+        Number sum = 0.0;
+        for(unsigned int d = 0; d < dim; ++d)
+          sum += data.inv_jacobian(index, a, d) * data.inv_jacobian(index, b, d);
+        values[q] = sum * data.JxW(index) * (is_general ? Number(1.0) : data.q_weights(q));
+      }
+    }
+
+    ExaDG::Portable::Batched::PrecomputedData<dim, Number> data;
+  };
 };
 
 } // namespace DeviceImplementation
