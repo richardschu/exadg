@@ -161,7 +161,7 @@ private:
   void
   set_device_parameters()
   {
-    GeneralParameters const general(parameter_file, true /* gpu_is_implemented */);
+    GeneralParameters const general = GeneralParameters::read_devices(parameter_file);
 
     param.device = general.device;
   }

@@ -30,6 +30,8 @@
 #include <Kokkos_Core.hpp>
 
 // C/C++
+#include <fstream>
+#include <string>
 #include <type_traits>
 
 // ExaDG
@@ -55,6 +57,30 @@ struct GeneralParameters
     prm.parse_input(input_file, "", true, true);
 
     check_device(gpu_is_implemented);
+  }
+
+  /**
+   * Reads only the devices, i.e. all other parameters of the section "General" have their default
+   * values. This function is meant for applications of solvers that are able to run on the GPU,
+   * which do not necessarily have an input file (e.g. tests).
+   */
+  static GeneralParameters
+  read_devices(std::string const & input_file)
+  {
+    GeneralParameters general;
+
+    if(not(input_file.empty()) and std::ifstream(input_file).good())
+    {
+      dealii::ParameterHandler prm;
+      prm.enter_subsection("General");
+      general.add_device_parameters(prm);
+      prm.leave_subsection();
+      prm.parse_input(input_file, "", true, true);
+
+      general.check_device(true /* gpu_is_implemented */);
+    }
+
+    return general;
   }
 
   void
@@ -109,20 +135,28 @@ struct GeneralParameters
                         "Set to true if the program is run as a test.",
                         dealii::Patterns::Bool(),
                         false);
-      prm.add_parameter("Device",
-                        device,
-                        "Device used to solve linear systems of equations.",
-                        Patterns::Enum<Device>(),
-                        false);
-      prm.add_parameter("PreconditionerDevice",
-                        preconditioner_device,
-                        "Device used to apply the preconditioner, only relevant for Device = GPU.",
-                        Patterns::Enum<Device>(),
-                        false);
+      add_device_parameters(prm);
     }
     prm.leave_subsection();
   }
 
+private:
+  void
+  add_device_parameters(dealii::ParameterHandler & prm)
+  {
+    prm.add_parameter("Device",
+                      device,
+                      "Device used to solve linear systems of equations.",
+                      Patterns::Enum<Device>(),
+                      false);
+    prm.add_parameter("PreconditionerDevice",
+                      preconditioner_device,
+                      "Device used to apply the preconditioner, only relevant for Device = GPU.",
+                      Patterns::Enum<Device>(),
+                      false);
+  }
+
+public:
   std::string precision = "double";
 
   unsigned int dim = 2;
