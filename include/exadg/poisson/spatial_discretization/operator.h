@@ -190,6 +190,9 @@ private:
   void
   setup_device_solver();
 
+  void
+  check_dirichlet_boundary_device() const;
+
   /**
    * Returns all boundary IDs with (cached) Dirichlet boundary conditions and the components they
    * apply to.

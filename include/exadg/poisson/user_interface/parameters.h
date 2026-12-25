@@ -127,13 +127,21 @@ public:
   // CPU.
   Device device;
 
-  // Device used to apply the preconditioner, only relevant for `device == Device::GPU`. The
-  // multigrid preconditioner on the GPU is a geometric multigrid method with global coarsening and
-  // a constant polynomial degree, i.e. it does not consider the parameter `multigrid_data.type`.
+  // Device used to apply the preconditioner, only relevant for `device == Device::GPU`. For
+  // continuous elements on hypercubes, the multigrid preconditioner on the GPU is a geometric
+  // multigrid method with global coarsening and a constant polynomial degree, i.e. it does not
+  // consider the parameter `multigrid_data.type`.
   Device preconditioner_device;
 
-  // maximum polynomial degree for `device == Device::GPU`
+  // maximum polynomial degree on hypercubes for `device == Device::GPU`
   static unsigned int constexpr max_degree_device = 6;
+
+  // maximum polynomial degree for `device == Device::GPU`
+  static unsigned int
+  get_max_degree_device(ElementType const element_type)
+  {
+    return element_type == ElementType::Hypercube ? max_degree_device : 3;
+  }
 
   /**************************************************************************************/
   /*                                                                                    */

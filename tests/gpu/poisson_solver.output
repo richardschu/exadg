@@ -1,0 +1,78 @@
+2D:
+  hypercubes, None, degree 1, 1 component(s): OK
+  hypercubes, PointJacobi, degree 1, 1 component(s): OK
+  hypercubes, ph-multigrid on the CPU, degree 1, 1 component(s): OK
+  hypercubes, None, degree 2, 1 component(s): OK
+  hypercubes, None, degree 2, 2 component(s): OK
+  hypercubes, PointJacobi, degree 2, 1 component(s): OK
+  hypercubes, PointJacobi, degree 2, 2 component(s): OK
+  hypercubes, ph-multigrid on the CPU, degree 2, 1 component(s): OK
+  hypercubes, ph-multigrid on the CPU, degree 2, 2 component(s): OK
+  hypercubes, None, degree 3, 1 component(s): OK
+  hypercubes, PointJacobi, degree 3, 1 component(s): OK
+  hypercubes, ph-multigrid on the CPU, degree 3, 1 component(s): OK
+  simplices, None, degree 1, 1 component(s): OK
+  simplices, PointJacobi, degree 1, 1 component(s): OK
+  simplices, multigrid, degree 1, 1 component(s): OK
+  simplices, multigrid on the CPU, degree 1, 1 component(s): OK
+  simplices, None, degree 2, 1 component(s): OK
+  simplices, None, degree 2, 2 component(s): OK
+  simplices, PointJacobi, degree 2, 1 component(s): OK
+  simplices, PointJacobi, degree 2, 2 component(s): OK
+  simplices, multigrid, degree 2, 1 component(s): OK
+  simplices, multigrid, degree 2, 2 component(s): OK
+  simplices, multigrid on the CPU, degree 2, 1 component(s): OK
+  simplices, multigrid on the CPU, degree 2, 2 component(s): OK
+  simplices, None, degree 3, 1 component(s): OK
+  simplices, PointJacobi, degree 3, 1 component(s): OK
+  simplices, multigrid, degree 3, 1 component(s): OK
+  simplices, multigrid on the CPU, degree 3, 1 component(s): OK
+  mixed, None, degree 1, 1 component(s): OK
+  mixed, PointJacobi, degree 1, 1 component(s): OK
+  mixed, None, degree 2, 1 component(s): OK
+  mixed, None, degree 2, 2 component(s): OK
+  mixed, PointJacobi, degree 2, 1 component(s): OK
+  mixed, PointJacobi, degree 2, 2 component(s): OK
+  mixed, multigrid, degree 2, 1 component(s): OK
+  mixed, multigrid, degree 2, 2 component(s): OK
+  mixed, multigrid on the CPU, degree 2, 1 component(s): OK
+  mixed, multigrid on the CPU, degree 2, 2 component(s): OK
+3D:
+  hypercubes, None, degree 1, 1 component(s): OK
+  hypercubes, PointJacobi, degree 1, 1 component(s): OK
+  hypercubes, ph-multigrid on the CPU, degree 1, 1 component(s): OK
+  hypercubes, None, degree 2, 1 component(s): OK
+  hypercubes, None, degree 2, 3 component(s): OK
+  hypercubes, PointJacobi, degree 2, 1 component(s): OK
+  hypercubes, PointJacobi, degree 2, 3 component(s): OK
+  hypercubes, ph-multigrid on the CPU, degree 2, 1 component(s): OK
+  hypercubes, ph-multigrid on the CPU, degree 2, 3 component(s): OK
+  hypercubes, None, degree 3, 1 component(s): OK
+  hypercubes, PointJacobi, degree 3, 1 component(s): OK
+  hypercubes, ph-multigrid on the CPU, degree 3, 1 component(s): OK
+  simplices, None, degree 1, 1 component(s): OK
+  simplices, PointJacobi, degree 1, 1 component(s): OK
+  simplices, multigrid, degree 1, 1 component(s): OK
+  simplices, multigrid on the CPU, degree 1, 1 component(s): OK
+  simplices, None, degree 2, 1 component(s): OK
+  simplices, None, degree 2, 3 component(s): OK
+  simplices, PointJacobi, degree 2, 1 component(s): OK
+  simplices, PointJacobi, degree 2, 3 component(s): OK
+  simplices, multigrid, degree 2, 1 component(s): OK
+  simplices, multigrid, degree 2, 3 component(s): OK
+  simplices, multigrid on the CPU, degree 2, 1 component(s): OK
+  simplices, multigrid on the CPU, degree 2, 3 component(s): OK
+  simplices, None, degree 3, 1 component(s): OK
+  simplices, PointJacobi, degree 3, 1 component(s): OK
+  simplices, multigrid, degree 3, 1 component(s): OK
+  simplices, multigrid on the CPU, degree 3, 1 component(s): OK
+  mixed, None, degree 1, 1 component(s): OK
+  mixed, PointJacobi, degree 1, 1 component(s): OK
+  mixed, None, degree 2, 1 component(s): OK
+  mixed, None, degree 2, 3 component(s): OK
+  mixed, PointJacobi, degree 2, 1 component(s): OK
+  mixed, PointJacobi, degree 2, 3 component(s): OK
+  mixed, multigrid, degree 2, 1 component(s): OK
+  mixed, multigrid, degree 2, 3 component(s): OK
+  mixed, multigrid on the CPU, degree 2, 1 component(s): OK
+  mixed, multigrid on the CPU, degree 2, 3 component(s): OK

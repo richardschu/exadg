@@ -26,12 +26,14 @@
 // ExaDG
 #include <exadg/functions_and_boundary_conditions/interpolate.h>
 #include <exadg/grid/grid_data.h>
+#include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/operators/constraints.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/quadrature.h>
 #include <exadg/poisson/device/solver.h>
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
 #include <exadg/poisson/spatial_discretization/operator.h>
+#include <exadg/solvers_and_preconditioners/portable/krylov_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/additive_schwarz_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/inverse_mass_preconditioner.h>
@@ -333,17 +335,31 @@ template<int dim, int n_components, typename Number>
 void
 Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
 {
-  // solve completely on the device
-  if(param.device == Device::GPU and param.preconditioner_device == Device::GPU)
+  // solve completely on the device, with kernels for the Laplace operator on hypercubes
+  bool const use_laplace_kernel_device =
+    param.device == Device::GPU and param.grid.element_type == ElementType::Hypercube;
+  if(use_laplace_kernel_device and param.preconditioner_device == Device::GPU)
   {
     setup_device_solver();
     return;
   }
 
+  // all other types of elements
+  std::shared_ptr<Portable::OperatorBase<Number>> operator_device;
+  if(param.device == Device::GPU and not(use_laplace_kernel_device))
+    operator_device =
+      Portable::create_quadrature_point_operator<dim, n_components, Number>(laplace_operator);
+
   // initialize preconditioner
   if(param.preconditioner == Poisson::Preconditioner::None)
   {
     // do nothing
+  }
+  else if(param.preconditioner == Poisson::Preconditioner::PointJacobi and
+          operator_device != nullptr and param.preconditioner_device == Device::GPU)
+  {
+    preconditioner = std::make_shared<Portable::JacobiPreconditioner<Number>>(operator_device);
+    preconditioner->update();
   }
   else if(param.preconditioner == Poisson::Preconditioner::PointJacobi)
   {
@@ -401,6 +417,9 @@ Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
       dirichlet_bc_component_mask.insert(pair_mask(iter, default_mask));
     }
 
+    if(operator_device != nullptr)
+      mg_preconditioner->set_device(param.preconditioner_device);
+
     mg_preconditioner->initialize(mg_data,
                                   grid,
                                   multigrid_mappings,
@@ -416,7 +435,7 @@ Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
   }
 
   // initialize solver
-  if(param.device == Device::GPU)
+  if(use_laplace_kernel_device)
   {
     setup_device_solver();
     return;
@@ -425,6 +444,20 @@ Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
   bool constexpr compute_performance_metrics = true;
   bool constexpr compute_eigenvalues         = false;
   bool const use_preconditioner = param.preconditioner != Poisson::Preconditioner::None;
+
+  if(operator_device != nullptr)
+  {
+    check_dirichlet_boundary_device();
+
+    iterative_solver =
+      std::make_shared<Portable::KrylovSolver<Laplace, Number>>(laplace_operator,
+                                                                operator_device,
+                                                                *preconditioner,
+                                                                param.solver_data,
+                                                                use_preconditioner,
+                                                                compute_performance_metrics);
+    return;
+  }
 
   typedef Krylov::KrylovSolver<Laplace, PreconditionerBase<Number>, VectorType> SolverType;
 
@@ -438,7 +471,7 @@ Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
 
 template<int dim, int n_components, typename Number>
 void
-Operator<dim, n_components, Number>::setup_device_solver()
+Operator<dim, n_components, Number>::check_dirichlet_boundary_device() const
 {
   std::map<dealii::types::boundary_id, dealii::ComponentMask> const
     map_boundary_id_to_component_mask = get_map_dirichlet_boundary_id_to_component_mask();
@@ -454,16 +487,23 @@ Operator<dim, n_components, Number>::setup_device_solver()
                 dealii::ExcMessage(
                   "Device = GPU is not implemented without Dirichlet boundary conditions."));
   }
+}
 
-  iterative_solver =
-    create_device_solver<dim, n_components, Number>(*matrix_free,
-                                                    get_dof_index(),
-                                                    get_quad_index(),
-                                                    affine_constraints,
-                                                    map_boundary_id_to_component_mask,
-                                                    grid->periodic_face_pairs,
-                                                    param,
-                                                    preconditioner);
+template<int dim, int n_components, typename Number>
+void
+Operator<dim, n_components, Number>::setup_device_solver()
+{
+  check_dirichlet_boundary_device();
+
+  iterative_solver = create_device_solver<dim, n_components, Number>(
+    *matrix_free,
+    get_dof_index(),
+    get_quad_index(),
+    affine_constraints,
+    get_map_dirichlet_boundary_id_to_component_mask(),
+    grid->periodic_face_pairs,
+    param,
+    preconditioner);
 }
 
 template<int dim, int n_components, typename Number>

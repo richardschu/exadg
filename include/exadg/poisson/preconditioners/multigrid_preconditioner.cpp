@@ -20,6 +20,7 @@
  */
 
 #include <exadg/grid/grid_data.h>
+#include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/operators/quadrature.h>
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
 
@@ -158,6 +159,16 @@ MultigridPreconditioner<dim, Number, n_components>::get_operator(unsigned int le
     std::dynamic_pointer_cast<MGOperator>(this->operators[level]);
 
   return mg_operator->get_pde_operator();
+}
+
+template<int dim, typename Number, int n_components>
+std::shared_ptr<
+  Portable::OperatorBase<typename MultigridPreconditionerBase<dim, Number>::MultigridNumber>>
+MultigridPreconditioner<dim, Number, n_components>::initialize_operator_device(
+  unsigned int const level)
+{
+  return Portable::create_quadrature_point_operator<dim, n_components, MultigridNumber>(
+    *get_operator(level));
 }
 
 template class MultigridPreconditioner<2, float, 1>;
