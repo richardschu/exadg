@@ -25,11 +25,11 @@
 /*
  * Compares the solvers of the structure module on the device (GPU, or CPU if deal.II is not
  * compiled for a GPU) with those on the CPU for linear and nonlinear problems, all material models,
- * and all preconditioners of the device. The curved mesh has hanging nodes, and the problem has
- * mass terms, body forces, tractions (also follower loads), and a Robin boundary. Some cases are
- * repeated for simplices (with hanging nodes as well) and for several types of cells. Every problem
- * is solved twice with different scaling factors of the mass terms, i.e. the operators have to be
- * updated.
+ * and all preconditioners of the device. The curved mesh has hanging nodes in most cases, and the
+ * problem has mass terms, body forces, tractions (also follower loads), and a Robin boundary. Some
+ * cases are repeated for simplices (with hanging nodes as well) and for several types of cells.
+ * Every problem is solved twice with different scaling factors of the mass terms, i.e. the
+ * operators have to be updated.
  *   1. The numbers of iterations are equal (up to one iteration due to roundoff).
  *   2. The solutions are equal up to the tolerance of the solver.
  *   3. The residual on the CPU of the solution calculated on the device is small.
@@ -82,6 +82,7 @@ struct Configuration
   bool           spatial_integration   = false;
   bool           variable_stiffness    = false;
   bool           follower_loads        = false;
+  bool           hanging_nodes         = true;
   ElementType    element_type          = ElementType::Hypercube;
 };
 
@@ -233,7 +234,7 @@ create_problem(Configuration const & config, Device const device, MPI_Comm const
     *P.grid, mpi_comm, param.grid, param.involves_h_multigrid(), create_triangulation, {});
 
   // hanging nodes
-  if(config.element_type != ElementType::Mixed)
+  if(config.hanging_nodes and config.element_type != ElementType::Mixed)
   {
     for(auto const & cell : P.grid->triangulation->active_cell_iterators())
       if(cell->is_locally_owned() and cell->center()[0] > 0.5 and cell->center()[1] > 0.5)

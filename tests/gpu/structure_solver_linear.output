@@ -4,6 +4,10 @@ dim = 2
   linear, Jacobi, degree 2: iterations OK, solution OK, residual OK
   linear, Jacobi, degree 3: iterations OK, solution OK, residual OK
   linear, Jacobi, degree 4: iterations OK, solution OK, residual OK
+  linear, Jacobi, no hanging nodes, variable stiffness, degree 1: iterations OK, solution OK, residual OK
+  linear, Jacobi, no hanging nodes, variable stiffness, degree 2: iterations OK, solution OK, residual OK
+  linear, Jacobi, no hanging nodes, variable stiffness, degree 3: iterations OK, solution OK, residual OK
+  linear, Jacobi, no hanging nodes, variable stiffness, degree 4: iterations OK, solution OK, residual OK
   linear, Jacobi on the CPU: iterations OK, solution OK, residual OK
   linear, variable stiffness: iterations OK, solution OK, residual OK
   linear, h-multigrid: iterations OK, solution OK, residual OK
@@ -18,6 +22,10 @@ dim = 3
   linear, Jacobi, degree 2: iterations OK, solution OK, residual OK
   linear, Jacobi, degree 3: iterations OK, solution OK, residual OK
   linear, Jacobi, degree 4: iterations OK, solution OK, residual OK
+  linear, Jacobi, no hanging nodes, variable stiffness, degree 1: iterations OK, solution OK, residual OK
+  linear, Jacobi, no hanging nodes, variable stiffness, degree 2: iterations OK, solution OK, residual OK
+  linear, Jacobi, no hanging nodes, variable stiffness, degree 3: iterations OK, solution OK, residual OK
+  linear, Jacobi, no hanging nodes, variable stiffness, degree 4: iterations OK, solution OK, residual OK
   linear, Jacobi on the CPU: iterations OK, solution OK, residual OK
   linear, variable stiffness: iterations OK, solution OK, residual OK
   linear, h-multigrid: iterations OK, solution OK, residual OK

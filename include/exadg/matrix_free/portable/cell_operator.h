@@ -234,6 +234,36 @@ public:
     VectorType & diagonal = this->inverse_diagonal->get_vector();
     initialize_dof_vector(diagonal);
 
+    if(not(add_diagonal_of_cell_integrals(diagonal)))
+      add_diagonal_general(diagonal);
+
+    if(additional_operator != nullptr)
+      additional_operator->add_diagonal(diagonal);
+    diagonal.compress(dealii::VectorOperation::add);
+
+    matrix_free.set_constrained_values(diagonal, Number(1.0));
+
+    invert(diagonal);
+  }
+
+protected:
+  /**
+   * May be overridden if the diagonal can be computed faster than by add_diagonal_general().
+   * Returns false if this is not implemented.
+   */
+  virtual bool
+  add_diagonal_of_cell_integrals(VectorType &) const
+  {
+    return false;
+  }
+
+private:
+  /**
+   * Applies the operator to all unit vectors of a cell.
+   */
+  void
+  add_diagonal_general(VectorType & diagonal) const
+  {
     typedef dealii::MatrixFreeTools::internal::
       ComputeDiagonalCellAction<dim, degree, n_q_points_1d, n_components, Number, DiagonalOperation>
         Action;
@@ -265,16 +295,8 @@ public:
                            apply_kernel);
       Kokkos::fence();
     }
-    if(additional_operator != nullptr)
-      additional_operator->add_diagonal(diagonal);
-    diagonal.compress(dealii::VectorOperation::add);
-
-    matrix_free.set_constrained_values(diagonal, Number(1.0));
-
-    invert(diagonal);
   }
 
-private:
   struct CellOperation
   {
     static constexpr unsigned int n_q_points = CellOperator::n_q_points;

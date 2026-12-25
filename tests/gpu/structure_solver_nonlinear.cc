@@ -47,6 +47,9 @@ create_configurations()
 
     Configuration const nonlinear{name, material};
     add(configurations, nonlinear, ", Jacobi", [&](auto &) {});
+    add(configurations, nonlinear, ", Jacobi, no hanging nodes", [&](auto & c) {
+      c.hanging_nodes = false;
+    });
     add(configurations, nonlinear, ", ph-multigrid", [&](auto & c) {
       c.preconditioner = mg;
       c.multigrid_type = MultigridType::phMG;

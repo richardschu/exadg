@@ -46,6 +46,18 @@ create_configurations()
     add(configurations, linear, ", Jacobi, degree " + std::to_string(degree), [&](auto & c) {
       c.degree = degree;
     });
+  // the diagonal is computed by a different kernel without hanging nodes
+  for(unsigned int degree = 1;
+      degree <= Structure::Parameters::get_max_degree_device(ElementType::Hypercube);
+      ++degree)
+    add(configurations,
+        linear,
+        ", Jacobi, no hanging nodes, variable stiffness, degree " + std::to_string(degree),
+        [&](auto & c) {
+          c.degree             = degree;
+          c.hanging_nodes      = false;
+          c.variable_stiffness = true;
+        });
   add(configurations, linear, ", Jacobi on the CPU", [&](auto & c) {
     c.preconditioner_device = Device::CPU;
   });
