@@ -135,6 +135,7 @@ NonLinearOperator<dim, Number>::evaluate_nonlinear(VectorType & dst, VectorType 
     // vector and spatial mapping so that `displacement_lin`, `matrix_free_spatial`,
     // and the cached integration-point linearization data remain untouched.
     displacement_eval = src;
+    resolve_hanging_node_and_periodicity_constraints(displacement_eval);
     displacement_eval.update_ghost_values();
     this->mapping_spatial_eval->initialize_mapping_from_dof_vector(
       this->mapping_undeformed.get(),
@@ -170,6 +171,16 @@ NonLinearOperator<dim, Number>::evaluate_nonlinear(VectorType & dst, VectorType 
                             src,
                             true /* zero_dst_vector */);
   }
+}
+
+template<int dim, typename Number>
+void
+NonLinearOperator<dim, Number>::resolve_hanging_node_and_periodicity_constraints(
+  VectorType & displacement) const
+{
+  displacement.zero_out_ghost_values();
+  this->matrix_free->get_affine_constraints(this->operator_data.dof_index_inhomogeneous)
+    .distribute(displacement);
 }
 
 template<int dim, typename Number>
@@ -279,6 +290,8 @@ NonLinearOperator<dim, Number>::set_solution_linearization(
                                    "integration-point data always refer to the same state."));
 
     displacement_lin = vector;
+    if(this->operator_data.spatial_integration and update_mapping)
+      resolve_hanging_node_and_periodicity_constraints(displacement_lin);
     displacement_lin.update_ghost_values();
     ++displacement_lin_state_id;
 

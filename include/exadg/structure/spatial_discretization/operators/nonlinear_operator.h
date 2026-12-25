@@ -289,6 +289,14 @@ private:
   void
   reinit_cell_nonlinear(IntegratorCell & integrator, unsigned int const cell) const;
 
+  /*
+   * The Newton solver does not update degrees of freedom constrained by hanging nodes or
+   * periodicity. Integrators resolve them when reading, but a mapping reads all values, so they have
+   * to be resolved before the mapping of the deformed configuration is updated.
+   */
+  void
+  resolve_hanging_node_and_periodicity_constraints(VectorType & displacement) const;
+
   void
   cell_loop_nonlinear(dealii::MatrixFree<dim, Number> const & matrix_free,
                       VectorType &                            dst,
