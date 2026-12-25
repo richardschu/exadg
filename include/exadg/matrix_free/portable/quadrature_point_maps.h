@@ -31,7 +31,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <map>
 #include <memory>
 #include <vector>
 
@@ -81,47 +80,58 @@ struct QuadraturePointMap
   }
 
   /**
-   * Returns the relative deviation of the matrix of quadrature point `q` from this form.
+   * Returns the relative deviation of the matrices of all quadrature points of a cell batch from
+   * this form.
    */
   template<typename Number>
   static Number
   calculate_deviation(dealii::AlignedVector<dealii::VectorizedArray<Number>> const & matrices,
-                      unsigned int const                                             q,
+                      unsigned int const                                             n_q_points,
                       unsigned int const                                             n_filled_lanes,
                       bool const                                                     with_values)
   {
-    auto const matrix = [&](unsigned int const i, unsigned int const j) {
-      return matrices[(q * n + i) * n + j];
-    };
+    dealii::VectorizedArray<Number> max_gradient = 0.0, difference_gradient = 0.0;
+    dealii::VectorizedArray<Number> max_value = 0.0, difference_value = 0.0;
+
+    for(unsigned int q = 0; q < n_q_points; ++q)
+    {
+      auto const * const matrix = matrices.data() + q * n * n;
+
+      for(unsigned int i = n_components; i < n; ++i)
+      {
+        max_gradient = std::max(max_gradient, std::abs(matrix[i * n + i]));
+        for(unsigned int j = n_components; j < i; ++j)
+        {
+          max_gradient = std::max(max_gradient, std::abs(matrix[i * n + j]));
+          difference_gradient =
+            std::max(difference_gradient, std::abs(matrix[i * n + j] - matrix[j * n + i]));
+        }
+      }
+
+      max_value = std::max(max_value, std::abs(matrix[0]));
+      for(unsigned int i = 0; i < n_components; ++i)
+      {
+        difference_value = std::max(difference_value,
+                                    with_values ? std::abs(matrix[i * n + i] - matrix[0]) :
+                                                  std::abs(matrix[i * n + i]));
+        for(unsigned int j = 0; j < n; ++j)
+          if(i != j)
+            difference_value =
+              std::max(difference_value,
+                       std::max(std::abs(matrix[i * n + j]), std::abs(matrix[j * n + i])));
+      }
+    }
 
     Number deviation = 0.0;
-
-    dealii::VectorizedArray<Number> max_entry = 0.0, max_difference = 0.0;
-    for(unsigned int i = n_components; i < n; ++i)
-      for(unsigned int j = n_components; j <= i; ++j)
-      {
-        max_entry      = std::max(max_entry, std::abs(matrix(i, j)));
-        max_difference = std::max(max_difference, std::abs(matrix(i, j) - matrix(j, i)));
-      }
     for(unsigned int v = 0; v < n_filled_lanes; ++v)
-      if(max_difference[v] > Number(0.0))
-        deviation = std::max(deviation, max_difference[v] / max_entry[v]);
-
-    for(unsigned int i = 0; i < n_components; ++i)
-      for(unsigned int j = 0; j < n; ++j)
-      {
-        dealii::VectorizedArray<Number> difference = std::abs(matrix(i, j));
-        if(i == j)
-          difference = with_values ? std::abs(matrix(i, i) - matrix(0, 0)) : matrix(i, i);
-        else if(j >= n_components)
-          difference = std::max(difference, std::abs(matrix(j, i)));
-        for(unsigned int v = 0; v < n_filled_lanes; ++v)
-          if(difference[v] != Number(0.0))
-            deviation = std::max(deviation,
-                                 std::abs(difference[v]) / (std::abs(matrix(0, 0)[v]) +
-                                                            std::numeric_limits<Number>::min()));
-      }
-
+    {
+      if(difference_gradient[v] > Number(0.0))
+        deviation = std::max(deviation, difference_gradient[v] / max_gradient[v]);
+      if(difference_value[v] > Number(0.0))
+        deviation =
+          std::max(deviation,
+                   difference_value[v] / (max_value[v] + std::numeric_limits<Number>::min()));
+    }
     return deviation;
   }
 
@@ -151,7 +161,7 @@ assemble_boundary_face_integrals(
   dealii::MatrixFree<dim, Number> const & matrix_free = operator_host.get_matrix_free_homogeneous();
   dealii::AffineConstraints<Number> const & constraints = operator_host.get_affine_constraints();
 
-  std::map<std::pair<unsigned int, unsigned int>, Number> entries;
+  typename SparseMatrix<Number>::Entries entries;
 
   std::vector<dealii::types::global_dof_index> dof_indices;
 
@@ -193,13 +203,27 @@ assemble_boundary_face_integrals(
             if(value != Number(0.0))
               for(auto const & [row, weight_row] : resolved[i])
                 for(auto const & [column, weight_column] : resolved[j])
-                  entries[{row, column}] += weight_row * value * weight_column;
+                  entries.push_back({{row, column}, weight_row * value * weight_column});
           }
       }
     });
 
   if(entries.empty())
     return nullptr;
+
+  // sum up the contributions of the cells
+  std::sort(entries.begin(), entries.end(), [](auto const & a, auto const & b) {
+    return a.first < b.first;
+  });
+  std::size_t last = 0;
+  for(std::size_t i = 1; i < entries.size(); ++i)
+  {
+    if(entries[i].first == entries[last].first)
+      entries[last].second += entries[i].second;
+    else
+      entries[++last] = entries[i];
+  }
+  entries.resize(last + 1);
 
   return std::make_shared<SparseMatrix<Number> const>(entries);
 }

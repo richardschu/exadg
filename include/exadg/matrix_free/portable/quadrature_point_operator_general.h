@@ -420,10 +420,10 @@ private:
         if(with_values)
           for(unsigned int v = 0; v < n_filled; ++v)
             value_factors(cell + v, q) = matrices[q * n * n][v];
-
-        deviation =
-          std::max(deviation, Map::calculate_deviation(matrices, q, n_filled, with_values));
       }
+
+      deviation =
+        std::max(deviation, Map::calculate_deviation(matrices, n_stored, n_filled, with_values));
 
       cell += n_filled;
     }

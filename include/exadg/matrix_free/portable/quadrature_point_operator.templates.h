@@ -30,6 +30,7 @@
 
 // C/C++
 #include <algorithm>
+#include <array>
 
 namespace ExaDG
 {
@@ -160,7 +161,7 @@ private:
                                                      operator_host.get_dof_index(),
                                                      operator_host.get_quad_index());
 
-    LocalVector matrices;
+    LocalVector matrices, gradient_maps_batch(n_q_points * Kernel::Map::n_entries);
     for(unsigned int begin = 0; begin < n_cell_batches; begin += n_batches_per_part)
     {
       unsigned int const end        = std::min(begin + n_batches_per_part, n_cell_batches);
@@ -174,26 +175,40 @@ private:
         unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(batch);
         unsigned int const cell     = this->get_matrix_free().get_cell_index(batch, 0) - first_cell;
 
-        for(unsigned int q = 0; q < n_q_points; ++q)
+        unsigned int entry = 0;
+        for(unsigned int i = n_components; i < n; ++i)
+          for(unsigned int j = n_components; j <= i; ++j)
+            for(unsigned int q = 0; q < n_q_points; ++q, ++entry)
+              gradient_maps_batch[entry] = matrices[(q * n + i) * n + j];
+
+        if(n_filled == n_lanes)
         {
-          auto const matrix = [&](unsigned int const i, unsigned int const j) {
-            return matrices[(q * n + i) * n + j];
-          };
-
-          unsigned int entry = 0;
-          for(unsigned int i = n_components; i < n; ++i)
-            for(unsigned int j = n_components; j <= i; ++j, ++entry)
-              for(unsigned int v = 0; v < n_filled; ++v)
-                gradient_maps_host(q, entry, cell + v) = matrix(i, j)[v];
-
-          if(with_values)
-            for(unsigned int v = 0; v < n_filled; ++v)
-              value_factors_host(q, cell + v) = matrix(0, 0)[v];
-
-          deviation =
-            std::max(deviation,
-                     Kernel::Map::calculate_deviation(matrices, q, n_filled, with_values));
+          std::array<Number *, n_lanes> pointers;
+          for(unsigned int v = 0; v < n_lanes; ++v)
+            pointers[v] = &gradient_maps_host(0, 0, cell + v);
+          dealii::vectorized_transpose_and_store(false /* add_into */,
+                                                 gradient_maps_batch.size(),
+                                                 gradient_maps_batch.data(),
+                                                 pointers);
         }
+        else
+        {
+          for(unsigned int v = 0; v < n_filled; ++v)
+          {
+            Number * const pointer = &gradient_maps_host(0, 0, cell + v);
+            for(unsigned int i = 0; i < gradient_maps_batch.size(); ++i)
+              pointer[i] = gradient_maps_batch[i][v];
+          }
+        }
+
+        if(with_values)
+          for(unsigned int q = 0; q < n_q_points; ++q)
+            for(unsigned int v = 0; v < n_filled; ++v)
+              value_factors_host(q, cell + v) = matrices[q * n * n][v];
+
+        deviation =
+          std::max(deviation,
+                   Kernel::Map::calculate_deviation(matrices, n_q_points, n_filled, with_values));
       }
 
       auto const range  = Kokkos::make_pair(first_cell, last_cell);

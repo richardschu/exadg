@@ -26,8 +26,8 @@
 #include <exadg/matrix_free/portable/local_operator.h>
 
 // C/C++
-#include <map>
 #include <utility>
+#include <vector>
 
 namespace ExaDG
 {
@@ -45,7 +45,13 @@ public:
   typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
   typedef typename MemorySpace::execution_space      ExecutionSpace;
 
-  SparseMatrix(std::map<std::pair<unsigned int, unsigned int>, Number> const & entries)
+  // (row, column) and value
+  typedef std::vector<std::pair<std::pair<unsigned int, unsigned int>, Number>> Entries;
+
+  /**
+   * The entries have to be sorted and unique.
+   */
+  SparseMatrix(Entries const & entries)
   {
     unsigned int n_rows   = 0;
     unsigned int last_row = dealii::numbers::invalid_unsigned_int;
