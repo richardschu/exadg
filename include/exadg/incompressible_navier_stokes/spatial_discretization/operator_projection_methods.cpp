@@ -19,9 +19,12 @@
  *  ______________________________________________________________________
  */
 
+#include <exadg/incompressible_navier_stokes/device/velocity_operators.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_projection_methods.h>
 #include <exadg/matrix_free/integrators_mixed.h>
+#include <exadg/poisson/device/laplace_operator_device.h>
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
+#include <exadg/solvers_and_preconditioners/portable/krylov_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/utilities/check_multigrid.h>
 
@@ -65,8 +68,10 @@ OperatorProjectionMethods<dim, Number>::reset_for_amr()
   momentum_preconditioner_rows.reset();
   momentum_operator_rows.reset();
   momentum_preconditioner.reset();
+  momentum_operator_device.reset();
   pressure_poisson_solver.reset();
   preconditioner_pressure_poisson.reset();
+  laplace_operator_device.reset();
 }
 
 template<int dim, typename Number>
@@ -85,12 +90,30 @@ OperatorProjectionMethods<dim, Number>::update_after_grid_motion(bool const upda
   // update SIPG penalty parameter of Laplace operator which depends on the deformation
   // of elements
   laplace_operator.update_penalty_parameter();
+
+  if(laplace_operator_device != nullptr)
+    laplace_operator_device->set_update_needed();
+
+  if(momentum_operator_device != nullptr)
+  {
+    momentum_operator_device->set_update_needed();
+
+    if(this->param.preconditioner_device == Device::GPU and
+       this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
+      momentum_preconditioner->update();
+  }
 }
 
 template<int dim, typename Number>
 void
 OperatorProjectionMethods<dim, Number>::setup_preconditioners_and_solvers()
 {
+  if(this->param.device == Device::GPU)
+  {
+    laplace_operator_device  = Poisson::create_laplace_operator_device(laplace_operator);
+    momentum_operator_device = create_momentum_operator_device(this->momentum_operator);
+  }
+
   setup_preconditioner_pressure_poisson();
   setup_solver_pressure_poisson();
 
@@ -179,9 +202,18 @@ OperatorProjectionMethods<dim, Number>::setup_preconditioner_pressure_poisson()
   }
   else if(this->param.preconditioner_pressure_poisson == PreconditionerPressurePoisson::PointJacobi)
   {
-    preconditioner_pressure_poisson =
-      std::make_shared<JacobiPreconditioner<Poisson::LaplaceOperator<dim, Number, 1>>>(
-        laplace_operator, true);
+    if(laplace_operator_device != nullptr and this->param.preconditioner_device == Device::GPU)
+    {
+      preconditioner_pressure_poisson =
+        std::make_shared<Portable::JacobiPreconditioner<Number>>(laplace_operator_device);
+      preconditioner_pressure_poisson->update();
+    }
+    else
+    {
+      preconditioner_pressure_poisson =
+        std::make_shared<JacobiPreconditioner<Poisson::LaplaceOperator<dim, Number, 1>>>(
+          laplace_operator, true);
+    }
   }
   else if(this->param.preconditioner_pressure_poisson == PreconditionerPressurePoisson::BlockJacobi)
   {
@@ -206,6 +238,9 @@ OperatorProjectionMethods<dim, Number>::setup_preconditioner_pressure_poisson()
 
     typedef std::map<dealii::types::boundary_id, dealii::ComponentMask> Map_DBC_ComponentMask;
     Map_DBC_ComponentMask                                               dirichlet_bc_component_mask;
+
+    if(laplace_operator_device != nullptr)
+      mg_preconditioner->set_device(this->param.preconditioner_device);
 
     auto & dof_handler = this->get_dof_handler_p();
     mg_preconditioner->initialize(mg_data,
@@ -239,6 +274,19 @@ OperatorProjectionMethods<dim, Number>::setup_solver_pressure_poisson()
     KrylovSolver<Poisson::LaplaceOperator<dim, Number, 1>, PreconditionerBase<Number>, VectorType>
       SolverType;
 
+  if(laplace_operator_device != nullptr)
+  {
+    pressure_poisson_solver =
+      std::make_shared<Portable::KrylovSolver<Poisson::LaplaceOperator<dim, Number, 1>, Number>>(
+        laplace_operator,
+        laplace_operator_device,
+        *preconditioner_pressure_poisson,
+        this->param.solver_data_pressure_poisson,
+        use_preconditioner,
+        compute_performance_metrics);
+    return;
+  }
+
   // initialize solver
   pressure_poisson_solver = std::make_shared<SolverType>(laplace_operator,
                                                          *preconditioner_pressure_poisson,
@@ -252,7 +300,24 @@ template<int dim, typename Number>
 void
 OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
 {
-  if(this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
+  bool const preconditioner_on_device =
+    momentum_operator_device != nullptr and this->param.preconditioner_device == Device::GPU;
+
+  if(preconditioner_on_device and
+     this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
+  {
+    momentum_preconditioner =
+      create_inverse_mass_preconditioner_device(this->get_matrix_free(),
+                                                this->get_dof_index_velocity(),
+                                                this->get_quad_index_velocity_standard());
+  }
+  else if(preconditioner_on_device and
+          this->param.preconditioner_momentum == MomentumPreconditioner::PointJacobi)
+  {
+    momentum_preconditioner =
+      std::make_shared<Portable::JacobiPreconditioner<Number>>(momentum_operator_device);
+  }
+  else if(this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
   {
     InverseMassOperatorData<Number> inverse_mass_operator_data;
     inverse_mass_operator_data.dof_index  = this->get_dof_index_velocity();
@@ -369,7 +434,18 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_solver()
       SolverType;
 
   // initialize solver
-  if(this->has_velocity_dirichlet_normal_rows())
+  if(momentum_operator_device != nullptr)
+  {
+    momentum_linear_solver =
+      std::make_shared<Portable::KrylovSolver<MomentumOperator<dim, Number>, Number>>(
+        this->momentum_operator,
+        momentum_operator_device,
+        *momentum_preconditioner,
+        this->param.solver_data_momentum,
+        use_preconditioner,
+        compute_performance_metrics);
+  }
+  else if(this->has_velocity_dirichlet_normal_rows())
   {
     auto const & rows = this->get_velocity_dirichlet_normal_dofs();
     momentum_operator_rows =
@@ -565,6 +641,10 @@ OperatorProjectionMethods<dim, Number>::solve_linear_momentum_equation(
   // boundary conditions. The result of such boundary condition evaluations is handed over to this
   // function via the vector rhs.
   this->momentum_operator.set_scaling_factor_mass_operator(scaling_factor_mass);
+
+  // The viscosity and the scaling factor might have changed.
+  if(momentum_operator_device != nullptr)
+    momentum_operator_device->set_update_needed(false /* geometry_has_changed */);
 
   // linearly implicit convective term
   if(this->param.convective_problem() and

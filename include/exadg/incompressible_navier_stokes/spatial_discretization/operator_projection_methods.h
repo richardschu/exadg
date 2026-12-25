@@ -329,6 +329,10 @@ protected:
 
   std::shared_ptr<Krylov::SolverBase<VectorType>> pressure_poisson_solver;
 
+  // operators on the device (GPU), only used for Device::GPU
+  std::shared_ptr<Portable::OperatorBase<Number>> laplace_operator_device;
+  std::shared_ptr<Portable::OperatorBase<Number>> momentum_operator_device;
+
   /*
    * Momentum equation.
    */

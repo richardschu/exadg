@@ -1,0 +1,117 @@
+/*  ______________________________________________________________________
+ *
+ *  ExaDG - High-Order Discontinuous Galerkin for the Exa-Scale
+ *
+ *  Copyright (C) 2026 by the ExaDG authors
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *  ______________________________________________________________________
+ */
+
+#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PORTABLE_INVERSE_MASS_PRECONDITIONER_H_
+#define EXADG_SOLVERS_AND_PRECONDITIONERS_PORTABLE_INVERSE_MASS_PRECONDITIONER_H_
+
+// ExaDG
+#include <exadg/matrix_free/portable/inverse_mass_operator.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
+
+namespace ExaDG
+{
+namespace Portable
+{
+/**
+ * Inverse mass preconditioner on the device for discontinuous elements on hypercubes.
+ */
+template<int dim, int degree, int n_components, typename Number>
+class InverseMassPreconditioner : public PreconditionerBase<Number>
+{
+public:
+  typedef typename PreconditionerBase<Number>::VectorType VectorType;
+
+  /**
+   * `matrix_free` has to exist as long as this object is used.
+   */
+  InverseMassPreconditioner(dealii::MatrixFree<dim, Number> const & matrix_free,
+                            unsigned int const                      dof_index,
+                            unsigned int const                      quad_index)
+    : matrix_free(matrix_free)
+  {
+    inverse_mass_operator.initialize(matrix_free,
+                                     dof_index,
+                                     quad_index,
+                                     *matrix_free.get_vector_partitioner(dof_index));
+
+    this->update_needed = false;
+  }
+
+  void
+  vmult(VectorType & dst, VectorType const & src) const final
+  {
+    VectorDevice<Number> vector(src.get_partitioner());
+    copy_to_device(vector, src);
+    inverse_mass_operator.apply(vector, vector);
+    copy_to_host(dst, vector);
+  }
+
+  bool
+  is_implemented_on_device() const final
+  {
+    return true;
+  }
+
+  void
+  vmult_device(VectorDevice<Number> & dst, VectorDevice<Number> const & src) const final
+  {
+    inverse_mass_operator.apply(dst, src);
+  }
+
+  void
+  update() final
+  {
+    inverse_mass_operator.update(matrix_free);
+
+    this->update_needed = false;
+  }
+
+private:
+  dealii::MatrixFree<dim, Number> const & matrix_free;
+
+  InverseMassOperator<dim, degree, n_components, Number> inverse_mass_operator;
+};
+
+/**
+ * Creates the preconditioner for the degree of the finite element.
+ */
+template<int dim, int n_components, typename Number, int max_degree, int degree = 1>
+std::shared_ptr<PreconditionerBase<Number>>
+create_inverse_mass_preconditioner(dealii::MatrixFree<dim, Number> const & matrix_free,
+                                   unsigned int const                      dof_index,
+                                   unsigned int const                      quad_index)
+{
+  if(matrix_free.get_dof_handler(dof_index).get_fe().degree == degree)
+    return std::make_shared<InverseMassPreconditioner<dim, degree, n_components, Number>>(
+      matrix_free, dof_index, quad_index);
+
+  if constexpr(degree < max_degree)
+    return create_inverse_mass_preconditioner<dim, n_components, Number, max_degree, degree + 1>(
+      matrix_free, dof_index, quad_index);
+
+  AssertThrow(false, dealii::ExcMessage("Polynomial degree is not implemented on the device."));
+  return nullptr;
+}
+
+} // namespace Portable
+} // namespace ExaDG
+
+#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PORTABLE_INVERSE_MASS_PRECONDITIONER_H_ */

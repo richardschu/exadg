@@ -119,6 +119,18 @@ public:
   Operators::ContinuityPenaltyKernelData
   get_continuity_kernel_data() const;
 
+  std::shared_ptr<DivKernel const>
+  get_divergence_kernel() const
+  {
+    return div_kernel;
+  }
+
+  std::shared_ptr<ContiKernel const>
+  get_continuity_kernel() const
+  {
+    return conti_kernel;
+  }
+
   double
   get_time_step_size() const;
 

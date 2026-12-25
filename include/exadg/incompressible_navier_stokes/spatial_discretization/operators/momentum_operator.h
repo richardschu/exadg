@@ -129,6 +129,12 @@ public:
   Operators::ViscousKernelData
   get_viscous_kernel_data() const;
 
+  std::shared_ptr<Operators::ViscousKernel<dim, Number>> const &
+  get_viscous_kernel() const
+  {
+    return viscous_kernel;
+  }
+
   VectorType const &
   get_velocity() const;
 
@@ -243,12 +249,6 @@ private:
                                  dealii::types::boundary_id const boundary_id) const final;
 
 protected:
-  std::shared_ptr<Operators::ViscousKernel<dim, Number>> const &
-  get_viscous_kernel() const
-  {
-    return viscous_kernel;
-  }
-
   // linearized operator
   void
   do_cell_integral(IntegratorCell & integrator) const final;

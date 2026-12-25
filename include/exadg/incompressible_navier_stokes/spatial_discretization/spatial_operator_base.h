@@ -50,6 +50,7 @@
 #include <exadg/incompressible_navier_stokes/user_interface/field_functions.h>
 #include <exadg/incompressible_navier_stokes/user_interface/parameters.h>
 #include <exadg/matrix_free/matrix_free_data.h>
+#include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/operators/inverse_mass_operator.h>
 #include <exadg/operators/mass_operator.h>
 #include <exadg/operators/navier_stokes_calculators.h>
@@ -612,6 +613,13 @@ protected:
   void
   setup_projection_solver();
 
+  /*
+   * Same as setup_projection_solver(), but the linear system of equations is solved on the device
+   * (GPU).
+   */
+  void
+  setup_projection_solver_device();
+
   bool
   unsteady_problem_has_to_be_solved() const;
 
@@ -790,6 +798,9 @@ protected:
   // global solver/preconditioner to be used if the continuity penalty term is applied.
   std::shared_ptr<Krylov::SolverBase<VectorType>> projection_solver;
   std::shared_ptr<PreconditionerBase<Number>>     preconditioner_projection;
+
+  // projection operator on the device (GPU), only used for Device::GPU
+  std::shared_ptr<Portable::OperatorBase<Number>> projection_operator_device;
 
   // identity rows, see has_velocity_dirichlet_normal_rows()
   std::shared_ptr<OperatorWithIdentityRows<ProjOperator, VectorType>> projection_operator_rows;

@@ -23,6 +23,7 @@
 #include <exadg/functions_and_boundary_conditions/interpolate.h>
 #include <exadg/grid/grid_utilities.h>
 #include <exadg/grid/mapping_dof_vector.h>
+#include <exadg/incompressible_navier_stokes/device/velocity_operators.h>
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_projection.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
 #include <exadg/matrix_free/integrators_mixed.h>
@@ -31,6 +32,7 @@
 #include <exadg/operators/grid_related_time_step_restrictions.h>
 #include <exadg/operators/quadrature.h>
 #include <exadg/operators/solution_projection_between_triangulations.h>
+#include <exadg/solvers_and_preconditioners/portable/krylov_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/additive_schwarz_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/inverse_mass_preconditioner.h>
@@ -664,10 +666,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   viscous_operator_data.dof_index                 = get_dof_index_velocity();
   viscous_operator_data.quad_index                = get_quad_index_velocity_linearized();
   viscous_operator_data.use_cell_based_face_loops = param.use_cell_based_face_loops;
-  viscous_operator.initialize(*matrix_free,
-                              constraint_u,
-                              viscous_operator_data,
-                              viscous_kernel);
+  viscous_operator.initialize(*matrix_free, constraint_u, viscous_operator_data, viscous_kernel);
 
   // Momentum operator
   MomentumOperatorData<dim> data;
@@ -713,8 +712,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   data.preconditioner_block_diagonal = Elementwise::Preconditioner::InverseMassMatrix;
   data.solver_data_block_diagonal    = param.solver_data_block_diagonal;
 
-  momentum_operator.initialize(
-    *matrix_free, constraint_u, data, viscous_kernel, convective_kernel);
+  momentum_operator.initialize(*matrix_free, constraint_u, data, viscous_kernel, convective_kernel);
 
   reduced_order_port_operators.initialize(*matrix_free,
                                           constraint_u,
@@ -939,6 +937,7 @@ SpatialOperatorBase<dim, Number>::setup_after_coarsening_and_refinement()
   preconditioner_projection_rows.reset();
   projection_operator_rows.reset();
   preconditioner_projection.reset();
+  projection_operator_device.reset();
   elementwise_preconditioner_projection.reset();
   elementwise_projection_operator.reset();
   projection_operator.reset();
@@ -2354,6 +2353,15 @@ SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_mat
   reduced_order_port_operators.update_after_grid_motion();
 
   // note that the update of div-div and continuity penalty terms is done separately
+
+  if(projection_operator_device != nullptr)
+  {
+    projection_operator_device->set_update_needed();
+
+    if(param.preconditioner_device == Device::GPU and
+       param.preconditioner_projection == PreconditionerProjection::InverseMassMatrix)
+      preconditioner_projection->update();
+  }
 }
 
 template<int dim, typename Number>
@@ -2394,6 +2402,12 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
   // skip setup of projection solver
   if(param.use_divergence_penalty == false and param.use_continuity_penalty == false)
     return;
+
+  if(param.device == Device::GPU)
+  {
+    setup_projection_solver_device();
+    return;
+  }
 
   // divergence penalty only -> local, elementwise problem for `SpatialDiscretization::L2`
   if(param.use_divergence_penalty == true and param.use_continuity_penalty == false and
@@ -2604,6 +2618,63 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
 }
 
 template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::setup_projection_solver_device()
+{
+  AssertThrow(param.solver_projection == SolverProjection::CG,
+              dealii::ExcMessage("Specified projection solver not implemented."));
+
+  projection_operator_device = create_projection_operator_device(*projection_operator);
+
+  bool const preconditioner_on_device = param.preconditioner_device == Device::GPU;
+
+  if(param.preconditioner_projection == PreconditionerProjection::InverseMassMatrix)
+  {
+    if(preconditioner_on_device)
+    {
+      preconditioner_projection =
+        create_inverse_mass_preconditioner_device(*matrix_free,
+                                                  get_dof_index_velocity(),
+                                                  get_quad_index_velocity_standard());
+    }
+    else
+    {
+      InverseMassOperatorData<Number> inverse_mass_operator_data;
+      inverse_mass_operator_data.dof_index  = get_dof_index_velocity();
+      inverse_mass_operator_data.quad_index = get_quad_index_velocity_standard();
+      inverse_mass_operator_data.parameters = param.inverse_mass_preconditioner;
+
+      preconditioner_projection =
+        std::make_shared<InverseMassPreconditioner<dim, dim, Number>>(*matrix_free,
+                                                                      inverse_mass_operator_data);
+    }
+  }
+  else if(param.preconditioner_projection == PreconditionerProjection::PointJacobi)
+  {
+    // As on the CPU, 'update_preconditioner = true' is needed for this preconditioner.
+    if(preconditioner_on_device)
+      preconditioner_projection =
+        std::make_shared<Portable::JacobiPreconditioner<Number>>(projection_operator_device);
+    else
+      preconditioner_projection =
+        std::make_shared<JacobiPreconditioner<ProjOperator>>(*projection_operator, false);
+  }
+  else
+  {
+    AssertThrow(param.preconditioner_projection == PreconditionerProjection::None,
+                dealii::ExcMessage("The specified preconditioner is not implemented for Device = "
+                                   "GPU."));
+  }
+
+  projection_solver = std::make_shared<Portable::KrylovSolver<ProjOperator, Number>>(
+    *projection_operator,
+    projection_operator_device,
+    *preconditioner_projection,
+    param.solver_data_projection,
+    param.preconditioner_projection != PreconditionerProjection::None);
+}
+
+template<int dim, typename Number>
 bool
 SpatialOperatorBase<dim, Number>::unsteady_problem_has_to_be_solved() const
 {
@@ -2621,6 +2692,9 @@ SpatialOperatorBase<dim, Number>::update_projection_operator(VectorType const & 
   // Update projection operator, i.e., the penalty parameters that depend on the velocity field
   // and the time step size
   projection_operator->update(velocity, time_step_size);
+
+  if(projection_operator_device != nullptr)
+    projection_operator_device->set_update_needed(false /* geometry_has_changed */);
 }
 
 template<int dim, typename Number>

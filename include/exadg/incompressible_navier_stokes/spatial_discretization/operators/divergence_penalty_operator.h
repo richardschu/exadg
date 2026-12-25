@@ -221,6 +221,13 @@ public:
     tau = integrator.read_cell_data(array_penalty_parameter);
   }
 
+  // Returns the penalty parameter of a cell batch.
+  scalar
+  get_penalty_parameter(unsigned int const cell) const
+  {
+    return array_penalty_parameter[cell];
+  }
+
   /*
    * Volume flux, i.e., the term occurring in the volume integral
    */

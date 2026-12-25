@@ -251,6 +251,13 @@ public:
     }
   }
 
+  // Returns the penalty parameter of the current face, see reinit_face(), reinit_boundary_face().
+  scalar
+  get_penalty_parameter() const
+  {
+    return tau;
+  }
+
   inline DEAL_II_ALWAYS_INLINE //
     vector
     calculate_flux(vector const & u_m, vector const & u_p, vector const & normal_m) const

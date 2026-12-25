@@ -154,6 +154,8 @@ Parameters::Parameters()
     use_cell_based_face_loops(false),
     solver_data_block_diagonal(SolverData(1000, 1.e-12, 1.e-2, LinearSolver::Undefined, 1000)),
     quad_rule_linearization(QuadratureRuleLinearization::Overintegration32k),
+    device(Device::CPU),
+    preconditioner_device(Device::GPU),
 
     // PROJECTION METHODS
 
@@ -748,6 +750,53 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                 dealii::ExcMessage("Not implemented."));
   }
 
+  if(device == Device::GPU)
+  {
+    AssertThrow(solver_type == SolverType::Unsteady and
+                  (temporal_discretization == TemporalDiscretization::BDFDualSplitting or
+                   temporal_discretization == TemporalDiscretization::BDFPressureCorrection),
+                dealii::ExcMessage("Device = GPU is only implemented for the dual splitting and "
+                                   "the pressure-correction scheme."));
+    AssertThrow(grid.element_type == ElementType::Hypercube and
+                  spatial_discretization == SpatialDiscretization::L2,
+                dealii::ExcMessage("Device = GPU is only implemented for SpatialDiscretization::L2 "
+                                   "on hypercube elements."));
+    AssertThrow(degree_u <= max_degree_device and get_degree_p(degree_u) >= 1,
+                dealii::ExcMessage("Device = GPU is only implemented up to degree " +
+                                   std::to_string(max_degree_device) +
+                                   " and for a degree of the pressure of at least 1."));
+    AssertThrow(not(non_explicit_convective_problem()),
+                dealii::ExcMessage("Device = GPU is only implemented for an explicit treatment of "
+                                   "the convective term."));
+
+    if(preconditioner_device == Device::GPU)
+    {
+      AssertThrow(preconditioner_pressure_poisson != PreconditionerPressurePoisson::BlockJacobi,
+                  dealii::ExcMessage("BlockJacobi is not implemented on the GPU. Use "
+                                     "PreconditionerDevice = CPU."));
+      if(preconditioner_pressure_poisson == PreconditionerPressurePoisson::Multigrid)
+      {
+        MultigridData const & data = multigrid_data_pressure_poisson;
+        AssertThrow(data.smoother_data.smoother == MultigridSmoother::Chebyshev and
+                      data.smoother_data.preconditioner == PreconditionerSmoother::PointJacobi,
+                    dealii::ExcMessage(
+                      "Multigrid on the GPU is only implemented for the Chebyshev smoother with "
+                      "point Jacobi. Use PreconditionerDevice = CPU for other settings."));
+        AssertThrow(not(data.involves_h_transfer()) or grid.create_coarse_triangulations,
+                    dealii::ExcMessage("Multigrid on the GPU needs global coarsening "
+                                       "(GridData::create_coarse_triangulations)."));
+      }
+      AssertThrow(preconditioner_projection != PreconditionerProjection::BlockJacobi and
+                    preconditioner_projection != PreconditionerProjection::Multigrid,
+                  dealii::ExcMessage("The preconditioner of the projection step is not implemented "
+                                     "on the GPU. Use PreconditionerDevice = CPU."));
+      AssertThrow(preconditioner_momentum != MomentumPreconditioner::BlockJacobi and
+                    preconditioner_momentum != MomentumPreconditioner::Multigrid,
+                  dealii::ExcMessage("The preconditioner of the momentum equation is not "
+                                     "implemented on the GPU. Use PreconditionerDevice = CPU."));
+    }
+  }
+
   // TURBULENCE
   if(turbulence_model_data.is_active)
   {
@@ -1297,6 +1346,13 @@ Parameters::print_parameters_numerical_parameters(dealii::ConditionalOStream con
   }
 
   print_parameter(pcout, "Quadrature rule linearization", quad_rule_linearization);
+
+  // Print only if active, such that outputs of existing tests do not change.
+  if(device == Device::GPU)
+  {
+    print_parameter(pcout, "Device", device);
+    print_parameter(pcout, "Preconditioner device", preconditioner_device);
+  }
 }
 
 void

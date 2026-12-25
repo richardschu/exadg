@@ -38,6 +38,7 @@
 #include <exadg/time_integration/enum_types.h>
 #include <exadg/time_integration/restart_data.h>
 #include <exadg/time_integration/solver_info_data.h>
+#include <exadg/utilities/device.h>
 
 namespace ExaDG
 {
@@ -524,6 +525,17 @@ public:
   // the wall time per iteration), it is unclear whether a lower order quadrature rule
   // really allows to achieve a more efficient method overall.
   QuadratureRuleLinearization quad_rule_linearization;
+
+  // Device used to solve linear systems of equations (projection methods only: pressure Poisson
+  // equation, projection, and momentum equation). The setup and the evaluation of the right-hand
+  // sides are always computed on the CPU.
+  Device device;
+
+  // Device used to apply the preconditioners, only relevant for `device == Device::GPU`.
+  Device preconditioner_device;
+
+  // maximum polynomial degree for `device == Device::GPU`
+  static unsigned int constexpr max_degree_device = 6;
 
   /**************************************************************************************/
   /*                                                                                    */

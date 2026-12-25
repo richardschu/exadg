@@ -283,6 +283,13 @@ public:
     }
   }
 
+  // Returns the penalty parameter of the current face, see reinit_face(), reinit_boundary_face().
+  scalar
+  get_penalty_parameter() const
+  {
+    return tau;
+  }
+
   /*
    * This functions return the viscosity for a given cell in a given quadrature point
    */

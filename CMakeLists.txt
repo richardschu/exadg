@@ -202,6 +202,10 @@ SET(TARGET_SRC
      include/exadg/incompressible_navier_stokes/spatial_discretization/operator_pressure_correction.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/operator_coupled.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/calculators/streamfunction_calculator_rhs_operator.cpp
+     include/exadg/incompressible_navier_stokes/device/velocity_operators_3d_double.cpp
+     include/exadg/incompressible_navier_stokes/device/velocity_operators_3d_float.cpp
+     include/exadg/incompressible_navier_stokes/device/velocity_operators_2d_double.cpp
+     include/exadg/incompressible_navier_stokes/device/velocity_operators_2d_float.cpp
      include/exadg/incompressible_navier_stokes/preconditioners/bfbt_preconditioner.cpp
      include/exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_momentum.cpp
      include/exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_projection.cpp

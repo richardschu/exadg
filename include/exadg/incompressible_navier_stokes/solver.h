@@ -137,7 +137,7 @@ main(int argc, char ** argv)
     }
   }
 
-  ExaDG::GeneralParameters                 general(input_file);
+  ExaDG::GeneralParameters                 general(input_file, true /* gpu_is_implemented */);
   ExaDG::SpatialResolutionParametersMinMax spatial(input_file);
   ExaDG::TemporalResolutionParameters      temporal(input_file);
 
