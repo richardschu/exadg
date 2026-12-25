@@ -26,9 +26,11 @@
 #include <exadg/functions_and_boundary_conditions/interpolate.h>
 #include <exadg/grid/grid_data.h>
 #include <exadg/matrix_free/integrators_mixed.h>
+#include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/operators/constraints.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/quadrature.h>
+#include <exadg/solvers_and_preconditioners/portable/krylov_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_amg.h>
 #include <exadg/solvers_and_preconditioners/solvers/iterative_solvers_dealii_wrapper.h>
@@ -680,9 +682,24 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::setup_preconditioner()
 {
+  if(param.device == Device::GPU)
+  {
+    if(param.large_deformation)
+      operator_device =
+        Portable::create_quadrature_point_operator<dim, dim, Number>(elasticity_operator_nonlinear);
+    else
+      operator_device =
+        Portable::create_quadrature_point_operator<dim, dim, Number>(elasticity_operator_linear);
+  }
+
   if(param.preconditioner == Preconditioner::None)
   {
     // do nothing
+  }
+  else if(param.preconditioner == Preconditioner::PointJacobi and param.device == Device::GPU and
+          param.preconditioner_device == Device::GPU)
+  {
+    preconditioner = std::make_shared<Portable::JacobiPreconditioner<Number>>(operator_device);
   }
   else if(param.preconditioner == Preconditioner::PointJacobi)
   {
@@ -748,6 +765,9 @@ Operator<dim, Number>::setup_preconditioner()
         dirichlet_bc_component_mask.insert(pair_mask(iter, default_mask));
       }
 
+      if(param.device == Device::GPU)
+        mg_preconditioner->set_device(param.preconditioner_device);
+
       mg_preconditioner->initialize(param.multigrid_data,
                                     grid,
                                     multigrid_mappings,
@@ -795,6 +815,9 @@ Operator<dim, Number>::setup_preconditioner()
         dirichlet_bc_component_mask.insert(pair_mask(iter, default_mask));
       }
 
+      if(param.device == Device::GPU)
+        mg_preconditioner->set_device(param.preconditioner_device);
+
       mg_preconditioner->initialize(param.multigrid_data,
                                     grid,
                                     multigrid_mappings,
@@ -837,7 +860,27 @@ Operator<dim, Number>::setup_solver()
   bool constexpr compute_performance_metrics = false;
   bool constexpr compute_eigenvalues         = false;
 
-  if(param.large_deformation)
+  if(param.device == Device::GPU)
+  {
+    if(param.large_deformation)
+      linear_solver =
+        std::make_shared<Portable::KrylovSolver<NonLinearOperator<dim, Number>, Number>>(
+          elasticity_operator_nonlinear,
+          operator_device,
+          *preconditioner,
+          param.solver_data,
+          use_preconditioner,
+          compute_performance_metrics);
+    else
+      linear_solver = std::make_shared<Portable::KrylovSolver<LinearOperator<dim, Number>, Number>>(
+        elasticity_operator_linear,
+        operator_device,
+        *preconditioner,
+        param.solver_data,
+        use_preconditioner,
+        compute_performance_metrics);
+  }
+  else if(param.large_deformation)
   {
     typedef Krylov::
       KrylovSolver<NonLinearOperator<dim, Number>, PreconditionerBase<Number>, VectorType>
@@ -873,6 +916,14 @@ Operator<dim, Number>::setup_solver()
                                                    linearized_operator,
                                                    *linear_solver);
   }
+}
+
+template<int dim, typename Number>
+void
+Operator<dim, Number>::set_operator_device_update_needed() const
+{
+  if(operator_device != nullptr)
+    operator_device->set_update_needed();
 }
 
 template<int dim, typename Number>
@@ -1553,6 +1604,7 @@ void
 Operator<dim, Number>::set_solution_linearization(VectorType const & vector) const
 {
   ++n_tangent_linearizations;
+  set_operator_device_update_needed();
   elasticity_operator_nonlinear.set_solution_linearization(vector,
                                                            true /* update_cell_data */,
                                                            true /* update_mapping */,
@@ -1603,6 +1655,11 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::shift_reference_configuration(VectorType const & vector)
 {
+  AssertThrow(param.device == Device::CPU or boundary_descriptor->dirichlet_normal_bc.empty(),
+              dealii::ExcMessage("Not implemented for Device = GPU."));
+
+  set_operator_device_update_needed();
+
   // Update the mapping of the matrix-free object in the fine level operator.
   elasticity_operator_nonlinear.shift_reference_configuration(vector);
 
@@ -1667,6 +1724,7 @@ Operator<dim, Number>::update_material_fiber_directions(VectorType const & displ
   displacement_ghosted.copy_locally_owned_data_from(displacement);
   displacement_ghosted.update_ghost_values();
 
+  set_operator_device_update_needed();
   elasticity_operator_nonlinear.update_material_fiber_directions(displacement_ghosted);
 
   if(param.preconditioner == Preconditioner::Multigrid and not postprocessing_only)
@@ -1686,6 +1744,7 @@ Operator<dim, Number>::update_material_stiffness_scaling(VectorType const & disp
   VectorType displacement_resolved;
   initialize_dof_vector(displacement_resolved);
   displacement_resolved.copy_locally_owned_data_from(displacement);
+  set_operator_device_update_needed();
   if(param.large_deformation)
   {
     elasticity_operator_nonlinear.set_inhomogeneous_constrained_values(displacement_resolved);
@@ -1843,6 +1902,17 @@ Operator<dim, Number>::update_elasticity_operator(double const factor,
                                                   double const factor_boundary,
                                                   double const time) const
 {
+  if(operator_device != nullptr)
+  {
+    ElasticityOperatorBase<dim, Number> const & elasticity_operator =
+      param.large_deformation ?
+        static_cast<ElasticityOperatorBase<dim, Number> const &>(elasticity_operator_nonlinear) :
+        elasticity_operator_linear;
+    if(elasticity_operator.get_scaling_factor_mass_operator() != factor or
+       elasticity_operator.get_scaling_factor_mass_boundary_operator() != factor_boundary)
+      set_operator_device_update_needed();
+  }
+
   if(param.large_deformation)
   {
     elasticity_operator_nonlinear.set_scaling_factor_mass_operator(factor);

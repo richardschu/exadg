@@ -815,6 +815,17 @@ NonLinearOperator<dim, Number>::compute_unconstrained_tangent_diagonal_at(
 }
 
 template<int dim, typename Number>
+dealii::MatrixFree<dim, Number> const &
+NonLinearOperator<dim, Number>::get_matrix_free_homogeneous() const
+{
+  if(this->operator_data.spatial_integration or
+     this->operator_data.problem_type == ProblemType::InverseAnalysis)
+    return matrix_free_spatial;
+  else
+    return *this->matrix_free;
+}
+
+template<int dim, typename Number>
 void
 NonLinearOperator<dim, Number>::apply(VectorType & dst, VectorType const & src) const
 {

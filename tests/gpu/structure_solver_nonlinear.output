@@ -1,0 +1,28 @@
+dim = 2
+  St. Venant-Kirchhoff, Jacobi: iterations OK, solution OK, residual OK
+  St. Venant-Kirchhoff, ph-multigrid: iterations OK, solution OK, residual OK
+  St. Venant-Kirchhoff, follower loads, h-multigrid: iterations OK, solution OK, residual OK
+  compressible neo-Hookean, Jacobi: iterations OK, solution OK, residual OK
+  compressible neo-Hookean, ph-multigrid: iterations OK, solution OK, residual OK
+  compressible neo-Hookean, follower loads, h-multigrid: iterations OK, solution OK, residual OK
+  compressible neo-Hookean, spatial integration, h-multigrid: iterations OK, solution OK, residual OK
+  incompressible neo-Hookean, Jacobi: iterations OK, solution OK, residual OK
+  incompressible neo-Hookean, ph-multigrid: iterations OK, solution OK, residual OK
+  incompressible neo-Hookean, follower loads, h-multigrid: iterations OK, solution OK, residual OK
+  incompressible neo-Hookean, spatial integration, h-multigrid: iterations OK, solution OK, residual OK
+dim = 3
+  St. Venant-Kirchhoff, Jacobi: iterations OK, solution OK, residual OK
+  St. Venant-Kirchhoff, ph-multigrid: iterations OK, solution OK, residual OK
+  St. Venant-Kirchhoff, follower loads, h-multigrid: iterations OK, solution OK, residual OK
+  compressible neo-Hookean, Jacobi: iterations OK, solution OK, residual OK
+  compressible neo-Hookean, ph-multigrid: iterations OK, solution OK, residual OK
+  compressible neo-Hookean, follower loads, h-multigrid: iterations OK, solution OK, residual OK
+  compressible neo-Hookean, spatial integration, h-multigrid: iterations OK, solution OK, residual OK
+  incompressible neo-Hookean, Jacobi: iterations OK, solution OK, residual OK
+  incompressible neo-Hookean, ph-multigrid: iterations OK, solution OK, residual OK
+  incompressible neo-Hookean, follower loads, h-multigrid: iterations OK, solution OK, residual OK
+  incompressible neo-Hookean, spatial integration, h-multigrid: iterations OK, solution OK, residual OK
+  fibrous tissue, Jacobi: iterations OK, solution OK, residual OK
+  fibrous tissue, ph-multigrid: iterations OK, solution OK, residual OK
+  fibrous tissue, follower loads, h-multigrid: iterations OK, solution OK, residual OK
+  fibrous tissue, spatial integration, h-multigrid: iterations OK, solution OK, residual OK

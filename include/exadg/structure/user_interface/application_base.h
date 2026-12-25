@@ -36,6 +36,7 @@
 #include <exadg/structure/user_interface/field_functions.h>
 #include <exadg/structure/user_interface/material_descriptor.h>
 #include <exadg/structure/user_interface/parameters.h>
+#include <exadg/utilities/general_parameters.h>
 
 namespace ExaDG
 {
@@ -72,6 +73,7 @@ public:
 
     // parameters
     set_parameters();
+    set_device_parameters();
     param.check();
     param.print(pcout, "List of parameters:");
 
@@ -167,6 +169,20 @@ protected:
   OutputParameters output_parameters;
 
 private:
+  void
+  set_device_parameters()
+  {
+    GeneralParameters const general(parameter_file, true /* gpu_is_implemented */);
+
+    param.device                = general.device;
+    param.preconditioner_device = general.preconditioner_device;
+
+    // Multigrid on the GPU needs global coarsening.
+    if(param.device == Device::GPU and param.preconditioner_device == Device::GPU and
+       param.involves_h_multigrid())
+      param.grid.create_coarse_triangulations = true;
+  }
+
   virtual void
   set_parameters() = 0;
 

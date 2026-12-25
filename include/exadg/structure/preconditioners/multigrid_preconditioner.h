@@ -150,6 +150,9 @@ private:
                       bool const         use_matrix_based_operator_level,
                       bool const         assemble_matrix) final;
 
+  std::shared_ptr<Portable::OperatorBase<MultigridNumber>>
+  initialize_operator_device(unsigned int const level) final;
+
   /*
    * This function updates the multigrid operators for all levels
    */

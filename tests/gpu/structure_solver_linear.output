@@ -1,0 +1,28 @@
+dim = 2
+  linear, no preconditioner: iterations OK, solution OK, residual OK
+  linear, Jacobi, degree 1: iterations OK, solution OK, residual OK
+  linear, Jacobi, degree 2: iterations OK, solution OK, residual OK
+  linear, Jacobi, degree 3: iterations OK, solution OK, residual OK
+  linear, Jacobi, degree 4: iterations OK, solution OK, residual OK
+  linear, Jacobi on the CPU: iterations OK, solution OK, residual OK
+  linear, variable stiffness: iterations OK, solution OK, residual OK
+  linear, h-multigrid: iterations OK, solution OK, residual OK
+  linear, p-multigrid: iterations OK, solution OK, residual OK
+  linear, hp-multigrid: iterations OK, solution OK, residual OK
+  linear, ph-multigrid: iterations OK, solution OK, residual OK
+  linear, h-multigrid, variable stiffness: iterations OK, solution OK, residual OK
+  linear, ph-multigrid on the CPU: iterations OK, solution OK, residual OK
+dim = 3
+  linear, no preconditioner: iterations OK, solution OK, residual OK
+  linear, Jacobi, degree 1: iterations OK, solution OK, residual OK
+  linear, Jacobi, degree 2: iterations OK, solution OK, residual OK
+  linear, Jacobi, degree 3: iterations OK, solution OK, residual OK
+  linear, Jacobi, degree 4: iterations OK, solution OK, residual OK
+  linear, Jacobi on the CPU: iterations OK, solution OK, residual OK
+  linear, variable stiffness: iterations OK, solution OK, residual OK
+  linear, h-multigrid: iterations OK, solution OK, residual OK
+  linear, p-multigrid: iterations OK, solution OK, residual OK
+  linear, hp-multigrid: iterations OK, solution OK, residual OK
+  linear, ph-multigrid: iterations OK, solution OK, residual OK
+  linear, h-multigrid, variable stiffness: iterations OK, solution OK, residual OK
+  linear, ph-multigrid on the CPU: iterations OK, solution OK, residual OK

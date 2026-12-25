@@ -787,7 +787,7 @@ private:
       start_time + (end_time - start_time) * 0.25;
     pp_data.solution_norms_data.time_control_data.trigger_interval = (end_time - start_time) * 0.5;
     pp_data.solution_norms_data.time_control_data.is_active =
-      GeneralParameters(this->parameter_file).is_test;
+      GeneralParameters(this->parameter_file, true /* gpu_is_implemented */).is_test;
     pp_data.solution_norms_data.print_stress_and_strain_energy =
       problem_type != ProblemType::InverseAnalysis;
 

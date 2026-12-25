@@ -34,6 +34,7 @@
 #include <exadg/time_integration/enum_types.h>
 #include <exadg/time_integration/restart_data.h>
 #include <exadg/time_integration/solver_info_data.h>
+#include <exadg/utilities/device.h>
 
 namespace ExaDG
 {
@@ -322,6 +323,22 @@ public:
 
   // description: see enum declaration
   Preconditioner preconditioner;
+
+  // Device used to solve linear systems of equations. The setup, the evaluation of the residual,
+  // and the linearization are always computed on the CPU.
+  Device device;
+
+  // Device used to apply the preconditioner, only relevant for `device == Device::GPU`. The
+  // preconditioners that are only implemented for the CPU can be used with Device::CPU, where one
+  // vector is copied in each direction in every iteration.
+  Device preconditioner_device;
+
+  // maximum polynomial degree for `device == Device::GPU`
+  static unsigned int
+  get_max_degree_device(ElementType const element_type)
+  {
+    return element_type == ElementType::Hypercube ? 4 : 3;
+  }
 
   // Applies to time-dependent OR nonlinear problems: update of preconditioner
 

@@ -48,6 +48,12 @@
 
 namespace ExaDG
 {
+namespace Portable
+{
+template<typename Number>
+class OperatorBase;
+}
+
 namespace Structure
 {
 // forward declarations
@@ -919,6 +925,15 @@ private:
   bool postprocessing_only = false;
 
   std::shared_ptr<Krylov::SolverBase<VectorType>> linear_solver;
+
+  // operator on the GPU, only for `Parameters::device == Device::GPU`
+  std::shared_ptr<Portable::OperatorBase<Number>> operator_device;
+
+  /*
+   * Has to be called whenever the (linearized) elasticity operator has changed.
+   */
+  void
+  set_operator_device_update_needed() const;
 
   /*
    * Inverse mass operators for initial acceleration problem and postprocessing.

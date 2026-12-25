@@ -240,6 +240,9 @@ public:
    * Overwrite members in OperatorBase to optionally use spatial integration
    * via matrix_free_spatial.
    */
+  dealii::MatrixFree<dim, Number> const &
+  get_matrix_free_homogeneous() const override;
+
   void
   apply(VectorType & dst, VectorType const & src) const override;
 

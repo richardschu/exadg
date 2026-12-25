@@ -26,6 +26,7 @@
 // ExaDG
 #include <exadg/grid/grid_data.h>
 #include <exadg/grid/grid_utilities.h>
+#include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/operators/quadrature.h>
 #include <exadg/solvers_and_preconditioners/multigrid/constraints.h>
 #include <exadg/structure/preconditioners/multigrid_preconditioner.h>
@@ -710,6 +711,19 @@ MultigridPreconditioner<dim, Number>::get_operator_linear(unsigned int level)
     std::dynamic_pointer_cast<MGOperatorLinear>(this->operators[level]);
 
   return mg_operator->get_pde_operator();
+}
+
+template<int dim, typename Number>
+std::shared_ptr<
+  Portable::OperatorBase<typename MultigridPreconditionerBase<dim, Number>::MultigridNumber>>
+MultigridPreconditioner<dim, Number>::initialize_operator_device(unsigned int const level)
+{
+  if(nonlinear)
+    return Portable::create_quadrature_point_operator<dim, dim, MultigridNumber>(
+      *get_operator_nonlinear(level));
+  else
+    return Portable::create_quadrature_point_operator<dim, dim, MultigridNumber>(
+      *get_operator_linear(level));
 }
 
 template<int dim, typename Number>
