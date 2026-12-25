@@ -36,7 +36,7 @@
 #include <deal.II/base/conditional_ostream.h>
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/quadrature_lib.h>
-#include <deal.II/distributed/tria.h>
+#include <deal.II/distributed/shared_tria.h>
 #include <deal.II/fe/fe_dgq.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/mapping_q.h>
@@ -80,8 +80,12 @@ test(unsigned int const degree, unsigned int const orientation, dealii::Conditio
 
   MPI_Comm const mpi_comm = MPI_COMM_WORLD;
 
-  // mesh
-  dealii::parallel::distributed::Triangulation<dim> triangulation(mpi_comm);
+  // mesh, p4est does not accept all orientations
+  dealii::parallel::shared::Triangulation<dim> triangulation(
+    mpi_comm,
+    dealii::Triangulation<dim>::none,
+    true /* allow_artificial_cells */,
+    dealii::parallel::shared::Triangulation<dim>::partition_zorder);
   create_mesh(triangulation, orientation);
   for(auto const & cell : triangulation.cell_iterators())
     for(unsigned int const f : cell->face_indices())
@@ -89,7 +93,7 @@ test(unsigned int const degree, unsigned int const orientation, dealii::Conditio
         cell->face(f)->set_boundary_id(cell->face(f)->center()[1] < 1.0e-10 ? 1 : 0);
   triangulation.refine_global(1);
   for(auto const & cell : triangulation.active_cell_iterators())
-    if(cell->is_locally_owned() and cell->center()[0] > 1.0 and cell->center()[1] > 0.5)
+    if(cell->center()[0] > 1.0 and cell->center()[1] > 0.5)
       cell->set_refine_flag();
   triangulation.execute_coarsening_and_refinement();
 
