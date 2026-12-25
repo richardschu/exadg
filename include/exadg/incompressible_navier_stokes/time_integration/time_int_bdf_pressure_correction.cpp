@@ -985,6 +985,13 @@ TimeIntBDFPressureCorrection<dim, Number>::pressure_step(VectorType & pressure_i
   iterations_pressure.first += 1;
   iterations_pressure.second += n_iter;
 
+  // Special case: pressure level is undefined
+  // The constant contained in the solution of the singular system of equations is arbitrary. Remove
+  // it, since the discrete gradient of a constant entering the projection step does not vanish
+  // exactly on curved cells.
+  if(pde_operator->is_pressure_level_undefined())
+    dealii::VectorTools::subtract_mean_value(pressure_increment);
+
   if(this->store_solution)
     pressure_increment_last_iter = pressure_increment;
 
@@ -1626,6 +1633,11 @@ TimeIntBDFPressureCorrection<dim, Number>::commit_monolithic_pressure_structure_
   this->update_velocity = false;
   pde_operator->update_implicit_ports_from_ppe_solution(ppe_unknown);
   pressure_increment_last_iter = ppe_unknown;
+
+  // the constant is arbitrary if the pressure level is undefined, see pressure_step()
+  if(pde_operator->is_pressure_level_undefined())
+    dealii::VectorTools::subtract_mean_value(pressure_increment_last_iter);
+
   pressure_update(pressure_increment_last_iter);
   pde_operator->adjust_pressure_level_if_undefined(pressure_np, this->get_next_time());
 

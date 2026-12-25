@@ -728,20 +728,10 @@ test_solve(std::string const &          name,
   auto const reference = solve(Device::CPU);
   auto       result    = solve(Device::GPU);
 
-  // The pressure-correction scheme does not normalize the pressure increment if there is no
-  // pressure boundary. The gradient of the constant, which is determined by the errors of the
-  // solver, is not exactly zero on curved cells. Hence, the solution depends slightly on this
-  // constant.
-  double const tolerance =
-    (config.only_dirichlet and
-     config.temporal_discretization == TemporalDiscretization::BDFPressureCorrection) ?
-      1.0e-6 :
-      1.0e-8;
-
   print_result(name,
                std::max(relative_difference(reference.first, result.first),
                         relative_difference(reference.second, result.second)),
-               tolerance,
+               1.0e-8 /* tolerance */,
                pcout);
 }
 
