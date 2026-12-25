@@ -23,7 +23,7 @@
 #define EXADG_MATRIX_FREE_PORTABLE_SPARSE_MATRIX_H_
 
 // ExaDG
-#include <exadg/matrix_free/portable/vector.h>
+#include <exadg/matrix_free/portable/local_operator.h>
 
 // C/C++
 #include <map>
@@ -39,7 +39,7 @@ namespace Portable
  * need to be updated before, and `dst` needs to be compressed after the matrix-vector product.
  */
 template<typename Number>
-class SparseMatrix
+class SparseMatrix : public LocalOperator<Number>
 {
 public:
   typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
@@ -88,7 +88,7 @@ public:
   }
 
   void
-  vmult_add(VectorDevice<Number> & dst, VectorDevice<Number> const & src) const
+  vmult_add(VectorDevice<Number> & dst, VectorDevice<Number> const & src) const final
   {
     Number const * src_ptr = src.get_values();
     Number *       dst_ptr = dst.get_values();
@@ -108,7 +108,7 @@ public:
   }
 
   void
-  add_diagonal(VectorDevice<Number> & diagonal) const
+  add_diagonal(VectorDevice<Number> & diagonal) const final
   {
     Number * dst_ptr = diagonal.get_values();
 

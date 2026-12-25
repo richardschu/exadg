@@ -38,9 +38,10 @@ namespace Portable
 namespace
 {
 /**
- * Transfer between two meshes for elements without tensor-product structure (e.g. simplices). It is
- * computed on the CPU, i.e. the vectors are copied. With ph-multigrid, this only concerns the
- * levels of low degree.
+ * Transfer between two meshes for elements without tensor-product structure (e.g. simplices) and
+ * for discontinuous elements. It is computed on the CPU, i.e. the vectors are copied. With
+ * ph-multigrid (and a transfer to continuous elements first), this only concerns the levels of low
+ * degree.
  */
 template<int dim, typename Number>
 class GeometricTransferHost
@@ -87,7 +88,8 @@ private:
 };
 
 /**
- * Transfer between the levels: change of the mesh by deal.II, change of the degree by ExaDG.
+ * Transfer between the levels: change of the mesh by deal.II, change of the degree and from
+ * discontinuous to continuous elements by ExaDG.
  */
 template<int dim, typename Number>
 class MultigridTransfer : public MultigridTransferBase<VectorDevice<Number>>
@@ -115,11 +117,12 @@ public:
       operators[level]->initialize_dof_vector(vector_fine);
       operators[level - 1]->initialize_dof_vector(vector_coarse);
 
-      bool const is_geometric = fine.get_fe(0).degree == coarse.get_fe(0).degree;
-      bool const is_tensor_product =
-        fine.get_fe_collection().size() == 1 and fine.get_fe(0).reference_cell().is_hyper_cube();
+      bool const is_geometric = &fine.get_triangulation() != &coarse.get_triangulation();
+      bool const is_continuous_tensor_product = fine.get_fe_collection().size() == 1 and
+                                                fine.get_fe(0).reference_cell().is_hyper_cube() and
+                                                fine.get_fe(0).n_dofs_per_vertex() > 0;
 
-      if(is_geometric and not(is_tensor_product))
+      if(is_geometric and not(is_continuous_tensor_product))
       {
         geometric_host[level] = std::make_shared<GeometricTransferHost<dim, Number>>(
           fine, coarse, *constraints[level], *constraints[level - 1], vector_fine, vector_coarse);

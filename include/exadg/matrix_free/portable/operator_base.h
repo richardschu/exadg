@@ -96,21 +96,33 @@ public:
   }
 
   /**
+   * Same as update() if the geometry has not changed.
+   */
+  virtual void
+  update_coefficients()
+  {
+    update();
+  }
+
+  /**
    * Call this function whenever the operator on the CPU has changed. The operator on the device is
    * then updated by the next call of `update_if_needed()`, i.e. only if it is used again.
    */
   void
-  set_update_needed()
+  set_update_needed(bool const geometry_has_changed = true)
   {
-    update_needed = true;
+    update_needed          = true;
+    geometry_update_needed = geometry_update_needed or geometry_has_changed;
   }
 
   void
   update_if_needed()
   {
-    if(update_needed)
+    if(geometry_update_needed)
       update();
-    update_needed = false;
+    else if(update_needed)
+      update_coefficients();
+    set_updated();
   }
 
   virtual void
@@ -125,10 +137,17 @@ public:
   }
 
 protected:
+  void
+  set_updated()
+  {
+    update_needed          = false;
+    geometry_update_needed = false;
+  }
+
   std::shared_ptr<DiagonalType> inverse_diagonal;
 
 private:
-  bool update_needed = true;
+  bool update_needed = true, geometry_update_needed = true;
 };
 
 } // namespace Portable

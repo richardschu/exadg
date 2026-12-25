@@ -873,9 +873,6 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_
   dealii::MGLevelObject<std::shared_ptr<Portable::OperatorBase<MultigridNumber>>> operators_device(
     0, get_number_of_levels() - 1);
   for_all_levels([&](unsigned int const level) {
-    AssertThrow(not(level_info[level].is_dg()),
-                dealii::ExcMessage(
-                  "Multigrid on the GPU is only implemented for continuous elements."));
     AssertThrow(level_info[level].dealii_tria_level() == dealii::numbers::invalid_unsigned_int,
                 dealii::ExcMessage("Multigrid on the GPU needs global coarsening, i.e. "
                                    "TriangulationType::Distributed or FullyDistributed with coarse "

@@ -38,8 +38,8 @@ unsigned int constexpr max_degree_quadrature_point_operator = 4;
 /**
  * Creates an operator on the device that is equivalent to the homogeneous operator `operator_host`
  * on the CPU for continuous elements. Sum factorization is used on hypercubes with `degree + 1`
- * quadrature points per direction (QuadraturePointOperator), and dense shape matrices on meshes with
- * other types of cells (QuadraturePointOperatorGeneral).
+ * quadrature points per direction (QuadraturePointOperator), and dense shape matrices on meshes
+ * with other types of cells (QuadraturePointOperatorGeneral).
  *
  * No kernel has to be written for the device: The linear map between the gradients (and values) of
  * the solution and of the test functions is computed by `operator_host` in every quadrature point,

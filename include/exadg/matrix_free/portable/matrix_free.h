@@ -39,6 +39,7 @@
 // ExaDG
 #include <exadg/matrix_free/integrators.h>
 #include <exadg/matrix_free/portable/vector.h>
+#include <exadg/matrix_free/portable/view.h>
 
 // C/C++
 #include <cmath>
@@ -305,20 +306,6 @@ public:
   }
 
 private:
-  /**
-   * Allocates `view` if the size has changed and returns a view on the CPU to fill it.
-   */
-  template<typename View, typename... Sizes>
-  static typename View::host_mirror_type
-  create_view_host(View & view, std::string const & name, Sizes const... sizes)
-  {
-    unsigned int i         = 0;
-    bool const   same_size = ((view.extent(i++) == std::size_t(sizes)) and ...);
-    if(not(same_size) or view.data() == nullptr)
-      view = View(Kokkos::view_alloc(name, Kokkos::WithoutInitializing), sizes...);
-    return Kokkos::create_mirror_view(Kokkos::WithoutInitializing, view);
-  }
-
   template<typename View, typename Values>
   static void
   copy_values(View & view, std::string const & name, Values const & values, std::size_t const n)
@@ -390,6 +377,7 @@ private:
                                                             dof_handler.get_mpi_communicator());
 
     unsigned int const n_dofs_per_cell = dof_handler.get_fe().n_dofs_per_cell();
+    bool const         is_continuous   = dof_handler.get_fe().n_dofs_per_vertex() > 0;
 
     auto const dof_indices_host =
       create_view_host(data.dof_indices, "dof_indices", n_dofs_per_cell, data.n_cells);
@@ -417,14 +405,18 @@ private:
           indices_lexicographic[i] =
             partitioner->global_to_local(indices[lexicographic_numbering[i]]);
 
-        dealii::ArrayView<ConstraintKinds> const mask(&constraint_mask_host(c * data.n_components),
-                                                      data.n_components);
-        hanging_nodes.setup_constraints(
-          cell, partitioner, {lexicographic_numbering}, indices_lexicographic, mask);
+        if(is_continuous)
+        {
+          dealii::ArrayView<ConstraintKinds> const mask(&constraint_mask_host(c *
+                                                                              data.n_components),
+                                                        data.n_components);
+          hanging_nodes.setup_constraints(
+            cell, partitioner, {lexicographic_numbering}, indices_lexicographic, mask);
 
-        for(unsigned int d = 0; d < data.n_components; ++d)
-          if(mask[d] != ConstraintKinds::unconstrained)
-            data.has_hanging_nodes = true;
+          for(unsigned int d = 0; d < data.n_components; ++d)
+            if(mask[d] != ConstraintKinds::unconstrained)
+              data.has_hanging_nodes = true;
+        }
 
         for(unsigned int i = 0; i < n_dofs_per_cell; ++i)
         {

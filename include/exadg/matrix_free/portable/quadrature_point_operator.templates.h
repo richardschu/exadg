@@ -111,7 +111,7 @@ public:
   update() final
   {
     update_cell_integrals();
-    this->set_additional_matrix(
+    this->set_additional_operator(
       assemble_boundary_face_integrals(operator_host, *this->get_matrix_free().get_partitioner()));
   }
 

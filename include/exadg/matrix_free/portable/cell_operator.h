@@ -34,9 +34,9 @@
 #include <portable_multigrid/matrix_free_dealii/portable_batched_fe_evaluation.h>
 
 // ExaDG
+#include <exadg/matrix_free/portable/local_operator.h>
 #include <exadg/matrix_free/portable/matrix_free.h>
 #include <exadg/matrix_free/portable/operator_base.h>
-#include <exadg/matrix_free/portable/sparse_matrix.h>
 #include <exadg/matrix_free/portable/vector.h>
 
 // C/C++
@@ -168,12 +168,12 @@ public:
   }
 
   /**
-   * Adds a sparse matrix to the operator, e.g. for boundary face integrals.
+   * Adds further integrals to the operator, e.g. face integrals.
    */
   void
-  set_additional_matrix(std::shared_ptr<SparseMatrix<Number> const> matrix)
+  set_additional_operator(std::shared_ptr<LocalOperator<Number> const> additional_operator_in)
   {
-    additional_matrix = matrix;
+    additional_operator = additional_operator_in;
   }
 
   MatrixFree<dim, Number> const &
@@ -198,7 +198,7 @@ public:
     unsigned int const batch_size =
       Batched::default_batch_size(n_threads_per_cell, n_components == 1 ? 64 : 1);
 
-    if(additional_matrix == nullptr)
+    if(additional_operator == nullptr)
     {
       Batched::cell_loop(
         matrix_free.get_cell_loop_data(), CellOperation{kernel}, src, dst, batch_size);
@@ -211,7 +211,7 @@ public:
 
       src.update_ghost_values();
       Batched::cell_loop(cell_loop_data, CellOperation{kernel}, src, dst, batch_size);
-      additional_matrix->vmult_add(dst, src);
+      additional_operator->vmult_add(dst, src);
       dst.compress(dealii::VectorOperation::add);
       src.zero_out_ghost_values();
     }
@@ -265,8 +265,8 @@ public:
                            apply_kernel);
       Kokkos::fence();
     }
-    if(additional_matrix != nullptr)
-      additional_matrix->add_diagonal(diagonal);
+    if(additional_operator != nullptr)
+      additional_operator->add_diagonal(diagonal);
     diagonal.compress(dealii::VectorOperation::add);
 
     matrix_free.set_constrained_values(diagonal, Number(1.0));
@@ -327,7 +327,7 @@ private:
 
   Kernel kernel;
 
-  std::shared_ptr<SparseMatrix<Number> const> additional_matrix;
+  std::shared_ptr<LocalOperator<Number> const> additional_operator;
 };
 
 } // namespace Portable
