@@ -171,6 +171,16 @@ public:
   dealii::MatrixFree<dim, Number> const &
   get_matrix_free() const;
 
+  /*
+   * Object used to evaluate the homogeneous operator. It is different from get_matrix_free() for
+   * operators that are evaluated on a deformed mesh.
+   */
+  virtual dealii::MatrixFree<dim, Number> const &
+  get_matrix_free_homogeneous() const
+  {
+    return *matrix_free;
+  }
+
   unsigned int
   get_dof_index() const;
 
@@ -544,6 +554,43 @@ public:
   compute_boundary_face_quadratic_forms(unsigned int const               face,
                                         std::vector<LocalVector> const & vectors,
                                         LocalVector &                    forms) const;
+
+  /*
+   * Returns whether the cell integrals depend on the values of the solution or are tested with the
+   * values of the test functions.
+   */
+  bool
+  cell_integral_needs_values() const
+  {
+    return (integrator_flags.cell_evaluate | integrator_flags.cell_integrate) &
+           dealii::EvaluationFlags::values;
+  }
+
+  /*
+   * Linear map from the values and gradients of the solution to the values and gradients submitted
+   * by the homogeneous cell integral, in every quadrature point of cell batch `cell`. Both are
+   * given in reference coordinates, i.e. the map contains the geometry, the quadrature weights and
+   * all coefficients. Entry (i, j) of the matrix of quadrature point q is stored in `matrices[(q *
+   * n + i) * n + j]` with n = n_components * (dim + 1), where index c belongs to the value of
+   * component c, and index n_components + c * dim + d to its derivative d. Rows and columns that
+   * are not used by the operator are zero. The integrator needs to be set up with
+   * get_matrix_free_homogeneous().
+   */
+  void
+  compute_quadrature_point_matrices(IntegratorCell &   integrator,
+                                    unsigned int const cell,
+                                    LocalVector &      matrices) const;
+
+  /*
+   * Calls `function(face, integrator, matrix)` for all boundary face batches with homogeneous
+   * boundary face integrals (e.g. Robin boundary conditions). Entry (i, j) of the element matrix is
+   * stored in `matrix[i * dofs_per_cell + j]`, with the numbering of the integrator. Boundary faces
+   * without contribution are skipped.
+   */
+  void
+  loop_over_boundary_face_matrices(
+    std::function<void(unsigned int const, IntegratorFace const &, LocalVector const &)> const &
+      function) const;
 
 protected:
   void

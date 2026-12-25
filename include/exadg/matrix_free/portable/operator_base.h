@@ -1,0 +1,137 @@
+/*  ______________________________________________________________________
+ *
+ *  ExaDG - High-Order Discontinuous Galerkin for the Exa-Scale
+ *
+ *  Copyright (C) 2026 by the ExaDG authors
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *  ______________________________________________________________________
+ */
+
+#ifndef EXADG_MATRIX_FREE_PORTABLE_OPERATOR_BASE_H_
+#define EXADG_MATRIX_FREE_PORTABLE_OPERATOR_BASE_H_
+
+// deal.II
+#include <deal.II/base/enable_observer_pointer.h>
+#include <deal.II/lac/diagonal_matrix.h>
+
+// ExaDG
+#include <exadg/matrix_free/portable/vector.h>
+
+// C/C++
+#include <memory>
+
+namespace ExaDG
+{
+namespace Portable
+{
+/**
+ * Interface of the symmetric operators on the device (GPU, or CPU if deal.II is not compiled for a
+ * GPU) used by the solvers and preconditioners on the device.
+ */
+template<typename Number>
+class OperatorBase : public dealii::EnableObserverPointer
+{
+public:
+  typedef Number                             value_type;
+  typedef VectorDevice<Number>               VectorType;
+  typedef dealii::DiagonalMatrix<VectorType> DiagonalType;
+
+  virtual ~OperatorBase() = default;
+
+  virtual void
+  initialize_dof_vector(VectorType & vector) const = 0;
+
+  virtual void
+  vmult(VectorType & dst, VectorType const & src) const = 0;
+
+  void
+  Tvmult(VectorType & dst, VectorType const & src) const
+  {
+    vmult(dst, src);
+  }
+
+  void
+  vmult_interface_down(VectorType & dst, VectorType const & src) const
+  {
+    vmult(dst, src);
+  }
+
+  virtual dealii::types::global_dof_index
+  m() const = 0;
+
+  dealii::types::global_dof_index
+  n() const
+  {
+    return m();
+  }
+
+  // Required by the interfaces of deal.II only.
+  Number
+  el(unsigned int const, unsigned int const) const
+  {
+    AssertThrow(false, dealii::ExcMessage("Matrix-free does not allow for entry access."));
+    return Number();
+  }
+
+  /**
+   * Copies the coefficients and the geometry again if the operator on the CPU has changed. The
+   * inverse diagonal has to be calculated again.
+   */
+  virtual void
+  update()
+  {
+    AssertThrow(false, dealii::ExcMessage("This operator can not be updated."));
+  }
+
+  /**
+   * Call this function whenever the operator on the CPU has changed. The operator on the device is
+   * then updated by the next call of `update_if_needed()`, i.e. only if it is used again.
+   */
+  void
+  set_update_needed()
+  {
+    update_needed = true;
+  }
+
+  void
+  update_if_needed()
+  {
+    if(update_needed)
+      update();
+    update_needed = false;
+  }
+
+  virtual void
+  calculate_inverse_diagonal() = 0;
+
+  std::shared_ptr<DiagonalType>
+  get_inverse_diagonal() const
+  {
+    AssertThrow(inverse_diagonal != nullptr,
+                dealii::ExcMessage("The inverse diagonal has not been calculated."));
+    return inverse_diagonal;
+  }
+
+protected:
+  std::shared_ptr<DiagonalType> inverse_diagonal;
+
+private:
+  bool update_needed = true;
+};
+
+} // namespace Portable
+} // namespace ExaDG
+
+#endif /* EXADG_MATRIX_FREE_PORTABLE_OPERATOR_BASE_H_ */

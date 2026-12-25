@@ -27,7 +27,6 @@
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/lac/affine_constraints.h>
-#include <deal.II/lac/diagonal_matrix.h>
 #include <deal.II/matrix_free/portable_fe_evaluation.h>
 #include <deal.II/matrix_free/tools.h>
 
@@ -36,6 +35,8 @@
 
 // ExaDG
 #include <exadg/matrix_free/portable/matrix_free.h>
+#include <exadg/matrix_free/portable/operator_base.h>
+#include <exadg/matrix_free/portable/sparse_matrix.h>
 #include <exadg/matrix_free/portable/vector.h>
 
 // C/C++
@@ -96,12 +97,11 @@ template<int dim,
          typename Number,
          typename Kernel,
          int n_q_points_1d = degree + 1>
-class CellOperator : public dealii::EnableObserverPointer
+class CellOperator : public OperatorBase<Number>
 {
 public:
-  typedef Number                             value_type;
-  typedef VectorDevice<Number>               VectorType;
-  typedef dealii::DiagonalMatrix<VectorType> DiagonalType;
+  typedef typename OperatorBase<Number>::VectorType   VectorType;
+  typedef typename OperatorBase<Number>::DiagonalType DiagonalType;
 
   static constexpr unsigned int n_q_points = dealii::Utilities::pow(n_q_points_1d, dim);
 
@@ -127,7 +127,8 @@ public:
   }
 
   /**
-   * Copies the geometry from `matrix_free_host`, which may use another number type.
+   * Copies the geometry from `matrix_free_host`, which may use another number type. This is not
+   * necessary (`copy_geometry = false`) if the kernel works in reference coordinates.
    */
   template<typename NumberHost>
   void
@@ -135,7 +136,8 @@ public:
              dealii::AffineConstraints<Number> const &   affine_constraints,
              unsigned int const                          dof_index,
              unsigned int const                          quad_index,
-             Kernel const &                              kernel_in = Kernel())
+             Kernel const &                              kernel_in     = Kernel(),
+             bool const                                  copy_geometry = true)
   {
     auto const & fe = matrix_free_host.get_dof_handler(dof_index).get_fe();
     AssertThrow(matrix_free_host.get_n_q_points(quad_index) == n_q_points,
@@ -145,7 +147,8 @@ public:
 
     kernel = kernel_in;
 
-    matrix_free.reinit(matrix_free_host, affine_constraints, dof_index, quad_index, flags);
+    matrix_free.reinit(
+      matrix_free_host, affine_constraints, dof_index, quad_index, flags, copy_geometry);
   }
 
   /**
@@ -164,6 +167,15 @@ public:
     kernel = kernel_in;
   }
 
+  /**
+   * Adds a sparse matrix to the operator, e.g. for boundary face integrals.
+   */
+  void
+  set_additional_matrix(std::shared_ptr<SparseMatrix<Number> const> matrix)
+  {
+    additional_matrix = matrix;
+  }
+
   MatrixFree<dim, Number> const &
   get_matrix_free() const
   {
@@ -171,13 +183,13 @@ public:
   }
 
   void
-  initialize_dof_vector(VectorType & vector) const
+  initialize_dof_vector(VectorType & vector) const final
   {
     matrix_free.initialize_dof_vector(vector);
   }
 
   void
-  vmult(VectorType & dst, VectorType const & src) const
+  vmult(VectorType & dst, VectorType const & src) const final
   {
     dst = Number(0.0);
 
@@ -186,37 +198,40 @@ public:
     unsigned int const batch_size =
       Batched::default_batch_size(n_threads_per_cell, n_components == 1 ? 64 : 1);
 
-    Batched::cell_loop(
-      matrix_free.get_cell_loop_data(), CellOperation{kernel}, src, dst, batch_size);
+    if(additional_matrix == nullptr)
+    {
+      Batched::cell_loop(
+        matrix_free.get_cell_loop_data(), CellOperation{kernel}, src, dst, batch_size);
+    }
+    else
+    {
+      // cell loop without communication
+      auto cell_loop_data        = matrix_free.get_cell_loop_data();
+      cell_loop_data.partitioner = nullptr;
+
+      src.update_ghost_values();
+      Batched::cell_loop(cell_loop_data, CellOperation{kernel}, src, dst, batch_size);
+      additional_matrix->vmult_add(dst, src);
+      dst.compress(dealii::VectorOperation::add);
+      src.zero_out_ghost_values();
+    }
 
     matrix_free.copy_constrained_values(src, dst);
   }
 
   dealii::types::global_dof_index
-  m() const
+  m() const final
   {
     return matrix_free.get_n_dofs();
-  }
-
-  dealii::types::global_dof_index
-  n() const
-  {
-    return matrix_free.get_n_dofs();
-  }
-
-  // Required by the interfaces of deal.II only.
-  Number
-  el(unsigned int const, unsigned int const) const
-  {
-    AssertThrow(false, dealii::ExcMessage("Matrix-free does not allow for entry access."));
-    return Number();
   }
 
   void
-  calculate_inverse_diagonal()
+  calculate_inverse_diagonal() final
   {
-    inverse_diagonal      = std::make_shared<DiagonalType>();
-    VectorType & diagonal = inverse_diagonal->get_vector();
+    // keep the object, since solvers may refer to it
+    if(this->inverse_diagonal == nullptr)
+      this->inverse_diagonal = std::make_shared<DiagonalType>();
+    VectorType & diagonal = this->inverse_diagonal->get_vector();
     initialize_dof_vector(diagonal);
 
     typedef dealii::MatrixFreeTools::internal::
@@ -250,19 +265,13 @@ public:
                            apply_kernel);
       Kokkos::fence();
     }
+    if(additional_matrix != nullptr)
+      additional_matrix->add_diagonal(diagonal);
     diagonal.compress(dealii::VectorOperation::add);
 
     matrix_free.set_constrained_values(diagonal, Number(1.0));
 
     invert(diagonal);
-  }
-
-  std::shared_ptr<DiagonalType>
-  get_inverse_diagonal() const
-  {
-    AssertThrow(inverse_diagonal != nullptr,
-                dealii::ExcMessage("The inverse diagonal has not been calculated."));
-    return inverse_diagonal;
   }
 
 private:
@@ -318,7 +327,7 @@ private:
 
   Kernel kernel;
 
-  std::shared_ptr<DiagonalType> inverse_diagonal;
+  std::shared_ptr<SparseMatrix<Number> const> additional_matrix;
 };
 
 } // namespace Portable

@@ -79,13 +79,6 @@ public:
     Base::initialize(matrix_free, affine_constraints, dof_index, quad_index);
     Base::calculate_inverse_diagonal();
   }
-
-  // The operator is symmetric.
-  void
-  Tvmult(VectorType & dst, VectorType const & src) const
-  {
-    Base::vmult(dst, src);
-  }
 };
 
 } // namespace DeviceImplementation

@@ -73,7 +73,8 @@ public:
 
   /**
    * `flags` contains the data needed in the quadrature points (values, gradients), which has to be
-   * available in `matrix_free`.
+   * available in `matrix_free`. The geometry is not needed (`copy_geometry = false`) for kernels
+   * that work in reference coordinates.
    */
   template<typename NumberHost>
   void
@@ -81,7 +82,8 @@ public:
          dealii::AffineConstraints<Number> const &        affine_constraints,
          unsigned int const                               dof_index,
          unsigned int const                               quad_index,
-         dealii::EvaluationFlags::EvaluationFlags const & flags)
+         dealii::EvaluationFlags::EvaluationFlags const & flags,
+         bool const                                       copy_geometry = true)
   {
     AssertThrow(matrix_free.get_mg_level() == dealii::numbers::invalid_unsigned_int,
                 dealii::ExcMessage("Not implemented for the levels of a triangulation."));
@@ -112,7 +114,19 @@ public:
 
     fill_shape_data(matrix_free, dof_handler.get_fe());
     fill_dof_indices(matrix_free, dof_handler, affine_constraints);
-    update_geometry(matrix_free);
+
+    if(not(copy_geometry))
+    {
+      // The integrators of deal.II read these entries (initialized with zeros) in all cases.
+      data.cell_type          = decltype(data.cell_type)("cell_type", data.n_cells);
+      data.data_index_offsets = decltype(data.data_index_offsets)("offsets", data.n_cells);
+    }
+
+    cell_loop_data.colors      = {data};
+    cell_loop_data.partitioner = partitioner;
+
+    if(copy_geometry)
+      update_geometry(matrix_free);
   }
 
   /**
@@ -192,8 +206,13 @@ public:
     Kokkos::deep_copy(data.JxW, JxW_host);
     Kokkos::deep_copy(data.inv_jacobian, inv_jacobian_host);
 
-    cell_loop_data.colors      = {data};
-    cell_loop_data.partitioner = partitioner;
+    cell_loop_data.colors = {data};
+  }
+
+  std::shared_ptr<dealii::Utilities::MPI::Partitioner const> const &
+  get_partitioner() const
+  {
+    return partitioner;
   }
 
   void

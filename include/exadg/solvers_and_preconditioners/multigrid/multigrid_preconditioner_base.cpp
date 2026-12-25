@@ -43,6 +43,7 @@
 #include <exadg/solvers_and_preconditioners/multigrid/smoothers/gmres_smoother.h>
 #include <exadg/solvers_and_preconditioners/multigrid/smoothers/jacobi_smoother.h>
 #include <exadg/solvers_and_preconditioners/multigrid/transfer.h>
+#include <exadg/solvers_and_preconditioners/portable/multigrid.h>
 #include <exadg/solvers_and_preconditioners/utilities/compute_eigenvalues.h>
 #include <exadg/utilities/mpi.h>
 
@@ -97,11 +98,15 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize(
 
   this->initialize_operators(initialize_preconditioners);
 
-  this->initialize_smoothers(initialize_preconditioners);
+  if(device == Device::CPU)
+    this->initialize_smoothers(initialize_preconditioners);
 
   this->initialize_coarse_solver(operator_is_singular, initialize_preconditioners);
 
-  this->initialize_multigrid_algorithm();
+  if(device == Device::CPU)
+    this->initialize_multigrid_algorithm();
+  else
+    this->initialize_multigrid_device(initialize_preconditioners);
 }
 
 template<int dim, typename Number, typename MultigridNumber>
@@ -844,6 +849,58 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_smoothers(
 }
 
 template<int dim, typename Number, typename MultigridNumber>
+std::shared_ptr<Portable::OperatorBase<
+  typename MultigridPreconditionerBase<dim, Number, MultigridNumber>::MultigridNumber>>
+MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_operator_device(
+  unsigned int const level)
+{
+  (void)level;
+
+  AssertThrow(false,
+              dealii::ExcMessage("Multigrid on the GPU is not implemented for this operator."));
+
+  return nullptr;
+}
+
+template<int dim, typename Number, typename MultigridNumber>
+void
+MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_device(
+  bool const initialize_preconditioners)
+{
+  AssertThrow(dof_renumbering.empty(),
+              dealii::ExcMessage("Renumbered degrees of freedom are not implemented on the GPU."));
+
+  dealii::MGLevelObject<std::shared_ptr<Portable::OperatorBase<MultigridNumber>>> operators_device(
+    0, get_number_of_levels() - 1);
+  for_all_levels([&](unsigned int const level) {
+    AssertThrow(not(level_info[level].is_dg()),
+                dealii::ExcMessage(
+                  "Multigrid on the GPU is only implemented for continuous elements."));
+    AssertThrow(level_info[level].dealii_tria_level() == dealii::numbers::invalid_unsigned_int,
+                dealii::ExcMessage("Multigrid on the GPU needs global coarsening, i.e. "
+                                   "TriangulationType::Distributed or FullyDistributed with coarse "
+                                   "triangulations (GridData::create_coarse_triangulations)."));
+
+    operators_device[level] = this->initialize_operator_device(level);
+  });
+
+  VectorTypeMG vector_coarse_grid;
+  operators[0]->initialize_dof_vector(vector_coarse_grid);
+
+  multigrid_device =
+    std::make_shared<Portable::Multigrid<dim, MultigridNumber>>(operators_device,
+                                                                dof_handlers,
+                                                                constraints,
+                                                                *coarse_grid_solver,
+                                                                vector_coarse_grid,
+                                                                data.smoother_data,
+                                                                mpi_comm);
+
+  if(initialize_preconditioners)
+    multigrid_device->update();
+}
+
+template<int dim, typename Number, typename MultigridNumber>
 void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::update()
 {
@@ -854,6 +911,9 @@ template<int dim, typename Number, typename MultigridNumber>
 std::shared_ptr<TimerTree>
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::get_timings() const
 {
+  if(multigrid_algorithm == nullptr)
+    return std::make_shared<TimerTree>();
+
   return multigrid_algorithm->get_timings();
 }
 
@@ -875,7 +935,28 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::vmult(VectorType &   
               dealii::ExcMessage(
                 "Multigrid preconditioner can not be applied because it needs to be updated."));
 
-  multigrid_algorithm->vmult(dof_renumbering, dst, src);
+  if(device == Device::CPU)
+    multigrid_algorithm->vmult(dof_renumbering, dst, src);
+  else
+    multigrid_device->vmult(dst, src);
+}
+
+template<int dim, typename Number, typename MultigridNumber>
+void
+MultigridPreconditionerBase<dim, Number, MultigridNumber>::vmult_device(
+  Portable::VectorDevice<Number> &       dst,
+  Portable::VectorDevice<Number> const & src) const
+{
+  if(device == Device::CPU)
+    PreconditionerBase<Number>::vmult_device(dst, src);
+  else
+  {
+    AssertThrow(not this->update_needed,
+                dealii::ExcMessage(
+                  "Multigrid preconditioner can not be applied because it needs to be updated."));
+
+    multigrid_device->vmult(dst, src);
+  }
 }
 
 template<int dim, typename Number, typename MultigridNumber>
@@ -887,6 +968,8 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::solve(VectorType &   
               dealii::ExcMessage(
                 "Multigrid preconditioner can not be applied because it needs to be updated."));
 
+  AssertThrow(device == Device::CPU, dealii::ExcMessage("Not implemented on the GPU."));
+
   return multigrid_algorithm->solve(dst, src);
 }
 
@@ -896,6 +979,8 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::apply_smoother_on_fin
   VectorTypeMG &       dst,
   VectorTypeMG const & src) const
 {
+  AssertThrow(device == Device::CPU, dealii::ExcMessage("Not implemented on the GPU."));
+
   this->smoothers[this->smoothers.max_level()]->vmult(dst, src);
 }
 
@@ -994,7 +1079,10 @@ template<int dim, typename Number, typename MultigridNumber>
 void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::update_smoothers()
 {
-  for_all_smoothing_levels([&](unsigned int const level) { smoothers[level]->update(); });
+  if(device == Device::CPU)
+    for_all_smoothing_levels([&](unsigned int const level) { smoothers[level]->update(); });
+  else
+    multigrid_device->update();
 }
 
 template<int dim, typename Number, typename MultigridNumber>

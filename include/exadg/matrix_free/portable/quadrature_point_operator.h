@@ -1,0 +1,67 @@
+/*  ______________________________________________________________________
+ *
+ *  ExaDG - High-Order Discontinuous Galerkin for the Exa-Scale
+ *
+ *  Copyright (C) 2026 by the ExaDG authors
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *  ______________________________________________________________________
+ */
+
+#ifndef EXADG_MATRIX_FREE_PORTABLE_QUADRATURE_POINT_OPERATOR_H_
+#define EXADG_MATRIX_FREE_PORTABLE_QUADRATURE_POINT_OPERATOR_H_
+
+// ExaDG
+#include <exadg/matrix_free/portable/operator_base.h>
+#include <exadg/operators/operator_base.h>
+
+namespace ExaDG
+{
+namespace Portable
+{
+/**
+ * Maximum polynomial degree of create_quadrature_point_operator() on hypercubes.
+ */
+unsigned int constexpr max_degree_quadrature_point_operator = 4;
+
+/**
+ * Creates an operator on the device that is equivalent to the homogeneous operator `operator_host`
+ * on the CPU for continuous elements. Sum factorization is used on hypercubes with `degree + 1`
+ * quadrature points per direction (QuadraturePointOperator), and dense shape matrices on meshes with
+ * other types of cells (QuadraturePointOperatorGeneral).
+ *
+ * No kernel has to be written for the device: The linear map between the gradients (and values) of
+ * the solution and of the test functions is computed by `operator_host` in every quadrature point,
+ * including the geometry and all coefficients, and is stored on the device. This works for every
+ * operator of the form
+ *
+ *   (grad(v), D : grad(u)) + (v, c u),
+ *
+ * with symmetric D, e.g. for all linearized material models of elasticity, at the cost of the
+ * memory for D. Homogeneous boundary face integrals (e.g. Robin boundary conditions) are applied as
+ * a sparse matrix.
+ *
+ * `operator_host` has to exist as long as the operator on the device is used. Call `update()` (and
+ * `calculate_inverse_diagonal()`) of the returned object before it is used for the first time and
+ * whenever `operator_host` has changed.
+ */
+template<int dim, int n_components, typename Number>
+std::shared_ptr<OperatorBase<Number>>
+create_quadrature_point_operator(
+  ExaDG::OperatorBase<dim, Number, n_components> const & operator_host);
+
+} // namespace Portable
+} // namespace ExaDG
+
+#endif /* EXADG_MATRIX_FREE_PORTABLE_QUADRATURE_POINT_OPERATOR_H_ */

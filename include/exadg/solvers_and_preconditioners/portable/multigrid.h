@@ -1,0 +1,110 @@
+/*  ______________________________________________________________________
+ *
+ *  ExaDG - High-Order Discontinuous Galerkin for the Exa-Scale
+ *
+ *  Copyright (C) 2026 by the ExaDG authors
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *  ______________________________________________________________________
+ */
+
+#ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_PORTABLE_MULTIGRID_H_
+#define EXADG_SOLVERS_AND_PRECONDITIONERS_PORTABLE_MULTIGRID_H_
+
+// deal.II
+#include <deal.II/base/mg_level_object.h>
+#include <deal.II/dofs/dof_handler.h>
+#include <deal.II/lac/affine_constraints.h>
+#include <deal.II/multigrid/mg_base.h>
+
+// ExaDG
+#include <exadg/matrix_free/portable/operator_base.h>
+#include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
+
+// C/C++
+#include <memory>
+
+namespace ExaDG
+{
+template<typename VectorType, typename MatrixType, typename SmootherType>
+class MultigridAlgorithm;
+
+template<typename VectorType>
+class MultigridTransferBase;
+
+template<typename VectorType>
+class SmootherBase;
+
+namespace Portable
+{
+/**
+ * Multigrid V-cycle on the device for continuous elements. The levels are defined by the multigrid
+ * preconditioner on the CPU (MultigridPreconditionerBase), i.e. all combinations of h- and p-levels
+ * are possible with global coarsening. The operators, the Chebyshev smoother with point Jacobi, and
+ * the transfer run on the device. The coarse grid solver runs on the CPU, so that all solvers
+ * available there can be used for the (small) problem on the coarsest level.
+ */
+template<int dim, typename Number>
+class Multigrid
+{
+public:
+  typedef VectorDevice<Number>                         VectorType;
+  typedef OperatorBase<Number>                         Operator;
+  typedef SmootherBase<VectorType>                     Smoother;
+  typedef dealii::MGCoarseGridBase<VectorHost<Number>> CoarseGridSolverHost;
+
+  Multigrid(
+    dealii::MGLevelObject<std::shared_ptr<Operator>> const &                          operators,
+    dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> const &     dof_handlers,
+    dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<Number>>> const & constraints,
+    CoarseGridSolverHost const & coarse_grid_solver,
+    VectorHost<Number> const &   vector_coarse_grid,
+    SmootherData const &         smoother_data,
+    MPI_Comm const &             mpi_comm);
+
+  /**
+   * Updates the operators and the smoothers after the operators on the CPU have changed.
+   */
+  void
+  update();
+
+  /**
+   * The Krylov solver may use another number type.
+   */
+  template<typename NumberKrylov>
+  void
+  vmult(VectorDevice<NumberKrylov> & dst, VectorDevice<NumberKrylov> const & src) const;
+
+  template<typename NumberKrylov>
+  void
+  vmult(VectorHost<NumberKrylov> & dst, VectorHost<NumberKrylov> const & src) const;
+
+private:
+  dealii::MGLevelObject<std::shared_ptr<Operator>> operators;
+
+  std::shared_ptr<MultigridTransferBase<VectorType>> transfer;
+
+  dealii::MGLevelObject<std::shared_ptr<Smoother>> smoothers;
+
+  std::shared_ptr<dealii::MGCoarseGridBase<VectorType>> coarse_grid_solver;
+
+  std::shared_ptr<MultigridAlgorithm<VectorType, Operator, Smoother>> multigrid_algorithm;
+
+  mutable VectorType src_device, dst_device;
+};
+
+} // namespace Portable
+} // namespace ExaDG
+
+#endif /* EXADG_SOLVERS_AND_PRECONDITIONERS_PORTABLE_MULTIGRID_H_ */

@@ -31,6 +31,7 @@
 #include <deal.II/lac/la_parallel_vector.h>
 
 // ExaDG
+#include <exadg/matrix_free/portable/vector.h>
 #include <exadg/utilities/timer_tree.h>
 
 namespace ExaDG
@@ -71,6 +72,20 @@ public:
 
   virtual void
   vmult(VectorType & dst, VectorType const & src) const = 0;
+
+  /*
+   * Same as `vmult()` for vectors on the device (GPU). By default, the vectors are copied and the
+   * preconditioner is applied on the CPU.
+   */
+  virtual void
+  vmult_device(Portable::VectorDevice<value_type> &       dst,
+               Portable::VectorDevice<value_type> const & src) const
+  {
+    VectorType src_host(src.get_partitioner()), dst_host(src.get_partitioner());
+    Portable::copy_to_host(src_host, src);
+    vmult(dst_host, src_host);
+    Portable::copy_to_device(dst, dst_host);
+  }
 
   virtual void
   update() = 0;

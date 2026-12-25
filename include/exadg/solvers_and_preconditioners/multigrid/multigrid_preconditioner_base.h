@@ -38,6 +38,7 @@
 #include <exadg/solvers_and_preconditioners/multigrid/smoothers/smoother_base.h>
 #include <exadg/solvers_and_preconditioners/multigrid/transfer.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
+#include <exadg/utilities/device.h>
 
 // forward declarations
 namespace ExaDG
@@ -47,6 +48,15 @@ class MultigridAlgorithm;
 
 template<int dim, typename Number>
 class MappingDoFVector;
+
+namespace Portable
+{
+template<typename Number>
+class OperatorBase;
+
+template<int dim, typename Number>
+class Multigrid;
+} // namespace Portable
 } // namespace ExaDG
 
 namespace dealii
@@ -95,6 +105,17 @@ public:
   }
 
   /*
+   * Selects the device that applies the multigrid V-cycle, to be called before initialize(). With
+   * Device::GPU, the operators, smoothers and transfers run on the GPU, whereas the setup, the
+   * restriction of the linearization, and the coarse grid solver remain on the CPU.
+   */
+  void
+  set_device(Device const device_in)
+  {
+    device = device_in;
+  }
+
+  /*
    * Initialization function.
    */
   void
@@ -119,6 +140,10 @@ public:
    */
   void
   vmult(VectorType & dst, VectorType const & src) const override;
+
+  void
+  vmult_device(Portable::VectorDevice<Number> &       dst,
+               Portable::VectorDevice<Number> const & src) const override;
 
   /*
    * Use multigrid as a solver.
@@ -376,6 +401,16 @@ private:
   void
   initialize_smoothers(bool const initialize_preconditioner);
 
+  /*
+   * Operator of a multigrid level on the device, has to be implemented by derived classes that
+   * support Device::GPU.
+   */
+  virtual std::shared_ptr<Portable::OperatorBase<MultigridNumber>>
+  initialize_operator_device(unsigned int const level);
+
+  void
+  initialize_multigrid_device(bool const initialize_preconditioners);
+
   void
   initialize_smoother(Operator & matrix, unsigned int level, bool const initialize_preconditioner);
 
@@ -398,6 +433,10 @@ private:
   std::shared_ptr<CoarseGridSolverBase<Operator>> coarse_grid_solver;
 
   std::shared_ptr<MultigridAlgorithm<VectorTypeMG, Operator, Smoother>> multigrid_algorithm;
+
+  Device device = Device::CPU;
+
+  std::shared_ptr<Portable::Multigrid<dim, MultigridNumber>> multigrid_device;
 };
 
 } // namespace ExaDG

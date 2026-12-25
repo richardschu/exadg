@@ -1,0 +1,262 @@
+/*  ______________________________________________________________________
+ *
+ *  ExaDG - High-Order Discontinuous Galerkin for the Exa-Scale
+ *
+ *  Copyright (C) 2026 by the ExaDG authors
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *  ______________________________________________________________________
+ */
+
+#ifndef EXADG_MATRIX_FREE_PORTABLE_QUADRATURE_POINT_OPERATOR_TEMPLATES_H_
+#define EXADG_MATRIX_FREE_PORTABLE_QUADRATURE_POINT_OPERATOR_TEMPLATES_H_
+
+// ExaDG
+#include <exadg/matrix_free/portable/cell_operator.h>
+#include <exadg/matrix_free/portable/quadrature_point_maps.h>
+#include <exadg/matrix_free/portable/quadrature_point_operator.h>
+#include <exadg/matrix_free/portable/quadrature_point_operator_general.h>
+
+// C/C++
+#include <algorithm>
+
+namespace ExaDG
+{
+namespace Portable
+{
+/**
+ * Applies the stored maps in the quadrature points in reference coordinates.
+ */
+template<int dim, int n_components, typename Number, bool with_values>
+struct QuadraturePointKernel
+{
+  typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
+
+  typedef QuadraturePointMap<dim, n_components> Map;
+
+  static constexpr dealii::EvaluationFlags::EvaluationFlags evaluate =
+    with_values ? (dealii::EvaluationFlags::values | dealii::EvaluationFlags::gradients) :
+                  dealii::EvaluationFlags::gradients;
+  static constexpr dealii::EvaluationFlags::EvaluationFlags integrate = evaluate;
+
+  // quadrature point, entry of the lower triangle, cell
+  Kokkos::View<Number ***, Kokkos::LayoutLeft, MemorySpace> gradient_maps;
+  // quadrature point, cell
+  Kokkos::View<Number **, Kokkos::LayoutLeft, MemorySpace> value_factors;
+
+  template<typename Integrator>
+  DEAL_II_HOST_DEVICE void
+  operator()(Integrator & integrator, int const q) const
+  {
+    QuadraturePoint const point = get_quadrature_point(integrator, q);
+
+    auto const & shared_data = integrator.get_matrix_free_data()->shared_data[0];
+
+    Number gradient[Map::n_gradient], flux[Map::n_gradient];
+    for(unsigned int i = 0; i < Map::n_gradient; ++i)
+      gradient[i] = shared_data.gradients(q, i % dim, i / dim);
+
+    Map::apply(flux, gradient, [&](unsigned int const entry) {
+      return gradient_maps(point.q, entry, point.cell);
+    });
+
+    for(unsigned int i = 0; i < Map::n_gradient; ++i)
+      shared_data.gradients(q, i % dim, i / dim) = flux[i];
+
+    if constexpr(with_values)
+    {
+      Number const factor = value_factors(point.q, point.cell);
+      for(unsigned int c = 0; c < n_components; ++c)
+        shared_data.values(q, c) *= factor;
+    }
+  }
+};
+
+template<int dim, int degree, int n_components, typename Number, bool with_values>
+class QuadraturePointOperator
+  : public CellOperator<dim,
+                        degree,
+                        n_components,
+                        Number,
+                        QuadraturePointKernel<dim, n_components, Number, with_values>>
+{
+public:
+  typedef QuadraturePointKernel<dim, n_components, Number, with_values> Kernel;
+  typedef CellOperator<dim, degree, n_components, Number, Kernel>       Base;
+  typedef ExaDG::OperatorBase<dim, Number, n_components>                OperatorHost;
+  typedef typename OperatorHost::LocalVector                            LocalVector;
+
+  QuadraturePointOperator(OperatorHost const & operator_host) : operator_host(operator_host)
+  {
+    Base::initialize(operator_host.get_matrix_free(),
+                     operator_host.get_affine_constraints(),
+                     operator_host.get_dof_index(),
+                     operator_host.get_quad_index(),
+                     Kernel(),
+                     false /* copy_geometry */);
+  }
+
+  void
+  update() final
+  {
+    update_cell_integrals();
+    this->set_additional_matrix(
+      assemble_boundary_face_integrals(operator_host, *this->get_matrix_free().get_partitioner()));
+  }
+
+private:
+  void
+  update_cell_integrals()
+  {
+    dealii::MatrixFree<dim, Number> const & matrix_free =
+      operator_host.get_matrix_free_homogeneous();
+
+    unsigned int const n_cells        = this->get_matrix_free().n_cells();
+    unsigned int const n_cell_batches = matrix_free.n_cell_batches();
+    unsigned int constexpr n_q_points = Base::n_q_points;
+    unsigned int constexpr n          = Kernel::Map::n;
+
+    if(kernel.gradient_maps.extent(2) != n_cells)
+    {
+      kernel.gradient_maps = decltype(
+        kernel.gradient_maps)(Kokkos::view_alloc("gradient_maps", Kokkos::WithoutInitializing),
+                              n_q_points,
+                              Kernel::Map::n_entries,
+                              n_cells);
+      if(with_values)
+        kernel.value_factors = decltype(kernel.value_factors)(
+          Kokkos::view_alloc("value_factors", Kokkos::WithoutInitializing), n_q_points, n_cells);
+    }
+
+    // The data is large, so it is copied in parts.
+    unsigned int constexpr n_batches_per_part = 1024;
+    unsigned int constexpr n_lanes            = dealii::VectorizedArray<Number>::size();
+    unsigned int const n_cells_per_part       = std::min(n_cells, n_batches_per_part * n_lanes);
+    Kokkos::View<Number ***, Kokkos::LayoutLeft, Kokkos::SharedHostPinnedSpace> const
+      gradient_maps_host(Kokkos::view_alloc("gradient_maps_host", Kokkos::WithoutInitializing),
+                         n_q_points,
+                         Kernel::Map::n_entries,
+                         n_cells_per_part);
+    Kokkos::View<Number **, Kokkos::LayoutLeft, Kokkos::SharedHostPinnedSpace> const
+      value_factors_host(Kokkos::view_alloc("value_factors_host", Kokkos::WithoutInitializing),
+                         n_q_points,
+                         n_cells_per_part);
+
+    // deviation from the form of the map implemented on the device
+    Number deviation = 0.0;
+
+    typename OperatorHost::IntegratorCell integrator(matrix_free,
+                                                     operator_host.get_dof_index(),
+                                                     operator_host.get_quad_index());
+
+    LocalVector matrices;
+    for(unsigned int begin = 0; begin < n_cell_batches; begin += n_batches_per_part)
+    {
+      unsigned int const end        = std::min(begin + n_batches_per_part, n_cell_batches);
+      unsigned int const first_cell = this->get_matrix_free().get_cell_index(begin, 0);
+      unsigned int const last_cell  = this->get_matrix_free().get_cell_index(end, 0);
+
+      for(unsigned int batch = begin; batch < end; ++batch)
+      {
+        operator_host.compute_quadrature_point_matrices(integrator, batch, matrices);
+
+        unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(batch);
+        unsigned int const cell     = this->get_matrix_free().get_cell_index(batch, 0) - first_cell;
+
+        for(unsigned int q = 0; q < n_q_points; ++q)
+        {
+          auto const matrix = [&](unsigned int const i, unsigned int const j) {
+            return matrices[(q * n + i) * n + j];
+          };
+
+          unsigned int entry = 0;
+          for(unsigned int i = n_components; i < n; ++i)
+            for(unsigned int j = n_components; j <= i; ++j, ++entry)
+              for(unsigned int v = 0; v < n_filled; ++v)
+                gradient_maps_host(q, entry, cell + v) = matrix(i, j)[v];
+
+          if(with_values)
+            for(unsigned int v = 0; v < n_filled; ++v)
+              value_factors_host(q, cell + v) = matrix(0, 0)[v];
+
+          deviation =
+            std::max(deviation,
+                     Kernel::Map::calculate_deviation(matrices, q, n_filled, with_values));
+        }
+      }
+
+      auto const range  = Kokkos::make_pair(first_cell, last_cell);
+      auto const filled = Kokkos::make_pair(0u, last_cell - first_cell);
+      Kokkos::deep_copy(Kokkos::subview(kernel.gradient_maps, Kokkos::ALL, Kokkos::ALL, range),
+                        Kokkos::subview(gradient_maps_host, Kokkos::ALL, Kokkos::ALL, filled));
+      if(with_values)
+        Kokkos::deep_copy(Kokkos::subview(kernel.value_factors, Kokkos::ALL, range),
+                          Kokkos::subview(value_factors_host, Kokkos::ALL, filled));
+    }
+
+    Kernel::Map::check_deviation(deviation);
+
+    this->set_kernel(kernel);
+  }
+
+  OperatorHost const & operator_host;
+
+  Kernel kernel;
+};
+
+template<int degree, int dim, int n_components, typename Number>
+std::shared_ptr<OperatorBase<Number>>
+create_quadrature_point_operator_for_degree(
+  ExaDG::OperatorBase<dim, Number, n_components> const & operator_host,
+  unsigned int const                                     degree_runtime)
+{
+  if(degree_runtime == degree)
+  {
+    if(operator_host.cell_integral_needs_values())
+      return std::make_shared<QuadraturePointOperator<dim, degree, n_components, Number, true>>(
+        operator_host);
+    else
+      return std::make_shared<QuadraturePointOperator<dim, degree, n_components, Number, false>>(
+        operator_host);
+  }
+
+  if constexpr(degree < max_degree_quadrature_point_operator)
+    return create_quadrature_point_operator_for_degree<degree + 1>(operator_host, degree_runtime);
+
+  AssertThrow(false, dealii::ExcMessage("Polynomial degree is not implemented on the device."));
+  return nullptr;
+}
+
+template<int dim, int n_components, typename Number>
+std::shared_ptr<OperatorBase<Number>>
+create_quadrature_point_operator(
+  ExaDG::OperatorBase<dim, Number, n_components> const & operator_host)
+{
+  dealii::DoFHandler<dim> const & dof_handler =
+    operator_host.get_matrix_free().get_dof_handler(operator_host.get_dof_index());
+
+  if(dof_handler.get_fe_collection().size() > 1 or
+     not(dof_handler.get_fe().reference_cell().is_hyper_cube()))
+    return std::make_shared<QuadraturePointOperatorGeneral<dim, n_components, Number>>(
+      operator_host);
+
+  unsigned int const degree = dof_handler.get_fe().degree;
+
+  return create_quadrature_point_operator_for_degree<1>(operator_host, degree);
+}
+
+} // namespace Portable
+} // namespace ExaDG
+
+#endif /* EXADG_MATRIX_FREE_PORTABLE_QUADRATURE_POINT_OPERATOR_TEMPLATES_H_ */

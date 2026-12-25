@@ -168,8 +168,8 @@ public:
     : underlying_operator(underlying_operator_in),
       preconditioner(preconditioner_in),
       solver_data(solver_data_in),
-      solver_name(linear_solver_to_string(solver_data.linear_solver)),
       use_preconditioner(use_preconditioner_in),
+      solver_name(linear_solver_to_string(solver_data.linear_solver)),
       compute_performance_metrics(compute_performance_metrics_in),
       compute_eigenvalues(compute_eigenvalues_in)
   {
@@ -240,26 +240,6 @@ public:
                                             solver_data.print_every_n_iterations,
                                             solver_name);
 
-    dealii::SolverSelector<VectorType> solver(solver_name, solver_control);
-
-    // Additional settings depending on requested solver type.
-    if(solver_name == "gmres")
-    {
-      typename dealii::SolverGMRES<VectorType>::AdditionalData additional_data;
-      additional_data.max_n_tmp_vectors     = solver_data.max_krylov_size;
-      additional_data.right_preconditioning = true;
-
-      solver.set_data(additional_data);
-    }
-    else if(solver_name == "fgmres")
-    {
-      typename dealii::SolverFGMRES<VectorType>::AdditionalData additional_data;
-      additional_data.max_basis_size = solver_data.max_krylov_size;
-      // FGMRES always uses right preconditioning
-
-      solver.set_data(additional_data);
-    }
-
     // Store the initial guess for a *second* system solve during which eigenvalues are estimated.
     VectorType initial_guess;
     if(compute_eigenvalues == true)
@@ -285,7 +265,7 @@ public:
     dealii::Timer timer_solve;
     try
     {
-      do_solve(solver, dst, rhs);
+      do_solve(solver_control, dst, rhs);
     }
     catch(dealii::SolverControl::NoConvergence const &)
     {
@@ -302,7 +282,7 @@ public:
       dst.copy_locally_owned_data_from(dst_initial);
       solver_control.set_max_steps(solver_data.max_iter);
       timer_solve.restart();
-      do_solve(solver, dst, rhs);
+      do_solve(solver_control, dst, rhs);
     }
     double const solve_time_local = timer_solve.wall_time();
 
@@ -344,42 +324,69 @@ public:
     return this->timer_tree;
   }
 
-private:
-  void
-  do_solve(dealii::SolverSelector<VectorType> & solver,
-           VectorType &                         dst,
-           VectorType const &                   rhs) const
+protected:
+  /*
+   * May be overridden to solve the system of equations on the device (GPU).
+   */
+  virtual void
+  do_solve(PrintingReductionControl & solver_control,
+           VectorType &               dst,
+           VectorType const &         rhs) const
   {
     // Iterative solvers might be brittle for matching `src` and `dst` depending on the FE space
     // chosen.
-    if(dealii::PointerComparison::equal(&dst, &rhs) == true)
-    {
-      // Start from a zero initial guess.
-      VectorType tmp_dst;
+    bool const start_from_zero = dealii::PointerComparison::equal(&dst, &rhs);
+    VectorType tmp_dst;
+    if(start_from_zero)
       tmp_dst.reinit(dst, false /* omit_zeroing_entries */);
-      if(use_preconditioner == false)
-      {
-        solver.solve(underlying_operator, tmp_dst, rhs, dealii::PreconditionIdentity());
-      }
-      else
-      {
-        solver.solve(underlying_operator, tmp_dst, rhs, preconditioner);
-      }
-      dst.copy_locally_owned_data_from(tmp_dst);
+    VectorType & solution = start_from_zero ? tmp_dst : dst;
+
+    if(use_preconditioner == false)
+    {
+      run_solver(
+        solver_control, underlying_operator, solution, rhs, dealii::PreconditionIdentity());
     }
     else
     {
-      if(use_preconditioner == false)
-      {
-        solver.solve(underlying_operator, dst, rhs, dealii::PreconditionIdentity());
-      }
-      else
-      {
-        solver.solve(underlying_operator, dst, rhs, preconditioner);
-      }
+      run_solver(solver_control, underlying_operator, solution, rhs, preconditioner);
     }
+
+    if(start_from_zero)
+      dst.copy_locally_owned_data_from(tmp_dst);
   }
 
+  template<typename OperatorType, typename VectorTypeSolver, typename PreconditionerType>
+  void
+  run_solver(PrintingReductionControl & solver_control,
+             OperatorType const &       operator_,
+             VectorTypeSolver &         dst,
+             VectorTypeSolver const &   rhs,
+             PreconditionerType const & preconditioner_) const
+  {
+    dealii::SolverSelector<VectorTypeSolver> solver(solver_name, solver_control);
+
+    // Additional settings depending on requested solver type.
+    if(solver_name == "gmres")
+    {
+      typename dealii::SolverGMRES<VectorTypeSolver>::AdditionalData additional_data;
+      additional_data.max_n_tmp_vectors     = solver_data.max_krylov_size;
+      additional_data.right_preconditioning = true;
+
+      solver.set_data(additional_data);
+    }
+    else if(solver_name == "fgmres")
+    {
+      typename dealii::SolverFGMRES<VectorTypeSolver>::AdditionalData additional_data;
+      additional_data.max_basis_size = solver_data.max_krylov_size;
+      // FGMRES always uses right preconditioning
+
+      solver.set_data(additional_data);
+    }
+
+    solver.solve(operator_, dst, rhs, preconditioner_);
+  }
+
+private:
   void
   record_for_preconditioner_update(VectorType const & vector,
                                    unsigned int const n_iterations,
@@ -409,10 +416,14 @@ private:
     update_controller.record_solve(n_iterations, times[1]);
   }
 
+protected:
   Operator const &   underlying_operator;
   Preconditioner &   preconditioner;
   mutable SolverData solver_data;
 
+  bool use_preconditioner;
+
+private:
   // rebuilds of the preconditioner triggered by the solves
   mutable PreconditionerUpdateController          update_controller;
   mutable double                                  rebuild_time_local = -1.0;
@@ -423,7 +434,6 @@ private:
   // `dealii::SolverSelector::solver_name`.
   std::string const solver_name;
 
-  bool use_preconditioner;
   bool compute_performance_metrics;
   bool compute_eigenvalues;
 };

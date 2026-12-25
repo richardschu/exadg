@@ -40,6 +40,7 @@
 #include <deal.II/multigrid/mg_tools.h>
 
 // ExaDG
+#include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/operator_base.h>
 #include <exadg/solvers_and_preconditioners/utilities/block_jacobi_matrices.h>
 #include <exadg/solvers_and_preconditioners/utilities/invert_diagonal.h>
@@ -1850,6 +1851,125 @@ OperatorBase<dim, Number, n_components>::boundary_face_compute_matrix(
   }
 
   integrator_m.integrate(integrator_flags.face_integrate);
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::compute_quadrature_point_matrices(
+  IntegratorCell &   integrator,
+  unsigned int const cell,
+  LocalVector &      matrices) const
+{
+  this->reinit_cell(integrator, cell);
+
+  unsigned int const n_q_points = integrator.n_q_points;
+  unsigned int const n          = n_components * (dim + 1);
+
+  matrices.resize_fast(n_q_points * n * n);
+  matrices.fill(dealii::make_vectorized_array<Number>(0.0));
+
+  bool const evaluate_values  = integrator_flags.cell_evaluate & dealii::EvaluationFlags::values;
+  bool const evaluate_grads   = integrator_flags.cell_evaluate & dealii::EvaluationFlags::gradients;
+  bool const integrate_values = integrator_flags.cell_integrate & dealii::EvaluationFlags::values;
+  bool const integrate_grads = integrator_flags.cell_integrate & dealii::EvaluationFlags::gradients;
+
+  unsigned int const n_values    = n_components * n_q_points;
+  unsigned int const n_gradients = n_values * dim;
+
+  for(unsigned int j = 0; j < n; ++j)
+  {
+    bool const is_value = j < n_components;
+    if(not(is_value ? evaluate_values : evaluate_grads))
+      continue;
+
+    // unit vector in all quadrature points
+    if(evaluate_values or integrate_values)
+      std::fill_n(integrator.begin_values(), n_values, dealii::make_vectorized_array<Number>(0.0));
+    if(evaluate_grads or integrate_grads)
+      std::fill_n(integrator.begin_gradients(),
+                  n_gradients,
+                  dealii::make_vectorized_array<Number>(0.0));
+    for(unsigned int q = 0; q < n_q_points; ++q)
+    {
+      if(is_value)
+        integrator.begin_values()[j * n_q_points + q] = 1.0;
+      else
+      {
+        unsigned int const c = (j - n_components) / dim;
+        unsigned int const d = (j - n_components) % dim;
+
+        integrator.begin_gradients()[(c * n_q_points + q) * dim + d] = 1.0;
+      }
+    }
+
+    this->do_cell_integral(integrator);
+
+    for(unsigned int c = 0; c < n_components; ++c)
+    {
+      for(unsigned int q = 0; q < n_q_points; ++q)
+      {
+        if(integrate_values)
+          matrices[(q * n + c) * n + j] = integrator.begin_values()[c * n_q_points + q];
+        if(integrate_grads)
+          for(unsigned int d = 0; d < dim; ++d)
+            matrices[(q * n + n_components + c * dim + d) * n + j] =
+              integrator.begin_gradients()[(c * n_q_points + q) * dim + d];
+      }
+    }
+  }
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::loop_over_boundary_face_matrices(
+  std::function<void(unsigned int const, IntegratorFace const &, LocalVector const &)> const &
+    function) const
+{
+  if(not(evaluate_face_integrals()))
+    return;
+
+  dealii::MatrixFree<dim, Number> const & matrix_free = get_matrix_free_homogeneous();
+
+  unsigned int const begin = matrix_free.n_inner_face_batches();
+  unsigned int const end   = begin + matrix_free.n_boundary_face_batches();
+
+  if(begin == end)
+    return;
+
+  FaceIntegratorMixed<dim, n_components, Number> integrator_mixed(
+    matrix_free, true, this->data.dof_index, this->data.quad_index);
+
+  LocalVector matrix;
+
+  for(unsigned int face = begin; face < end; ++face)
+  {
+    integrator_mixed.reinit(face);
+    IntegratorFace & integrator = integrator_mixed.get();
+
+    unsigned int const dofs_per_cell = integrator.dofs_per_cell;
+    matrix.resize_fast(dofs_per_cell * dofs_per_cell);
+
+    // The integral of a vector without zeros is zero on boundary faces without contribution.
+    for(unsigned int i = 0; i < dofs_per_cell; ++i)
+      integrator.begin_dof_values()[i] = Number(1.0) + Number(0.1) * Number(i % 7);
+    boundary_face_compute_matrix(integrator);
+    bool has_contribution = false;
+    for(unsigned int i = 0; i < dofs_per_cell; ++i)
+      for(unsigned int v = 0; v < matrix_free.n_active_entries_per_face_batch(face); ++v)
+        has_contribution |= integrator.begin_dof_values()[i][v] != Number(0.0);
+    if(not(has_contribution))
+      continue;
+
+    for(unsigned int j = 0; j < dofs_per_cell; ++j)
+    {
+      create_standard_basis(j, integrator);
+      boundary_face_compute_matrix(integrator);
+      for(unsigned int i = 0; i < dofs_per_cell; ++i)
+        matrix[i * dofs_per_cell + j] = integrator.begin_dof_values()[i];
+    }
+
+    function(face, integrator, matrix);
+  }
 }
 
 template<int dim, typename Number, int n_components>
