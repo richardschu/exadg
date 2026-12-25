@@ -189,10 +189,9 @@ private:
     param.device                = general.device;
     param.preconditioner_device = general.preconditioner_device;
 
-    // Multigrid on the GPU needs global coarsening. The levels are created by the solver on the
-    // device for hypercubes.
+    // Multigrid on the GPU needs global coarsening.
     if(param.device == Device::GPU and param.preconditioner_device == Device::GPU and
-       param.grid.element_type != ElementType::Hypercube and param.involves_h_multigrid())
+       not(param.use_continuous_hypercube_solver_device()) and param.involves_h_multigrid())
       param.grid.create_coarse_triangulations = true;
   }
 

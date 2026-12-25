@@ -178,6 +178,13 @@ public:
     }
   }
 
+  // penalty parameter of the face set by reinit_face() or reinit_boundary_face()
+  scalar
+  get_penalty_parameter() const
+  {
+    return tau;
+  }
+
   template<typename T>
   inline DEAL_II_ALWAYS_INLINE //
     T
@@ -268,6 +275,11 @@ public:
 
   void
   update_penalty_parameter();
+
+  // only relevant for discontinuous Galerkin discretization (DG):
+  // Returns the penalty parameter of all batches of interior and boundary faces.
+  dealii::AlignedVector<dealii::VectorizedArray<Number>>
+  get_penalty_parameter_of_faces() const;
 
   // continuous FE: This function sets the inhomogeneous Dirichlet boundary values for Dirichlet
   // degrees of freedom and optionally enforces hanging node and periodicity constraints.

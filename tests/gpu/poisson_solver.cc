@@ -23,12 +23,14 @@
  * Compares the Poisson solver on the device (GPU, or CPU if deal.II is not compiled for a GPU) with
  * the one on the CPU for all types of elements, scalar and vector-valued problems, and all
  * preconditioners of the device. The meshes have hanging nodes where they are implemented.
- *   1. The numbers of iterations are equal (up to one iteration due to roundoff).
+ *   1. The numbers of iterations are equal (up to one iteration, or 2 % for the hundreds of
+ *      iterations needed without preconditioner, due to roundoff).
  *   2. The solutions are equal up to the tolerance of the solver.
  *   3. The residual on the CPU of the solution calculated on the device is small.
  */
 
 // C/C++
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -64,6 +66,7 @@ struct Configuration
   Preconditioner preconditioner        = Preconditioner::PointJacobi;
   MultigridType  multigrid_type        = MultigridType::Undefined;
   Device         preconditioner_device = Device::GPU;
+  bool           is_dg                 = false;
 };
 
 template<int dim>
@@ -112,10 +115,11 @@ create_problem(Configuration const & config, Device const device, MPI_Comm const
   param.grid.element_type                 = config.element_type;
   param.grid.n_refine_global              = is_mixed ? 0 : 1;
   param.grid.create_coarse_triangulations = not(is_mixed);
-  param.spatial_discretization            = Poisson::SpatialDiscretization::CG;
-  param.degree                            = config.degree;
-  param.mapping_degree                    = 2;
-  param.mapping_degree_coarse_grids       = 2;
+  param.spatial_discretization =
+    config.is_dg ? Poisson::SpatialDiscretization::DG : Poisson::SpatialDiscretization::CG;
+  param.degree                      = config.degree;
+  param.mapping_degree              = 2;
+  param.mapping_degree_coarse_grids = 2;
 
   param.solver_data    = SolverData(10000, 1.0e-14, 1.0e-11, LinearSolver::CG);
   param.preconditioner = config.preconditioner;
@@ -244,9 +248,10 @@ run(Configuration const & config, MPI_Comm const & mpi_comm)
   solution_gpu -= solution_cpu;
   double const difference = solution_gpu.l2_norm() / norm;
 
-  bool const iterations_equal = std::abs(iterations_cpu - iterations_gpu) <= 1;
-  bool const solution_equal   = norm > 0.0 and difference < 1.0e-8;
-  bool const residual_small   = relative_residual < 1.0e-9;
+  bool const iterations_equal =
+    std::abs(iterations_cpu - iterations_gpu) <= std::max(1, iterations_cpu / 50);
+  bool const solution_equal = norm > 0.0 and difference < 1.0e-8;
+  bool const residual_small = relative_residual < 1.0e-9;
 
   pcout << "  " << config.name << ", degree " << config.degree << ", " << n_components
         << " component(s): "
@@ -295,6 +300,33 @@ run_all(MPI_Comm const & mpi_comm)
              element_type == ElementType::Mixed ? MultigridType::pMG : MultigridType::phMG,
              device});
     }
+
+  // discontinuous elements on hypercubes
+  for(unsigned int degree = 1; degree <= 4; ++degree)
+  {
+    auto const add = [&](std::string const &  name,
+                         Preconditioner const preconditioner,
+                         MultigridType const  multigrid_type = MultigridType::Undefined) {
+      configurations.push_back({"DG, hypercubes, " + name,
+                                ElementType::Hypercube,
+                                degree,
+                                preconditioner,
+                                multigrid_type,
+                                Device::GPU,
+                                true /* is_dg */});
+    };
+    add("None", Preconditioner::None);
+    add("PointJacobi", Preconditioner::PointJacobi);
+    add("cph-multigrid", Preconditioner::Multigrid, MultigridType::cphMG);
+    if(degree > 1)
+      add("ph-multigrid", Preconditioner::Multigrid, MultigridType::phMG);
+    if(degree == 2)
+    {
+      add("h-multigrid", Preconditioner::Multigrid, MultigridType::hMG);
+      add("cp-multigrid", Preconditioner::Multigrid, MultigridType::cpMG);
+      add("pc-multigrid", Preconditioner::Multigrid, MultigridType::pcMG);
+    }
+  }
 
   for(auto const & config : configurations)
   {

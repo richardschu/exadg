@@ -20,8 +20,8 @@
  */
 
 #include <exadg/grid/grid_data.h>
-#include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/operators/quadrature.h>
+#include <exadg/poisson/device/laplace_operator_device.h>
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
 
 namespace ExaDG
@@ -167,8 +167,7 @@ std::shared_ptr<
 MultigridPreconditioner<dim, Number, n_components>::initialize_operator_device(
   unsigned int const level)
 {
-  return Portable::create_quadrature_point_operator<dim, n_components, MultigridNumber>(
-    *get_operator(level));
+  return create_laplace_operator_device<dim, n_components, MultigridNumber>(*get_operator(level));
 }
 
 template class MultigridPreconditioner<2, float, 1>;

@@ -26,10 +26,10 @@
 // ExaDG
 #include <exadg/functions_and_boundary_conditions/interpolate.h>
 #include <exadg/grid/grid_data.h>
-#include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/operators/constraints.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/quadrature.h>
+#include <exadg/poisson/device/laplace_operator_device.h>
 #include <exadg/poisson/device/solver.h>
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
 #include <exadg/poisson/spatial_discretization/operator.h>
@@ -335,10 +335,8 @@ template<int dim, int n_components, typename Number>
 void
 Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
 {
-  // solve completely on the device, with kernels for the Laplace operator on hypercubes
-  bool const use_laplace_kernel_device =
-    param.device == Device::GPU and param.grid.element_type == ElementType::Hypercube;
-  if(use_laplace_kernel_device and param.preconditioner_device == Device::GPU)
+  // continuous elements on hypercubes: solve completely on the device
+  if(param.use_continuous_hypercube_solver_device() and param.preconditioner_device == Device::GPU)
   {
     setup_device_solver();
     return;
@@ -346,9 +344,8 @@ Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
 
   // all other types of elements
   std::shared_ptr<Portable::OperatorBase<Number>> operator_device;
-  if(param.device == Device::GPU and not(use_laplace_kernel_device))
-    operator_device =
-      Portable::create_quadrature_point_operator<dim, n_components, Number>(laplace_operator);
+  if(param.device == Device::GPU and not(param.use_continuous_hypercube_solver_device()))
+    operator_device = create_laplace_operator_device<dim, n_components, Number>(laplace_operator);
 
   // initialize preconditioner
   if(param.preconditioner == Poisson::Preconditioner::None)
@@ -435,7 +432,7 @@ Operator<dim, n_components, Number>::setup_preconditioner_and_solver()
   }
 
   // initialize solver
-  if(use_laplace_kernel_device)
+  if(param.use_continuous_hypercube_solver_device())
   {
     setup_device_solver();
     return;

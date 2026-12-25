@@ -37,6 +37,31 @@
   mixed, multigrid, degree 2, 2 component(s): OK
   mixed, multigrid on the CPU, degree 2, 1 component(s): OK
   mixed, multigrid on the CPU, degree 2, 2 component(s): OK
+  DG, hypercubes, None, degree 1, 1 component(s): OK
+  DG, hypercubes, PointJacobi, degree 1, 1 component(s): OK
+  DG, hypercubes, cph-multigrid, degree 1, 1 component(s): OK
+  DG, hypercubes, None, degree 2, 1 component(s): OK
+  DG, hypercubes, None, degree 2, 2 component(s): OK
+  DG, hypercubes, PointJacobi, degree 2, 1 component(s): OK
+  DG, hypercubes, PointJacobi, degree 2, 2 component(s): OK
+  DG, hypercubes, cph-multigrid, degree 2, 1 component(s): OK
+  DG, hypercubes, cph-multigrid, degree 2, 2 component(s): OK
+  DG, hypercubes, ph-multigrid, degree 2, 1 component(s): OK
+  DG, hypercubes, ph-multigrid, degree 2, 2 component(s): OK
+  DG, hypercubes, h-multigrid, degree 2, 1 component(s): OK
+  DG, hypercubes, h-multigrid, degree 2, 2 component(s): OK
+  DG, hypercubes, cp-multigrid, degree 2, 1 component(s): OK
+  DG, hypercubes, cp-multigrid, degree 2, 2 component(s): OK
+  DG, hypercubes, pc-multigrid, degree 2, 1 component(s): OK
+  DG, hypercubes, pc-multigrid, degree 2, 2 component(s): OK
+  DG, hypercubes, None, degree 3, 1 component(s): OK
+  DG, hypercubes, PointJacobi, degree 3, 1 component(s): OK
+  DG, hypercubes, cph-multigrid, degree 3, 1 component(s): OK
+  DG, hypercubes, ph-multigrid, degree 3, 1 component(s): OK
+  DG, hypercubes, None, degree 4, 1 component(s): OK
+  DG, hypercubes, PointJacobi, degree 4, 1 component(s): OK
+  DG, hypercubes, cph-multigrid, degree 4, 1 component(s): OK
+  DG, hypercubes, ph-multigrid, degree 4, 1 component(s): OK
 3D:
   hypercubes, None, degree 1, 1 component(s): OK
   hypercubes, PointJacobi, degree 1, 1 component(s): OK
@@ -76,3 +101,28 @@
   mixed, multigrid, degree 2, 3 component(s): OK
   mixed, multigrid on the CPU, degree 2, 1 component(s): OK
   mixed, multigrid on the CPU, degree 2, 3 component(s): OK
+  DG, hypercubes, None, degree 1, 1 component(s): OK
+  DG, hypercubes, PointJacobi, degree 1, 1 component(s): OK
+  DG, hypercubes, cph-multigrid, degree 1, 1 component(s): OK
+  DG, hypercubes, None, degree 2, 1 component(s): OK
+  DG, hypercubes, None, degree 2, 3 component(s): OK
+  DG, hypercubes, PointJacobi, degree 2, 1 component(s): OK
+  DG, hypercubes, PointJacobi, degree 2, 3 component(s): OK
+  DG, hypercubes, cph-multigrid, degree 2, 1 component(s): OK
+  DG, hypercubes, cph-multigrid, degree 2, 3 component(s): OK
+  DG, hypercubes, ph-multigrid, degree 2, 1 component(s): OK
+  DG, hypercubes, ph-multigrid, degree 2, 3 component(s): OK
+  DG, hypercubes, h-multigrid, degree 2, 1 component(s): OK
+  DG, hypercubes, h-multigrid, degree 2, 3 component(s): OK
+  DG, hypercubes, cp-multigrid, degree 2, 1 component(s): OK
+  DG, hypercubes, cp-multigrid, degree 2, 3 component(s): OK
+  DG, hypercubes, pc-multigrid, degree 2, 1 component(s): OK
+  DG, hypercubes, pc-multigrid, degree 2, 3 component(s): OK
+  DG, hypercubes, None, degree 3, 1 component(s): OK
+  DG, hypercubes, PointJacobi, degree 3, 1 component(s): OK
+  DG, hypercubes, cph-multigrid, degree 3, 1 component(s): OK
+  DG, hypercubes, ph-multigrid, degree 3, 1 component(s): OK
+  DG, hypercubes, None, degree 4, 1 component(s): OK
+  DG, hypercubes, PointJacobi, degree 4, 1 component(s): OK
+  DG, hypercubes, cph-multigrid, degree 4, 1 component(s): OK
+  DG, hypercubes, ph-multigrid, degree 4, 1 component(s): OK

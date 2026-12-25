@@ -133,6 +133,15 @@ public:
   // consider the parameter `multigrid_data.type`.
   Device preconditioner_device;
 
+  // Continuous elements on hypercubes use a solver with its own multigrid method on the device. All
+  // other elements use the same multigrid method as on the CPU.
+  bool
+  use_continuous_hypercube_solver_device() const
+  {
+    return device == Device::GPU and spatial_discretization == SpatialDiscretization::CG and
+           grid.element_type == ElementType::Hypercube;
+  }
+
   // maximum polynomial degree on hypercubes for `device == Device::GPU`
   static unsigned int constexpr max_degree_device = 6;
 

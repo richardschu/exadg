@@ -69,6 +69,44 @@ LaplaceOperator<dim, Number, n_components>::update_penalty_parameter()
 }
 
 template<int dim, typename Number, int n_components>
+dealii::AlignedVector<dealii::VectorizedArray<Number>>
+LaplaceOperator<dim, Number, n_components>::get_penalty_parameter_of_faces() const
+{
+  AssertThrow(this->is_dg, dealii::ExcMessage("This function is only implemented for DG."));
+
+  unsigned int const n_inner_faces = this->matrix_free->n_inner_face_batches();
+  unsigned int const n_faces       = n_inner_faces + this->matrix_free->n_boundary_face_batches();
+
+  FaceIntegratorMixed<dim, n_components, Number> integrator_m_mixed(*this->matrix_free,
+                                                                    true,
+                                                                    operator_data.dof_index,
+                                                                    operator_data.quad_index);
+  FaceIntegratorMixed<dim, n_components, Number> integrator_p_mixed(*this->matrix_free,
+                                                                    false,
+                                                                    operator_data.dof_index,
+                                                                    operator_data.quad_index);
+
+  dealii::AlignedVector<dealii::VectorizedArray<Number>> penalty_parameter(n_faces);
+  for(unsigned int face = 0; face < n_faces; ++face)
+  {
+    integrator_m_mixed.reinit(face);
+    if(face < n_inner_faces)
+    {
+      integrator_p_mixed.reinit(face);
+      kernel.reinit_face(integrator_m_mixed.get(),
+                         integrator_p_mixed.get(),
+                         operator_data.dof_index);
+    }
+    else
+      kernel.reinit_boundary_face(integrator_m_mixed.get(), operator_data.dof_index);
+
+    penalty_parameter[face] = kernel.get_penalty_parameter();
+  }
+
+  return penalty_parameter;
+}
+
+template<int dim, typename Number, int n_components>
 void
 LaplaceOperator<dim, Number, n_components>::rhs_add_dirichlet_bc_from_dof_vector(
   VectorType &       dst,
