@@ -31,6 +31,11 @@
 #include <exadg/poisson/device/multigrid.h>
 #include <exadg/poisson/device/solver.h>
 
+// C/C++
+#include <array>
+#include <functional>
+#include <memory>
+
 namespace ExaDG
 {
 namespace Poisson
@@ -44,23 +49,49 @@ private:
   typedef LaplaceOperator<dim, degree, n_components, Number> Operator;
 
   /**
-   * Applies a preconditioner that is implemented on the CPU.
+   * Applies a preconditioner that is implemented on the CPU. All ranks that share a device have to
+   * apply it at the same time.
    */
   class PreconditionerOnHost
   {
   public:
-    PreconditionerOnHost(PreconditionerBase<Number> const & preconditioner,
-                         VectorHost<Number> &               src_host,
-                         VectorHost<Number> &               dst_host)
-      : preconditioner(preconditioner), src_host(src_host), dst_host(dst_host)
+    PreconditionerOnHost(ExaDG::Portable::GroupPartitioner const & partitioner,
+                         PreconditionerBase<Number> const &        preconditioner,
+                         VectorHost<Number> &                      src_host,
+                         VectorHost<Number> &                      dst_host)
+      : partitioner(partitioner),
+        preconditioner(preconditioner),
+        src_host(src_host),
+        dst_host(dst_host)
     {
+    }
+
+    /**
+     * Has to be set on the owner of the device: function that calls `vmult_on_all_ranks()` on all
+     * ranks.
+     */
+    void
+    set_call_on_all_ranks(std::function<void()> const & call_on_all_ranks_in)
+    {
+      call_on_all_ranks = call_on_all_ranks_in;
     }
 
     void
     vmult(VectorDevice<Number> & dst, VectorDevice<Number> const & src) const
     {
+      dst_device = &dst;
+      src_device = &src;
+      call_on_all_ranks();
+    }
+
+    void
+    vmult_on_all_ranks() const
+    {
+      // only the owner has vectors on the device
+      VectorDevice<Number> empty;
+
       dealii::Timer timer;
-      copy_to_host(src_host, src);
+      partitioner.copy_to_host(src_host, src_device != nullptr ? *src_device : empty);
       time_copy += timer.wall_time();
 
       timer.restart();
@@ -69,7 +100,7 @@ private:
       time_preconditioner += timer.wall_time();
 
       timer.restart();
-      copy_to_device(dst, dst_host);
+      partitioner.copy_to_device(dst_device != nullptr ? *dst_device : empty, dst_host);
       time_copy += timer.wall_time();
     }
 
@@ -77,9 +108,15 @@ private:
     mutable double time_preconditioner = 0.0;
 
   private:
-    PreconditionerBase<Number> const & preconditioner;
-    VectorHost<Number> &               src_host;
-    VectorHost<Number> &               dst_host;
+    ExaDG::Portable::GroupPartitioner const & partitioner;
+    PreconditionerBase<Number> const &        preconditioner;
+    VectorHost<Number> &                      src_host;
+    VectorHost<Number> &                      dst_host;
+
+    std::function<void()> call_on_all_ranks;
+
+    mutable VectorDevice<Number> *       dst_device = nullptr;
+    mutable VectorDevice<Number> const * src_device = nullptr;
   };
 
 public:
@@ -94,9 +131,12 @@ public:
                           std::shared_ptr<PreconditionerBase<Number>>   preconditioner_host)
     : solver_data(param.solver_data),
       preconditioner_type(param.preconditioner),
+      group(std::make_shared<ExaDG::Portable::RankGroup const>(
+        matrix_free.get_dof_handler(dof_index).get_mpi_communicator(),
+        param.n_ranks_per_device)),
       preconditioner_host(preconditioner_host)
   {
-    laplace_operator.initialize(matrix_free, affine_constraints, dof_index, quad_index);
+    laplace_operator.initialize(matrix_free, affine_constraints, dof_index, quad_index, group);
 
     laplace_operator.initialize_dof_vector(solution);
     laplace_operator.initialize_dof_vector(right_hand_side);
@@ -114,8 +154,11 @@ public:
         constraints_float,
         map_boundary_id_to_component_mask,
         periodic_face_pairs,
-        param.multigrid_data);
+        param.multigrid_data,
+        group);
     }
+
+    group->release_unused_memory();
   }
 
   void
@@ -159,41 +202,58 @@ public:
       solver_data.print_every_n_iterations,
       "cg");
 
+    ExaDG::Portable::GroupPartitioner const & partitioner =
+      *laplace_operator.get_matrix_free().get_group_partitioner();
+
     dealii::Timer timer_copy;
-    copy_to_device(right_hand_side, rhs);
-    copy_to_device(solution, dst);
+    partitioner.copy_to_device(right_hand_side, rhs);
+    partitioner.copy_to_device(solution, dst);
     timer_copy.stop();
 
-    dealii::SolverCG<VectorDevice<Number>> solver(solver_control);
+    if(preconditioner_host != nullptr and src_host.size() == 0)
+    {
+      src_host.reinit(rhs);
+      dst_host.reinit(rhs);
+    }
+    std::shared_ptr<PreconditionerOnHost> preconditioner;
+    if(preconditioner_host != nullptr)
+      preconditioner = std::make_shared<PreconditionerOnHost>(partitioner,
+                                                              *preconditioner_host,
+                                                              src_host,
+                                                              dst_host);
+
+    // Only one of the ranks that share a device runs the solver.
+    group->run_on_owner(
+      [&](std::function<void()> const & call_on_all_ranks) {
+        if(preconditioner != nullptr)
+          preconditioner->set_call_on_all_ranks(call_on_all_ranks);
+
+        try
+        {
+          solve_on_device(solver_control, preconditioner.get());
+        }
+        catch(dealii::SolverControl::NoConvergence const &)
+        {
+          // see below
+        }
+      },
+      [&]() { preconditioner->vmult_on_all_ranks(); });
+    broadcast_convergence(solver_control);
+
+    AssertThrow(solver_control.last_check() == dealii::SolverControl::success,
+                dealii::SolverControl::NoConvergence(solver_control.last_step(),
+                                                     solver_control.last_value()));
 
     double time_copy = 0.0;
-    if(preconditioner_host != nullptr)
+    if(preconditioner != nullptr)
     {
-      if(src_host.size() == 0)
-      {
-        src_host.reinit(rhs);
-        dst_host.reinit(rhs);
-      }
-      PreconditionerOnHost const preconditioner(*preconditioner_host, src_host, dst_host);
-      solver.solve(laplace_operator, solution, right_hand_side, preconditioner);
       this->timer_tree->insert({"Solver (cg)", "Preconditioner on CPU"},
-                               preconditioner.time_preconditioner);
-      time_copy = preconditioner.time_copy;
+                               preconditioner->time_preconditioner);
+      time_copy = preconditioner->time_copy;
     }
-    else if(preconditioner_type == Preconditioner::None)
-      solver.solve(laplace_operator, solution, right_hand_side, dealii::PreconditionIdentity());
-    else if(preconditioner_type == Preconditioner::PointJacobi)
-      solver.solve(laplace_operator,
-                   solution,
-                   right_hand_side,
-                   *laplace_operator.get_inverse_diagonal());
-    else if(preconditioner_type == Preconditioner::Multigrid)
-      solver.solve(laplace_operator, solution, right_hand_side, *multigrid);
-    else
-      AssertThrow(false, dealii::ExcMessage("Not implemented."));
 
     timer_copy.start();
-    copy_to_host(dst, solution);
+    partitioner.copy_to_host(dst, solution);
     time_copy += timer_copy.wall_time();
 
     AssertThrow(std::isfinite(solver_control.last_value()),
@@ -208,9 +268,54 @@ public:
   }
 
 private:
+  void
+  solve_on_device(Krylov::PrintingReductionControl & solver_control,
+                  PreconditionerOnHost const *       preconditioner) const
+  {
+    dealii::SolverCG<VectorDevice<Number>> solver(solver_control);
+
+    if(preconditioner != nullptr)
+      solver.solve(laplace_operator, solution, right_hand_side, *preconditioner);
+    else if(preconditioner_type == Preconditioner::None)
+      solver.solve(laplace_operator, solution, right_hand_side, dealii::PreconditionIdentity());
+    else if(preconditioner_type == Preconditioner::PointJacobi)
+      solver.solve(laplace_operator,
+                   solution,
+                   right_hand_side,
+                   *laplace_operator.get_inverse_diagonal());
+    else if(preconditioner_type == Preconditioner::Multigrid)
+      solver.solve(laplace_operator, solution, right_hand_side, *multigrid);
+    else
+      AssertThrow(false, dealii::ExcMessage("Not implemented."));
+  }
+
+  /**
+   * Sends the first and last residual and the number of iterations to all ranks.
+   */
+  void
+  broadcast_convergence(Krylov::PrintingReductionControl & solver_control) const
+  {
+    std::array<double, 3> const data =
+      dealii::Utilities::MPI::broadcast(group->get_communicator(),
+                                        std::array<double, 3>{{solver_control.initial_value(),
+                                                               solver_control.last_value(),
+                                                               double(solver_control.last_step())}},
+                                        group->get_owner());
+
+    if(not(group->is_owner()))
+    {
+      solver_control.check(0, data[0]);
+      if(data[2] > 0.0)
+        solver_control.check(static_cast<unsigned int>(data[2]), data[1]);
+    }
+  }
+
   mutable SolverData solver_data;
 
   Preconditioner const preconditioner_type;
+
+  // ranks that share a device
+  std::shared_ptr<ExaDG::Portable::RankGroup const> group;
 
   Operator laplace_operator;
 

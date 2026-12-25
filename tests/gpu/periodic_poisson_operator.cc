@@ -22,7 +22,8 @@
 // Compares Poisson::Operator with Device = GPU and Device = CPU for scalar and vector-valued
 // problems with periodic boundaries, hanging nodes, and inhomogeneous Dirichlet boundary
 // conditions. In the vector-valued case, one of the Dirichlet boundaries only constrains the first
-// component.
+// component. The solver on the GPU is tested for all ways in which the MPI ranks may share the GPU:
+// all ranks use it through one of them, groups of two ranks, and every rank uses it directly.
 
 // deal.II
 #include <deal.II/base/conditional_ostream.h>
@@ -31,6 +32,9 @@
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/fe/mapping_q.h>
 #include <deal.II/numerics/vector_tools.h>
+
+// C/C++
+#include <sstream>
 
 // ExaDG
 #include <exadg/poisson/spatial_discretization/operator.h>
@@ -146,7 +150,9 @@ test(unsigned int const degree, LocalRefinement const local_refinement)
   auto const solve = [&](Device const                  device,
                          Device const                  preconditioner_device,
                          Poisson::Preconditioner const preconditioner,
+                         unsigned int const            n_ranks_per_device,
                          VectorType &                  solution) {
+    param.n_ranks_per_device    = n_ranks_per_device;
     param.device                = device;
     param.preconditioner_device = preconditioner_device;
     param.preconditioner        = preconditioner;
@@ -200,31 +206,67 @@ test(unsigned int const degree, LocalRefinement const local_refinement)
       solve(Device::CPU,
             Device::CPU,
             has_same_preconditioner ? preconditioner : Poisson::Preconditioner::PointJacobi,
+            1,
             solution_reference);
-    auto const [n_iterations, error] =
-      solve(Device::GPU, preconditioner_device, preconditioner, solution);
 
-    solution -= solution_reference;
-    double const difference = solution.l2_norm() / solution_reference.l2_norm();
+    bool solution_ok = true, error_ok = true, iterations_ok = true;
 
-    bool const solution_ok   = difference < 1.e2 * tolerance;
-    bool const error_ok      = error < 0.05;
-    bool const iterations_ok = not(has_same_preconditioner) or
-                               std::abs(int(n_iterations) - int(n_iterations_reference)) <= 3;
+    std::ostringstream details;
+    for(unsigned int const n_ranks_per_device : {0, 1, 2})
+    {
+      auto const [n_iterations, error] =
+        solve(Device::GPU, preconditioner_device, preconditioner, n_ranks_per_device, solution);
+
+      solution -= solution_reference;
+      double const difference = solution.l2_norm() / solution_reference.l2_norm();
+
+      solution_ok = solution_ok and difference < 1.e2 * tolerance;
+      error_ok    = error_ok and error < 0.05;
+      iterations_ok =
+        iterations_ok and (not(has_same_preconditioner) or
+                           std::abs(int(n_iterations) - int(n_iterations_reference)) <= 3);
+
+      details << "    ranks per GPU " << n_ranks_per_device << ": difference to CPU " << difference
+              << ", error " << error << " (CPU " << error_reference << "), iterations "
+              << n_iterations << " (CPU " << n_iterations_reference << ")" << std::endl;
+    }
 
     pcout << "  " << name << ": solution " << (solution_ok ? "ok" : "WRONG") << ", error "
           << (error_ok ? "ok" : "WRONG") << ", iterations " << (iterations_ok ? "ok" : "WRONG")
           << std::endl;
     if(not(solution_ok and error_ok and iterations_ok) or std::getenv("EXADG_TEST_VERBOSE"))
-      pcout << "    difference to CPU " << difference << ", error " << error << " (CPU "
-            << error_reference << "), iterations " << n_iterations << " (CPU "
-            << n_iterations_reference << ")" << std::endl;
+      pcout << details.str();
   };
 
   run(Device::GPU, Poisson::Preconditioner::None, "None");
   run(Device::GPU, Poisson::Preconditioner::PointJacobi, "PointJacobi");
   run(Device::GPU, Poisson::Preconditioner::Multigrid, "Multigrid");
   run(Device::CPU, Poisson::Preconditioner::Multigrid, "Multigrid on the CPU");
+
+  // all ranks have to notice that the solver does not converge
+  {
+    SolverData const solver_data = param.solver_data;
+    param.solver_data.max_iter   = 2;
+
+    unsigned int n_ranks_stopped = 0;
+    try
+    {
+      VectorType solution;
+      solve(Device::GPU, Device::GPU, Poisson::Preconditioner::PointJacobi, 0, solution);
+    }
+    catch(dealii::SolverControl::NoConvergence const & exception)
+    {
+      n_ranks_stopped = exception.last_step == 2 ? 1 : 0;
+    }
+    n_ranks_stopped = dealii::Utilities::MPI::sum(n_ranks_stopped, mpi_comm);
+    pcout << "  Too few iterations: "
+          << (n_ranks_stopped == dealii::Utilities::MPI::n_mpi_processes(mpi_comm) ?
+                "stopped as expected" :
+                "did not stop")
+          << std::endl;
+
+    param.solver_data = solver_data;
+  }
 
   // no Dirichlet boundary for the other components
   if(n_components > 1)
@@ -236,7 +278,7 @@ test(unsigned int const degree, LocalRefinement const local_refinement)
     try
     {
       VectorType solution;
-      solve(Device::GPU, Device::GPU, Poisson::Preconditioner::PointJacobi, solution);
+      solve(Device::GPU, Device::GPU, Poisson::Preconditioner::PointJacobi, 0, solution);
     }
     catch(dealii::ExcMessage const & exception)
     {

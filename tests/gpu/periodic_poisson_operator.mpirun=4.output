@@ -1,0 +1,52 @@
+2D, degree 3, 1 component(s), double, no hanging nodes:
+  None: solution ok, error ok, iterations ok
+  PointJacobi: solution ok, error ok, iterations ok
+  Multigrid: solution ok, error ok, iterations ok
+  Multigrid on the CPU: solution ok, error ok, iterations ok
+  Too few iterations: stopped as expected
+2D, degree 2, 1 component(s), double, hanging nodes:
+  None: solution ok, error ok, iterations ok
+  PointJacobi: solution ok, error ok, iterations ok
+  Multigrid: solution ok, error ok, iterations ok
+  Multigrid on the CPU: solution ok, error ok, iterations ok
+  Too few iterations: stopped as expected
+2D, degree 4, 2 component(s), double, hanging nodes:
+  None: solution ok, error ok, iterations ok
+  PointJacobi: solution ok, error ok, iterations ok
+  Multigrid: solution ok, error ok, iterations ok
+  Multigrid on the CPU: solution ok, error ok, iterations ok
+  Too few iterations: stopped as expected
+  Component without Dirichlet boundary: stopped as expected
+2D, degree 3, 2 component(s), float, hanging nodes:
+  None: solution ok, error ok, iterations ok
+  PointJacobi: solution ok, error ok, iterations ok
+  Multigrid: solution ok, error ok, iterations ok
+  Multigrid on the CPU: solution ok, error ok, iterations ok
+  Too few iterations: stopped as expected
+  Component without Dirichlet boundary: stopped as expected
+3D, degree 3, 1 component(s), double, hanging nodes:
+  None: solution ok, error ok, iterations ok
+  PointJacobi: solution ok, error ok, iterations ok
+  Multigrid: solution ok, error ok, iterations ok
+  Multigrid on the CPU: solution ok, error ok, iterations ok
+  Too few iterations: stopped as expected
+3D, degree 2, 1 component(s), float, no hanging nodes:
+  None: solution ok, error ok, iterations ok
+  PointJacobi: solution ok, error ok, iterations ok
+  Multigrid: solution ok, error ok, iterations ok
+  Multigrid on the CPU: solution ok, error ok, iterations ok
+  Too few iterations: stopped as expected
+3D, degree 2, 3 component(s), double, hanging nodes:
+  None: solution ok, error ok, iterations ok
+  PointJacobi: solution ok, error ok, iterations ok
+  Multigrid: solution ok, error ok, iterations ok
+  Multigrid on the CPU: solution ok, error ok, iterations ok
+  Too few iterations: stopped as expected
+  Component without Dirichlet boundary: stopped as expected
+3D, degree 3, 3 component(s), float, no hanging nodes:
+  None: solution ok, error ok, iterations ok
+  PointJacobi: solution ok, error ok, iterations ok
+  Multigrid: solution ok, error ok, iterations ok
+  Multigrid on the CPU: solution ok, error ok, iterations ok
+  Too few iterations: stopped as expected
+  Component without Dirichlet boundary: stopped as expected

@@ -133,6 +133,17 @@ public:
   // consider the parameter `multigrid_data.type`, unless AMG is used as coarse grid solver.
   Device preconditioner_device;
 
+  // Maximum number of MPI ranks that share a GPU by using it only through one of them. The other
+  // ranks accelerate the parts of the code that run on the CPU, e.g. the setup.
+  //
+  //   0: all ranks that are assigned to the same GPU
+  //   1: every rank uses its GPU directly, which needs more memory on the GPU and is slower if
+  //      several ranks are assigned to the same GPU
+  //
+  // This parameter is only relevant for `use_continuous_hypercube_solver_device()`. In all other
+  // cases, every rank uses its GPU directly.
+  unsigned int n_ranks_per_device;
+
   // Continuous elements on hypercubes use a solver with its own multigrid method on the device. All
   // other elements, and algebraic multigrid on the device, use the same method as on the CPU.
   bool

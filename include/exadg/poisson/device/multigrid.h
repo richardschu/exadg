@@ -32,12 +32,12 @@
 #include <deal.II/multigrid/mg_transfer_global_coarsening.h>
 #include <deal.II/multigrid/mg_transfer_matrix_free.h>
 #include <deal.II/multigrid/multigrid.h>
-#include <deal.II/multigrid/portable_mg_transfer_global_coarsening.h>
 
 // ExaDG
 #include <exadg/operators/constraints.h>
 #include <exadg/poisson/device/laplace_operator.h>
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
+#include <exadg/solvers_and_preconditioners/portable/geometric_transfer.h>
 
 namespace ExaDG
 {
@@ -101,8 +101,9 @@ public:
                           dealii::AffineConstraints<Number> const &   affine_constraints,
                           std::map<dealii::types::boundary_id, dealii::ComponentMask> const &
                             map_boundary_id_to_component_mask,
-                          GridUtilities::PeriodicFacePairs<dim> const & periodic_face_pairs,
-                          MultigridData const &                         data)
+                          GridUtilities::PeriodicFacePairs<dim> const &     periodic_face_pairs,
+                          MultigridData const &                             data,
+                          std::shared_ptr<ExaDG::Portable::RankGroup const> group)
     : triangulations(dealii::MGTransferGlobalCoarseningTools::create_geometric_coarsening_sequence(
         matrix_free.get_dof_handler(dof_index).get_triangulation())),
       max_level(triangulations.size() - 1)
@@ -124,7 +125,7 @@ public:
         dof_handlers[level] = &dof_handler;
         constraints[level].copy_from(affine_constraints);
 
-        operators[level].initialize(matrix_free, constraints[level], dof_index, quad_index);
+        operators[level].initialize(matrix_free, constraints[level], dof_index, quad_index, group);
       }
       else
       {
@@ -153,17 +154,28 @@ public:
                                  dealii::QGauss<1>(degree + 1),
                                  additional_data);
 
-        operators[level].initialize(level_matrix_free, level_constraints, 0, 0);
+        operators[level].initialize(level_matrix_free, level_constraints, 0, 0, group);
       }
     }
 
     // transfer
     two_level_transfers.resize(min_level, max_level);
     for(unsigned int level = min_level; level < max_level; ++level)
-      two_level_transfers[level + 1].reinit_geometric_transfer(*dof_handlers[level + 1],
-                                                               *dof_handlers[level],
-                                                               constraints[level + 1],
-                                                               constraints[level]);
+      two_level_transfers[level + 1].reinit(
+        *dof_handlers[level + 1],
+        *dof_handlers[level],
+        constraints[level + 1],
+        constraints[level],
+        operators[level + 1].get_matrix_free().get_group_partitioner(),
+        operators[level].get_matrix_free().get_group_partitioner());
+
+    for(unsigned int level = min_level; level <= max_level; ++level)
+      gather_constrained_dofs(constraints[level],
+                              *operators[level].get_matrix_free().get_group_partitioner());
+
+    // The other ranks do not use the device.
+    if(not(group->is_owner()))
+      return;
 
     transfer = std::make_shared<Transfer>(two_level_transfers,
                                           [&](unsigned int const level, VectorType & vector) {
@@ -211,6 +223,37 @@ public:
   }
 
 private:
+  /**
+   * Replaces the constraints of this rank by the constrained degrees of freedom of all ranks that
+   * share the device, without the entries of the constraints. This is sufficient for the smoother.
+   */
+  static void
+  gather_constrained_dofs(dealii::AffineConstraints<Number> &       constraints,
+                          ExaDG::Portable::GroupPartitioner const & partitioner)
+  {
+    ExaDG::Portable::RankGroup const & group = *partitioner.get_group();
+    if(group.size() == 1)
+      return;
+
+    std::vector<dealii::types::global_dof_index> constrained_dofs;
+    for(auto const & line : constraints.get_lines())
+      if(constraints.get_locally_owned_indices().is_element(line.index))
+        constrained_dofs.push_back(line.index);
+
+    auto const constrained_dofs_group =
+      dealii::Utilities::MPI::gather(group.get_communicator(), constrained_dofs, group.get_owner());
+
+    if(group.is_owner())
+    {
+      dealii::IndexSet const & owned = partitioner.get_partitioner()->locally_owned_range();
+      constraints.reinit(owned, owned);
+      for(auto const & dofs : constrained_dofs_group)
+        for(auto const dof : dofs)
+          constraints.constrain_dof_to_zero(dof);
+      constraints.close();
+    }
+  }
+
   typedef dealii::MGTransferMatrixFree<dim, Number, dealii::MemorySpace::Default> Transfer;
 
   std::vector<std::shared_ptr<dealii::Triangulation<dim> const>> triangulations;
@@ -222,8 +265,8 @@ private:
   dealii::MGLevelObject<dealii::AffineConstraints<Number>> constraints;
   dealii::MGLevelObject<LevelOperator>                     operators;
 
-  dealii::MGLevelObject<dealii::Portable::MGTwoLevelTransfer<dim, VectorType>> two_level_transfers;
-  std::shared_ptr<Transfer>                                                    transfer;
+  dealii::MGLevelObject<ExaDG::Portable::GeometricTransfer<dim, Number>> two_level_transfers;
+  std::shared_ptr<Transfer>                                              transfer;
 
   dealii::MGSmootherRelaxation<LevelOperator, ChebyshevSmoother, VectorType> smoother;
 

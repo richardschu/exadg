@@ -72,12 +72,14 @@ public:
 
   template<typename NumberHost>
   void
-  initialize(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
-             dealii::AffineConstraints<Number> const &   affine_constraints,
-             unsigned int const                          dof_index,
-             unsigned int const                          quad_index)
+  initialize(dealii::MatrixFree<dim, NumberHost> const &       matrix_free,
+             dealii::AffineConstraints<Number> const &         affine_constraints,
+             unsigned int const                                dof_index,
+             unsigned int const                                quad_index,
+             std::shared_ptr<ExaDG::Portable::RankGroup const> group = nullptr)
   {
-    Base::initialize(matrix_free, affine_constraints, dof_index, quad_index);
+    Base::initialize(
+      matrix_free, affine_constraints, dof_index, quad_index, LaplaceKernel(), true, group);
     Base::calculate_inverse_diagonal();
   }
 

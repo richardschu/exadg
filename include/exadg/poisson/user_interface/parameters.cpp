@@ -50,6 +50,7 @@ Parameters::Parameters()
     multigrid_data(MultigridData()),
     device(Device::CPU),
     preconditioner_device(Device::GPU),
+    n_ranks_per_device(0),
     use_cell_based_face_loops(false)
 {
 }
@@ -208,6 +209,10 @@ Parameters::print_parameters_solver(dealii::ConditionalOStream const & pcout) co
   {
     print_parameter(pcout, "Device", device);
     print_parameter(pcout, "Preconditioner device", preconditioner_device);
+    if(use_continuous_hypercube_solver_device())
+      print_parameter(pcout,
+                      "Maximum number of ranks per GPU",
+                      n_ranks_per_device == 0 ? "unlimited" : std::to_string(n_ranks_per_device));
   }
 }
 

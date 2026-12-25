@@ -73,6 +73,8 @@ SET(TARGET_SRC
      include/exadg/structure/material/library/incompressible_fibrous_tissue_3d_float.cpp
      include/exadg/structure/material/library/incompressible_fibrous_tissue_2d_double.cpp
      include/exadg/structure/material/library/incompressible_fibrous_tissue_2d_float.cpp
+     include/exadg/matrix_free/portable/group_partitioner.cpp
+     include/exadg/matrix_free/portable/rank_group.cpp
      include/exadg/matrix_free/portable/quadrature_point_operator_3d_double.cpp
      include/exadg/matrix_free/portable/quadrature_point_operator_3d_float.cpp
      include/exadg/matrix_free/portable/quadrature_point_operator_2d_double.cpp
@@ -115,6 +117,7 @@ SET(TARGET_SRC
      include/exadg/functions_and_boundary_conditions/linear_interpolation.cpp
      include/exadg/functions_and_boundary_conditions/interface_coupling.cpp
      include/exadg/solvers_and_preconditioners/portable/algebraic_multigrid.cpp
+     include/exadg/solvers_and_preconditioners/portable/geometric_transfer.cpp
      include/exadg/solvers_and_preconditioners/portable/multigrid.cpp
      include/exadg/solvers_and_preconditioners/portable/polynomial_transfer.cpp
      include/exadg/solvers_and_preconditioners/multigrid/multigrid_preconditioner_base.cpp
