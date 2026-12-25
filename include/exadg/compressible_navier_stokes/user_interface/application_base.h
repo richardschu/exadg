@@ -38,6 +38,7 @@
 #include <exadg/grid/grid.h>
 #include <exadg/grid/grid_utilities.h>
 #include <exadg/postprocessor/output_parameters.h>
+#include <exadg/utilities/general_parameters.h>
 
 namespace ExaDG
 {
@@ -92,6 +93,7 @@ public:
 
     // parameters
     set_parameters();
+    set_device_parameters();
     param.check();
     param.print(pcout, "List of parameters:");
 
@@ -156,6 +158,14 @@ protected:
   OutputParameters output_parameters;
 
 private:
+  void
+  set_device_parameters()
+  {
+    GeneralParameters const general(parameter_file, true /* gpu_is_implemented */);
+
+    param.device = general.device;
+  }
+
   virtual void
   set_parameters() = 0;
 

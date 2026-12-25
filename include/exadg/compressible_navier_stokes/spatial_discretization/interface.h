@@ -25,10 +25,16 @@
 // deal.II
 #include <deal.II/lac/la_parallel_vector.h>
 
+// C/C++
+#include <memory>
+
 namespace ExaDG
 {
 namespace CompNS
 {
+template<typename Number>
+class OperatorDevice;
+
 namespace Interface
 {
 template<typename Number>
@@ -71,6 +77,10 @@ public:
   // explicit time integration: evaluate operator
   virtual void
   evaluate(VectorType & dst, VectorType const & src, Number const evaluation_time) const = 0;
+
+  // explicit time integration on the device (GPU): operator that is equivalent to evaluate()
+  virtual std::shared_ptr<OperatorDevice<Number>>
+  create_operator_device() const = 0;
 
   // analysis of computational costs
   virtual double

@@ -1050,6 +1050,32 @@ public:
     return tau;
   }
 
+  // Returns the penalty parameter of all batches of interior and boundary faces.
+  dealii::AlignedVector<scalar>
+  get_penalty_parameter_of_faces() const
+  {
+    unsigned int const n_inner_faces = matrix_free->n_inner_face_batches();
+    unsigned int const n_faces       = n_inner_faces + matrix_free->n_boundary_face_batches();
+
+    FaceIntegratorScalar integrator_m(*matrix_free, true, data.dof_index, data.quad_index, 0);
+    FaceIntegratorScalar integrator_p(*matrix_free, false, data.dof_index, data.quad_index, 0);
+
+    dealii::AlignedVector<scalar> penalty_parameter(n_faces);
+    for(unsigned int face = 0; face < n_faces; ++face)
+    {
+      integrator_m.reinit(face);
+      if(face < n_inner_faces)
+      {
+        integrator_p.reinit(face);
+        penalty_parameter[face] = get_penalty_parameter(integrator_m, integrator_p);
+      }
+      else
+        penalty_parameter[face] = get_penalty_parameter(integrator_m);
+    }
+
+    return penalty_parameter;
+  }
+
   inline DEAL_II_ALWAYS_INLINE //
     std::tuple<vector, tensor, vector>
     get_volume_flux(CellIntegratorScalar & density,

@@ -27,6 +27,7 @@
 #include <deal.II/lac/la_parallel_vector.h>
 
 // ExaDG
+#include <exadg/matrix_free/portable/vector.h>
 #include <exadg/time_integration/explicit_runge_kutta.h>
 #include <exadg/time_integration/ssp_runge_kutta.h>
 #include <exadg/time_integration/time_int_explicit_runge_kutta_base.h>
@@ -41,6 +42,9 @@ class Parameters;
 template<typename Number>
 class PostProcessorInterface;
 
+template<typename Number>
+class OperatorDevice;
+
 namespace Interface
 {
 template<typename Number>
@@ -54,6 +58,8 @@ public:
   typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
 
   typedef Interface::Operator<Number> Operator;
+
+  typedef Portable::VectorDevice<Number> VectorTypeDevice;
 
   TimeIntExplRK(std::shared_ptr<Operator>                       operator_in,
                 Parameters const &                              param_in,
@@ -116,6 +122,17 @@ private:
   std::shared_ptr<Operator> pde_operator;
 
   std::shared_ptr<ExplicitTimeIntegrator<Operator, VectorType>> rk_time_integrator;
+
+  // Time integrator and solution vectors on the device (GPU), only used if param.device ==
+  // Device::GPU. The solution on the device is copied to the CPU once in every time step, since the
+  // postprocessing is done on the CPU.
+  std::shared_ptr<ExplicitTimeIntegrator<OperatorDevice<Number>, VectorTypeDevice>>
+    rk_time_integrator_device;
+
+  VectorTypeDevice solution_n_device, solution_np_device;
+
+  // Is solution_n_device equal to solution_n?
+  bool solution_n_is_on_device;
 
   Parameters const & param;
 

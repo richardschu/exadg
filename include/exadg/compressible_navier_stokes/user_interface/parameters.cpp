@@ -77,7 +77,8 @@ Parameters::Parameters()
 
     // NUMERICAL PARAMETERS
     detect_instabilities(true),
-    use_combined_operator(false)
+    use_combined_operator(false),
+    device(Device::CPU)
 {
 }
 
@@ -136,6 +137,14 @@ Parameters::check() const
   }
 
   // NUMERICAL PARAMETERS
+  if(device == Device::GPU)
+  {
+    AssertThrow(grid.element_type == ElementType::Hypercube,
+                dealii::ExcMessage("Device = GPU is only implemented for hypercube elements."));
+    AssertThrow(degree >= 1 and degree <= max_degree_device,
+                dealii::ExcMessage("Device = GPU is only implemented for degrees 1 to " +
+                                   std::to_string(max_degree_device) + "."));
+  }
 }
 
 
@@ -258,6 +267,10 @@ Parameters::print_parameters_numerical_parameters(dealii::ConditionalOStream con
 
   print_parameter(pcout, "Detect instabilities", detect_instabilities);
   print_parameter(pcout, "Use combined operator", use_combined_operator);
+
+  // Print only if active, such that outputs of existing tests do not change.
+  if(device == Device::GPU)
+    print_parameter(pcout, "Device", device);
 }
 
 } // namespace CompNS

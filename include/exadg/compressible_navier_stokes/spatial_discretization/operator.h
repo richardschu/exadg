@@ -110,6 +110,12 @@ public:
   void
   evaluate(VectorType & dst, VectorType const & src, Number const time) const final;
 
+  /*
+   *  Creates an operator on the device (GPU) that is equivalent to evaluate().
+   */
+  std::shared_ptr<OperatorDevice<Number>>
+  create_operator_device() const final;
+
   void
   evaluate_convective(VectorType & dst, VectorType const & src, Number const time) const;
 

@@ -28,6 +28,7 @@
 #include <exadg/operators/inverse_mass_parameters.h>
 #include <exadg/time_integration/restart_data.h>
 #include <exadg/time_integration/solver_info_data.h>
+#include <exadg/utilities/device.h>
 #include <exadg/utilities/print_functions.h>
 
 namespace ExaDG
@@ -197,6 +198,13 @@ public:
   // use combined operator for viscous term and convective term in order to improve run
   // time
   bool use_combined_operator;
+
+  // Device used for the explicit time integration, i.e. for the evaluation of the spatial operators
+  // and for the vector updates. The setup and the postprocessing are always computed on the CPU.
+  Device device;
+
+  // maximum polynomial degree for `device == Device::GPU`
+  static unsigned int constexpr max_degree_device = 5;
 
   /**************************************************************************************/
   /*                                                                                    */

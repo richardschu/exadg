@@ -26,6 +26,7 @@
 #include <deal.II/base/timer.h>
 
 // ExaDG
+#include <exadg/compressible_navier_stokes/device/operator_device.h>
 #include <exadg/compressible_navier_stokes/spatial_discretization/operator.h>
 #include <exadg/functions_and_boundary_conditions/interpolate.h>
 #include <exadg/operators/finite_element.h>
@@ -502,6 +503,27 @@ Operator<dim, Number>::evaluate(VectorType & dst, VectorType const & src, Number
   inverse_mass_all.apply(dst, dst);
 
   wall_time_operator_evaluation += timer.wall_time();
+}
+
+template<int dim, typename Number>
+std::shared_ptr<OperatorDevice<Number>>
+Operator<dim, Number>::create_operator_device() const
+{
+  OperatorDeviceData<dim, Number> data;
+
+  data.matrix_free           = matrix_free.get();
+  data.dof_index             = get_dof_index_all();
+  data.quad_index_standard   = get_quad_index_standard();
+  data.quad_index_convective = get_quad_index_overintegration_conv();
+  data.quad_index_viscous    = get_quad_index_overintegration_vis();
+  data.evaluate_viscous_term = param.equation_type == EquationType::NavierStokes;
+  data.param                 = &param;
+  data.boundary_descriptor   = boundary_descriptor;
+  data.field_functions       = field_functions;
+  if(data.evaluate_viscous_term)
+    data.penalty_parameter = viscous_operator.get_penalty_parameter_of_faces();
+
+  return CompNS::create_operator_device<dim, Number>(data);
 }
 
 template<int dim, typename Number>

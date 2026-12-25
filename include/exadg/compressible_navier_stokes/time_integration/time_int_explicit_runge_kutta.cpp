@@ -19,6 +19,7 @@
  *  ______________________________________________________________________
  */
 
+#include <exadg/compressible_navier_stokes/device/operator_device.h>
 #include <exadg/compressible_navier_stokes/postprocessor/postprocessor_base.h>
 #include <exadg/compressible_navier_stokes/spatial_discretization/interface.h>
 #include <exadg/compressible_navier_stokes/time_integration/time_int_explicit_runge_kutta.h>
@@ -45,6 +46,7 @@ TimeIntExplRK<Number>::TimeIntExplRK(
                               mpi_comm_in,
                               is_test_in),
     pde_operator(operator_in),
+    solution_n_is_on_device(false),
     param(param_in),
     refine_steps_time(param_in.n_refine_time),
     postprocessor(postprocessor_in),
@@ -54,49 +56,59 @@ TimeIntExplRK<Number>::TimeIntExplRK(
 {
 }
 
+namespace
+{
+template<typename Operator, typename VectorType>
+std::shared_ptr<ExplicitTimeIntegrator<Operator, VectorType>>
+create_rk_time_integrator(std::shared_ptr<Operator> pde_operator, Parameters const & param)
+{
+  switch(param.temporal_discretization)
+  {
+    case TemporalDiscretization::ExplRK:
+      return std::make_shared<ExplicitRungeKuttaTimeIntegrator<Operator, VectorType>>(
+        param.order_time_integrator, pde_operator);
+    case TemporalDiscretization::ExplRK3Stage4Reg2C:
+      return std::make_shared<LowStorageRK3Stage4Reg2C<Operator, VectorType>>(pde_operator);
+    case TemporalDiscretization::ExplRK4Stage5Reg2C:
+      return std::make_shared<LowStorageRK4Stage5Reg2C<Operator, VectorType>>(pde_operator);
+    case TemporalDiscretization::ExplRK4Stage5Reg3C:
+      return std::make_shared<LowStorageRK4Stage5Reg3C<Operator, VectorType>>(pde_operator);
+    case TemporalDiscretization::ExplRK5Stage9Reg2S:
+      return std::make_shared<LowStorageRK5Stage9Reg2S<Operator, VectorType>>(pde_operator);
+    case TemporalDiscretization::ExplRK3Stage7Reg2:
+      return std::make_shared<LowStorageRKTD<Operator, VectorType>>(pde_operator, 3, 7);
+    case TemporalDiscretization::ExplRK4Stage8Reg2:
+      return std::make_shared<LowStorageRKTD<Operator, VectorType>>(pde_operator, 4, 8);
+    case TemporalDiscretization::SSPRK:
+      return std::make_shared<SSPRK<Operator, VectorType>>(pde_operator,
+                                                           param.order_time_integrator,
+                                                           param.stages);
+    default:
+      AssertThrow(false, dealii::ExcMessage("Not implemented."));
+  }
+
+  return nullptr;
+}
+} // namespace
+
 template<typename Number>
 void
 TimeIntExplRK<Number>::initialize_time_integrator()
 {
-  // initialize Runge-Kutta time integrator
-  if(this->param.temporal_discretization == TemporalDiscretization::ExplRK)
+  if(param.device == Device::GPU)
   {
-    rk_time_integrator = std::make_shared<ExplicitRungeKuttaTimeIntegrator<Operator, VectorType>>(
-      param.order_time_integrator, pde_operator);
+    std::shared_ptr<OperatorDevice<Number>> const operator_device =
+      pde_operator->create_operator_device();
+
+    rk_time_integrator_device =
+      create_rk_time_integrator<OperatorDevice<Number>, VectorTypeDevice>(operator_device, param);
+
+    operator_device->initialize_dof_vector(solution_n_device);
+    operator_device->initialize_dof_vector(solution_np_device);
   }
-  else if(this->param.temporal_discretization == TemporalDiscretization::ExplRK3Stage4Reg2C)
+  else
   {
-    rk_time_integrator =
-      std::make_shared<LowStorageRK3Stage4Reg2C<Operator, VectorType>>(pde_operator);
-  }
-  else if(this->param.temporal_discretization == TemporalDiscretization::ExplRK4Stage5Reg2C)
-  {
-    rk_time_integrator =
-      std::make_shared<LowStorageRK4Stage5Reg2C<Operator, VectorType>>(pde_operator);
-  }
-  else if(this->param.temporal_discretization == TemporalDiscretization::ExplRK4Stage5Reg3C)
-  {
-    rk_time_integrator =
-      std::make_shared<LowStorageRK4Stage5Reg3C<Operator, VectorType>>(pde_operator);
-  }
-  else if(this->param.temporal_discretization == TemporalDiscretization::ExplRK5Stage9Reg2S)
-  {
-    rk_time_integrator =
-      std::make_shared<LowStorageRK5Stage9Reg2S<Operator, VectorType>>(pde_operator);
-  }
-  else if(this->param.temporal_discretization == TemporalDiscretization::ExplRK3Stage7Reg2)
-  {
-    rk_time_integrator = std::make_shared<LowStorageRKTD<Operator, VectorType>>(pde_operator, 3, 7);
-  }
-  else if(this->param.temporal_discretization == TemporalDiscretization::ExplRK4Stage8Reg2)
-  {
-    rk_time_integrator = std::make_shared<LowStorageRKTD<Operator, VectorType>>(pde_operator, 4, 8);
-  }
-  else if(this->param.temporal_discretization == TemporalDiscretization::SSPRK)
-  {
-    rk_time_integrator = std::make_shared<SSPRK<Operator, VectorType>>(pde_operator,
-                                                                       param.order_time_integrator,
-                                                                       param.stages);
+    rk_time_integrator = create_rk_time_integrator<Operator, VectorType>(pde_operator, param);
   }
 }
 
@@ -257,10 +269,29 @@ TimeIntExplRK<Number>::do_timestep_solve()
   dealii::Timer timer;
   timer.restart();
 
-  rk_time_integrator->solve_timestep(this->solution_np,
-                                     this->solution_n,
-                                     this->time,
-                                     this->time_step);
+  if(param.device == Device::GPU)
+  {
+    if(not(solution_n_is_on_device))
+      Portable::copy_to_device(solution_n_device, this->solution_n);
+
+    rk_time_integrator_device->solve_timestep(solution_np_device,
+                                              solution_n_device,
+                                              this->time,
+                                              this->time_step);
+
+    Portable::copy_to_host(this->solution_np, solution_np_device);
+
+    // The base class swaps solution_n and solution_np at the end of the time step.
+    solution_n_device.swap(solution_np_device);
+    solution_n_is_on_device = true;
+  }
+  else
+  {
+    rk_time_integrator->solve_timestep(this->solution_np,
+                                       this->solution_n,
+                                       this->time,
+                                       this->time_step);
+  }
 
   if(print_solver_info() and not(this->is_test))
   {

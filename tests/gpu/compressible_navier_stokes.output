@@ -1,0 +1,54 @@
+2D:
+  Euler, degree 1: OK
+  Navier-Stokes, degree 1: OK
+  Euler, degree 2: OK
+  Navier-Stokes, degree 2: OK
+  Euler, degree 3: OK
+  Navier-Stokes, degree 3: OK
+  Euler, degree 4: OK
+  Navier-Stokes, degree 4: OK
+  Euler, degree 5: OK
+  Navier-Stokes, degree 5: OK
+  Navier-Stokes, degree 3, float: OK
+  Navier-Stokes without body force, degree 3: OK
+  Euler, 3/2-overintegration, degree 3: OK
+  Navier-Stokes, 3/2-overintegration, degree 3: OK
+  Navier-Stokes, 2-overintegration of convective term, degree 3: OK
+  Navier-Stokes, different overintegration, degree 3: OK
+  ExplRK, order 1, degree 2: OK
+  ExplRK, order 2, degree 2: OK
+  ExplRK, order 3, degree 2: OK
+  ExplRK, order 4, degree 2: OK
+  ExplRK3Stage4Reg2C, degree 2: OK
+  ExplRK3Stage7Reg2, degree 2: OK
+  ExplRK4Stage5Reg2C, degree 2: OK
+  ExplRK4Stage8Reg2, degree 2: OK
+  ExplRK4Stage5Reg3C, degree 2: OK
+  ExplRK5Stage9Reg2S, degree 2: OK
+  SSPRK, order 4, degree 2: OK
+3D:
+  Euler, degree 1: OK
+  Navier-Stokes, degree 1: OK
+  Euler, degree 2: OK
+  Navier-Stokes, degree 2: OK
+  Euler, degree 3: OK
+  Navier-Stokes, degree 3: OK
+  Euler, degree 4: OK
+  Navier-Stokes, degree 4: OK
+  Navier-Stokes, degree 3, float: OK
+  Navier-Stokes without body force, degree 3: OK
+  Euler, 3/2-overintegration, degree 3: OK
+  Navier-Stokes, 3/2-overintegration, degree 3: OK
+  Navier-Stokes, 2-overintegration of convective term, degree 3: OK
+  Navier-Stokes, different overintegration, degree 3: OK
+  ExplRK, order 1, degree 2: OK
+  ExplRK, order 2, degree 2: OK
+  ExplRK, order 3, degree 2: OK
+  ExplRK, order 4, degree 2: OK
+  ExplRK3Stage4Reg2C, degree 2: OK
+  ExplRK3Stage7Reg2, degree 2: OK
+  ExplRK4Stage5Reg2C, degree 2: OK
+  ExplRK4Stage8Reg2, degree 2: OK
+  ExplRK4Stage5Reg3C, degree 2: OK
+  ExplRK5Stage9Reg2S, degree 2: OK
+  SSPRK, order 4, degree 2: OK
