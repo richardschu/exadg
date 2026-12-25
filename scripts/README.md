@@ -121,12 +121,12 @@ Use the CPU version if in doubt:
 | Compressible Navier-Stokes | complete explicit Runge-Kutta time integration | hypercubes 1-5 |
 | Incompressible Navier-Stokes (dual splitting, pressure correction) | linear solvers: pressure Poisson equation, projection step, viscous step | `SpatialDiscretization::L2`, hypercubes with velocity degree 2-6, simplices 2-3 (projection step on the CPU) |
 
-The setup, right-hand sides, boundary conditions, Newton's method, coarse grid solvers of multigrid, and
-postprocessing run on the CPU. Curved cells, hanging nodes, periodic boundaries, moving meshes, and variable
-viscosity are possible.
+The setup, right-hand sides, boundary conditions, Newton's method, coarse grid solvers of multigrid (except
+for algebraic multigrid, see below), and postprocessing run on the CPU. Curved cells, hanging nodes, periodic
+boundaries, moving meshes, and variable viscosity are possible.
 
 Not on the GPU (stops with an error message if `Device` is `GPU`): all other modules, implicit convective
-term, coupled solver and consistent splitting, H(div) elements, algebraic multigrid (MueLu, BoomerAMG) as
+term, coupled solver and consistent splitting, H(div) elements, algebraic multigrid with BoomerAMG as
 preconditioner on the finest level, block Jacobi, multigrid for the viscous step, Poisson problems without a
 Dirichlet boundary (for each component of a vector-valued problem), and continuous elements on meshes with a
 different refinement on the two sides of a periodic boundary.
@@ -141,7 +141,7 @@ The device is selected in the section `General` of the input file:
 |---|---|---|
 | `Device` | `CPU` (default) | everything on the CPU |
 | | `GPU` | Krylov solver and operator (compressible flow: time integration) on the GPU |
-| `PreconditionerDevice` | `GPU` (default) | preconditioner on the GPU: none, point Jacobi, inverse mass matrix, multigrid |
+| `PreconditionerDevice` | `GPU` (default) | preconditioner on the GPU: none, point Jacobi, inverse mass matrix, multigrid, algebraic multigrid with MueLu (Poisson, structure) |
 | | `CPU` | any preconditioner of ExaDG on the CPU, copies two vectors per iteration |
 
 For good performance:
@@ -151,6 +151,37 @@ For good performance:
   parameters, default `true`). The tolerance is checked in double precision, i.e. the accuracy is the same.
 - `export GLIBC_TUNABLES=glibc.malloc.mmap_max=0:glibc.malloc.trim_threshold=1000000000000` made the
   incompressible Navier-Stokes solver about 20 % faster, since memory on the CPU is reused.
+
+### Algebraic multigrid on the GPU
+
+Algebraic multigrid (AMG) with MueLu (`AMGType::ML`) can be used on the GPU in two ways:
+- As coarse grid solver of multigrid, directly (`MultigridCoarseGridSolver::AMG`) or as preconditioner of CG or
+  GMRES (`MultigridCoarseGridPreconditioner::AMG`): Poisson, structure, and the pressure Poisson equation of
+  the incompressible Navier-Stokes solver. This is the recommended way if the coarse mesh is large.
+- As preconditioner on the finest level (`Preconditioner::AMG`): Poisson and structure.
+
+The matrix is assembled on the CPU and copied. The setup of the levels and the cycles run on the GPU in double
+precision, the coarsest level is solved on the CPU. The parameters in `ml_data` are the same as on the CPU, but:
+- Use the smoother `Chebyshev`. `ILU` is possible, but slow on the GPU.
+- Coarse problems with less than `min_unknowns_device` unknowns (default 2000) are solved on the CPU.
+- The aggregation threshold is not used for systems like elasticity, since it increases the number of
+  iterations on the GPU.
+- MueLu forms other aggregates on the GPU, i.e. the number of iterations is similar, but not equal.
+
+Linear elasticity in 3D with degree 2 on the computer described below, GPU with 1 rank and CPU with 16 ranks.
+The setup is the assembly of the matrix and the setup of the levels, it is repeated if the operator changes:
+
+| Preconditioner | Unknowns | Setup GPU | Setup CPU | Solve GPU | Solve CPU |
+|---|---|---|---|---|---|
+| p-multigrid, coarse solver CG with point Jacobi | 0.82 million | 0.32 s | 0.08 s | 3.4 s | 0.37 s |
+| p-multigrid, coarse solver AMG | 0.82 million | 1.4 s | 0.28 s | 0.39 s | 0.27 s |
+| | 6.4 million | 10.3 s | 1.8 s | 3.7 s | 3.8 s |
+| p-multigrid, coarse solver AMG, simplices | 0.69 million | 1.6 s | 0.25 s | 1.2 s | 0.42 s |
+| AMG on the finest level | 0.11 million | 1.8 s | 0.29 s | **0.13 s** | 0.71 s |
+
+AMG on the finest level needs much memory: 12 GB are not enough for 0.7 million unknowns with degree 2. The
+matrix of the coarse grid solver has linear elements and is much smaller. If the mesh was refined from a coarse
+mesh, geometric multigrid without a matrix is faster (0.29 s for 0.82 million unknowns).
 
 An operator is defined by a small kernel for one quadrature point, see
 `include/exadg/matrix_free/portable`: `cell_operator.h` (cell integrals), `discontinuous_operator.h` (cell and
