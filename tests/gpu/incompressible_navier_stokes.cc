@@ -152,6 +152,9 @@ struct Configuration
   bool preconditioner_on_cpu = false;
   bool mixed_precision       = true;
   bool simplices             = false;
+
+  // algebraic multigrid as coarse grid solver of the pressure Poisson equation
+  bool amg_coarse_solver = false;
 };
 
 template<int dim, typename Number>
@@ -258,6 +261,14 @@ private:
       MultigridCoarseGridPreconditioner::PointJacobi;
     param.multigrid_data_pressure_poisson.coarse_problem.solver_data =
       SolverData(1000, 1e-12, 1e-3);
+    if(config.amg_coarse_solver)
+    {
+      auto & coarse_problem         = param.multigrid_data_pressure_poisson.coarse_problem;
+      coarse_problem.preconditioner = MultigridCoarseGridPreconditioner::AMG;
+      coarse_problem.amg_data.ml_data.smoother_type   = "Chebyshev";
+      coarse_problem.amg_data.ml_data.smoother_sweeps = 3;
+      coarse_problem.amg_data.min_unknowns_device     = 0;
+    }
 
     param.quad_rule_linearization = QuadratureRuleLinearization::Standard;
 
@@ -792,6 +803,15 @@ run()
     config.preconditioner_on_cpu = true;
     test_solve<dim>(name + ", preconditioners on the CPU", config, pcout);
     config.preconditioner_on_cpu = false;
+
+    config.amg_coarse_solver = true;
+    test_solve<dim>(name + ", algebraic multigrid as coarse grid solver", config, pcout);
+    config.only_dirichlet = true;
+    test_solve<dim>(name + ", algebraic multigrid as coarse grid solver, no pressure boundary",
+                    config,
+                    pcout);
+    config.only_dirichlet    = false;
+    config.amg_coarse_solver = false;
 
     config.mixed_precision = false;
     test_solve<dim>(name + ", double precision", config, pcout);

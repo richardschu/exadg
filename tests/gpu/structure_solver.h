@@ -30,7 +30,8 @@
  * cases are repeated for simplices (with hanging nodes as well) and for several types of cells.
  * Every problem is solved twice with different scaling factors of the mass terms, i.e. the
  * operators have to be updated.
- *   1. The numbers of iterations are equal (up to one iteration due to roundoff).
+ *   1. The numbers of iterations are equal (up to one iteration due to roundoff), or similar for
+ *      algebraic multigrid.
  *   2. The solutions are equal up to the tolerance of the solver.
  *   3. The residual on the CPU of the solution calculated on the device is small.
  */
@@ -84,6 +85,22 @@ struct Configuration
   bool           follower_loads        = false;
   bool           hanging_nodes         = true;
   ElementType    element_type          = ElementType::Hypercube;
+
+  // Algebraic multigrid: the aggregates on the device are different from the ones on the CPU, i.e.
+  // the numbers of iterations are only similar. The solver of the coarsest level is replaced by AMG
+  // if it is set to AMG, CG, or GMRES. MueLu needs more than 2000 unknowns to set up several
+  // levels.
+  MultigridCoarseGridSolver coarse_solver_amg = MultigridCoarseGridSolver::Chebyshev;
+  std::string               smoother_amg      = "Chebyshev";
+  unsigned int              n_cycles_amg      = 1;
+  unsigned int              n_refine          = 1;
+
+  bool
+  uses_amg() const
+  {
+    return preconditioner == Preconditioner::AMG or
+           coarse_solver_amg != MultigridCoarseGridSolver::Chebyshev;
+  }
 };
 
 template<int dim>
@@ -175,8 +192,8 @@ create_problem(Configuration const & config, Device const device, MPI_Comm const
 
   param.grid.triangulation_type =
     is_hypercube ? TriangulationType::Distributed : TriangulationType::FullyDistributed;
-  param.grid.element_type                 = config.element_type;
-  param.grid.n_refine_global              = config.element_type == ElementType::Mixed ? 0 : 1;
+  param.grid.element_type    = config.element_type;
+  param.grid.n_refine_global = config.element_type == ElementType::Mixed ? 0 : config.n_refine;
   param.grid.create_coarse_triangulations = config.element_type != ElementType::Mixed;
   param.degree                            = config.degree;
   param.mapping_degree                    = 2;
@@ -196,6 +213,20 @@ create_problem(Configuration const & config, Device const device, MPI_Comm const
     param.multigrid_data.coarse_problem.preconditioner =
       MultigridCoarseGridPreconditioner::PointJacobi;
     param.multigrid_data.coarse_problem.solver_data = SolverData(10000, 1.0e-14, 1.0e-6);
+
+    if(config.coarse_solver_amg != MultigridCoarseGridSolver::Chebyshev)
+    {
+      param.multigrid_data.coarse_problem.solver         = config.coarse_solver_amg;
+      param.multigrid_data.coarse_problem.preconditioner = MultigridCoarseGridPreconditioner::AMG;
+    }
+  }
+  if(config.uses_amg())
+  {
+    auto & amg_data                  = param.multigrid_data.coarse_problem.amg_data;
+    amg_data.ml_data.smoother_type   = config.smoother_amg;
+    amg_data.ml_data.smoother_sweeps = 3;
+    amg_data.ml_data.n_cycles        = config.n_cycles_amg;
+    amg_data.min_unknowns_device     = 0;
   }
 
   param.device                = device;
@@ -219,9 +250,9 @@ create_problem(Configuration const & config, Device const device, MPI_Comm const
         dealii::Point<dim> p1, p2;
         for(unsigned int d = 0; d < dim; ++d)
           p2[d] = 1.0;
-        std::vector<unsigned int> const repetitions(dim,
-                                                    config.element_type == ElementType::Mixed ? 3 :
-                                                                                                1);
+        unsigned int const repetitions_mixed = config.uses_amg() ? (dim == 2 ? 24 : 8) : 3;
+        std::vector<unsigned int> const repetitions(
+          dim, config.element_type == ElementType::Mixed ? repetitions_mixed : 1);
         create_subdivided_hyper_rectangle(tria, repetitions, p1, p2, config.element_type, true);
         for(auto const & cell : tria.active_cell_iterators())
           cell->set_material_id(0);
@@ -408,9 +439,11 @@ run(Configuration const & config, MPI_Comm const & mpi_comm)
 
     // one iteration per linear system
     int const n_linear_systems = std::max(1u, iterations_cpu.newton);
+    int const tolerance =
+      config.uses_amg() ? 2 * n_linear_systems + iterations_cpu.linear / 4 : n_linear_systems;
     iterations_equal =
       iterations_equal and iterations_cpu.newton == iterations_gpu.newton and
-      std::abs(int(iterations_cpu.linear) - int(iterations_gpu.linear)) <= n_linear_systems;
+      std::abs(int(iterations_cpu.linear) - int(iterations_gpu.linear)) <= tolerance;
     solution_equal = solution_equal and norm > 0.0 and difference < 1.0e-8;
     residual_small = residual_small and residual < 1.0e-9;
 

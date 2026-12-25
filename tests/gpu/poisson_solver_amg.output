@@ -1,0 +1,46 @@
+2D:
+  hypercubes, AMG, degree 1, 1 component(s): OK
+  hypercubes, p-multigrid, coarse solver AMG, degree 2, 1 component(s): OK
+  hypercubes, p-multigrid, coarse solver AMG, degree 2, 2 component(s): OK
+  hypercubes, p-multigrid, coarse solver CG with AMG, degree 2, 1 component(s): OK
+  hypercubes, p-multigrid, coarse solver CG with AMG, degree 2, 2 component(s): OK
+  DG, hypercubes, AMG, degree 1, 1 component(s): OK
+  DG, hypercubes, p-multigrid, coarse solver AMG, degree 2, 1 component(s): OK
+  DG, hypercubes, p-multigrid, coarse solver AMG, degree 2, 2 component(s): OK
+  simplices, AMG, degree 1, 1 component(s): OK
+  simplices, p-multigrid, coarse solver AMG, degree 2, 1 component(s): OK
+  simplices, p-multigrid, coarse solver AMG, degree 2, 2 component(s): OK
+  simplices, p-multigrid, coarse solver CG with AMG, degree 2, 1 component(s): OK
+  simplices, p-multigrid, coarse solver CG with AMG, degree 2, 2 component(s): OK
+  DG, simplices, AMG, degree 1, 1 component(s): OK
+  DG, simplices, p-multigrid, coarse solver AMG, degree 2, 1 component(s): OK
+  DG, simplices, p-multigrid, coarse solver AMG, degree 2, 2 component(s): OK
+  mixed, AMG, degree 1, 1 component(s): OK
+  mixed, p-multigrid, coarse solver AMG, degree 2, 1 component(s): OK
+  mixed, p-multigrid, coarse solver AMG, degree 2, 2 component(s): OK
+  mixed, p-multigrid, coarse solver CG with AMG, degree 2, 1 component(s): OK
+  mixed, p-multigrid, coarse solver CG with AMG, degree 2, 2 component(s): OK
+  DG, mixed, AMG, degree 1, 1 component(s): OK
+3D:
+  hypercubes, AMG, degree 1, 1 component(s): OK
+  hypercubes, p-multigrid, coarse solver AMG, degree 2, 1 component(s): OK
+  hypercubes, p-multigrid, coarse solver AMG, degree 2, 3 component(s): OK
+  hypercubes, p-multigrid, coarse solver CG with AMG, degree 2, 1 component(s): OK
+  hypercubes, p-multigrid, coarse solver CG with AMG, degree 2, 3 component(s): OK
+  DG, hypercubes, AMG, degree 1, 1 component(s): OK
+  DG, hypercubes, p-multigrid, coarse solver AMG, degree 2, 1 component(s): OK
+  DG, hypercubes, p-multigrid, coarse solver AMG, degree 2, 3 component(s): OK
+  simplices, AMG, degree 1, 1 component(s): OK
+  simplices, p-multigrid, coarse solver AMG, degree 2, 1 component(s): OK
+  simplices, p-multigrid, coarse solver AMG, degree 2, 3 component(s): OK
+  simplices, p-multigrid, coarse solver CG with AMG, degree 2, 1 component(s): OK
+  simplices, p-multigrid, coarse solver CG with AMG, degree 2, 3 component(s): OK
+  DG, simplices, AMG, degree 1, 1 component(s): OK
+  DG, simplices, p-multigrid, coarse solver AMG, degree 2, 1 component(s): OK
+  DG, simplices, p-multigrid, coarse solver AMG, degree 2, 3 component(s): OK
+  mixed, AMG, degree 1, 1 component(s): OK
+  mixed, p-multigrid, coarse solver AMG, degree 2, 1 component(s): OK
+  mixed, p-multigrid, coarse solver AMG, degree 2, 3 component(s): OK
+  mixed, p-multigrid, coarse solver CG with AMG, degree 2, 1 component(s): OK
+  mixed, p-multigrid, coarse solver CG with AMG, degree 2, 3 component(s): OK
+  DG, mixed, AMG, degree 1, 1 component(s): OK

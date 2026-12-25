@@ -89,6 +89,8 @@
 2D, time steps:
   dual splitting: OK
   dual splitting, preconditioners on the CPU: OK
+  dual splitting, algebraic multigrid as coarse grid solver: OK
+  dual splitting, algebraic multigrid as coarse grid solver, no pressure boundary: OK
   dual splitting, double precision: OK
   dual splitting, point Jacobi: OK
   dual splitting, variable viscosity: OK
@@ -99,6 +101,8 @@
   dual splitting, simplices, variable viscosity, point Jacobi: OK
   pressure correction: OK
   pressure correction, preconditioners on the CPU: OK
+  pressure correction, algebraic multigrid as coarse grid solver: OK
+  pressure correction, algebraic multigrid as coarse grid solver, no pressure boundary: OK
   pressure correction, double precision: OK
   pressure correction, point Jacobi: OK
   pressure correction, variable viscosity: OK
@@ -174,6 +178,8 @@
 3D, time steps:
   dual splitting: OK
   dual splitting, preconditioners on the CPU: OK
+  dual splitting, algebraic multigrid as coarse grid solver: OK
+  dual splitting, algebraic multigrid as coarse grid solver, no pressure boundary: OK
   dual splitting, double precision: OK
   dual splitting, point Jacobi: OK
   dual splitting, variable viscosity: OK
@@ -184,6 +190,8 @@
   dual splitting, simplices, variable viscosity, point Jacobi: OK
   pressure correction: OK
   pressure correction, preconditioners on the CPU: OK
+  pressure correction, algebraic multigrid as coarse grid solver: OK
+  pressure correction, algebraic multigrid as coarse grid solver, no pressure boundary: OK
   pressure correction, double precision: OK
   pressure correction, point Jacobi: OK
   pressure correction, variable viscosity: OK

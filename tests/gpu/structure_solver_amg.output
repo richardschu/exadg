@@ -1,0 +1,28 @@
+dim = 2
+  hypercubes, linear, AMG: iterations OK, solution OK, residual OK
+  hypercubes, linear, p-multigrid, coarse solver AMG: iterations OK, solution OK, residual OK
+  hypercubes, linear, AMG with two cycles: iterations OK, solution OK, residual OK
+  hypercubes, linear, AMG with ILU: iterations OK, solution OK, residual OK
+  hypercubes, linear, AMG on the CPU: iterations OK, solution OK, residual OK
+  hypercubes, linear, p-multigrid, coarse solver CG with AMG: iterations OK, solution OK, residual OK
+  hypercubes, linear, p-multigrid, coarse solver GMRES with AMG: iterations OK, solution OK, residual OK
+  hypercubes, compressible neo-Hookean, AMG: iterations OK, solution OK, residual OK
+  hypercubes, compressible neo-Hookean, follower loads, p-multigrid, coarse solver AMG: iterations OK, solution OK, residual OK
+  simplices, linear, AMG: iterations OK, solution OK, residual OK
+  simplices, linear, p-multigrid, coarse solver AMG: iterations OK, solution OK, residual OK
+  mixed mesh, linear, AMG: iterations OK, solution OK, residual OK
+  mixed mesh, linear, p-multigrid, coarse solver AMG: iterations OK, solution OK, residual OK
+dim = 3
+  hypercubes, linear, AMG: iterations OK, solution OK, residual OK
+  hypercubes, linear, p-multigrid, coarse solver AMG: iterations OK, solution OK, residual OK
+  hypercubes, linear, AMG with two cycles: iterations OK, solution OK, residual OK
+  hypercubes, linear, AMG with ILU: iterations OK, solution OK, residual OK
+  hypercubes, linear, AMG on the CPU: iterations OK, solution OK, residual OK
+  hypercubes, linear, p-multigrid, coarse solver CG with AMG: iterations OK, solution OK, residual OK
+  hypercubes, linear, p-multigrid, coarse solver GMRES with AMG: iterations OK, solution OK, residual OK
+  hypercubes, compressible neo-Hookean, AMG: iterations OK, solution OK, residual OK
+  hypercubes, compressible neo-Hookean, follower loads, p-multigrid, coarse solver AMG: iterations OK, solution OK, residual OK
+  simplices, linear, AMG: iterations OK, solution OK, residual OK
+  simplices, linear, p-multigrid, coarse solver AMG: iterations OK, solution OK, residual OK
+  mixed mesh, linear, AMG: iterations OK, solution OK, residual OK
+  mixed mesh, linear, p-multigrid, coarse solver AMG: iterations OK, solution OK, residual OK
