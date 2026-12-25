@@ -145,12 +145,38 @@ The device is selected in the section `General` of the input file:
 | | `CPU` | any preconditioner of ExaDG on the CPU, copies two vectors per iteration |
 
 For good performance:
-- Use one rank per GPU: several ranks shorten the setup, but the solver is much slower.
+- Poisson with continuous elements on hypercubes and without algebraic multigrid: use all cores of the CPU,
+  e.g. `mpirun -np 16`. The ranks share the GPU, see below.
+- All other solvers: use one rank per GPU. Several ranks shorten the setup, but the solver is much slower.
 - GeForce GPUs are slow in double precision. Multigrid always uses single precision, and the Krylov solvers of
   the incompressible Navier-Stokes solver do so for all corrections (`mixed_precision_device` in the
   parameters, default `true`). The tolerance is checked in double precision, i.e. the accuracy is the same.
 - `export GLIBC_TUNABLES=glibc.malloc.mmap_max=0:glibc.malloc.trim_threshold=1000000000000` made the
   incompressible Navier-Stokes solver about 20 % faster, since memory on the CPU is reused.
+
+### Several ranks per GPU
+
+Everything except for the linear solver runs on the CPU, where ExaDG only uses one core per MPI rank. For
+Poisson problems with continuous elements on hypercubes, all ranks compute the data of their cells, but only one
+rank per GPU copies the data to the GPU and runs the solver, i.e. the solver is as fast as with one rank. The
+number of iterations does not depend on the number of ranks. This is used automatically. The parameter
+`n_ranks_per_device` limits the number of ranks that use the GPU through one of them (default `0`: no limit, `1`:
+every rank uses the GPU directly).
+
+Complete run for Poisson with multigrid, degree 3, curved cells, 7.2 million unknowns, on the computer described
+below:
+
+| | GPU, 1 rank | GPU, 4 ranks | GPU, 16 ranks | CPU, 16 ranks |
+|---|---|---|---|---|
+| Setup | 6.4 s | 2.7 s | 1.7 s | 1.2 s |
+| Right-hand side | 0.54 s | 0.16 s | 0.08 s | 0.08 s |
+| Solver | 0.37 s | 0.39 s | 0.39 s | 2.2 s |
+| Postprocessing (error) | 14.0 s | 3.4 s | 0.97 s | 0.97 s |
+| Total | 21.7 s | 6.8 s | **3.2 s** | 4.5 s |
+| GPU memory | 3.9 GB | 4.4 GB | 6.3 GB | |
+
+Every rank needs about 160 MB of GPU memory, even if it does not use the GPU. The ranks of a compute node have to be
+numbered consecutively, which is the default of `mpirun`.
 
 ### Algebraic multigrid on the GPU
 
@@ -214,8 +240,9 @@ a 16-core Ryzen 9 9955HX3D (16 ranks). A GPU for data centers is much faster in 
 | Incompressible Navier-Stokes, degree 3, 20 time steps | 0.90 million | 1.2 s | 0.47 s |
 | | 7.2 million | **8.5 s** | 10.1 s |
 
-The setup is not included. It runs on one core of the CPU if one rank is used: 4.3 s instead of 0.7 s for
-Poisson with 7.2 million unknowns, i.e. the GPU only pays off for many solves with the same operator.
+The setup is not included. It runs on one core of the CPU if one rank is used, i.e. the GPU only pays off for many
+solves with the same operator. Poisson problems with continuous elements are an exception, see "Several ranks per
+GPU".
 
 ## Epetra and ML
 
