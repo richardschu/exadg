@@ -47,20 +47,77 @@ struct QuadraturePointKernel
   typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
 
   typedef QuadraturePointMap<dim, n_components> Map;
+  typedef FactorizedQuadraturePointMap<dim>     FactorizedMap;
+
+  // The factorized form is available for vectors only.
+  static constexpr bool may_be_factorized = n_components == dim;
 
   static constexpr dealii::EvaluationFlags::EvaluationFlags evaluate =
     with_values ? (dealii::EvaluationFlags::values | dealii::EvaluationFlags::gradients) :
                   dealii::EvaluationFlags::gradients;
   static constexpr dealii::EvaluationFlags::EvaluationFlags integrate = evaluate;
 
-  // quadrature point, entry of the lower triangle, cell
+  // quadrature point, entry (see Map and FactorizedMap), cell
   Kokkos::View<Number ***, Kokkos::LayoutLeft, MemorySpace> gradient_maps;
   // quadrature point, cell
   Kokkos::View<Number **, Kokkos::LayoutLeft, MemorySpace> value_factors;
 
+  QuadraturePointMapForm form;
+
+  /**
+   * Kernel that only contains the code for one form.
+   */
+  template<QuadraturePointMapType type>
+  struct SpecializedKernel
+  {
+    template<typename Integrator>
+    DEAL_II_HOST_DEVICE void
+    operator()(Integrator & integrator, int const q) const
+    {
+      kernel.template apply<type>(integrator, q);
+    }
+
+    QuadraturePointKernel kernel;
+  };
+
+  template<typename Function>
+  void
+  call_with_specialized_kernel(Function const & function) const
+  {
+    typedef QuadraturePointMapType Type;
+
+    if constexpr(may_be_factorized)
+    {
+      if(form.type == Type::FactorizedIdentity)
+        return function(SpecializedKernel<Type::FactorizedIdentity>{*this});
+      if(form.type == Type::FactorizedMetric)
+        return function(SpecializedKernel<Type::FactorizedMetric>{*this});
+    }
+
+    function(SpecializedKernel<Type::Full>{*this});
+  }
+
   template<typename Integrator>
   DEAL_II_HOST_DEVICE void
   operator()(Integrator & integrator, int const q) const
+  {
+    typedef QuadraturePointMapType Type;
+
+    if constexpr(may_be_factorized)
+    {
+      if(form.type == Type::FactorizedIdentity)
+        return apply<Type::FactorizedIdentity>(integrator, q);
+      if(form.type == Type::FactorizedMetric)
+        return apply<Type::FactorizedMetric>(integrator, q);
+    }
+
+    apply<Type::Full>(integrator, q);
+  }
+
+private:
+  template<QuadraturePointMapType type, typename Integrator>
+  DEAL_II_HOST_DEVICE void
+  apply(Integrator & integrator, int const q) const
   {
     QuadraturePoint const point = get_quadrature_point(integrator, q);
 
@@ -70,9 +127,14 @@ struct QuadraturePointKernel
     for(unsigned int i = 0; i < Map::n_gradient; ++i)
       gradient[i] = shared_data.gradients(q, i % dim, i / dim);
 
-    Map::apply(flux, gradient, [&](unsigned int const entry) {
+    auto const get_entry = [&](unsigned int const entry) {
       return gradient_maps(point.q, entry, point.cell);
-    });
+    };
+
+    if constexpr(type == QuadraturePointMapType::Full)
+      Map::apply(flux, gradient, get_entry);
+    else
+      FactorizedMap::template apply<type>(flux, gradient, form.n_tensors, get_entry);
 
     for(unsigned int i = 0; i < Map::n_gradient; ++i)
       shared_data.gradients(q, i % dim, i / dim) = flux[i];
@@ -155,6 +217,17 @@ private:
       }
       else
       {
+        if constexpr(Kernel::may_be_factorized)
+          if(kernel.form.type != QuadraturePointMapType::Full)
+          {
+            for(unsigned int q = 0; q < Base::n_q_points; ++q)
+              values[q] = Kernel::FactorizedMap::template get_entry_of_component<Number>(
+                c, a, b, kernel.form, [&](unsigned int const entry) {
+                  return kernel.gradient_maps(q, entry, cell);
+                });
+            return;
+          }
+
         unsigned int const row   = c * dim + a;
         unsigned int const entry = row * (row + 1) / 2 + c * dim + b;
         for(unsigned int q = 0; q < Base::n_q_points; ++q)
@@ -177,12 +250,24 @@ private:
 
     RankGroup const & group = this->get_group_partitioner().get_group();
 
+    if(evaluator != nullptr)
+      kernel.form = evaluator->get_form();
+
+    unsigned int n_entries = Kernel::Map::n_entries;
+    if(kernel.form.type != QuadraturePointMapType::Full)
+    {
+      AssertThrow(Kernel::may_be_factorized,
+                  dealii::ExcMessage("The factorized forms are available for vectors only."));
+
+      n_entries = Kernel::FactorizedMap::get_n_entries(kernel.form.n_tensors);
+    }
+
     if(group.is_owner() and kernel.gradient_maps.extent(2) != n_cells)
     {
       kernel.gradient_maps = decltype(
         kernel.gradient_maps)(Kokkos::view_alloc("gradient_maps", Kokkos::WithoutInitializing),
                               n_q_points,
-                              Kernel::Map::n_entries,
+                              n_entries,
                               n_cells);
       if(with_values)
         kernel.value_factors = decltype(kernel.value_factors)(

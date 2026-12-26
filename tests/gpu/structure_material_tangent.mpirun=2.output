@@ -7,6 +7,8 @@ dim = 2
   compressible neo-Hookean, float: vmult OK, diagonal OK
   compressible neo-Hookean, variable stiffness, double: vmult OK, diagonal OK
   compressible neo-Hookean, variable stiffness, float: vmult OK, diagonal OK
+  compressible neo-Hookean and St. Venant-Kirchhoff, double: vmult OK, diagonal OK
+  compressible neo-Hookean and St. Venant-Kirchhoff, float: vmult OK, diagonal OK
   compressible neo-Hookean, spatial integration, degree 3, double: vmult OK, diagonal OK
   compressible neo-Hookean, spatial integration, degree 3, float: vmult OK, diagonal OK
   compressible neo-Hookean, two materials, double: vmult OK, diagonal OK
@@ -15,6 +17,8 @@ dim = 2
   incompressible neo-Hookean, float: vmult OK, diagonal OK
   incompressible neo-Hookean, variable stiffness, double: vmult OK, diagonal OK
   incompressible neo-Hookean, variable stiffness, float: vmult OK, diagonal OK
+  incompressible neo-Hookean and St. Venant-Kirchhoff, double: vmult OK, diagonal OK
+  incompressible neo-Hookean and St. Venant-Kirchhoff, float: vmult OK, diagonal OK
   incompressible neo-Hookean, spatial integration, degree 3, double: vmult OK, diagonal OK
   incompressible neo-Hookean, spatial integration, degree 3, float: vmult OK, diagonal OK
   incompressible neo-Hookean, two materials, double: vmult OK, diagonal OK
@@ -28,6 +32,8 @@ dim = 3
   compressible neo-Hookean, float: vmult OK, diagonal OK
   compressible neo-Hookean, variable stiffness, double: vmult OK, diagonal OK
   compressible neo-Hookean, variable stiffness, float: vmult OK, diagonal OK
+  compressible neo-Hookean and St. Venant-Kirchhoff, double: vmult OK, diagonal OK
+  compressible neo-Hookean and St. Venant-Kirchhoff, float: vmult OK, diagonal OK
   compressible neo-Hookean, spatial integration, degree 3, double: vmult OK, diagonal OK
   compressible neo-Hookean, spatial integration, degree 3, float: vmult OK, diagonal OK
   compressible neo-Hookean, two materials, double: vmult OK, diagonal OK
@@ -36,6 +42,8 @@ dim = 3
   incompressible neo-Hookean, float: vmult OK, diagonal OK
   incompressible neo-Hookean, variable stiffness, double: vmult OK, diagonal OK
   incompressible neo-Hookean, variable stiffness, float: vmult OK, diagonal OK
+  incompressible neo-Hookean and St. Venant-Kirchhoff, double: vmult OK, diagonal OK
+  incompressible neo-Hookean and St. Venant-Kirchhoff, float: vmult OK, diagonal OK
   incompressible neo-Hookean, spatial integration, degree 3, double: vmult OK, diagonal OK
   incompressible neo-Hookean, spatial integration, degree 3, float: vmult OK, diagonal OK
   incompressible neo-Hookean, two materials, double: vmult OK, diagonal OK
@@ -44,6 +52,8 @@ dim = 3
   fibrous tissue, float: vmult OK, diagonal OK
   fibrous tissue, variable stiffness, double: vmult OK, diagonal OK
   fibrous tissue, variable stiffness, float: vmult OK, diagonal OK
+  fibrous tissue and St. Venant-Kirchhoff, double: vmult OK, diagonal OK
+  fibrous tissue and St. Venant-Kirchhoff, float: vmult OK, diagonal OK
   fibrous tissue, spatial integration, degree 3, double: vmult OK, diagonal OK
   fibrous tissue, spatial integration, degree 3, float: vmult OK, diagonal OK
   fibrous tissue, two materials, double: vmult OK, diagonal OK

@@ -38,12 +38,15 @@ namespace Structure
  *
  *   S = s_0 * I + c_1 * C^(-1) + sum_i c_3i * E_i * H_i
  *
- * apart from the St. Venant-Kirchhoff material, S = lambda * tr(E) * I + 2 * mu * E.
+ * apart from the St. Venant-Kirchhoff material, S = lambda * tr(E) * I + 2 * mu * E. The maps are
+ * stored in a factorized form unless this material is combined with other ones.
  */
 template<int dim, typename Number>
 struct MaterialTangentKernel
 {
   typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
+
+  typedef Portable::FactorizedQuadraturePointMap<dim> FactorizedMap;
 
   // quadrature point, entry, cell
   typedef Kokkos::View<Number ***, Kokkos::LayoutLeft, MemorySpace> QuadraturePointData;
@@ -71,6 +74,8 @@ struct MaterialTangentKernel
 
   // factor of the mass operator
   Number density = 0.0;
+
+  Portable::QuadraturePointMapForm form;
 
   // results
   QuadraturePointData                                      gradient_maps;
@@ -193,7 +198,28 @@ struct MaterialTangentKernel
             stress[a][b] += mu * t[c * dim + a] * t[c * dim + b];
       }
 
+    bool const is_factorized = form.type != Portable::QuadraturePointMapType::Full;
+    if(is_factorized)
+    {
+      bool const is_metric = form.type == Portable::QuadraturePointMapType::FactorizedMetric;
+
+      for(unsigned int i = 0; i < dim * dim; ++i)
+        gradient_maps(q, i, cell) = p[i];
+      gradient_maps(q, FactorizedMap::first_alpha, cell) = JxW * (is_metric ? lambda : alpha);
+      gradient_maps(q, FactorizedMap::first_gamma, cell) = JxW * (is_metric ? mu_svk : -c_1);
+
+      // F * F^T
+      if(form.n_tensors > 0)
+      {
+        Number const factor = is_metric ? Number(1.0) : -JxW * beta;
+        for(unsigned int c = 0, entry = FactorizedMap::first_B; c < dim; ++c)
+          for(unsigned int k = 0; k <= c; ++k, ++entry)
+            gradient_maps(q, entry, cell) = factor * multiply(F[c], F[k]);
+      }
+    }
+
     Number map[dim * dim * (dim * dim + 1) / 2];
+    if(not(is_factorized))
     {
       unsigned int entry = 0;
       for(unsigned int i = 0; i < dim * dim; ++i)
@@ -234,7 +260,11 @@ struct MaterialTangentKernel
         squared_stretch += F_M_1 * F_M_1;
       }
       if(squared_stretch < switch_limit)
+      {
+        if(is_factorized)
+          set_tensor_to_zero(q, cell, family);
         continue;
+      }
 
       // E_i = H_i : (C - I) = H_i : (H + H^T + H^T * H)
       Number E_i = 0.0;
@@ -253,36 +283,85 @@ struct MaterialTangentKernel
         (argument < max_argument_exponential ? Kokkos::exp(argument) : upper_bound);
       Number const derivative = Number(2.0) * c_3 * (Number(2.0) * argument + Number(1.0));
 
-      // H_i * g_a and F_c * H_i * g_a
-      Number H_g[dim][dim], h[dim * dim];
+      // H_i * g_a
+      Number H_g[dim][dim];
       for(unsigned int a = 0; a < dim; ++a)
         for(unsigned int i = 0; i < dim; ++i)
           H_g[a][i] = multiply(H_i[i], g[a]);
-      for(unsigned int c = 0; c < dim; ++c)
-        for(unsigned int a = 0; a < dim; ++a)
-          h[c * dim + a] = multiply(F[c], H_g[a]);
 
       for(unsigned int a = 0; a < dim; ++a)
         for(unsigned int b = 0; b <= a; ++b)
           stress[a][b] += c_3 * E_i * multiply(g[a], H_g[b]);
 
-      unsigned int entry = 0;
-      for(unsigned int i = 0; i < dim * dim; ++i)
-        for(unsigned int j = 0; j <= i; ++j, ++entry)
-          map[entry] += derivative * h[i] * h[j];
+      if(is_factorized)
+      {
+        // F * H_i * F^T, where the derivative is not negative
+        Number const factor = Kokkos::sqrt(JxW * derivative);
+
+        unsigned int entry = get_first_entry_of_tensor(family);
+        for(unsigned int c = 0; c < dim; ++c)
+        {
+          Number H_F[dim];
+          for(unsigned int i = 0; i < dim; ++i)
+            H_F[i] = multiply(H_i[i], F[c]);
+          for(unsigned int k = 0; k <= c; ++k, ++entry)
+            gradient_maps(q, entry, cell) = factor * multiply(F[k], H_F);
+        }
+      }
+      else
+      {
+        // F_c * H_i * g_a
+        Number h[dim * dim];
+        for(unsigned int c = 0; c < dim; ++c)
+          for(unsigned int a = 0; a < dim; ++a)
+            h[c * dim + a] = multiply(F[c], H_g[a]);
+
+        unsigned int entry = 0;
+        for(unsigned int i = 0; i < dim * dim; ++i)
+          for(unsigned int j = 0; j <= i; ++j, ++entry)
+            map[entry] += derivative * h[i] * h[j];
+      }
     }
 
-    // the stress couples equal components only
-    for(unsigned int c = 0; c < dim; ++c)
-      for(unsigned int a = 0; a < dim; ++a)
-        for(unsigned int b = 0; b <= a; ++b)
-        {
-          unsigned int const i = c * dim + a;
-          map[i * (i + 1) / 2 + c * dim + b] += stress[a][b];
-        }
+    if(is_factorized)
+    {
+      for(unsigned int a = 0, entry = FactorizedMap::first_K; a < dim; ++a)
+        for(unsigned int b = 0; b <= a; ++b, ++entry)
+          gradient_maps(q, entry, cell) = JxW * stress[a][b];
 
-    for(unsigned int entry = 0; entry < dim * dim * (dim * dim + 1) / 2; ++entry)
-      gradient_maps(q, entry, cell) = JxW * map[entry];
+      // cells with less fibers
+      for(unsigned int family = n_families; family + 1 < form.n_tensors; ++family)
+        set_tensor_to_zero(q, cell, family);
+    }
+    else
+    {
+      // the stress couples equal components only
+      for(unsigned int c = 0; c < dim; ++c)
+        for(unsigned int a = 0; a < dim; ++a)
+          for(unsigned int b = 0; b <= a; ++b)
+          {
+            unsigned int const i = c * dim + a;
+            map[i * (i + 1) / 2 + c * dim + b] += stress[a][b];
+          }
+
+      for(unsigned int entry = 0; entry < dim * dim * (dim * dim + 1) / 2; ++entry)
+        gradient_maps(q, entry, cell) = JxW * map[entry];
+    }
+  }
+
+private:
+  // The first tensor belongs to the isochoric part of the material law.
+  static DEAL_II_HOST_DEVICE unsigned int
+  get_first_entry_of_tensor(unsigned int const family)
+  {
+    return FactorizedMap::first_B + (family + 1) * FactorizedMap::n_symmetric;
+  }
+
+  DEAL_II_HOST_DEVICE void
+  set_tensor_to_zero(int const q, int const cell, unsigned int const family) const
+  {
+    for(unsigned int i = 0; i < FactorizedMap::n_symmetric; ++i)
+      gradient_maps(q, get_first_entry_of_tensor(family) + i, cell) = 0.0;
   }
 };
 
@@ -301,6 +380,52 @@ public:
   MaterialTangentEvaluator(NonLinearOperator<dim, Number> const & operator_host)
     : operator_host(operator_host)
   {
+    dealii::MatrixFree<dim, Number> const & matrix_free = operator_host.get_matrix_free();
+
+    bool has_st_venant_kirchhoff = false, has_other_law = false, has_isochoric_part = false;
+    for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
+    {
+      auto const & material = operator_host.get_material_in_cell(matrix_free, batch);
+      auto const   law      = material.get_law_device();
+
+      if(law == MaterialLawDevice::StVenantKirchhoff)
+        has_st_venant_kirchhoff = true;
+      else
+        has_other_law = true;
+      if(law == MaterialLawDevice::IncompressibleNeoHookean)
+        has_isochoric_part = true;
+
+      n_families = std::max(n_families, material.get_fiber_parameters_device().n_families);
+      parameters_may_change = parameters_may_change or material.parameters_may_change();
+    }
+
+    // All ranks have to do the same.
+    auto const max = [&](unsigned int const value) {
+      return dealii::Utilities::MPI::max(value,
+                                         matrix_free.get_dof_handler().get_mpi_communicator());
+    };
+    n_families              = max(n_families);
+    parameters_may_change   = max(parameters_may_change) == 1;
+    has_st_venant_kirchhoff = max(has_st_venant_kirchhoff) == 1;
+    has_other_law           = max(has_other_law) == 1;
+    has_isochoric_part      = max(has_isochoric_part) == 1;
+
+    if(not(has_st_venant_kirchhoff))
+    {
+      kernel.form.type      = Portable::QuadraturePointMapType::FactorizedIdentity;
+      kernel.form.n_tensors = (has_isochoric_part or n_families > 0) ? 1 + n_families : 0;
+    }
+    else if(not(has_other_law))
+    {
+      kernel.form.type      = Portable::QuadraturePointMapType::FactorizedMetric;
+      kernel.form.n_tensors = 1;
+    }
+  }
+
+  Portable::QuadraturePointMapForm
+  get_form() const final
+  {
+    return kernel.form;
   }
 
   static bool
@@ -416,27 +541,10 @@ private:
   {
     dealii::MatrixFree<dim, Number> const & matrix_free_host = operator_host.get_matrix_free();
 
-    unsigned int n_families = 0;
-    parameters_may_change   = false;
-    for(unsigned int batch = 0; batch < matrix_free_host.n_cell_batches(); ++batch)
-    {
-      auto const & material = operator_host.get_material_in_cell(matrix_free_host, batch);
-
-      n_families = std::max(n_families, material.get_fiber_parameters_device().n_families);
-      parameters_may_change = parameters_may_change or material.parameters_may_change();
-    }
-
-    // The ranks of the group have to do the same.
-    Portable::RankGroup const & group = matrix_free.get_group_partitioner()->get_group();
-    n_families = dealii::Utilities::MPI::max(n_families, group.get_communicator());
-    parameters_may_change =
-      dealii::Utilities::MPI::max(static_cast<unsigned int>(parameters_may_change),
-                                  group.get_communicator()) == 1;
-
     unsigned int const n_entries = n_families * Kernel::n_entries_fiber;
 
     resize(kernel.fibers, "fibers", n_q_points, n_entries, matrix_free);
-    if(group.is_owner())
+    if(matrix_free.get_group_partitioner()->get_group().is_owner())
       kernel.cell_data =
         decltype(kernel.cell_data)(Kokkos::view_alloc("cell_data", Kokkos::WithoutInitializing),
                                    Kernel::n_entries_cell,
@@ -490,14 +598,7 @@ private:
     dealii::MatrixFree<dim, Number> const & matrix_free_host = operator_host.get_matrix_free();
 
     // the last parameter is only needed for fibers
-    unsigned int n_entries = 2;
-    for(unsigned int batch = 0; batch < matrix_free_host.n_cell_batches(); ++batch)
-      if(operator_host.get_material_in_cell(matrix_free_host, batch)
-           .get_fiber_parameters_device()
-           .n_families > 0)
-        n_entries = 3;
-    n_entries = dealii::Utilities::MPI::max(
-      n_entries, matrix_free.get_group_partitioner()->get_group().get_communicator());
+    unsigned int const n_entries = n_families > 0 ? 3 : 2;
 
     resize(kernel.parameters, "parameters", n_q_points, n_entries, matrix_free);
 
@@ -554,6 +655,9 @@ private:
   NonLinearOperator<dim, Number> const & operator_host;
 
   bool initialized = false, parameters_may_change = false;
+
+  // maximum number of fiber families of all materials
+  unsigned int n_families = 0;
 
   Kernel kernel;
 };

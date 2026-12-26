@@ -84,6 +84,10 @@ get_quadrature_point(Integrator & integrator, int const q)
  *   DEAL_II_HOST_DEVICE void
  *   operator()(Integrator & integrator, int const q) const;
  *
+ * If a kernel contains several variants, it should provide a function
+ * `call_with_specialized_kernel(function)` that calls `function` with a kernel that only contains
+ * the variant in use, since the unused ones make the loop slower on GPUs (more registers).
+ *
  * The integrator has the interface of dealii::Portable::FEEvaluation. A kernel is copied to the
  * device and may own data there (Kokkos::View), see get_quadrature_point().
  *
@@ -193,28 +197,11 @@ public:
   {
     dst = Number(0.0);
 
-    // kernels with one component have little work per thread and need larger teams
-    unsigned int const n_threads_per_cell = dealii::Utilities::pow(n_q_points_1d, dim - 1);
-    unsigned int const batch_size =
-      Batched::default_batch_size(n_threads_per_cell, n_components == 1 ? 64 : 1);
-
-    if(additional_operator == nullptr)
-    {
-      Batched::cell_loop(
-        matrix_free.get_cell_loop_data(), CellOperation{kernel}, src, dst, batch_size);
-    }
+    if constexpr(requires { kernel.call_with_specialized_kernel([](auto const &) {}); })
+      kernel.call_with_specialized_kernel(
+        [&](auto const & specialized_kernel) { apply_kernel(specialized_kernel, dst, src); });
     else
-    {
-      // cell loop without communication
-      auto cell_loop_data        = matrix_free.get_cell_loop_data();
-      cell_loop_data.partitioner = nullptr;
-
-      src.update_ghost_values();
-      Batched::cell_loop(cell_loop_data, CellOperation{kernel}, src, dst, batch_size);
-      additional_operator->vmult_add(dst, src);
-      compress_add(dst);
-      src.zero_out_ghost_values();
-    }
+      apply_kernel(kernel, dst, src);
 
     matrix_free.copy_constrained_values(src, dst);
   }
@@ -260,6 +247,41 @@ protected:
 
 private:
   /**
+   * Adds all integrals to `dst`.
+   */
+  template<typename KernelType>
+  void
+  apply_kernel(KernelType const & kernel_in, VectorType & dst, VectorType const & src) const
+  {
+    // kernels with one component have little work per thread and need larger teams
+    unsigned int const n_threads_per_cell = dealii::Utilities::pow(n_q_points_1d, dim - 1);
+    unsigned int const batch_size =
+      Batched::default_batch_size(n_threads_per_cell, n_components == 1 ? 64 : 1);
+
+    if(additional_operator == nullptr)
+    {
+      Batched::cell_loop(matrix_free.get_cell_loop_data(),
+                         CellOperation<KernelType>{kernel_in},
+                         src,
+                         dst,
+                         batch_size);
+    }
+    else
+    {
+      // cell loop without communication
+      auto cell_loop_data        = matrix_free.get_cell_loop_data();
+      cell_loop_data.partitioner = nullptr;
+
+      src.update_ghost_values();
+      Batched::cell_loop(
+        cell_loop_data, CellOperation<KernelType>{kernel_in}, src, dst, batch_size);
+      additional_operator->vmult_add(dst, src);
+      compress_add(dst);
+      src.zero_out_ghost_values();
+    }
+  }
+
+  /**
    * Applies the operator to all unit vectors of a cell.
    */
   void
@@ -298,6 +320,7 @@ private:
     }
   }
 
+  template<typename KernelType>
   struct CellOperation
   {
     static constexpr unsigned int n_q_points = CellOperator::n_q_points;
@@ -318,7 +341,7 @@ private:
       integrator.distribute_local_to_global(dst);
     }
 
-    Kernel kernel;
+    KernelType kernel;
   };
 
   struct DiagonalOperation

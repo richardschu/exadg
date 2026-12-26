@@ -25,7 +25,11 @@
 // ExaDG
 #include <exadg/matrix_free/portable/matrix_free.h>
 #include <exadg/matrix_free/portable/operator_base.h>
+#include <exadg/matrix_free/portable/quadrature_point_maps.h>
 #include <exadg/operators/operator_base.h>
+
+// C/C++
+#include <memory>
 
 namespace ExaDG
 {
@@ -47,12 +51,21 @@ class QuadraturePointMapEvaluator
 public:
   typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
 
-  // quadrature point, entry of the lower triangle (see QuadraturePointMap), cell
+  // quadrature point, entry (see QuadraturePointMap and FactorizedQuadraturePointMap), cell
   typedef Kokkos::View<Number ***, Kokkos::LayoutLeft, MemorySpace> GradientMaps;
   // quadrature point, cell
   typedef Kokkos::View<Number **, Kokkos::LayoutLeft, MemorySpace> ValueFactors;
 
   virtual ~QuadraturePointMapEvaluator() = default;
+
+  /**
+   * Returns the form in which the evaluator computes the maps, which must not change.
+   */
+  virtual QuadraturePointMapForm
+  get_form() const
+  {
+    return {};
+  }
 
   /**
    * Fills the views, which are allocated on the owner of the device only. `value_factors` is empty
@@ -86,7 +99,8 @@ public:
  * `calculate_inverse_diagonal()`) of the returned object before it is used for the first time and
  * whenever `operator_host` has changed.
  *
- * The maps are computed by `evaluator` instead of `operator_host` if it is given. This is only
+ * The maps are computed by `evaluator` instead of `operator_host` if it is given, which may use a
+ * form with less entries that is faster to apply, see FactorizedQuadraturePointMap. This is only
  * supported by QuadraturePointOperator, otherwise `evaluator` is ignored.
  */
 template<int dim, int n_components, typename Number>

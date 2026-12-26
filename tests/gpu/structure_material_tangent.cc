@@ -70,7 +70,8 @@ struct Configuration
   CacheLevel   cache_level         = CacheLevel::Scalars;
   unsigned int degree              = 2;
   // second material in a part of the domain
-  bool two_materials = false;
+  bool         two_materials   = false;
+  MaterialType second_material = MaterialType::CompressibleNeoHookean;
 };
 
 template<int dim>
@@ -213,7 +214,7 @@ run(Configuration const & config, MPI_Comm const & mpi_comm)
   auto const materials = std::make_shared<MaterialDescriptor>();
   materials->emplace(0, create_material<dim>(config.material, config.variable_stiffness));
   if(config.two_materials)
-    materials->emplace(1, create_material<dim>(MaterialType::CompressibleNeoHookean, false));
+    materials->emplace(1, create_material<dim>(config.second_material, false));
 
   OperatorData<dim> data;
   data.dof_index               = 0;
@@ -332,6 +333,13 @@ run_all(MPI_Comm const & mpi_comm)
 
     if(material == MaterialType::StVenantKirchhoff)
       continue;
+
+    // the maps are not stored in a factorized form
+    Configuration combination   = base;
+    combination.name            = base.name + " and St. Venant-Kirchhoff";
+    combination.two_materials   = true;
+    combination.second_material = MaterialType::StVenantKirchhoff;
+    configurations.push_back(combination);
 
     Configuration spatial       = base;
     spatial.name                = base.name + ", spatial integration, degree 3";
