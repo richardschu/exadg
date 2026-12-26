@@ -176,6 +176,12 @@ protected:
     geometry_update_needed = false;
   }
 
+  void
+  set_geometry_updated()
+  {
+    geometry_update_needed = false;
+  }
+
   std::shared_ptr<DiagonalType> inverse_diagonal;
 
 private:

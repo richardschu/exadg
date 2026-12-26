@@ -118,7 +118,7 @@ test(unsigned int const    n_subdivisions,
   {
     bool const expected =
       local_refinement == LocalRefinement::Asymmetric and
-      std::string(exception.what()).find("same refinement on both sides") != std::string::npos;
+      std::string(exception.what()).find("different refinement on both sides") != std::string::npos;
     pcout << (expected ? "  stopped as expected" : exception.what()) << std::endl;
     return;
   }

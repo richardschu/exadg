@@ -87,8 +87,9 @@ public:
 
     cell_operator.set_additional_operator(face_operator);
 
-    update_coefficients();
-    this->set_updated();
+    // The coefficients are computed when the operator is used for the first time, since the
+    // boundary conditions might not be available yet.
+    this->set_geometry_updated();
   }
 
   GroupPartitioner const &

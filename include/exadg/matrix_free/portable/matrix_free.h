@@ -497,8 +497,9 @@ private:
       dealii::Utilities::MPI::min(static_cast<unsigned int>(all_constraints_resolved),
                                   dof_handler.get_mpi_communicator()) == 1,
       dealii::ExcMessage(
-        "The operator on the device does not support these constraints. A mesh with periodic "
-        "boundaries needs the same refinement on both sides of a periodic boundary."));
+        "The operator on the device does not support constraints that couple several unknowns apart "
+        "from hanging nodes, e.g. Dirichlet boundary conditions in normal direction only, or "
+        "periodic boundaries with a different refinement on both sides."));
 
     data.has_hanging_nodes =
       dealii::Utilities::MPI::logical_or(has_hanging_nodes, group.get_communicator());
