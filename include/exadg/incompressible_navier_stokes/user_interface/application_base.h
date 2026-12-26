@@ -173,6 +173,7 @@ public:
     // The Poisson operator relies on grid parameters, e.g., the element type, which have to be
     // consistent with the grid.
     poisson_param.grid = param.grid;
+    set_devices_mesh_motion(poisson_param);
     poisson_param.check();
     poisson_param.print(pcout, "List of parameters for Poisson solver (moving mesh):");
 
@@ -216,6 +217,7 @@ public:
     // The Structure operator relies on grid parameters, e.g., the element type, which have to be
     // consistent with the grid.
     elasticity_param.grid = param.grid;
+    set_devices_mesh_motion(elasticity_param);
     elasticity_param.check();
     elasticity_param.print(pcout, "List of parameters for elasticity solver (moving mesh):");
 
@@ -259,19 +261,27 @@ public:
   }
 
 protected:
-  // To be called after set_parameters(), selects the device specified in the input file.
+  // To be called after set_parameters(), selects the devices specified in the input file.
   void
   set_device_parameters()
   {
     GeneralParameters const general = GeneralParameters::read_devices(parameter_file);
 
-    param.device                = general.device;
-    param.preconditioner_device = general.preconditioner_device;
+    param.set_devices(
+      general.device,
+      general.get_preconditioner_device(general.preconditioner_device_pressure_poisson),
+      general.get_preconditioner_device(general.preconditioner_device_projection),
+      general.get_preconditioner_device(general.preconditioner_device_momentum),
+      param.ale_formulation and param.mesh_movement_type != MeshMovementType::Function and
+        general.get_device_mesh_motion() == Device::GPU /* coarse_triangulations_needed */);
+  }
 
-    // Multigrid on the GPU needs global coarsening.
-    if(param.device == Device::GPU and param.preconditioner_device == Device::GPU and
-       param.involves_h_multigrid())
-      param.grid.create_coarse_triangulations = true;
+  template<typename ParametersMeshMotion>
+  void
+  set_devices_mesh_motion(ParametersMeshMotion & parameters) const
+  {
+    GeneralParameters const general = GeneralParameters::read_devices(parameter_file);
+    parameters.set_devices(general.get_device_mesh_motion(), general.preconditioner_device);
   }
 
   virtual void

@@ -161,6 +161,9 @@ private:
                       bool const         use_matrix_based_operator_level,
                       bool const         assemble_matrix) final;
 
+  std::shared_ptr<Portable::OperatorBase<MultigridNumber>>
+  initialize_operator_device(unsigned int const level) final;
+
   std::shared_ptr<PDEOperatorMG>
   get_operator(unsigned int level);
 
@@ -171,6 +174,9 @@ private:
   MultigridOperatorType mg_operator_type;
 
   bool mesh_is_moving;
+
+  // scaling factor of the mass operator in the last update of the smoothers
+  double scaling_factor_mass;
 
   MomentumMultigridAugmentationData<dim>                                augmentation_data;
   bool                                                                  use_reduced_coarse_pressure;

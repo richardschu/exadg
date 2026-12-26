@@ -1,0 +1,16 @@
+2D:
+  consistent splitting: OK
+  consistent splitting, momentum multigrid, moving mesh: OK
+  consistent splitting, implicit convective term: OK
+  coupled solver: OK
+  coupled solver, iterative solution of the pressure block: OK
+  coupled solver, moving mesh: OK
+  coupled solver, implicit convective term: OK
+3D:
+  consistent splitting: OK
+  consistent splitting, momentum multigrid, moving mesh: OK
+  consistent splitting, implicit convective term: OK
+  coupled solver: OK
+  coupled solver, iterative solution of the pressure block: OK
+  coupled solver, moving mesh: OK
+  coupled solver, implicit convective term: OK

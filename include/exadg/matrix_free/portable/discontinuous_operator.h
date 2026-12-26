@@ -26,6 +26,7 @@
 #include <exadg/matrix_free/portable/cell_operator.h>
 #include <exadg/matrix_free/portable/face_operator.h>
 #include <exadg/matrix_free/portable/operator_base.h>
+#include <exadg/matrix_free/portable/quadrature_point_maps.h>
 
 // C/C++
 #include <memory>
@@ -154,6 +155,64 @@ private:
   CellOperator<dim, degree, n_components, Number, Kernel, n_q_points_1d> cell_operator;
 
   std::shared_ptr<FaceOperatorType> face_operator;
+};
+
+/**
+ * Same as DiscontinuousOperator for continuous elements, where the operator has no integrals over
+ * interior faces. Homogeneous integrals over boundary faces are applied as a sparse matrix. This is
+ * used on the levels of multigrid. The Kernel has to provide the function
+ *
+ *   template<typename MatrixFreeDevice>
+ *   void
+ *   update_cells(OperatorHost const &     operator_host,
+ *                MatrixFreeDevice const & matrix_free_device,
+ *                RankGroup const &        group);
+ */
+template<typename OperatorHost,
+         int dim,
+         int degree,
+         int n_components,
+         typename Number,
+         typename Kernel,
+         int n_q_points_1d = degree + 1>
+class ContinuousOperator
+  : public CellOperator<dim, degree, n_components, Number, Kernel, n_q_points_1d>
+{
+public:
+  typedef CellOperator<dim, degree, n_components, Number, Kernel, n_q_points_1d> Base;
+
+  ContinuousOperator(OperatorHost const & operator_host) : operator_host(operator_host)
+  {
+    Base::initialize(operator_host.get_matrix_free(),
+                     operator_host.get_affine_constraints(),
+                     operator_host.get_dof_index(),
+                     operator_host.get_quad_index());
+  }
+
+  void
+  update() final
+  {
+    this->update_geometry(operator_host.get_matrix_free());
+
+    update_coefficients();
+  }
+
+  void
+  update_coefficients() final
+  {
+    kernel.update_cells(operator_host,
+                        this->get_matrix_free(),
+                        this->get_group_partitioner().get_group());
+    this->set_kernel(kernel);
+
+    this->set_additional_operator(
+      assemble_boundary_face_integrals(operator_host, this->get_group_partitioner()));
+  }
+
+private:
+  OperatorHost const & operator_host;
+
+  Kernel kernel;
 };
 
 /**

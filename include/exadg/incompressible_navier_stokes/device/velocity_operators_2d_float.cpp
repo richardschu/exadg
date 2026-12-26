@@ -25,6 +25,13 @@ namespace ExaDG
 {
 namespace IncNS
 {
+namespace DeviceImplementation
+{
+// see momentum_operator_convective_2d_float.cpp
+extern template std::shared_ptr<Portable::OperatorBase<float>>
+create_momentum_operator_hypercube<2, float, true>(MomentumOperator<2, float> const &, bool const);
+} // namespace DeviceImplementation
+
 template std::shared_ptr<Portable::OperatorBase<float>>
 create_momentum_operator_device(MomentumOperator<2, float> const &, bool const);
 

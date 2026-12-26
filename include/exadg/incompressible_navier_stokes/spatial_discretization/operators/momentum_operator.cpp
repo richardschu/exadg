@@ -281,6 +281,9 @@ MomentumOperator<dim, Number>::set_solution_linearization(VectorType const & vel
     velocity.update_ghost_values();
 
   this->set_velocity_ptr(velocity);
+
+  if(operator_device != nullptr)
+    operator_device->set_update_needed(false /* geometry_has_changed */);
 }
 
 template<int dim, typename Number>

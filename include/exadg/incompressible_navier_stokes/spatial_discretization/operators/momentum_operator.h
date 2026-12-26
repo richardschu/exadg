@@ -31,6 +31,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/viscous_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/turbulence_model.h>
 #include <exadg/incompressible_navier_stokes/user_interface/viscosity_model_data.h>
+#include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/operators/mass_kernel.h>
 #include <exadg/operators/operator_base.h>
 
@@ -133,6 +134,22 @@ public:
   get_viscous_kernel() const
   {
     return viscous_kernel;
+  }
+
+  std::shared_ptr<Operators::ConvectiveKernel<dim, Number>> const &
+  get_convective_kernel() const
+  {
+    return convective_kernel;
+  }
+
+  /**
+   * `operator_device` is the equivalent operator on the device (GPU). It is updated the next time
+   * it is used after the linearization of this operator has changed.
+   */
+  void
+  set_operator_device(std::shared_ptr<Portable::OperatorBase<Number>> operator_device_in)
+  {
+    operator_device = operator_device_in;
   }
 
   VectorType const &
@@ -286,6 +303,7 @@ private:
 
   std::shared_ptr<MassKernel<dim, Number>>                         mass_kernel;
   std::shared_ptr<Operators::ConvectiveKernel<dim, Number>>        convective_kernel;
+  std::shared_ptr<Portable::OperatorBase<Number>>                  operator_device;
   std::shared_ptr<Operators::ViscousKernel<dim, Number>>           viscous_kernel;
   std::shared_ptr<Operators::GradDivKernel<dim, Number>>           grad_div_kernel;
   std::shared_ptr<Operators::DivergencePenaltyKernel<dim, Number>> div_penalty_kernel;

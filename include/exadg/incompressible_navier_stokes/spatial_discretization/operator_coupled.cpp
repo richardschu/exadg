@@ -24,8 +24,10 @@
 #include <exadg/incompressible_navier_stokes/preconditioners/bfbt_preconditioner.h>
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_momentum.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_coupled.h>
+#include <exadg/poisson/device/laplace_operator_device.h>
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
 #include <exadg/poisson/spatial_discretization/laplace_operator.h>
+#include <exadg/solvers_and_preconditioners/portable/krylov_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/inverse_mass_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
@@ -125,6 +127,7 @@ OperatorCoupled<dim, Number>::reset_for_amr()
   woodbury_preconditioner_momentum.reset();
   preconditioner_momentum.reset();
   solver_pressure_block.reset();
+  laplace_operator_device.reset();
   laplace_operator.reset();
   pressure_conv_diff_operator.reset();
   mass_operator_grad_div.reset();
@@ -968,6 +971,9 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_momentum()
       penalty_data.continuity_penalty_kernel_data = this->conti_penalty_kernel->get_data();
   }
 
+  if(this->param.device == Device::GPU)
+    mg_preconditioner->set_device(this->param.preconditioner_device_momentum);
+
   mg_preconditioner->initialize(this->param.multigrid_data_velocity_block,
                                 this->grid,
                                 this->multigrid_mappings,
@@ -1222,6 +1228,9 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_schur_complement()
   typedef std::map<dealii::types::boundary_id, dealii::ComponentMask> Map_DBC_ComponentMask;
   Map_DBC_ComponentMask                                               dirichlet_bc_component_mask;
 
+  if(this->param.device == Device::GPU)
+    mg_preconditioner->set_device(this->param.preconditioner_device_pressure_poisson);
+
   auto & dof_handler = this->get_dof_handler_p();
   mg_preconditioner->initialize(mg_data,
                                 this->grid,
@@ -1268,6 +1277,20 @@ OperatorCoupled<dim, Number>::setup_iterative_solver_schur_complement()
   bool constexpr compute_performance_metrics = false;
   bool constexpr compute_eigenvalues         = false;
   bool const use_preconditioner              = true;
+
+  if(this->param.device == Device::GPU)
+  {
+    laplace_operator_device = Poisson::create_laplace_operator_device(*laplace_operator);
+    solver_pressure_block =
+      std::make_shared<Portable::KrylovSolver<Poisson::LaplaceOperator<dim, Number, 1>, Number>>(
+        *laplace_operator,
+        laplace_operator_device,
+        multigrid_preconditioner_schur_complement.get(),
+        this->param.solver_data_pressure_block,
+        use_preconditioner,
+        compute_performance_metrics);
+    return;
+  }
 
   typedef Krylov::
     KrylovSolver<Poisson::LaplaceOperator<dim, Number, 1>, PreconditionerBase<Number>, VectorType>
@@ -1514,6 +1537,9 @@ OperatorCoupled<dim, Number>::update_block_preconditioner()
         {
           laplace_operator->update_penalty_parameter();
         }
+
+        if(laplace_operator_device != nullptr)
+          laplace_operator_device->set_update_needed();
 
         multigrid_preconditioner_schur_complement->update();
         schur_port_basis_dirty = true;

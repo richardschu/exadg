@@ -2358,7 +2358,7 @@ SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_mat
   {
     projection_operator_device->set_update_needed();
 
-    if(param.preconditioner_device == Device::GPU and
+    if(param.preconditioner_device_projection == Device::GPU and
        param.preconditioner_projection == PreconditionerProjection::InverseMassMatrix)
       preconditioner_projection->update();
   }
@@ -2624,7 +2624,7 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver_device()
   projection_operator_device =
     create_projection_operator_device(*projection_operator, param.mixed_precision_device);
 
-  bool const preconditioner_on_device = param.preconditioner_device == Device::GPU;
+  bool const preconditioner_on_device = param.preconditioner_device_projection == Device::GPU;
 
   if(param.preconditioner_projection == PreconditionerProjection::InverseMassMatrix)
   {

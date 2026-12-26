@@ -19,6 +19,7 @@
  *  ______________________________________________________________________
  */
 
+#include <exadg/incompressible_navier_stokes/device/velocity_operators.h>
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_momentum.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/quadrature.h>
@@ -127,6 +128,7 @@ MultigridPreconditioner<dim, Number>::MultigridPreconditioner(MPI_Comm const & c
     pde_operator(nullptr),
     mg_operator_type(MultigridOperatorType::ReactionDiffusion),
     mesh_is_moving(false),
+    scaling_factor_mass(0.0),
     use_reduced_coarse_pressure(false),
     has_penalty_velocity(false)
 {
@@ -397,9 +399,15 @@ MultigridPreconditioner<dim, Number>::update()
       });
   }
 
+  // The operators do not change if only the time has changed.
+  bool const update_mass_data =
+    data.unsteady_problem and
+    scaling_factor_mass != pde_operator->get_scaling_factor_mass_operator();
+  scaling_factor_mass = pde_operator->get_scaling_factor_mass_operator();
+
   // In case the operators have been updated, we also need to update the smoothers and the coarse
   // grid solver. This is generic functionality implemented in the base class.
-  if(mesh_is_moving or data.unsteady_problem or update_convective_data or update_viscous_data or
+  if(mesh_is_moving or update_mass_data or update_convective_data or update_viscous_data or
      update_penalty_data or this->update_needed)
   {
     this->update_smoothers();
@@ -737,6 +745,18 @@ MultigridPreconditioner<dim, Number>::get_operator(unsigned int level)
     std::dynamic_pointer_cast<MGOperator>(this->operators[level]);
 
   return mg_operator->get_pde_operator();
+}
+
+template<int dim, typename Number>
+std::shared_ptr<
+  Portable::OperatorBase<typename MultigridPreconditionerBase<dim, Number>::MultigridNumber>>
+MultigridPreconditioner<dim, Number>::initialize_operator_device(unsigned int const level)
+{
+  AssertThrow(not(augmentation_data.is_active),
+              dealii::ExcMessage("The augmented momentum operator is not implemented on the GPU."));
+
+  return create_momentum_operator_device<dim, MultigridNumber>(*get_operator(level),
+                                                               false /* mixed_precision */);
 }
 
 template class MultigridPreconditioner<2, float>;

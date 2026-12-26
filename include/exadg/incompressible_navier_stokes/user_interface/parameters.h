@@ -526,13 +526,42 @@ public:
   // really allows to achieve a more efficient method overall.
   QuadratureRuleLinearization quad_rule_linearization;
 
-  // Device used to solve linear systems of equations (projection methods only: pressure Poisson
-  // equation, projection, and momentum equation). The setup and the evaluation of the right-hand
-  // sides are always computed on the CPU.
+  // Device used to solve linear systems of equations: pressure Poisson equation, projection, and
+  // momentum equation. The coupled solver runs on the CPU, but uses the GPU for the multigrid
+  // preconditioners of both blocks, which take most of the time, and for an iterative solution of
+  // the pressure block. The setup and the evaluation of the right-hand sides are always computed on
+  // the CPU.
   Device device;
 
-  // Device used to apply the preconditioners, only relevant for `device == Device::GPU`.
-  Device preconditioner_device;
+  // Devices used to apply the preconditioners of the pressure Poisson equation, the projection
+  // step, and the momentum equation (coupled solver: multigrid for the pressure block, projection
+  // step, and multigrid for the velocity block), only relevant for `device == Device::GPU`.
+  Device preconditioner_device_pressure_poisson;
+  Device preconditioner_device_projection;
+  Device preconditioner_device_momentum;
+
+  /**
+   * Selects the devices, to be called before check(). Set `coarse_triangulations_needed` if the
+   * mesh motion uses multigrid on the GPU, since it uses the same grid.
+   */
+  void
+  set_devices(Device const device,
+              Device const preconditioner_device_pressure_poisson,
+              Device const preconditioner_device_projection,
+              Device const preconditioner_device_momentum,
+              bool const   coarse_triangulations_needed);
+
+  // Steady solver or coupled solution of velocity and pressure in every time step
+  bool
+  is_coupled_solver() const;
+
+  // Multigrid for the Laplace operator is part of the preconditioner of the pressure block.
+  bool
+  pressure_block_uses_multigrid() const;
+
+  // Multigrid on the GPU needs global coarsening, i.e. `GridData::create_coarse_triangulations`.
+  bool
+  involves_h_multigrid_device() const;
 
   // Compute the corrections of the velocity (momentum and projection step) in single precision on
   // the GPU. The tolerances of the solvers are checked in double precision, see

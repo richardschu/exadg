@@ -42,8 +42,9 @@ namespace IncNS
  *
  * The momentum operator on simplices is a sparse matrix, see Portable::MatrixOperator.
  *
- * Not implemented for the momentum operator: implicit convective term, grad-div term, and penalty
- * terms.
+ * The momentum operator is also implemented for the continuous elements on the levels of multigrid.
+ *
+ * Not implemented for the momentum operator: grad-div term and penalty terms.
  */
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>

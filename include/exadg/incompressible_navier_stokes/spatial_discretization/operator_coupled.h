@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/convection_diffusion/spatial_discretization/operators/combined_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
+#include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/solvers_and_preconditioners/nonlinear_solvers/newton_solver.h>
 
 namespace ExaDG
@@ -554,6 +555,9 @@ private:
   std::shared_ptr<ConvDiff::CombinedOperator<dim, Number>> pressure_conv_diff_operator;
 
   std::shared_ptr<Poisson::LaplaceOperator<dim, Number, 1>> laplace_operator;
+
+  // only used for Device::GPU
+  std::shared_ptr<Portable::OperatorBase<Number>> laplace_operator_device;
 
   std::shared_ptr<Krylov::SolverBase<VectorType>> solver_pressure_block;
 

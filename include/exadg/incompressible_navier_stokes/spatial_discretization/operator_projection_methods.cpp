@@ -68,6 +68,7 @@ OperatorProjectionMethods<dim, Number>::reset_for_amr()
   momentum_preconditioner_rows.reset();
   momentum_operator_rows.reset();
   momentum_preconditioner.reset();
+  this->momentum_operator.set_operator_device(nullptr);
   momentum_operator_device.reset();
   scaling_factor_mass_device = 0.0;
   pressure_poisson_solver.reset();
@@ -99,7 +100,7 @@ OperatorProjectionMethods<dim, Number>::update_after_grid_motion(bool const upda
   {
     momentum_operator_device->set_update_needed();
 
-    if(this->param.preconditioner_device == Device::GPU and
+    if(this->param.preconditioner_device_momentum == Device::GPU and
        this->param.velocity_operators_device_are_matrix_free() and
        this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
       momentum_preconditioner->update();
@@ -113,8 +114,15 @@ OperatorProjectionMethods<dim, Number>::setup_preconditioners_and_solvers()
   if(this->param.device == Device::GPU)
   {
     laplace_operator_device = Poisson::create_laplace_operator_device(laplace_operator);
-    momentum_operator_device =
-      create_momentum_operator_device(this->momentum_operator, this->param.mixed_precision_device);
+
+    // The coupling terms of implicit reduced-order models are only implemented on the CPU.
+    if(not(this->reduced_order_port_operators.has_implicit_coupling()))
+    {
+      momentum_operator_device =
+        create_momentum_operator_device(this->momentum_operator,
+                                        this->param.mixed_precision_device);
+      this->momentum_operator.set_operator_device(momentum_operator_device);
+    }
   }
 
   setup_preconditioner_pressure_poisson();
@@ -205,7 +213,8 @@ OperatorProjectionMethods<dim, Number>::setup_preconditioner_pressure_poisson()
   }
   else if(this->param.preconditioner_pressure_poisson == PreconditionerPressurePoisson::PointJacobi)
   {
-    if(laplace_operator_device != nullptr and this->param.preconditioner_device == Device::GPU)
+    if(laplace_operator_device != nullptr and
+       this->param.preconditioner_device_pressure_poisson == Device::GPU)
     {
       preconditioner_pressure_poisson =
         std::make_shared<Portable::JacobiPreconditioner<Number>>(laplace_operator_device);
@@ -243,7 +252,7 @@ OperatorProjectionMethods<dim, Number>::setup_preconditioner_pressure_poisson()
     Map_DBC_ComponentMask                                               dirichlet_bc_component_mask;
 
     if(laplace_operator_device != nullptr)
-      mg_preconditioner->set_device(this->param.preconditioner_device);
+      mg_preconditioner->set_device(this->param.preconditioner_device_pressure_poisson);
 
     auto & dof_handler = this->get_dof_handler_p();
     mg_preconditioner->initialize(mg_data,
@@ -303,8 +312,8 @@ template<int dim, typename Number>
 void
 OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
 {
-  bool const preconditioner_on_device =
-    momentum_operator_device != nullptr and this->param.preconditioner_device == Device::GPU;
+  bool const preconditioner_on_device = momentum_operator_device != nullptr and
+                                        this->param.preconditioner_device_momentum == Device::GPU;
 
   if(preconditioner_on_device and this->param.velocity_operators_device_are_matrix_free() and
      this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
@@ -387,6 +396,9 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
 
     typedef std::map<dealii::types::boundary_id, dealii::ComponentMask> Map_DBC_ComponentMask;
     Map_DBC_ComponentMask                                               dirichlet_bc_component_mask;
+
+    if(momentum_operator_device != nullptr)
+      mg_preconditioner->set_device(this->param.preconditioner_device_momentum);
 
     mg_preconditioner->initialize(this->param.multigrid_data_momentum,
                                   this->grid,

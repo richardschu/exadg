@@ -19,14 +19,16 @@
  *  ______________________________________________________________________
  */
 
+#ifndef EXADG_TESTS_GPU_INCOMPRESSIBLE_NAVIER_STOKES_H_
+#define EXADG_TESTS_GPU_INCOMPRESSIBLE_NAVIER_STOKES_H_
+
 /*
- * Compares the incompressible Navier-Stokes solver on the device (GPU, or CPU if deal.II is not
- * compiled for a GPU) with the one on the CPU on a mesh with curved cells, hanging nodes, and
- * periodic boundaries, and on simplices.
- *   1. Operators of the momentum equation and the projection step, their diagonals, and the inverse
- *      mass preconditioner, for all formulations and types of boundary conditions.
- *   2. Solution after a few time steps for the dual splitting and the pressure-correction scheme,
- *      including moving meshes, variable viscosity, and the case without pressure boundaries.
+ * Tools for the tests that compare the incompressible Navier-Stokes solver on the device (GPU, or
+ * CPU if deal.II is not compiled for a GPU) with the one on the CPU on a mesh with curved cells,
+ * hanging nodes, and periodic boundaries, on simplices, and on mixed meshes.
+ *   1. test_operators(): Operators of the momentum equation and the projection step, their
+ *      diagonals, and the inverse mass preconditioner.
+ *   2. test_solve(): Solution after a few time steps.
  */
 
 // C/C++
@@ -37,6 +39,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <vector>
 
 // deal.II
 #include <deal.II/base/conditional_ostream.h>
@@ -45,6 +48,7 @@
 
 // ExaDG
 #include <exadg/grid/grid_utilities.h>
+#include <exadg/grid/hyper_rectangle.h>
 #include <exadg/grid/mapping_deformation_function.h>
 #include <exadg/incompressible_navier_stokes/device/velocity_operators.h>
 #include <exadg/incompressible_navier_stokes/driver.h>
@@ -138,6 +142,17 @@ struct Configuration
   PenaltyTermDivergenceFormulation penalty_formulation =
     PenaltyTermDivergenceFormulation::Symmetrized;
   bool variable_viscosity = false;
+  bool implicit_viscosity = false;
+
+  // convective term
+  TreatmentOfConvectiveTerm treatment_of_convective_term = TreatmentOfConvectiveTerm::Explicit;
+  FormulationConvectiveTerm formulation_convective_term =
+    FormulationConvectiveTerm::DivergenceFormulation;
+  TypeDirichletBCs            type_dirichlet_bc          = TypeDirichletBCs::Mirror;
+  bool                        exact_linearization_upwind = false;
+  bool                        use_outflow_bc             = false;
+  QuadratureRuleLinearization quadrature                 = QuadratureRuleLinearization::Standard;
+  LinearSolver                solver_momentum            = LinearSolver::CG;
 
   bool                        use_divergence_penalty = true;
   bool                        use_continuity_penalty = true;
@@ -147,11 +162,21 @@ struct Configuration
   PreconditionerProjection preconditioner_projection = PreconditionerProjection::InverseMassMatrix;
   MomentumPreconditioner   preconditioner_momentum   = MomentumPreconditioner::InverseMassMatrix;
 
-  bool moving_mesh           = false;
-  bool only_dirichlet        = false;
-  bool preconditioner_on_cpu = false;
-  bool mixed_precision       = true;
-  bool simplices             = false;
+  // smoother of the multigrid preconditioner of the momentum equation
+  MultigridSmoother     smoother_momentum       = MultigridSmoother::Chebyshev;
+  MultigridOperatorType multigrid_operator_type = MultigridOperatorType::ReactionDiffusion;
+
+  // coupled solver
+  bool iterative_pressure_block = false;
+
+  bool moving_mesh     = false;
+  bool only_dirichlet  = false;
+  bool mixed_precision = true;
+  // simplices or several types of cells (with p-multigrid only)
+  ElementType element_type = ElementType::Hypercube;
+
+  // preconditioners that are applied on the CPU: "", "PressurePoisson", "Projection", "Momentum"
+  std::vector<std::string> preconditioners_on_cpu;
 
   // algebraic multigrid as coarse grid solver of the pressure Poisson equation
   bool amg_coarse_solver = false;
@@ -181,38 +206,42 @@ private:
   {
     auto & param = this->param;
 
-    param.problem_type                = ProblemType::Unsteady;
-    param.equation_type               = EquationType::NavierStokes;
-    param.formulation_viscous_term    = config.formulation_viscous_term;
-    param.formulation_convective_term = config.moving_mesh ?
-                                          FormulationConvectiveTerm::ConvectiveFormulation :
-                                          FormulationConvectiveTerm::DivergenceFormulation;
-    param.right_hand_side             = true;
-    param.ale_formulation             = config.moving_mesh;
-    param.mesh_movement_type          = MeshMovementType::Function;
-    param.start_time                  = 0.0;
-    param.end_time                    = 4.0e-3;
-    param.viscosity                   = 0.1;
+    param.problem_type                   = ProblemType::Unsteady;
+    param.equation_type                  = EquationType::NavierStokes;
+    param.formulation_viscous_term       = config.formulation_viscous_term;
+    param.formulation_convective_term    = config.moving_mesh ?
+                                             FormulationConvectiveTerm::ConvectiveFormulation :
+                                             config.formulation_convective_term;
+    param.type_dirichlet_bc_convective   = config.type_dirichlet_bc;
+    param.exact_linearization_upwind     = config.exact_linearization_upwind;
+    param.use_outflow_bc_convective_term = config.use_outflow_bc;
+    param.right_hand_side                = true;
+    param.ale_formulation                = config.moving_mesh;
+    param.mesh_movement_type             = MeshMovementType::Function;
+    param.start_time                     = 0.0;
+    param.end_time                       = 4.0e-3;
+    param.viscosity                      = 0.1;
 
     param.solver_type                     = SolverType::Unsteady;
     param.temporal_discretization         = config.temporal_discretization;
-    param.treatment_of_convective_term    = TreatmentOfConvectiveTerm::Explicit;
-    param.treatment_of_variable_viscosity = TreatmentOfVariableViscosity::Explicit;
+    param.treatment_of_convective_term    = config.treatment_of_convective_term;
+    param.treatment_of_variable_viscosity = config.implicit_viscosity ?
+                                              TreatmentOfVariableViscosity::Implicit :
+                                              TreatmentOfVariableViscosity::Explicit;
     param.order_time_integrator           = 2;
     param.start_with_low_order            = true;
     param.calculation_of_time_step_size   = TimeStepCalculation::UserSpecified;
     param.time_step_size                  = 1.0e-3;
     param.max_velocity                    = 1.0;
 
-    if(config.simplices)
-    {
-      param.grid.triangulation_type = TriangulationType::FullyDistributed;
-      param.grid.element_type       = ElementType::Simplex;
-    }
-    else
-      param.grid.triangulation_type = TriangulationType::Distributed;
-    param.grid.n_refine_global              = 1;
-    param.grid.create_coarse_triangulations = true;
+    bool const is_hypercube = config.element_type == ElementType::Hypercube;
+    bool const is_mixed     = config.element_type == ElementType::Mixed;
+
+    param.grid.triangulation_type =
+      is_hypercube ? TriangulationType::Distributed : TriangulationType::FullyDistributed;
+    param.grid.element_type                 = config.element_type;
+    param.grid.n_refine_global              = is_mixed ? 0 : 1;
+    param.grid.create_coarse_triangulations = not(is_mixed);
     param.mapping_degree                    = 2;
     param.mapping_degree_coarse_grids       = 2;
     param.degree_u                          = config.degree;
@@ -241,7 +270,7 @@ private:
       model.n                = 0.4;
     }
 
-    if(config.simplices)
+    if(not(is_hypercube))
     {
       param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
       param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
@@ -250,9 +279,10 @@ private:
     // The solutions are only comparable if the errors of the solvers are small.
     SolverData const solver_data(1000, 1.e-14, 1.e-11, LinearSolver::CG, 100);
 
-    param.solver_data_pressure_poisson                           = solver_data;
-    param.preconditioner_pressure_poisson                        = config.preconditioner_pressure;
-    param.multigrid_data_pressure_poisson.type                   = MultigridType::cphMG;
+    param.solver_data_pressure_poisson    = solver_data;
+    param.preconditioner_pressure_poisson = config.preconditioner_pressure;
+    param.multigrid_data_pressure_poisson.type =
+      is_mixed ? MultigridType::cpMG : MultigridType::cphMG;
     param.multigrid_data_pressure_poisson.smoother_data.smoother = MultigridSmoother::Chebyshev;
     param.multigrid_data_pressure_poisson.smoother_data.preconditioner =
       PreconditionerSmoother::PointJacobi;
@@ -270,7 +300,7 @@ private:
       coarse_problem.amg_data.min_unknowns_device     = 0;
     }
 
-    param.quad_rule_linearization = QuadratureRuleLinearization::Standard;
+    param.quad_rule_linearization = config.quadrature;
 
     // only relevant for a divergence penalty without continuity penalty
     if(not(config.use_continuity_penalty))
@@ -286,9 +316,38 @@ private:
     param.order_pressure_extrapolation     = 1;
     param.rotational_formulation           = true;
 
-    param.solver_data_momentum           = solver_data;
-    param.preconditioner_momentum        = config.preconditioner_momentum;
-    param.update_preconditioner_momentum = true;
+    param.newton_solver_data_momentum        = Newton::SolverData(100, 1.e-12, 1.e-11);
+    param.solver_data_momentum               = solver_data;
+    param.solver_data_momentum.linear_solver = config.solver_momentum;
+    param.preconditioner_momentum            = config.preconditioner_momentum;
+    param.update_preconditioner_momentum     = true;
+
+    param.multigrid_operator_type_momentum               = config.multigrid_operator_type;
+    param.multigrid_data_momentum                        = param.multigrid_data_pressure_poisson;
+    param.multigrid_data_momentum.smoother_data.smoother = config.smoother_momentum;
+    if(config.smoother_momentum == MultigridSmoother::Jacobi)
+    {
+      param.multigrid_data_momentum.smoother_data.iterations        = 3;
+      param.multigrid_data_momentum.smoother_data.relaxation_factor = 0.6;
+    }
+
+    // consistent splitting scheme
+    param.order_extrapolation_pressure_rhs = 2;
+    param.apply_leray_projection           = true;
+
+    // coupled solver
+    param.newton_solver_data_coupled             = Newton::SolverData(100, 1.e-12, 1.e-10);
+    param.solver_data_coupled                    = solver_data;
+    param.solver_data_coupled.linear_solver      = LinearSolver::FGMRES;
+    param.preconditioner_coupled                 = PreconditionerCoupled::BlockTriangular;
+    param.update_preconditioner_coupled          = true;
+    param.preconditioner_velocity_block          = config.preconditioner_momentum;
+    param.multigrid_operator_type_velocity_block = config.multigrid_operator_type;
+    param.multigrid_data_velocity_block          = param.multigrid_data_momentum;
+    param.preconditioner_pressure_block          = SchurComplementPreconditioner::CahouetChabard;
+    param.multigrid_data_pressure_block          = param.multigrid_data_pressure_poisson;
+    param.iterative_solve_of_pressure_block      = config.iterative_pressure_block;
+    param.solver_data_pressure_block = SolverData(1000, 1.e-12, 1.e-4, LinearSolver::CG);
   }
 
   void
@@ -301,10 +360,19 @@ private:
           GridUtilities::PeriodicFacePairs<dim> & periodic_face_pairs,
           unsigned int const                      n_refine_global,
           std::vector<unsigned int> const &) {
-        if(config.simplices)
+        if(config.element_type != ElementType::Hypercube)
         {
           // no periodic boundaries and hanging nodes
-          dealii::GridGenerator::subdivided_hyper_cube_with_simplices(tria, 2);
+          if(config.element_type == ElementType::Mixed)
+          {
+            dealii::Point<dim> p1, p2;
+            for(unsigned int d = 0; d < dim; ++d)
+              p2[d] = 1.0;
+            create_subdivided_hyper_rectangle(
+              tria, std::vector<unsigned int>(dim, 4), p1, p2, config.element_type, false);
+          }
+          else
+            dealii::GridGenerator::subdivided_hyper_cube_with_simplices(tria, 2);
           for(auto const & cell : tria.cell_iterators())
             for(unsigned int const f : cell->face_indices())
               if(cell->face(f)->at_boundary())
@@ -380,7 +448,7 @@ private:
   void
   set_boundary_descriptor() final
   {
-    if(config.simplices)
+    if(config.element_type != ElementType::Hypercube)
       for(unsigned int id = 0; id < 2; ++id)
       {
         this->boundary_descriptor->velocity->dirichlet_bc.emplace(id,
@@ -393,9 +461,13 @@ private:
     for(unsigned int f = 2; f < 2 * dim; ++f)
       for(unsigned int const id : {f, f + 10})
       {
-        unsigned int const type     = config.only_dirichlet ? 0 : counter % 4;
-        auto &             velocity = *this->boundary_descriptor->velocity;
-        auto &             pressure = *this->boundary_descriptor->pressure;
+        unsigned int type = config.only_dirichlet ? 0 : counter % 4;
+        // The consistent splitting scheme does not support symmetry boundaries.
+        if(type == 2 and
+           config.temporal_discretization == TemporalDiscretization::BDFConsistentSplitting)
+          type = 3;
+        auto & velocity = *this->boundary_descriptor->velocity;
+        auto & pressure = *this->boundary_descriptor->pressure;
 
         if(type == 1)
         {
@@ -453,9 +525,10 @@ create_application(Configuration const & config, Device const device)
   if(dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0)
   {
     std::ofstream stream(file);
-    stream << "{\"General\": {\"Device\": \"" << (device == Device::GPU ? "GPU" : "CPU") << "\""
-           << (config.preconditioner_on_cpu ? ", \"PreconditionerDevice\": \"CPU\"" : "") << "}}"
-           << std::endl;
+    stream << "{\"General\": {\"Device\": \"" << (device == Device::GPU ? "GPU" : "CPU") << "\"";
+    for(auto const & preconditioner : config.preconditioners_on_cpu)
+      stream << ", \"PreconditionerDevice" << preconditioner << "\": \"CPU\"";
+    stream << "}}" << std::endl;
   }
   MPI_Barrier(MPI_COMM_WORLD);
 
@@ -572,6 +645,8 @@ public:
       velocity *= Number(3.0);
       pde_operator->update_viscosity(velocity);
     }
+    if(momentum.get_data().convective_problem)
+      pde_operator->momentum_operator.set_solution_linearization(velocity);
     compare("momentum operator", momentum, *momentum_device);
 
     // projection step
@@ -736,129 +811,7 @@ test_solve(std::string const &          name,
                pcout);
 }
 
-template<int dim>
-void
-run()
-{
-  dealii::ConditionalOStream pcout(std::cout,
-                                   dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
-
-  pcout << dim << "D, operators:" << std::endl;
-
-  for(unsigned int degree = 2; degree <= (dim == 2 ? Parameters::max_degree_device : 4); ++degree)
-  {
-    Configuration config;
-    config.degree = degree;
-    test_operators<dim>("Laplace formulation", config, pcout);
-    config.formulation_viscous_term = FormulationViscousTerm::DivergenceFormulation;
-    test_operators<dim>("divergence formulation", config, pcout);
-  }
-  {
-    Configuration config;
-    config.formulation_viscous_term = FormulationViscousTerm::DivergenceFormulation;
-    config.variable_viscosity       = true;
-    test_operators<dim, float>("variable viscosity", config, pcout);
-    test_operators<dim>("variable viscosity", config, pcout);
-    config.penalty_formulation   = PenaltyTermDivergenceFormulation::NotSymmetrized;
-    config.continuity_components = ContinuityPenaltyComponents::All;
-    test_operators<dim>("not symmetrized, all components", config, pcout);
-  }
-  {
-    Configuration config;
-    config.variable_viscosity     = true;
-    config.use_continuity_penalty = false;
-    test_operators<dim>("Laplace formulation, variable viscosity, divergence penalty",
-                        config,
-                        pcout);
-    config.use_continuity_penalty = true;
-    config.use_divergence_penalty = false;
-    test_operators<dim>("Laplace formulation, variable viscosity, continuity penalty",
-                        config,
-                        pcout);
-  }
-
-  pcout << dim << "D, time steps:" << std::endl;
-
-  for(auto const scheme :
-      {TemporalDiscretization::BDFDualSplitting, TemporalDiscretization::BDFPressureCorrection})
-  {
-    std::string const name =
-      scheme == TemporalDiscretization::BDFDualSplitting ? "dual splitting" : "pressure correction";
-
-    Configuration config;
-    config.degree                  = dim == 2 ? 3 : 2;
-    config.temporal_discretization = scheme;
-    test_solve<dim>(name, config, pcout);
-
-    config.preconditioner_on_cpu = true;
-    test_solve<dim>(name + ", preconditioners on the CPU", config, pcout);
-    config.preconditioner_on_cpu = false;
-
-    config.amg_coarse_solver = true;
-    test_solve<dim>(name + ", algebraic multigrid as coarse grid solver", config, pcout);
-    config.only_dirichlet = true;
-    test_solve<dim>(name + ", algebraic multigrid as coarse grid solver, no pressure boundary",
-                    config,
-                    pcout);
-    config.only_dirichlet    = false;
-    config.amg_coarse_solver = false;
-
-    config.mixed_precision = false;
-    test_solve<dim>(name + ", double precision", config, pcout);
-    config.mixed_precision = true;
-
-    config.preconditioner_pressure   = PreconditionerPressurePoisson::PointJacobi;
-    config.preconditioner_projection = PreconditionerProjection::PointJacobi;
-    config.preconditioner_momentum   = MomentumPreconditioner::PointJacobi;
-    test_solve<dim>(name + ", point Jacobi", config, pcout);
-
-    config.preconditioner_pressure   = PreconditionerPressurePoisson::Multigrid;
-    config.preconditioner_projection = PreconditionerProjection::InverseMassMatrix;
-    config.preconditioner_momentum   = MomentumPreconditioner::InverseMassMatrix;
-    config.formulation_viscous_term  = FormulationViscousTerm::DivergenceFormulation;
-    config.variable_viscosity        = true;
-    test_solve<dim>(name + ", variable viscosity", config, pcout);
-    config.variable_viscosity = false;
-
-    config.only_dirichlet = true;
-    test_solve<dim>(name + ", no pressure boundary", config, pcout);
-    config.only_dirichlet = false;
-
-    config.use_continuity_penalty = false;
-    test_solve<dim>(name + ", divergence penalty only", config, pcout);
-    config.use_continuity_penalty = true;
-
-    config.moving_mesh = true;
-    test_solve<dim>(name + ", moving mesh", config, pcout);
-    config.moving_mesh = false;
-
-    config.simplices = true;
-    test_solve<dim>(name + ", simplices", config, pcout);
-
-    config.preconditioner_momentum = MomentumPreconditioner::PointJacobi;
-    config.variable_viscosity      = true;
-    test_solve<dim>(name + ", simplices, variable viscosity, point Jacobi", config, pcout);
-  }
-}
-
 } // namespace
 } // namespace ExaDG
 
-int
-main(int argc, char ** argv)
-{
-  dealii::Utilities::MPI::MPI_InitFinalize mpi(argc, argv, 1);
-
-  try
-  {
-    ExaDG::run<2>();
-    ExaDG::run<3>();
-  }
-  catch(std::exception const & exception)
-  {
-    std::cerr << exception.what() << std::endl;
-    return 1;
-  }
-
-  return 0;
-}
+#endif /* EXADG_TESTS_GPU_INCOMPRESSIBLE_NAVIER_STOKES_H_ */

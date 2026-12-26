@@ -155,7 +155,9 @@ Parameters::Parameters()
     solver_data_block_diagonal(SolverData(1000, 1.e-12, 1.e-2, LinearSolver::Undefined, 1000)),
     quad_rule_linearization(QuadratureRuleLinearization::Overintegration32k),
     device(Device::CPU),
-    preconditioner_device(Device::GPU),
+    preconditioner_device_pressure_poisson(Device::GPU),
+    preconditioner_device_projection(Device::GPU),
+    preconditioner_device_momentum(Device::GPU),
     mixed_precision_device(true),
 
     // PROJECTION METHODS
@@ -753,51 +755,69 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
 
   if(device == Device::GPU)
   {
-    AssertThrow(solver_type == SolverType::Unsteady and
-                  (temporal_discretization == TemporalDiscretization::BDFDualSplitting or
-                   temporal_discretization == TemporalDiscretization::BDFPressureCorrection),
-                dealii::ExcMessage("Device = GPU is only implemented for the dual splitting and "
-                                   "the pressure-correction scheme."));
-    AssertThrow((grid.element_type == ElementType::Hypercube or
-                 grid.element_type == ElementType::Simplex) and
-                  spatial_discretization == SpatialDiscretization::L2,
-                dealii::ExcMessage("Device = GPU is only implemented for SpatialDiscretization::L2 "
-                                   "on hypercube or simplex elements."));
+    AssertThrow(spatial_discretization == SpatialDiscretization::L2,
+                dealii::ExcMessage("Device = GPU is only implemented for "
+                                   "SpatialDiscretization::L2."));
     unsigned int const max_degree =
       velocity_operators_device_are_matrix_free() ? max_degree_device : max_degree_device_simplex;
     AssertThrow(degree_u <= max_degree and get_degree_p(degree_u) >= 1,
                 dealii::ExcMessage("Device = GPU is only implemented up to degree " +
                                    std::to_string(max_degree) + " for this type of elements, " +
                                    "and for a degree of the pressure of at least 1."));
-    AssertThrow(not(non_explicit_convective_problem()),
-                dealii::ExcMessage("Device = GPU is only implemented for an explicit treatment of "
-                                   "the convective term."));
+    auto const check_multigrid_device = [&](MultigridData const & data, std::string const & name) {
+      AssertThrow((data.smoother_data.smoother == MultigridSmoother::Chebyshev or
+                   data.smoother_data.smoother == MultigridSmoother::Jacobi) and
+                    data.smoother_data.preconditioner == PreconditionerSmoother::PointJacobi,
+                  dealii::ExcMessage("Multigrid on the GPU is only implemented for the Chebyshev "
+                                     "and Jacobi smoothers with point Jacobi. Use " +
+                                     name + " = CPU for other settings."));
+      AssertThrow(not(data.involves_h_transfer()) or grid.create_coarse_triangulations,
+                  dealii::ExcMessage("Multigrid on the GPU needs global coarsening "
+                                     "(GridData::create_coarse_triangulations)."));
+    };
 
-    if(preconditioner_device == Device::GPU)
+    bool const coupled = is_coupled_solver();
+
+    if(coupled and preconditioner_device_momentum == Device::GPU and
+       preconditioner_velocity_block == MomentumPreconditioner::Multigrid)
+    {
+      check_multigrid_device(multigrid_data_velocity_block, "PreconditionerDeviceMomentum");
+      AssertThrow(not(grad_div_augmentation_in_velocity_preconditioner()) and
+                    not(grad_div_in_velocity_preconditioner()) and
+                    not(include_penalty_terms_in_velocity_preconditioner and
+                        not(apply_penalty_terms_in_postprocessing_step)),
+                  dealii::ExcMessage("Grad-div and penalty terms in the preconditioner of the "
+                                     "velocity block are not implemented on the GPU. Use "
+                                     "PreconditionerDeviceMomentum = CPU."));
+    }
+
+    if(coupled and preconditioner_device_pressure_poisson == Device::GPU and
+       pressure_block_uses_multigrid())
+      check_multigrid_device(multigrid_data_pressure_block, "PreconditionerDevicePressurePoisson");
+
+    if(not(coupled) and preconditioner_device_pressure_poisson == Device::GPU)
     {
       AssertThrow(preconditioner_pressure_poisson != PreconditionerPressurePoisson::BlockJacobi,
                   dealii::ExcMessage("BlockJacobi is not implemented on the GPU. Use "
-                                     "PreconditionerDevice = CPU."));
+                                     "PreconditionerDevicePressurePoisson = CPU."));
       if(preconditioner_pressure_poisson == PreconditionerPressurePoisson::Multigrid)
-      {
-        MultigridData const & data = multigrid_data_pressure_poisson;
-        AssertThrow(data.smoother_data.smoother == MultigridSmoother::Chebyshev and
-                      data.smoother_data.preconditioner == PreconditionerSmoother::PointJacobi,
-                    dealii::ExcMessage(
-                      "Multigrid on the GPU is only implemented for the Chebyshev smoother with "
-                      "point Jacobi. Use PreconditionerDevice = CPU for other settings."));
-        AssertThrow(not(data.involves_h_transfer()) or grid.create_coarse_triangulations,
-                    dealii::ExcMessage("Multigrid on the GPU needs global coarsening "
-                                       "(GridData::create_coarse_triangulations)."));
-      }
+        check_multigrid_device(multigrid_data_pressure_poisson,
+                               "PreconditionerDevicePressurePoisson");
+    }
+
+    if(preconditioner_device_projection == Device::GPU)
       AssertThrow(preconditioner_projection != PreconditionerProjection::BlockJacobi and
                     preconditioner_projection != PreconditionerProjection::Multigrid,
                   dealii::ExcMessage("The preconditioner of the projection step is not implemented "
-                                     "on the GPU. Use PreconditionerDevice = CPU."));
-      AssertThrow(preconditioner_momentum != MomentumPreconditioner::BlockJacobi and
-                    preconditioner_momentum != MomentumPreconditioner::Multigrid,
-                  dealii::ExcMessage("The preconditioner of the momentum equation is not "
-                                     "implemented on the GPU. Use PreconditionerDevice = CPU."));
+                                     "on the GPU. Use PreconditionerDeviceProjection = CPU."));
+
+    if(not(coupled) and preconditioner_device_momentum == Device::GPU)
+    {
+      AssertThrow(preconditioner_momentum != MomentumPreconditioner::BlockJacobi,
+                  dealii::ExcMessage("BlockJacobi is not implemented on the GPU. Use "
+                                     "PreconditionerDeviceMomentum = CPU."));
+      if(preconditioner_momentum == MomentumPreconditioner::Multigrid)
+        check_multigrid_device(multigrid_data_momentum, "PreconditionerDeviceMomentum");
     }
   }
 
@@ -918,6 +938,58 @@ Parameters::grad_div_augmentation_in_velocity_preconditioner() const
 {
   return grad_div_coefficient > 0.0 and
          grad_div_formulation == GradDivFormulation::AugmentationExactPreconditioner;
+}
+
+void
+Parameters::set_devices(Device const device_in,
+                        Device const preconditioner_device_pressure_poisson_in,
+                        Device const preconditioner_device_projection_in,
+                        Device const preconditioner_device_momentum_in,
+                        bool const   coarse_triangulations_needed)
+{
+  device                                 = device_in;
+  preconditioner_device_pressure_poisson = preconditioner_device_pressure_poisson_in;
+  preconditioner_device_projection       = preconditioner_device_projection_in;
+  preconditioner_device_momentum         = preconditioner_device_momentum_in;
+
+  // Multigrid on the GPU needs global coarsening.
+  if(involves_h_multigrid_device() or coarse_triangulations_needed)
+    grid.create_coarse_triangulations = true;
+}
+
+bool
+Parameters::is_coupled_solver() const
+{
+  return solver_type == SolverType::Steady or
+         temporal_discretization == TemporalDiscretization::BDFCoupledSolution;
+}
+
+bool
+Parameters::pressure_block_uses_multigrid() const
+{
+  return preconditioner_pressure_block == SchurComplementPreconditioner::LaplaceOperator or
+         preconditioner_pressure_block == SchurComplementPreconditioner::CahouetChabard or
+         preconditioner_pressure_block ==
+           SchurComplementPreconditioner::PressureConvectionDiffusion;
+}
+
+bool
+Parameters::involves_h_multigrid_device() const
+{
+  if(device == Device::CPU or not(involves_h_multigrid()))
+    return false;
+
+  bool const coupled = is_coupled_solver();
+
+  bool const multigrid_pressure =
+    coupled ? pressure_block_uses_multigrid() :
+              preconditioner_pressure_poisson == PreconditionerPressurePoisson::Multigrid;
+  bool const multigrid_momentum =
+    (coupled ? preconditioner_velocity_block : preconditioner_momentum) ==
+    MomentumPreconditioner::Multigrid;
+
+  return (multigrid_pressure and preconditioner_device_pressure_poisson == Device::GPU) or
+         (multigrid_momentum and preconditioner_device_momentum == Device::GPU);
 }
 
 bool
@@ -1361,7 +1433,15 @@ Parameters::print_parameters_numerical_parameters(dealii::ConditionalOStream con
   if(device == Device::GPU)
   {
     print_parameter(pcout, "Device", device);
-    print_parameter(pcout, "Preconditioner device", preconditioner_device);
+    print_parameter(pcout,
+                    "Preconditioner device, pressure Poisson equation",
+                    preconditioner_device_pressure_poisson);
+    print_parameter(pcout,
+                    "Preconditioner device, projection step",
+                    preconditioner_device_projection);
+    print_parameter(pcout,
+                    "Preconditioner device, momentum equation",
+                    preconditioner_device_momentum);
     print_parameter(pcout, "Mixed precision", mixed_precision_device);
   }
 }
@@ -1767,9 +1847,7 @@ Parameters::involves_h_multigrid_pressure_block() const
 {
   bool involves_h_mg = false;
 
-  if(preconditioner_pressure_block == SchurComplementPreconditioner::LaplaceOperator or
-     preconditioner_pressure_block == SchurComplementPreconditioner::CahouetChabard or
-     preconditioner_pressure_block == SchurComplementPreconditioner::PressureConvectionDiffusion)
+  if(pressure_block_uses_multigrid())
   {
     if(multigrid_data_pressure_block.involves_h_transfer())
     {
