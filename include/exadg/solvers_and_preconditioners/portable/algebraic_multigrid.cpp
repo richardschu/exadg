@@ -213,15 +213,18 @@ struct AlgebraicMultigrid::Implementation
   }
 
   /**
-   * Must only be called by the ranks that work with the device.
+   * Must only be called by the ranks that work with the device. The view with the values is reset,
+   * since smoothers like ILU access the matrix on the host, which is only possible in Trilinos if
+   * there are no other references to the data on the device.
    */
   template<typename Values, typename Modes>
   void
-  initialize_preconditioner(Values const &                 values,
+  initialize_preconditioner(Values &                       values,
                             Modes const &                  modes_host,
                             Teuchos::ParameterList const & parameters)
   {
     matrix = Teuchos::rcp(new Matrix(graph, values));
+    values = Values();
     if(not matrix->isFillComplete())
       matrix->fillComplete(graph->getDomainMap(), graph->getRangeMap());
 
@@ -355,7 +358,23 @@ AlgebraicMultigrid::initialize(dealii::TrilinosWrappers::SparseMatrix const & ma
   modes_group.synchronize();
 
   if(group.is_owner())
-    implementation->initialize_preconditioner(values, modes_group.get_view(), parameters);
+  {
+    try
+    {
+      implementation->initialize_preconditioner(values, modes_group.get_view(), parameters);
+    }
+    catch(std::exception const & exception)
+    {
+      // The other ranks of the group would wait forever.
+      if(group.size() > 1)
+      {
+        std::cerr << "Setup of algebraic multigrid on the GPU failed:" << std::endl
+                  << exception.what() << std::endl;
+        MPI_Abort(matrix.get_mpi_communicator(), 1);
+      }
+      throw;
+    }
+  }
 
   // wait until the memory can be used again
   modes_group.synchronize();

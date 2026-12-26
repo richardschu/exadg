@@ -29,6 +29,7 @@
 
 // C/C++
 #include <algorithm>
+#include <exception>
 #include <set>
 
 namespace ExaDG
@@ -160,6 +161,11 @@ RankGroup::RankGroup(MPI_Comm const & mpi_comm, unsigned int const n_ranks_max)
 
 RankGroup::~RankGroup()
 {
+  // If only one rank throws, e.g. since the memory of the device is exhausted, collective functions
+  // would wait for the other ranks forever.
+  if(std::uncaught_exceptions() > 0)
+    return;
+
   shared_memory.clear();
 
   if(communicator != MPI_COMM_SELF)
@@ -250,6 +256,10 @@ RankGroup::SharedMemory::SharedMemory(RankGroup const & group,
 
 RankGroup::SharedMemory::~SharedMemory()
 {
+  // see ~RankGroup()
+  if(window != MPI_WIN_NULL and std::uncaught_exceptions() > 0)
+    return;
+
   if(window == MPI_WIN_NULL)
   {
     if(pinned)
