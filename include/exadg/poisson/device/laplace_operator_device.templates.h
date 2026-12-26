@@ -24,7 +24,7 @@
 
 // ExaDG
 #include <exadg/matrix_free/portable/discontinuous_operator.h>
-#include <exadg/matrix_free/portable/matrix_operator.h>
+#include <exadg/matrix_free/portable/general_operator.h>
 #include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/poisson/device/laplace_operator.h>
 #include <exadg/poisson/device/laplace_operator_device.h>
@@ -170,7 +170,12 @@ create_laplace_operator_device(LaplaceOperator<dim, Number, n_components> const 
 
   if(dof_handler.get_fe_collection().size() > 1 or
      not(dof_handler.get_fe(0).reference_cell().is_hyper_cube()))
-    return Portable::create_matrix_operator<Number>(laplace_operator);
+    return std::make_shared<
+      Portable::GeneralOperator<LaplaceOperator<dim, Number, n_components>,
+                                dim,
+                                n_components,
+                                Number,
+                                DeviceImplementation::LaplaceKernelDG<Number>>>(laplace_operator);
 
   return DeviceImplementation::create_laplace_operator_dg_for_degree<1>(
     laplace_operator, dof_handler.get_fe().degree);

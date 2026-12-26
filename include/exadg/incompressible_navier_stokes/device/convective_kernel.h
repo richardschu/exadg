@@ -221,16 +221,17 @@ struct ConvectiveTerm
     is_ale                     = data.ale;
 
     bool const         needs_gradient = is_nonlinear and not(is_divergence_formulation);
-    unsigned int const n_q_points = matrix_free.get_n_q_points(momentum_operator.get_quad_index());
+    unsigned int const quad_index     = momentum_operator.get_quad_index();
+    unsigned int const n_q_points_max = get_max_n_q_points(matrix_free, quad_index);
 
     auto const u = Portable::create_shared_view(
-      group, velocity_cell, "velocity_cell", matrix_free_device.n_cells(), n_q_points, dim);
+      group, velocity_cell, "velocity_cell", matrix_free_device.n_cells(), n_q_points_max, dim);
     auto const grad_u =
       Portable::create_shared_view(group,
                                    velocity_gradient_cell,
                                    "velocity_gradient_cell",
                                    needs_gradient ? matrix_free_device.n_cells() : 0,
-                                   n_q_points,
+                                   n_q_points_max,
                                    dim * dim);
 
     unsigned int const n_batches = velocity_is_set(kernel) ? matrix_free.n_cell_batches() : 0;
@@ -240,6 +241,8 @@ struct ConvectiveTerm
 
       unsigned int const n_lanes    = matrix_free.n_active_entries_per_cell_batch(batch);
       unsigned int const first_cell = matrix_free_device.get_cell_index(batch, 0);
+      unsigned int const n_q_points =
+        get_n_q_points(matrix_free, momentum_operator.get_dof_index(), quad_index, batch);
       for(unsigned int q = 0; q < n_q_points; ++q)
       {
         auto velocity = kernel.get_velocity_cell(q);
@@ -280,27 +283,27 @@ struct ConvectiveTerm
     Operators::ConvectiveKernelData const &     data   = kernel.get_data();
     BoundaryDescriptorU<dim> const &            bc     = *momentum_operator.get_data().bc;
 
-    unsigned int constexpr n_q_points = FaceOperator::Integrator::n_q_points;
+    unsigned int const n_q_points_max = face_operator.get_max_n_q_points_face();
 
     auto const u             = Portable::create_shared_view(face_operator.get_group(),
                                                 velocity_face,
                                                 "velocity_face",
                                                 face_operator.n_faces(),
-                                                n_q_points,
+                                                n_q_points_max,
                                                 2 * dim);
     auto const u_grid_normal = Portable::create_shared_view(face_operator.get_group(),
                                                             grid_velocity_normal_face,
                                                             "grid_velocity_normal_face",
                                                             is_ale ? face_operator.n_faces() : 0,
-                                                            n_q_points);
+                                                            n_q_points_max);
 
     // The transport velocity does not fulfill the boundary conditions in general.
     bool const use_boundary_data = is_nonlinear or data.consistent_with_nonlinear_operator;
 
-    FaceIntegrator<dim, dim, NumberHost> integrator(matrix_free,
-                                                    true,
-                                                    momentum_operator.get_dof_index(),
-                                                    momentum_operator.get_quad_index());
+    FaceIntegratorMixed<dim, dim, NumberHost> integrator_mixed(matrix_free,
+                                                               true,
+                                                               momentum_operator.get_dof_index(),
+                                                               momentum_operator.get_quad_index());
 
     unsigned int const n_inner_batches = matrix_free.n_inner_face_batches();
     unsigned int const n_batches =
@@ -309,7 +312,8 @@ struct ConvectiveTerm
     {
       bool const is_inner_face = batch < n_inner_batches;
 
-      integrator.reinit(batch);
+      integrator_mixed.reinit(batch);
+      FaceIntegrator<dim, dim, NumberHost> & integrator = integrator_mixed.get();
       if(is_inner_face)
         kernel.reinit_face(batch);
       else
@@ -317,7 +321,7 @@ struct ConvectiveTerm
 
       unsigned int const n_lanes    = matrix_free.n_active_entries_per_face_batch(batch);
       unsigned int const first_face = face_operator.get_face_index(batch, 0);
-      for(unsigned int q = 0; q < n_q_points; ++q)
+      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
       {
         auto const u_m = kernel.get_velocity_m(q);
         auto       u_p = u_m;

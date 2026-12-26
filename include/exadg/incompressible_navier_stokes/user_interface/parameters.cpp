@@ -755,8 +755,10 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
 
   if(device == Device::GPU)
   {
-    unsigned int const max_degree =
-      velocity_operators_device_are_matrix_free() ? max_degree_device : max_degree_device_simplex;
+    unsigned int const max_degree = grid.element_type == ElementType::Hypercube and
+                                        spatial_discretization == SpatialDiscretization::L2 ?
+                                      max_degree_device :
+                                      max_degree_device_general;
     AssertThrow(degree_u <= max_degree and get_degree_p(degree_u) >= 1,
                 dealii::ExcMessage("Device = GPU is only implemented up to degree " +
                                    std::to_string(max_degree) + " for this type of elements, " +
@@ -810,9 +812,9 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                                "PreconditionerDevicePressurePoisson");
     }
 
-    // For other elements, the projection step always runs on the CPU.
+    // For H(div) elements, the projection step always runs on the CPU.
     if(preconditioner_device_projection == Device::GPU and
-       velocity_operators_device_are_matrix_free())
+       spatial_discretization == SpatialDiscretization::L2)
       AssertThrow(preconditioner_projection != PreconditionerProjection::BlockJacobi and
                     preconditioner_projection != PreconditionerProjection::Multigrid,
                   dealii::ExcMessage("The preconditioner of the projection step is not implemented "
@@ -846,13 +848,6 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
     AssertThrow(treatment_of_variable_viscosity != TreatmentOfVariableViscosity::Undefined,
                 dealii::ExcMessage("Parameter must be defined."));
   }
-}
-
-bool
-Parameters::velocity_operators_device_are_matrix_free() const
-{
-  return grid.element_type == ElementType::Hypercube and
-         spatial_discretization == SpatialDiscretization::L2;
 }
 
 bool

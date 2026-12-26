@@ -1222,16 +1222,13 @@ OperatorBase<dim, Number, n_components>::internal_init_system_matrix(
 
   dsp.reinit(relevant_dofs.size(), relevant_dofs.size(), relevant_dofs);
 
-  // Operators without face integrals, e.g. the mass operator, do not couple neighboring cells.
-  bool const has_fluxes = is_dg and evaluate_face_integrals();
-
-  if(has_fluxes and is_mg)
+  if(is_dg and is_mg)
     dealii::MGTools::make_flux_sparsity_pattern(dof_handler, dsp, this->level, *this->constraint);
-  else if(has_fluxes and not is_mg)
+  else if(is_dg and not is_mg)
     dealii::DoFTools::make_flux_sparsity_pattern(dof_handler, dsp, *this->constraint);
-  else if(/*not(has_fluxes) and*/ is_mg)
+  else if(/*not(is_dg) and*/ is_mg)
     dealii::MGTools::make_sparsity_pattern(dof_handler, dsp, this->level, *this->constraint);
-  else /* if (not(has_fluxes) and not(is_mg))*/
+  else /* if (not(is_dg) and not(is_mg))*/
     dealii::DoFTools::make_sparsity_pattern(dof_handler, dsp, *this->constraint);
 
   this->add_additional_sparsity(dsp);

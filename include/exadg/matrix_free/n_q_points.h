@@ -55,6 +55,22 @@ get_max_n_q_points(dealii::MatrixFree<dim, Number> const & matrix_free,
 }
 
 /**
+ * Number of quadrature points for the type of the cells of a batch.
+ */
+template<int dim, typename Number>
+unsigned int
+get_n_q_points(dealii::MatrixFree<dim, Number> const & matrix_free,
+               unsigned int const                      dof_index,
+               unsigned int const                      quad_index,
+               unsigned int const                      cell_batch)
+{
+  return matrix_free
+    .get_quadrature(quad_index,
+                    matrix_free.get_cell_active_fe_index({cell_batch, cell_batch + 1}, dof_index))
+    .size();
+}
+
+/**
  * Same as above for faces.
  */
 template<int dim, typename Number>

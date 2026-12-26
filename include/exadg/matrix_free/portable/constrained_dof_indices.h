@@ -69,6 +69,27 @@ struct ConstrainedDoFs
         Kokkos::atomic_add(&vector[columns(k)], values(k) * value);
   }
 
+  /**
+   * Number of entries of the vector that belong to `index`, and index and weight of the k-th one.
+   */
+  DEAL_II_HOST_DEVICE unsigned int
+  n_entries(unsigned int const index) const
+  {
+    return index < size ? 1 : offsets(index - size + 1) - offsets(index - size);
+  }
+
+  DEAL_II_HOST_DEVICE unsigned int
+  get_entry(unsigned int const index, unsigned int const k) const
+  {
+    return index < size ? index : columns(offsets(index - size) + k);
+  }
+
+  DEAL_II_HOST_DEVICE Number
+  get_weight(unsigned int const index, unsigned int const k) const
+  {
+    return index < size ? Number(1.0) : values(offsets(index - size) + k);
+  }
+
   // locally owned and ghost entries of the vectors
   unsigned int size = 0;
 
@@ -79,14 +100,15 @@ struct ConstrainedDoFs
 /**
  * Collects the constraints that are used by the indices requested with `get_index()`. The indices
  * refer to the constraints of all ranks that share the device, hence all indices have to be passed
- * to `add()` first, and `finalize()` has to be called by all ranks.
+ * to `add()` first, and `finalize()` has to be called by all ranks. The constraints may use another
+ * number type (NumberHost).
  */
-template<typename Number>
+template<typename Number, typename NumberHost = Number>
 class ConstrainedDoFsBuilder
 {
 public:
-  ConstrainedDoFsBuilder(dealii::AffineConstraints<Number> const & constraints,
-                         GroupPartitioner const &                  partitioner)
+  ConstrainedDoFsBuilder(dealii::AffineConstraints<NumberHost> const & constraints,
+                         GroupPartitioner const &                      partitioner)
     : constraints(constraints), partitioner(partitioner)
   {
   }
@@ -144,8 +166,8 @@ public:
   }
 
 private:
-  dealii::AffineConstraints<Number> const & constraints;
-  GroupPartitioner const &                  partitioner;
+  dealii::AffineConstraints<NumberHost> const & constraints;
+  GroupPartitioner const &                      partitioner;
 
   std::unordered_map<dealii::types::global_dof_index, unsigned int> rows;
 

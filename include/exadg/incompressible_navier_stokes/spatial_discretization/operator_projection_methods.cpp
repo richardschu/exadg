@@ -101,7 +101,7 @@ OperatorProjectionMethods<dim, Number>::update_after_grid_motion(bool const upda
     momentum_operator_device->set_update_needed();
 
     if(this->param.preconditioner_device_momentum == Device::GPU and
-       this->param.velocity_operators_device_are_matrix_free() and
+       this->param.spatial_discretization == SpatialDiscretization::L2 and
        this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
       momentum_preconditioner->update();
   }
@@ -318,7 +318,8 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
   bool const preconditioner_on_device = momentum_operator_device != nullptr and
                                         this->param.preconditioner_device_momentum == Device::GPU;
 
-  if(preconditioner_on_device and this->param.velocity_operators_device_are_matrix_free() and
+  if(preconditioner_on_device and
+     this->param.spatial_discretization == SpatialDiscretization::L2 and
      this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
   {
     momentum_preconditioner =

@@ -29,6 +29,7 @@
 
 // ExaDG
 #include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/portable/general_matrix_free.h>
 #include <exadg/matrix_free/portable/matrix_free.h>
 #include <exadg/matrix_free/portable/vector.h>
 
@@ -336,6 +337,55 @@ private:
   std::shared_ptr<RankGroup const> group;
 
   Data data;
+};
+
+/**
+ * Same as InverseMassOperator for discontinuous elements on all types of cells. This is the exact
+ * inverse for affine cells. For curved cells, it is an approximation that is used as
+ * preconditioner, see dealii::Portable::GeneralMatrixFree::apply_inverse_mass().
+ */
+template<int dim, int n_components, typename Number>
+class GeneralInverseMassOperator
+{
+public:
+  typedef VectorDevice<Number> VectorType;
+
+  template<typename NumberHost>
+  void
+  initialize(dealii::MatrixFree<dim, NumberHost> const & matrix_free_host,
+             unsigned int const                          dof_index,
+             unsigned int const                          quad_index,
+             GroupPartitioner const &)
+  {
+    dealii::AffineConstraints<NumberHost> constraints;
+    constraints.close();
+
+    typename MatrixFreeDevice::AdditionalData additional_data;
+    additional_data.inverse_mass   = true;
+    additional_data.cell_gradients = false;
+    additional_data.inner_faces    = false;
+    additional_data.boundary_faces = false;
+
+    matrix_free.initialize(matrix_free_host, constraints, dof_index, quad_index, additional_data);
+  }
+
+  template<typename NumberHost>
+  void
+  update(dealii::MatrixFree<dim, NumberHost> const & matrix_free_host)
+  {
+    matrix_free.update_geometry(matrix_free_host);
+  }
+
+  void
+  apply(VectorType & dst, VectorType const & src) const
+  {
+    matrix_free.apply_inverse_mass(dst.get_values(), src.get_values());
+  }
+
+private:
+  typedef GeneralMatrixFree<dim, n_components, Number> MatrixFreeDevice;
+
+  MatrixFreeDevice matrix_free;
 };
 
 } // namespace Portable

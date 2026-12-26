@@ -237,10 +237,10 @@ for_each_face(dealii::MatrixFree<dim, Number> const & matrix_free,
  * Calls `function(batch, v, cell)` for all locally owned cells, where `cell` is the index of the
  * cell on the device, see get_quadrature_point().
  */
-template<int dim, typename Number, typename NumberDevice, typename Function>
+template<int dim, typename Number, typename MatrixFreeDevice, typename Function>
 void
 for_each_cell(dealii::MatrixFree<dim, Number> const & matrix_free,
-              MatrixFree<dim, NumberDevice> const &   matrix_free_device,
+              MatrixFreeDevice const &                matrix_free_device,
               Function const &                        function)
 {
   for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)

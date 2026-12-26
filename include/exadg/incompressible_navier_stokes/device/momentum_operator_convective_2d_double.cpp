@@ -31,6 +31,16 @@ template std::shared_ptr<Portable::OperatorBase<double>>
 create_momentum_operator_hypercube<2, double, true>(MomentumOperator<2, double> const &,
                                                     bool const);
 
+template std::shared_ptr<Portable::OperatorBase<double>>
+create_momentum_operator_general<2, double, double, true>(
+  MomentumOperator<2, double> const &,
+  std::vector<dealii::types::global_dof_index> const *);
+
+template std::shared_ptr<Portable::OperatorBase<float>>
+create_momentum_operator_general<2, float, double, true>(
+  MomentumOperator<2, double> const &,
+  std::vector<dealii::types::global_dof_index> const *);
+
 } // namespace DeviceImplementation
 } // namespace IncNS
 } // namespace ExaDG

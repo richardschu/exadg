@@ -25,9 +25,10 @@
 // ExaDG
 #include <exadg/incompressible_navier_stokes/device/convective_kernel.h>
 #include <exadg/incompressible_navier_stokes/device/velocity_operators.h>
+#include <exadg/incompressible_navier_stokes/device/viscosity_kernel.h>
 #include <exadg/incompressible_navier_stokes/user_interface/parameters.h>
 #include <exadg/matrix_free/portable/discontinuous_operator.h>
-#include <exadg/matrix_free/portable/matrix_operator.h>
+#include <exadg/matrix_free/portable/general_operator.h>
 #include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/solvers_and_preconditioners/portable/inverse_mass_preconditioner.h>
 
@@ -121,8 +122,14 @@ struct VelocityKernel
                       Function const &                            function,
                       Arguments const &... arguments)
   {
-    FaceIntegrator<dim, dim, NumberHost> integrator_m(matrix_free, true, dof_index, quad_index);
-    FaceIntegrator<dim, dim, NumberHost> integrator_p(matrix_free, false, dof_index, quad_index);
+    FaceIntegratorMixed<dim, dim, NumberHost> integrator_m(matrix_free,
+                                                           true,
+                                                           dof_index,
+                                                           quad_index);
+    FaceIntegratorMixed<dim, dim, NumberHost> integrator_p(matrix_free,
+                                                           false,
+                                                           dof_index,
+                                                           quad_index);
 
     unsigned int const n_inner_batches = matrix_free.n_inner_face_batches();
     for(unsigned int batch = 0; batch < n_inner_batches + matrix_free.n_boundary_face_batches();
@@ -132,12 +139,12 @@ struct VelocityKernel
       if(batch < n_inner_batches)
       {
         integrator_p.reinit(batch);
-        kernel_host.reinit_face(integrator_m, integrator_p, arguments...);
+        kernel_host.reinit_face(integrator_m.get(), integrator_p.get(), arguments...);
       }
       else
-        kernel_host.reinit_boundary_face(integrator_m, arguments...);
+        kernel_host.reinit_boundary_face(integrator_m.get(), arguments...);
 
-      function(batch, integrator_m);
+      function(batch, integrator_m.get());
     }
   }
 
@@ -323,22 +330,35 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     viscosity_is_variable = data.viscous_problem and data.viscous_kernel_data.viscosity_is_variable;
     if(viscosity_is_variable)
     {
+      if constexpr(is_general<MatrixFreeDevice>)
+        if(ViscosityKernel<dim, Number>::is_implemented(momentum_operator))
+        {
+          ViscosityKernel<dim, Number>::update(viscosity_cell,
+                                               viscosity_face,
+                                               momentum_operator,
+                                               matrix_free_device);
+          return;
+        }
+
       Operators::ViscousKernel<dim, NumberHost> const & viscous_kernel =
         *momentum_operator.get_viscous_kernel();
 
       unsigned int const n_q_points =
-        matrix_free.get_n_q_points(momentum_operator.get_quad_index());
+        get_max_n_q_points(matrix_free, momentum_operator.get_quad_index());
 
       auto const nu_cell = Portable::create_shared_view(
         group, viscosity_cell, "viscosity_cell", matrix_free_device.n_cells(), n_q_points);
-      Portable::for_each_cell(matrix_free,
-                              matrix_free_device,
-                              [&](unsigned int const batch,
-                                  unsigned int const v,
-                                  unsigned int const cell) {
-                                for(unsigned int q = 0; q < n_q_points; ++q)
-                                  nu_cell(cell, q) = viscous_kernel.get_viscosity_cell(batch, q)[v];
-                              });
+      Portable::for_each_cell(
+        matrix_free,
+        matrix_free_device,
+        [&](unsigned int const batch, unsigned int const v, unsigned int const cell) {
+          unsigned int const n_q_points_batch = get_n_q_points(matrix_free,
+                                                               momentum_operator.get_dof_index(),
+                                                               momentum_operator.get_quad_index(),
+                                                               batch);
+          for(unsigned int q = 0; q < n_q_points_batch; ++q)
+            nu_cell(cell, q) = viscous_kernel.get_viscosity_cell(batch, q)[v];
+        });
       nu_cell.copy_to_device(viscosity_cell);
     }
   }
@@ -378,26 +398,31 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     penalty_is_symmetrized =
       viscous_data.penalty_term_div_formulation == PenaltyTermDivergenceFormulation::Symmetrized;
 
-    unsigned int const n_q_points_face =
-      viscosity_is_variable ? FaceOperator::Integrator::n_q_points : 0;
-    auto const nu_face =
+    // otherwise computed on the device in update_cells()
+    bool const copy_viscosity =
+      viscosity_is_variable and
+      not(is_general<MatrixFreeDevice> and
+          ViscosityKernel<dim, Number>::is_implemented(momentum_operator));
+
+    Kokkos::View<Number **, MemorySpace> no_viscosity;
+    auto const                           nu_face =
       Portable::create_shared_view(face_operator.get_group(),
-                                   viscosity_face,
+                                   copy_viscosity ? viscosity_face : no_viscosity,
                                    "viscosity_face",
-                                   viscosity_is_variable ? face_operator.n_faces() : 0,
-                                   n_q_points_face);
+                                   copy_viscosity ? face_operator.n_faces() : 0,
+                                   copy_viscosity ? face_operator.get_max_n_q_points_face() : 0);
 
     Base::for_each_face_batch(
       matrix_free,
       momentum_operator.get_dof_index(),
       momentum_operator.get_quad_index(),
       viscous_kernel,
-      [&](unsigned int const batch, auto const &) {
+      [&](unsigned int const batch, auto const & integrator_m) {
         auto const tau_batch = viscous_kernel.get_penalty_parameter();
         for(unsigned int v = 0; v < matrix_free.n_active_entries_per_face_batch(batch); ++v)
           tau(face_operator.get_face_index(batch, v)) = tau_batch[v];
 
-        for(unsigned int q = 0; q < n_q_points_face; ++q)
+        for(unsigned int q = 0; q < (copy_viscosity ? integrator_m.n_q_points : 0); ++q)
         {
           auto const nu_batch = batch < matrix_free.n_inner_face_batches() ?
                                   viscous_kernel.get_viscosity_interior_face(batch, q) :
@@ -409,10 +434,17 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
       momentum_operator.get_dof_index());
 
     tau.copy_to_device(penalty_parameter);
-    nu_face.copy_to_device(viscosity_face);
+    if(copy_viscosity)
+      nu_face.copy_to_device(viscosity_face);
   }
 
 private:
+  template<typename MatrixFreeDevice>
+  static constexpr bool is_general = requires(MatrixFreeDevice const & matrix_free_device)
+  {
+    matrix_free_device.get_group();
+  };
+
   template<typename Point>
   DEAL_II_HOST_DEVICE Number
   get_viscosity_face(Point const & point) const
@@ -426,7 +458,7 @@ private:
   {
     if constexpr(divergence_formulation)
     {
-      tensor const gradient = point.get_gradient();
+      auto const gradient = point.get_gradient();
 
       vector result;
       for(unsigned int c = 0; c < dim; ++c)
@@ -776,32 +808,87 @@ create_momentum_operator_hypercube(MomentumOperator<dim, Number> const & momentu
 }
 } // namespace DeviceImplementation
 
+namespace DeviceImplementation
+{
+/**
+ * Returns whether operators with sum factorization are not available, i.e. for all cells except
+ * hypercubes, and H(div) elements (which are not a tensor product of the same one-dimensional
+ * elements).
+ */
+template<int dim, typename OperatorHost>
+bool
+use_general_operator(OperatorHost const & operator_host)
+{
+  dealii::DoFHandler<dim> const & dof_handler =
+    operator_host.get_matrix_free().get_dof_handler(operator_host.get_dof_index());
+
+  return dof_handler.get_fe_collection().size() > 1 or
+         not(dof_handler.get_fe().reference_cell().is_hyper_cube()) or
+         Portable::has_vector_valued_shape_functions(dof_handler.get_fe());
+}
+
+template<int dim, typename Number, typename NumberHost, bool has_convective_term>
+std::shared_ptr<Portable::OperatorBase<Number>>
+create_momentum_operator_general(MomentumOperator<dim, NumberHost> const & momentum_operator,
+                                 std::vector<dealii::types::global_dof_index> const * identity_rows)
+{
+  auto const create = [&]<bool divergence_formulation, bool is_vector_valued>()
+    -> std::shared_ptr<Portable::OperatorBase<Number>> {
+    return std::make_shared<Portable::GeneralOperator<
+      MomentumOperator<dim, NumberHost>,
+      dim,
+      dim,
+      Number,
+      MomentumKernel<dim, Number, divergence_formulation, has_convective_term>,
+      is_vector_valued>>(momentum_operator, identity_rows);
+  };
+
+  bool const divergence_formulation =
+    momentum_operator.get_data().viscous_kernel_data.formulation_viscous_term ==
+    FormulationViscousTerm::DivergenceFormulation;
+
+  if(Portable::has_vector_valued_shape_functions(
+       momentum_operator.get_matrix_free()
+         .get_dof_handler(momentum_operator.get_dof_index())
+         .get_fe(0)))
+    return divergence_formulation ? create.template operator()<true, true>() :
+                                    create.template operator()<false, true>();
+  else
+    return divergence_formulation ? create.template operator()<true, false>() :
+                                    create.template operator()<false, false>();
+}
+} // namespace DeviceImplementation
+
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>
 create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_operator,
                                 bool const                            mixed_precision,
                                 std::vector<dealii::types::global_dof_index> const * identity_rows)
 {
-  dealii::DoFHandler<dim> const & dof_handler =
-    momentum_operator.get_matrix_free().get_dof_handler(momentum_operator.get_dof_index());
+  bool const has_convective_term = momentum_operator.get_data().convective_problem;
 
-  // H(div) elements are not a tensor product of the same one-dimensional elements.
-  if(dof_handler.get_fe().n_base_elements() == 1 and
-     dof_handler.get_fe().base_element(0).n_components() > 1)
-    return Portable::create_matrix_operator<Number>(momentum_operator, identity_rows);
+  if(DeviceImplementation::use_general_operator<dim>(momentum_operator))
+  {
+    auto const create = [&]<typename NumberDevice>(NumberDevice const) {
+      return has_convective_term ?
+               DeviceImplementation::
+                 create_momentum_operator_general<dim, NumberDevice, Number, true>(
+                   momentum_operator, identity_rows) :
+               DeviceImplementation::
+                 create_momentum_operator_general<dim, NumberDevice, Number, false>(
+                   momentum_operator, identity_rows);
+    };
+
+    auto const operator_device = create(Number());
+    if constexpr(not(std::is_same_v<Number, float>))
+      if(mixed_precision)
+        operator_device->set_single_precision_operator(create(float()));
+    return operator_device;
+  }
 
   AssertThrow(identity_rows == nullptr, dealii::ExcNotImplemented());
 
-  if(dof_handler.get_fe_collection().size() > 1 or
-     not(dof_handler.get_fe().reference_cell().is_hyper_cube()))
-  {
-    if(DeviceImplementation::is_continuous<dim>(momentum_operator))
-      return Portable::create_quadrature_point_operator<dim, dim, Number>(momentum_operator);
-    else
-      return Portable::create_matrix_operator<Number>(momentum_operator);
-  }
-
-  if(momentum_operator.get_data().convective_problem)
+  if(has_convective_term)
     return DeviceImplementation::create_momentum_operator_hypercube<dim, Number, true>(
       momentum_operator, mixed_precision);
   else
@@ -814,20 +901,41 @@ std::shared_ptr<Portable::OperatorBase<Number>>
 create_projection_operator_device(ProjectionOperator<dim, Number> const & projection_operator,
                                   bool const                              mixed_precision)
 {
-  unsigned int const degree = DeviceImplementation::get_degree<dim>(projection_operator);
+  bool const is_general = DeviceImplementation::use_general_operator<dim>(projection_operator);
+  unsigned int const degree =
+    is_general ? 0 : DeviceImplementation::get_degree<dim>(projection_operator);
 
-  auto const operator_device = DeviceImplementation::create_operator_for_degree<
-    DeviceImplementation::ProjectionCreator<dim, Number, Number>::template Creator,
-    1>(projection_operator, degree);
+  auto const create =
+    [&]<typename NumberDevice>(
+      NumberDevice const) -> std::shared_ptr<Portable::OperatorBase<NumberDevice>> {
+    if(is_general)
+      return std::make_shared<
+        Portable::GeneralOperator<ProjectionOperator<dim, Number>,
+                                  dim,
+                                  dim,
+                                  NumberDevice,
+                                  DeviceImplementation::ProjectionKernel<dim, NumberDevice>>>(
+        projection_operator);
+    else
+      return DeviceImplementation::create_operator_for_degree<
+        DeviceImplementation::ProjectionCreator<dim, NumberDevice, Number>::template Creator,
+        1>(projection_operator, degree);
+  };
 
+  auto const operator_device = create(Number());
   if constexpr(not(std::is_same_v<Number, float>))
     if(mixed_precision)
-      operator_device->set_single_precision_operator(
-        DeviceImplementation::create_operator_for_degree<
-          DeviceImplementation::ProjectionCreator<dim, float, Number>::template Creator,
-          1>(projection_operator, degree));
+      operator_device->set_single_precision_operator(create(float()));
 
   return operator_device;
+}
+
+template<int dim, typename Number>
+bool
+viscosity_is_computed_on_device(MomentumOperator<dim, Number> const & momentum_operator)
+{
+  return DeviceImplementation::use_general_operator<dim>(momentum_operator) and
+         DeviceImplementation::ViscosityKernel<dim, Number>::is_implemented(momentum_operator);
 }
 
 template<int dim, typename Number>

@@ -30,6 +30,11 @@ namespace DeviceImplementation
 // see momentum_operator_convective_2d_float.cpp
 extern template std::shared_ptr<Portable::OperatorBase<float>>
 create_momentum_operator_hypercube<2, float, true>(MomentumOperator<2, float> const &, bool const);
+
+extern template std::shared_ptr<Portable::OperatorBase<float>>
+create_momentum_operator_general<2, float, float, true>(
+  MomentumOperator<2, float> const &,
+  std::vector<dealii::types::global_dof_index> const *);
 } // namespace DeviceImplementation
 
 template std::shared_ptr<Portable::OperatorBase<float>>
@@ -39,6 +44,9 @@ create_momentum_operator_device(MomentumOperator<2, float> const &,
 
 template std::shared_ptr<Portable::OperatorBase<float>>
 create_projection_operator_device(ProjectionOperator<2, float> const &, bool const);
+
+template bool
+viscosity_is_computed_on_device(MomentumOperator<2, float> const &);
 
 template std::shared_ptr<PreconditionerBase<float>>
 create_inverse_mass_preconditioner_device(dealii::MatrixFree<2, float> const &,

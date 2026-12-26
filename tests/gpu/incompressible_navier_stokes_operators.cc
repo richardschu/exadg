@@ -112,6 +112,64 @@ run()
     }
 }
 
+/**
+ * Simplices and meshes with several types of cells.
+ */
+template<int dim>
+void
+run_general_cells(ElementType const element_type)
+{
+  dealii::ConditionalOStream pcout(std::cout,
+                                   dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
+
+  pcout << dim << "D, " << (element_type == ElementType::Simplex ? "simplices:" : "mixed mesh:")
+        << std::endl;
+
+  Configuration config;
+  config.element_type = element_type;
+  for(unsigned int degree = 2; degree <= Parameters::max_degree_device_general; ++degree)
+  {
+    config.degree                   = degree;
+    config.formulation_viscous_term = FormulationViscousTerm::LaplaceFormulation;
+    config.variable_viscosity       = false;
+    test_operators<dim>("Laplace formulation", config, pcout);
+    config.formulation_viscous_term = FormulationViscousTerm::DivergenceFormulation;
+    test_operators<dim>("divergence formulation", config, pcout);
+    config.variable_viscosity = true;
+    test_operators<dim>("variable viscosity", config, pcout);
+  }
+
+  config.degree = 2;
+  test_operators<dim, float>("variable viscosity", config, pcout);
+  config.formulation_viscous_term = FormulationViscousTerm::LaplaceFormulation;
+  test_operators<dim>("Laplace formulation, variable viscosity", config, pcout);
+  config.formulation_viscous_term = FormulationViscousTerm::DivergenceFormulation;
+  config.penalty_formulation      = PenaltyTermDivergenceFormulation::NotSymmetrized;
+  config.continuity_components    = ContinuityPenaltyComponents::All;
+  test_operators<dim>("not symmetrized, all components", config, pcout);
+  // The CPU does not support the divergence penalty without continuity penalty for these cells.
+  config.use_divergence_penalty = false;
+  test_operators<dim>("continuity penalty", config, pcout);
+  config.use_divergence_penalty = true;
+
+  config.treatment_of_convective_term = TreatmentOfConvectiveTerm::Implicit;
+  config.solver_momentum              = LinearSolver::GMRES;
+  for(auto const formulation : {FormulationConvectiveTerm::DivergenceFormulation,
+                                FormulationConvectiveTerm::ConvectiveFormulation})
+    for(bool const variable_viscosity : {false, true})
+    {
+      config.formulation_convective_term = formulation;
+      config.variable_viscosity          = variable_viscosity;
+      test_operators<dim>(std::string("implicit convective term, ") +
+                            (formulation == FormulationConvectiveTerm::DivergenceFormulation ?
+                               "divergence formulation" :
+                               "convective formulation") +
+                            (variable_viscosity ? ", variable viscosity" : ""),
+                          config,
+                          pcout);
+    }
+}
+
 } // namespace
 } // namespace ExaDG
 
@@ -124,6 +182,12 @@ main(int argc, char ** argv)
   {
     ExaDG::run<2>();
     ExaDG::run<3>();
+
+    for(auto const element_type : {ExaDG::ElementType::Simplex, ExaDG::ElementType::Mixed})
+    {
+      ExaDG::run_general_cells<2>(element_type);
+      ExaDG::run_general_cells<3>(element_type);
+    }
   }
   catch(std::exception const & exception)
   {

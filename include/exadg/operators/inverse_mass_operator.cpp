@@ -28,7 +28,7 @@
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/matrix_free/operators.h>
 
-#include <exadg/matrix_free/portable/matrix_operator.h>
+#include <exadg/matrix_free/portable/mass_operator.h>
 #include <exadg/operators/inverse_mass_operator.h>
 #include <exadg/solvers_and_preconditioners/portable/krylov_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/additive_schwarz_preconditioner.h>
@@ -182,7 +182,13 @@ InverseMassOperator<dim, n_components, Number>::initialize(
       global_preconditioner.reset();
       mass_operator_device.reset();
       if(data.device == Device::GPU)
-        mass_operator_device = Portable::create_matrix_operator<Number>(mass_operator);
+      {
+        AssertThrow(not(coefficient_is_variable),
+                    dealii::ExcMessage("The mass operator with variable coefficients is not "
+                                       "implemented on the device."));
+        mass_operator_device =
+          Portable::create_mass_operator<dim, n_components, Number>(mass_operator);
+      }
 
       if(data.preconditioner == PreconditionerMass::None)
       {

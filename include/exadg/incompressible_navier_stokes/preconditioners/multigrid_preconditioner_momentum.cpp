@@ -279,6 +279,13 @@ MultigridPreconditioner<dim, Number>::update()
     VectorType const & vector_linearization = pde_operator->get_velocity();
     unsigned int const finest_level         = this->get_number_of_levels() - 1;
 
+    // The coarse problem is solved on the CPU.
+    auto const viscosity_is_needed_on_cpu = [&](unsigned int const level) {
+      return update_viscous_data and
+             (not(this->is_implemented_on_device()) or level == 0 or
+              not(viscosity_is_computed_on_device(*this->get_operator(level))));
+    };
+
     // Initialize on the finest MG level's own MatrixFree partitioner so that
     // level-specific ghost sets (e.g., hold_all_faces_to_owned_cells = true on
     // augmented levels) match when updating convection and variable viscosity.
@@ -293,7 +300,7 @@ MultigridPreconditioner<dim, Number>::update()
     this->get_operator(finest_level)->set_velocity_copy(vel_fine_level);
 
     // update variable viscosity on finest level
-    if(update_viscous_data)
+    if(viscosity_is_needed_on_cpu(finest_level))
     {
       this->get_operator(finest_level)->update_viscosity(vel_fine_level);
     }
@@ -317,7 +324,7 @@ MultigridPreconditioner<dim, Number>::update()
         this->get_operator(coarse_level)->set_velocity_copy(vector_coarse_level);
 
         // update variable viscosity
-        if(update_viscous_data)
+        if(viscosity_is_needed_on_cpu(coarse_level))
         {
           this->get_operator(coarse_level)->update_viscosity(vector_coarse_level);
         }

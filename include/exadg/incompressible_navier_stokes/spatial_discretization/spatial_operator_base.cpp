@@ -27,7 +27,7 @@
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_projection.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
 #include <exadg/matrix_free/integrators_mixed.h>
-#include <exadg/matrix_free/portable/matrix_operator.h>
+#include <exadg/matrix_free/portable/mass_operator.h>
 #include <exadg/operators/constraints.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/grid_related_time_step_restrictions.h>
@@ -627,9 +627,9 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   viscous_kernel_data.viscosity_is_variable        = param.viscosity_is_variable();
   viscous_kernel_data.variable_normal_vector       = param.neumann_with_variable_normal_vector;
 
-  bool const use_velocity_own_storage_viscous_kernel = param.viscous_problem() and
-                                                       param.viscosity_is_variable() and
-                                                       not param.non_explicit_convective_problem();
+  bool const use_velocity_own_storage_viscous_kernel =
+    param.viscous_problem() and param.viscosity_is_variable() and
+    (not param.non_explicit_convective_problem() or param.device == Device::GPU);
 
   viscous_kernel = std::make_shared<Operators::ViscousKernel<dim, Number>>();
   viscous_kernel->reinit(*matrix_free,
@@ -2387,7 +2387,7 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
   {
     if(param.device == Device::GPU)
       mass_operator_device_rows =
-        Portable::create_matrix_operator<Number>(mass_operator, &dirichlet_normal_dofs_u);
+        Portable::create_mass_operator<dim, dim, Number>(mass_operator, &dirichlet_normal_dofs_u);
 
     mass_operator_rows =
       std::make_shared<OperatorWithIdentityRows<MassOperator<dim, dim, Number>, VectorType>>(
@@ -2431,7 +2431,7 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
   if(param.use_divergence_penalty == false and param.use_continuity_penalty == false)
     return;
 
-  if(param.device == Device::GPU and param.velocity_operators_device_are_matrix_free())
+  if(param.device == Device::GPU and param.spatial_discretization == SpatialDiscretization::L2)
   {
     setup_projection_solver_device();
     return;

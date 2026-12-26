@@ -23,7 +23,7 @@
  * Compares the matrix-vector products of the Laplace operator with discontinuous
  * elements on the device (GPU, or CPU if deal.II is not compiled for a GPU) with the ones on the
  * CPU for random vectors on meshes with curved cells, hanging nodes, and all orientations of the
- * faces. The operator has Dirichlet and Neumann boundaries.
+ * faces, and on simplices. The operator has Dirichlet and Neumann boundaries.
  */
 
 // C/C++
@@ -38,7 +38,9 @@
 #include <deal.II/base/quadrature_lib.h>
 #include <deal.II/distributed/shared_tria.h>
 #include <deal.II/fe/fe_dgq.h>
+#include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_system.h>
+#include <deal.II/fe/mapping_fe.h>
 #include <deal.II/fe/mapping_q.h>
 #include <deal.II/fe/mapping_q_cache.h>
 #include <deal.II/grid/grid_generator.h>
@@ -72,7 +74,10 @@ create_mesh(dealii::Triangulation<3> & triangulation, unsigned int const orienta
 
 template<int dim, int n_components, typename Number>
 bool
-test(unsigned int const degree, unsigned int const orientation, dealii::ConditionalOStream & pcout)
+test(unsigned int const           degree,
+     unsigned int const           orientation,
+     bool const                   is_simplex,
+     dealii::ConditionalOStream & pcout)
 {
   static int constexpr rank = n_components == 1 ? 0 : 1;
 
@@ -86,34 +91,52 @@ test(unsigned int const degree, unsigned int const orientation, dealii::Conditio
     dealii::Triangulation<dim>::none,
     true /* allow_artificial_cells */,
     dealii::parallel::shared::Triangulation<dim>::partition_zorder);
-  create_mesh(triangulation, orientation);
+  if(is_simplex)
+  {
+    dealii::Triangulation<dim> hypercubes;
+    create_mesh(hypercubes, orientation);
+    dealii::GridGenerator::convert_hypercube_to_simplex_mesh(hypercubes, triangulation);
+  }
+  else
+    create_mesh(triangulation, orientation);
   for(auto const & cell : triangulation.cell_iterators())
     for(unsigned int const f : cell->face_indices())
       if(cell->face(f)->at_boundary())
         cell->face(f)->set_boundary_id(cell->face(f)->center()[1] < 1.0e-10 ? 1 : 0);
   triangulation.refine_global(1);
   for(auto const & cell : triangulation.active_cell_iterators())
-    if(cell->center()[0] > 1.0 and cell->center()[1] > 0.5)
+    if(not(is_simplex) and cell->center()[0] > 1.0 and cell->center()[1] > 0.5)
       cell->set_refine_flag();
   triangulation.execute_coarsening_and_refinement();
 
-  dealii::MappingQCache<dim> mapping(2);
-  mapping.initialize(
-    dealii::MappingQ1<dim>(),
-    triangulation,
-    [](auto const &, dealii::Point<dim> const & p) {
-      dealii::Point<dim> displacement;
-      for(unsigned int d = 0; d < dim; ++d)
-        displacement[d] =
-          0.04 * std::sin(2.0 * p[0] + 3.0 * p[1] + (dim == 3 ? p[dim - 1] : 0.0) + d);
-      return displacement;
-    },
-    true);
+  std::shared_ptr<dealii::Mapping<dim>> mapping;
+  if(is_simplex)
+    mapping = std::make_shared<dealii::MappingFE<dim>>(dealii::FE_SimplexP<dim>(1));
+  else
+  {
+    auto const mapping_cache = std::make_shared<dealii::MappingQCache<dim>>(2);
+    mapping_cache->initialize(
+      dealii::MappingQ1<dim>(),
+      triangulation,
+      [](auto const &, dealii::Point<dim> const & p) {
+        dealii::Point<dim> displacement;
+        for(unsigned int d = 0; d < dim; ++d)
+          displacement[d] =
+            0.04 * std::sin(2.0 * p[0] + 3.0 * p[1] + (dim == 3 ? p[dim - 1] : 0.0) + d);
+        return displacement;
+      },
+      true);
+    mapping = mapping_cache;
+  }
 
   // discretization
-  dealii::FESystem<dim> const fe(dealii::FE_DGQ<dim>(degree), n_components);
-  dealii::DoFHandler<dim>     dof_handler(triangulation);
-  dof_handler.distribute_dofs(fe);
+  std::shared_ptr<dealii::FiniteElement<dim>> fe;
+  if(is_simplex)
+    fe = std::make_shared<dealii::FESystem<dim>>(dealii::FE_SimplexDGP<dim>(degree), n_components);
+  else
+    fe = std::make_shared<dealii::FESystem<dim>>(dealii::FE_DGQ<dim>(degree), n_components);
+  dealii::DoFHandler<dim> dof_handler(triangulation);
+  dof_handler.distribute_dofs(*fe);
   dealii::AffineConstraints<Number> constraints;
   constraints.close();
 
@@ -122,10 +145,13 @@ test(unsigned int const degree, unsigned int const orientation, dealii::Conditio
     Poisson::Operators::LaplaceKernel<dim, Number, n_components>::get_mapping_flags(true, true));
   matrix_free_data.insert_dof_handler(&dof_handler, "dof");
   matrix_free_data.insert_constraint(&constraints, "dof");
-  matrix_free_data.insert_quadrature(dealii::QGauss<1>(degree + 1), "quad");
+  if(is_simplex)
+    matrix_free_data.insert_quadrature(dealii::QGaussSimplex<dim>(degree + 1), "quad");
+  else
+    matrix_free_data.insert_quadrature(dealii::QGauss<1>(degree + 1), "quad");
 
   dealii::MatrixFree<dim, Number> matrix_free;
-  matrix_free.reinit(mapping,
+  matrix_free.reinit(*mapping,
                      matrix_free_data.get_dof_handler_vector(),
                      matrix_free_data.get_constraint_vector(),
                      matrix_free_data.get_quadrature_vector(),
@@ -164,6 +190,7 @@ test(unsigned int const degree, unsigned int const orientation, dealii::Conditio
   laplace_operator_device->initialize_dof_vector(src_portable);
   laplace_operator_device->initialize_dof_vector(dst_portable);
   laplace_operator_device->get_group_partitioner().copy_to_device(src_portable, src);
+  laplace_operator_device->update_if_needed();
   laplace_operator_device->vmult(dst_portable, src_portable);
   laplace_operator_device->get_group_partitioner().copy_to_host(dst_device, dst_portable);
 
@@ -182,18 +209,19 @@ test(unsigned int const degree, unsigned int const orientation, dealii::Conditio
 
 template<int dim, int n_components, typename Number>
 void
-run()
+run(bool const is_simplex)
 {
   dealii::ConditionalOStream pcout(std::cout,
                                    dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
 
-  for(unsigned int degree = 1; degree <= 4; ++degree)
+  for(unsigned int degree = 1; degree <= (is_simplex ? 3 : 4); ++degree)
   {
     bool success = true;
     for(unsigned int i = 0; i < (dim == 2 ? n_orientations_2d : n_orientations_3d); ++i)
-      success = test<dim, n_components, Number>(degree, i, pcout) and success;
+      success = test<dim, n_components, Number>(degree, i, is_simplex, pcout) and success;
 
-    pcout << dim << "D, degree " << degree << ", " << n_components << " component(s), "
+    pcout << dim << "D, " << (is_simplex ? "simplices, " : "") << "degree " << degree << ", "
+          << n_components << " component(s), "
           << (std::is_same_v<Number, double> ? "double" : "float") << ": "
           << (success ? "OK" : "FAILED") << std::endl;
   }
@@ -206,12 +234,15 @@ main(int argc, char ** argv)
 {
   dealii::Utilities::MPI::MPI_InitFinalize mpi(argc, argv, 1);
 
-  ExaDG::run<2, 1, double>();
-  ExaDG::run<2, 2, double>();
-  ExaDG::run<2, 1, float>();
-  ExaDG::run<3, 1, double>();
-  ExaDG::run<3, 3, double>();
-  ExaDG::run<3, 1, float>();
+  for(bool const is_simplex : {false, true})
+  {
+    ExaDG::run<2, 1, double>(is_simplex);
+    ExaDG::run<2, 2, double>(is_simplex);
+    ExaDG::run<2, 1, float>(is_simplex);
+    ExaDG::run<3, 1, double>(is_simplex);
+    ExaDG::run<3, 3, double>(is_simplex);
+    ExaDG::run<3, 1, float>(is_simplex);
+  }
 
   return 0;
 }

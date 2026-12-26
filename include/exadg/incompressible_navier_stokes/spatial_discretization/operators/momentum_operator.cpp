@@ -64,7 +64,10 @@ MomentumOperator<dim, Number>::initialize(
   {
     this->viscous_kernel_own_storage = true;
 
-    bool const use_velocity_own_storage_viscous_kernel = not operator_data.convective_problem;
+    // The device computes the viscosity from the velocity.
+    bool const use_velocity_own_storage_viscous_kernel =
+      not operator_data.convective_problem or
+      operator_data.viscous_kernel_data.viscosity_is_variable;
 
     this->viscous_kernel = std::make_shared<Operators::ViscousKernel<dim, Number>>();
     this->viscous_kernel->reinit(matrix_free,

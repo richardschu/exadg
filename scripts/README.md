@@ -117,19 +117,26 @@ Use the CPU version if in doubt:
 | Module | On the GPU | Elements, degree |
 |---|---|---|
 | Poisson (scalar, vector-valued) | linear solver | continuous and discontinuous: hypercubes 1-6, simplices and mixed meshes 1-3 |
-| Structure (linear and nonlinear, all materials) | linear solver | hypercubes 1-4, simplices and mixed meshes 1-3 |
+| Structure (linear and nonlinear, all materials) | linear solver, material tangents of St. Venant-Kirchhoff, compressible and incompressible neo-Hookean with fibers | hypercubes 1-4, simplices and mixed meshes 1-3 |
 | Compressible Navier-Stokes | complete explicit Runge-Kutta time integration | hypercubes 1-5 |
-| Incompressible Navier-Stokes (dual splitting, pressure correction) | linear solvers: pressure Poisson equation, projection step, viscous step | `SpatialDiscretization::L2`, hypercubes with velocity degree 2-6, simplices 2-3 (projection step on the CPU) |
+| Incompressible Navier-Stokes, splitting schemes (dual splitting, pressure correction, consistent splitting) | linear solvers: pressure Poisson equation, projection step, momentum equation (viscous step, also with an implicit or linearly implicit convective term) | hypercubes with velocity degree 2-6, simplices and mixed meshes 2-3 |
+| the same with H(div) elements | pressure Poisson equation, momentum equation, global mass matrix | velocity degree 2-3, projection step on the CPU |
+| Incompressible Navier-Stokes, coupled solver | multigrid of the velocity block (not for H(div) elements) and of the pressure block, outer solver on the CPU | hypercubes with velocity degree 2-6, simplices and mixed meshes 2-3 |
+| Fluid-structure interaction | linear solvers of the fluid, the structure, and the mesh motion | see the solvers above |
 
 The setup, right-hand sides, boundary conditions, Newton's method, coarse grid solvers of multigrid (except
 for algebraic multigrid, see below), and postprocessing run on the CPU. Curved cells, hanging nodes, periodic
-boundaries, moving meshes, and variable viscosity are possible.
+boundaries, moving meshes, and variable viscosity are possible. All operators are matrix-free on the GPU, operators
+that are matrices run on the CPU (except for the coarse matrix of algebraic multigrid).
 
-Not on the GPU (stops with an error message if `Device` is `GPU`): all other modules, implicit convective
-term, coupled solver and consistent splitting, H(div) elements, algebraic multigrid with BoomerAMG as
-preconditioner on the finest level, block Jacobi, multigrid for the viscous step, Poisson problems without a
-Dirichlet boundary (for each component of a vector-valued problem), and continuous elements on meshes with a
-different refinement on the two sides of a periodic boundary.
+Not on the GPU (stops with an error message if `Device` is `GPU`): all other modules, fluid-structure interaction
+with preCICE, algebraic multigrid with BoomerAMG as preconditioner on the finest level, block Jacobi, multigrid
+smoothers other than Chebyshev and Jacobi with point Jacobi, multigrid for the velocity with H(div) elements or with
+grad-div or penalty terms, Poisson problems without a Dirichlet boundary (for each component of a vector-valued
+problem), and continuous elements on meshes with a different refinement on the two sides of a periodic boundary.
+Every preconditioner that is not implemented on the GPU can be applied on the CPU, see `PreconditionerDevice`.
+
+All Krylov solvers can be used on the GPU: CG, GMRES, FGMRES, and BiCGStab.
 
 The CMake option `EXADG_WITH_GPU` is `ON` by default if deal.II is compiled for a GPU, and `OFF`
 otherwise. The tests in `tests/gpu` only exist if it is `ON` (`ctest -R "^gpu/"`). They compare the
@@ -143,6 +150,8 @@ The device is selected in the section `General` of the input file:
 | | `GPU` | Krylov solver and operator (compressible flow: time integration) on the GPU |
 | `PreconditionerDevice` | `GPU` (default) | preconditioner on the GPU: none, point Jacobi, inverse mass matrix, multigrid, algebraic multigrid with MueLu (Poisson, structure) |
 | | `CPU` | any preconditioner of ExaDG on the CPU, copies two vectors per iteration |
+| `PreconditionerDevicePressurePoisson`, `PreconditionerDeviceProjection`, `PreconditionerDeviceMomentum` | `Default`, `CPU`, `GPU` | incompressible flow: preconditioner of one linear solver, `Default` is the value of `PreconditionerDevice` |
+| `DeviceStructure`, `DeviceMeshMotion` | `Default`, `CPU`, `GPU` | fluid-structure interaction: device of the structure and of the mesh motion, `Default` is the value of `Device` |
 | `MaxRanksPerGPU` | `0` (default) | all ranks of a compute node with the same GPU share it, see below |
 | | n > 0 | at most n ranks use the GPU through one of them |
 
@@ -221,8 +230,11 @@ mesh, geometric multigrid without a matrix is faster (0.29 s for 0.82 million un
 An operator is defined by a small kernel for one quadrature point, see
 `include/exadg/matrix_free/portable`: `cell_operator.h` (cell integrals), `discontinuous_operator.h` (cell and
 face integrals), `quadrature_point_operator.h` (any operator with symmetric cell integrals, e.g. all
-materials, without writing a kernel), and `matrix_operator.h` (sparse matrix, for discontinuous elements on
-simplices). The evaluation of the shape functions on continuous hypercubes is part of
+materials, without writing a kernel), and `general_operator.h` (cell and face integrals on simplices, mixed meshes,
+and for H(div) elements, with the same kernels). The last one uses `Portable::GeneralMatrixFree` of deal.II (branch
+`gpu_extensions`): the shape functions are dense matrices, and the integrals are computed for one cell or face per
+thread. The viscosity of generalized Newtonian fluids is computed on the GPU from the velocity on these elements.
+The evaluation of the shape functions on continuous hypercubes is part of
 `bundled/portable_multigrid`.
 
 ### Is the GPU faster?
@@ -248,6 +260,8 @@ Ryzen 9 9955HX3D (16 ranks). A GPU for data centers is much faster in double pre
 | the same in single precision | 10.5 million | 4.3 s | - | 3.3 s |
 | Incompressible Navier-Stokes, degree 3, 20 time steps | 0.90 million | 1.2 s | 1.0 s | 0.47 s |
 | | 7.2 million | 8.5 s | **6.7 s** | 10.1 s |
+| Incompressible Navier-Stokes, tetrahedra, degree 2, 10 time steps | 5.6 million | - | **13 s** | 20 s |
+| the same with curved cells | 5.6 million | - | **16 s** | 27 s |
 
 The setup is not included. With several ranks per GPU, a solve needs up to 0.1 s more, i.e. one rank is faster for a
 single solve of a small problem, but the setup and all other parts on the CPU are much slower, see above.

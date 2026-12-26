@@ -283,6 +283,12 @@ public:
     return n_faces_group;
   }
 
+  unsigned int
+  get_max_n_q_points_face() const
+  {
+    return Integrator::n_q_points;
+  }
+
   RankGroup const &
   get_group() const
   {

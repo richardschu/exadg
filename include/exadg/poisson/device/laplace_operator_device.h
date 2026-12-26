@@ -35,8 +35,7 @@ namespace Poisson
  * `laplace_operator` on the CPU:
  *   - discontinuous elements on hypercubes (symmetric interior penalty method): kernels for the
  * cell and face integrals, up to degree Parameters::max_degree_device,
- *   - discontinuous elements on all other types of cells: sparse matrix, see
- * Portable::MatrixOperator,
+ *   - discontinuous elements on all other types of cells: Portable::GeneralMatrixFree,
  *   - continuous elements: Portable::create_quadrature_point_operator().
  *
  * `laplace_operator` has to exist as long as the operator on the device is used.

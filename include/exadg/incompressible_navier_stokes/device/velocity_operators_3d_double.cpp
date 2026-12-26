@@ -31,6 +31,16 @@ namespace DeviceImplementation
 extern template std::shared_ptr<Portable::OperatorBase<double>>
 create_momentum_operator_hypercube<3, double, true>(MomentumOperator<3, double> const &,
                                                     bool const);
+
+extern template std::shared_ptr<Portable::OperatorBase<double>>
+create_momentum_operator_general<3, double, double, true>(
+  MomentumOperator<3, double> const &,
+  std::vector<dealii::types::global_dof_index> const *);
+
+extern template std::shared_ptr<Portable::OperatorBase<float>>
+create_momentum_operator_general<3, float, double, true>(
+  MomentumOperator<3, double> const &,
+  std::vector<dealii::types::global_dof_index> const *);
 } // namespace DeviceImplementation
 
 template std::shared_ptr<Portable::OperatorBase<double>>
@@ -40,6 +50,9 @@ create_momentum_operator_device(MomentumOperator<3, double> const &,
 
 template std::shared_ptr<Portable::OperatorBase<double>>
 create_projection_operator_device(ProjectionOperator<3, double> const &, bool const);
+
+template bool
+viscosity_is_computed_on_device(MomentumOperator<3, double> const &);
 
 template std::shared_ptr<PreconditionerBase<double>>
 create_inverse_mass_preconditioner_device(dealii::MatrixFree<3, double> const &,

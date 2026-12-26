@@ -56,7 +56,7 @@
 #include <exadg/incompressible_navier_stokes/postprocessor/postprocessor_base.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_dual_splitting.h>
 #include <exadg/incompressible_navier_stokes/user_interface/application_base.h>
-#include <exadg/matrix_free/portable/matrix_operator.h>
+#include <exadg/matrix_free/portable/mass_operator.h>
 
 namespace ExaDG
 {
@@ -673,7 +673,7 @@ public:
     if(application->get_parameters().spatial_discretization == SpatialDiscretization::HDIV)
     {
       auto const mass_device =
-        Portable::create_matrix_operator<Number>(pde_operator->mass_operator);
+        Portable::create_mass_operator<dim, dim, Number>(pde_operator->mass_operator);
       compare("mass operator", pde_operator->mass_operator, *mass_device);
       return;
     }
@@ -701,7 +701,14 @@ public:
     fill_random(src);
     pde_operator->apply_inverse_mass_operator(dst, src);
     preconditioner->vmult(dst_device, src);
-    print_result(name + ", inverse mass", relative_difference(dst, dst_device), tolerance, pcout);
+    // The inverse mass operator on the device is an approximation for curved cells that are not
+    // hypercubes.
+    double const tolerance_approximation =
+      application->get_parameters().grid.element_type == ElementType::Hypercube ? 0.0 : 0.1;
+    print_result(name + ", inverse mass",
+                 relative_difference(dst, dst_device),
+                 std::max(tolerance, tolerance_approximation),
+                 pcout);
 
     auto const * const preconditioner_single =
       preconditioner->get_single_precision_preconditioner();
@@ -717,7 +724,7 @@ public:
       operator_single->get_group_partitioner().copy_to_host(dst_device, dst_single);
       print_result(name + ", inverse mass, single precision",
                    relative_difference(dst, dst_device),
-                   tolerance_single,
+                   std::max(tolerance_single, tolerance_approximation),
                    pcout);
     }
   }

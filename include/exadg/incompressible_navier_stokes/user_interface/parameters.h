@@ -569,16 +569,10 @@ public:
   bool mixed_precision_device;
 
   // maximum polynomial degree for `device == Device::GPU`
-  static unsigned int constexpr max_degree_device         = 6;
-  static unsigned int constexpr max_degree_device_simplex = 3;
-
-  // The GPU applies the velocity operators matrix-free for SpatialDiscretization::L2 on hypercubes.
-  // Otherwise, the momentum equation is solved with a sparse matrix on the GPU, and the projection
-  // step is solved on the CPU since its coefficients change in every time step. The inverse mass
-  // matrix is applied on the CPU for simplices, while SpatialDiscretization::HDIV solves global
-  // linear systems of equations with a sparse matrix on the GPU.
-  bool
-  velocity_operators_device_are_matrix_free() const;
+  static unsigned int constexpr max_degree_device = 6;
+  // Same for all types of cells except hypercubes, and for SpatialDiscretization::HDIV. The shape
+  // functions are applied as dense matrices in this case.
+  static unsigned int constexpr max_degree_device_general = 3;
 
   /**************************************************************************************/
   /*                                                                                    */

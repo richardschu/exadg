@@ -1,6 +1,8 @@
 2D:
+  H(div), degree 3, momentum operator, single precision: OK
   H(div), degree 3, momentum operator: OK
   H(div), degree 3, mass operator: OK
+  H(div), variable viscosity, degree 3, momentum operator, single precision: OK
   H(div), variable viscosity, degree 3, momentum operator: OK
   H(div), variable viscosity, degree 3, mass operator: OK
   H(div), variable viscosity, degree 3, float, momentum operator: OK
@@ -19,8 +21,10 @@
   H(div), consistent splitting, implicit convective term: OK
   H(div), coupled solver: OK
 3D:
+  H(div), degree 2, momentum operator, single precision: OK
   H(div), degree 2, momentum operator: OK
   H(div), degree 2, mass operator: OK
+  H(div), variable viscosity, degree 2, momentum operator, single precision: OK
   H(div), variable viscosity, degree 2, momentum operator: OK
   H(div), variable viscosity, degree 2, mass operator: OK
   H(div), variable viscosity, degree 2, float, momentum operator: OK

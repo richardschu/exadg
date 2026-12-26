@@ -35,8 +35,8 @@ namespace ExaDG
 namespace Portable
 {
 /**
- * Inverse mass preconditioner on the device for discontinuous elements on hypercubes. The number
- * type on the CPU (NumberHost) may be different.
+ * Inverse mass preconditioner on the device for discontinuous elements on hypercubes, or on all
+ * types of cells if `degree = 0`. The number type on the CPU (NumberHost) may be different.
  */
 template<int dim, int degree, int n_components, typename Number, typename NumberHost = Number>
 class InverseMassPreconditioner : public PreconditionerBase<Number>
@@ -111,13 +111,16 @@ private:
 
   GroupPartitioner const partitioner;
 
-  InverseMassOperator<dim, degree, n_components, Number> inverse_mass_operator;
+  std::conditional_t<degree == 0,
+                     GeneralInverseMassOperator<dim, n_components, Number>,
+                     InverseMassOperator<dim, std::max(degree, 1), n_components, Number>>
+    inverse_mass_operator;
 
   std::shared_ptr<PreconditionerBase<float>> single_precision;
 };
 
 /**
- * Creates the preconditioner for the degree of the finite element.
+ * Creates the preconditioner for the degree of the finite element and the type of the cells.
  */
 template<int dim, int n_components, typename Number, int max_degree, int degree = 1>
 std::shared_ptr<PreconditionerBase<Number>>
@@ -126,7 +129,15 @@ create_inverse_mass_preconditioner(dealii::MatrixFree<dim, Number> const & matri
                                    unsigned int const                      quad_index,
                                    bool const with_single_precision = false)
 {
-  if(matrix_free.get_dof_handler(dof_index).get_fe().degree == degree)
+  dealii::DoFHandler<dim> const & dof_handler = matrix_free.get_dof_handler(dof_index);
+
+  if constexpr(degree == 1)
+    if(dof_handler.get_fe_collection().size() > 1 or
+       not(dof_handler.get_fe(0).reference_cell().is_hyper_cube()))
+      return std::make_shared<InverseMassPreconditioner<dim, 0, n_components, Number>>(
+        matrix_free, dof_index, quad_index, with_single_precision);
+
+  if(dof_handler.get_fe().degree == degree)
     return std::make_shared<InverseMassPreconditioner<dim, degree, n_components, Number>>(
       matrix_free, dof_index, quad_index, with_single_precision);
 
