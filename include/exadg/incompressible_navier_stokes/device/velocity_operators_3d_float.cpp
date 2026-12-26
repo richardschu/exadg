@@ -33,7 +33,9 @@ create_momentum_operator_hypercube<3, float, true>(MomentumOperator<3, float> co
 } // namespace DeviceImplementation
 
 template std::shared_ptr<Portable::OperatorBase<float>>
-create_momentum_operator_device(MomentumOperator<3, float> const &, bool const);
+create_momentum_operator_device(MomentumOperator<3, float> const &,
+                                bool const,
+                                std::vector<dealii::types::global_dof_index> const *);
 
 template std::shared_ptr<Portable::OperatorBase<float>>
 create_projection_operator_device(ProjectionOperator<3, float> const &, bool const);

@@ -1,0 +1,40 @@
+2D:
+  H(div), degree 3, momentum operator: OK
+  H(div), degree 3, mass operator: OK
+  H(div), variable viscosity, degree 3, momentum operator: OK
+  H(div), variable viscosity, degree 3, mass operator: OK
+  H(div), variable viscosity, degree 3, float, momentum operator: OK
+  H(div), variable viscosity, degree 3, float, mass operator: OK
+  H(div), dual splitting: OK
+  H(div), dual splitting, Schwarz preconditioner of the mass matrix: OK
+  H(div), dual splitting, momentum multigrid on the CPU: OK
+  H(div), dual splitting, implicit convective term: OK
+  H(div), pressure correction: OK
+  H(div), pressure correction, Schwarz preconditioner of the mass matrix: OK
+  H(div), pressure correction, momentum multigrid on the CPU: OK
+  H(div), pressure correction, implicit convective term: OK
+  H(div), consistent splitting: OK
+  H(div), consistent splitting, Schwarz preconditioner of the mass matrix: OK
+  H(div), consistent splitting, momentum multigrid on the CPU: OK
+  H(div), consistent splitting, implicit convective term: OK
+  H(div), coupled solver: OK
+3D:
+  H(div), degree 2, momentum operator: OK
+  H(div), degree 2, mass operator: OK
+  H(div), variable viscosity, degree 2, momentum operator: OK
+  H(div), variable viscosity, degree 2, mass operator: OK
+  H(div), variable viscosity, degree 2, float, momentum operator: OK
+  H(div), variable viscosity, degree 2, float, mass operator: OK
+  H(div), dual splitting: OK
+  H(div), dual splitting, Schwarz preconditioner of the mass matrix: OK
+  H(div), dual splitting, momentum multigrid on the CPU: OK
+  H(div), dual splitting, implicit convective term: OK
+  H(div), pressure correction: OK
+  H(div), pressure correction, Schwarz preconditioner of the mass matrix: OK
+  H(div), pressure correction, momentum multigrid on the CPU: OK
+  H(div), pressure correction, implicit convective term: OK
+  H(div), consistent splitting: OK
+  H(div), consistent splitting, Schwarz preconditioner of the mass matrix: OK
+  H(div), consistent splitting, momentum multigrid on the CPU: OK
+  H(div), consistent splitting, implicit convective term: OK
+  H(div), coupled solver: OK

@@ -779,10 +779,18 @@ create_momentum_operator_hypercube(MomentumOperator<dim, Number> const & momentu
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>
 create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_operator,
-                                bool const                            mixed_precision)
+                                bool const                            mixed_precision,
+                                std::vector<dealii::types::global_dof_index> const * identity_rows)
 {
   dealii::DoFHandler<dim> const & dof_handler =
     momentum_operator.get_matrix_free().get_dof_handler(momentum_operator.get_dof_index());
+
+  // H(div) elements are not a tensor product of the same one-dimensional elements.
+  if(dof_handler.get_fe().n_base_elements() == 1 and
+     dof_handler.get_fe().base_element(0).n_components() > 1)
+    return Portable::create_matrix_operator<Number>(momentum_operator, identity_rows);
+
+  AssertThrow(identity_rows == nullptr, dealii::ExcNotImplemented());
 
   if(dof_handler.get_fe_collection().size() > 1 or
      not(dof_handler.get_fe().reference_cell().is_hyper_cube()))

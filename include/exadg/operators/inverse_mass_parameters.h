@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #include <exadg/solvers_and_preconditioners/solvers/solver_data.h>
+#include <exadg/utilities/device.h>
 
 namespace ExaDG
 {
@@ -61,7 +62,8 @@ struct InverseMassParameters
     : implementation_type(InverseMassType::MatrixfreeOperator),
       preconditioner(PreconditionerMass::PointJacobi),
       solver_data(SolverData(1e3, 0.0, 1e-12, LinearSolver::CG)),
-      amg_data(AMGData())
+      amg_data(AMGData()),
+      device(Device::CPU)
   {
   }
 
@@ -87,6 +89,10 @@ struct InverseMassParameters
 
   // Configuration of AMG settings for `PreconditionerMass::AMG`.
   AMGData amg_data;
+
+  // Device of the solver for `InverseMassType::GlobalKrylovSolver`. The preconditioner is only
+  // implemented on the GPU for `PreconditionerMass::PointJacobi`, and runs on the CPU otherwise.
+  Device device;
 };
 
 } // namespace ExaDG

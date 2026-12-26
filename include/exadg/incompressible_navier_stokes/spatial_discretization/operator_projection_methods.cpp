@@ -120,7 +120,10 @@ OperatorProjectionMethods<dim, Number>::setup_preconditioners_and_solvers()
     {
       momentum_operator_device =
         create_momentum_operator_device(this->momentum_operator,
-                                        this->param.mixed_precision_device);
+                                        this->param.mixed_precision_device,
+                                        this->has_velocity_dirichlet_normal_rows() ?
+                                          &this->get_velocity_dirichlet_normal_dofs() :
+                                          nullptr);
       this->momentum_operator.set_operator_device(momentum_operator_device);
     }
   }
@@ -340,6 +343,8 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
     if(this->param.spatial_discretization == SpatialDiscretization::HDIV)
       inverse_mass_operator_data.parameters.implementation_type =
         InverseMassType::GlobalKrylovSolver;
+    if(preconditioner_on_device)
+      inverse_mass_operator_data.parameters.device = Device::GPU;
 
     momentum_preconditioner = std::make_shared<InverseMassPreconditioner<dim, dim, Number>>(
       this->get_matrix_free(),
@@ -452,11 +457,18 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_solver()
   // initialize solver
   if(momentum_operator_device != nullptr)
   {
+    // The operator on the device already contains the identity rows.
+    bool const rows_needed = use_preconditioner and this->has_velocity_dirichlet_normal_rows() and
+                             not(momentum_preconditioner->is_implemented_on_device());
+    if(rows_needed)
+      momentum_preconditioner_rows = std::make_shared<PreconditionerWithIdentityRows<Number>>(
+        *momentum_preconditioner, this->get_velocity_dirichlet_normal_dofs());
+
     momentum_linear_solver =
       std::make_shared<Portable::KrylovSolver<MomentumOperator<dim, Number>, Number>>(
         this->momentum_operator,
         momentum_operator_device,
-        momentum_preconditioner.get(),
+        rows_needed ? momentum_preconditioner_rows.get() : momentum_preconditioner.get(),
         this->param.solver_data_momentum,
         use_preconditioner,
         compute_performance_metrics);

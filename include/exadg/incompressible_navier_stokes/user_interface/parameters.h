@@ -572,10 +572,11 @@ public:
   static unsigned int constexpr max_degree_device         = 6;
   static unsigned int constexpr max_degree_device_simplex = 3;
 
-  // The GPU applies the velocity operators matrix-free on hypercubes. On simplices, the momentum
-  // equation is solved with a sparse matrix on the GPU, the projection step is solved on the CPU
-  // since its coefficients change in every time step, and the inverse mass matrix is applied on the
-  // CPU.
+  // The GPU applies the velocity operators matrix-free for SpatialDiscretization::L2 on hypercubes.
+  // Otherwise, the momentum equation is solved with a sparse matrix on the GPU, and the projection
+  // step is solved on the CPU since its coefficients change in every time step. The inverse mass
+  // matrix is applied on the CPU for simplices, while SpatialDiscretization::HDIV solves global
+  // linear systems of equations with a sparse matrix on the GPU.
   bool
   velocity_operators_device_are_matrix_free() const;
 

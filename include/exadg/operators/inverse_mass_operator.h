@@ -30,6 +30,7 @@
 // ExaDG
 #include <exadg/grid/grid_data.h>
 #include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/operators/inverse_mass_parameters.h>
 #include <exadg/operators/mass_operator.h>
 #include <exadg/operators/variable_coefficients.h>
@@ -198,6 +199,9 @@ private:
   // freedom.
   std::shared_ptr<PreconditionerBase<Number>>     global_preconditioner;
   std::shared_ptr<Krylov::SolverBase<VectorType>> global_solver;
+
+  // Mass operator on the device (GPU), only used for a global solver with Device::GPU.
+  std::shared_ptr<Portable::OperatorBase<Number>> mass_operator_device;
 
   // Iterations needed in global Krylov solver at last inverse application.
   mutable unsigned int n_iter_global_last = dealii::numbers::invalid_unsigned_int;

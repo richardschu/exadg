@@ -55,8 +55,11 @@ namespace Portable
  * matrix-free operators. Hence, it is only recommended for low degrees. `update()` is expensive,
  * i.e. the operator should not change in every time step.
  *
- * OperatorHost is a class derived from ExaDG::OperatorBase. `operator_host` has to exist as long as
- * this object is used.
+ * The rows of `identity_rows` (locally owned degrees of freedom) are replaced by identity rows, see
+ * OperatorWithIdentityRows.
+ *
+ * OperatorHost is a class derived from ExaDG::OperatorBase. `operator_host` and `identity_rows`
+ * have to exist as long as this object is used.
  */
 template<typename OperatorHost, typename Number>
 class MatrixOperator : public OperatorBase<Number>
@@ -68,7 +71,9 @@ public:
   typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
   typedef typename MemorySpace::execution_space      ExecutionSpace;
 
-  MatrixOperator(OperatorHost const & operator_host) : operator_host(operator_host)
+  MatrixOperator(OperatorHost const &                                 operator_host,
+                 std::vector<dealii::types::global_dof_index> const * identity_rows = nullptr)
+    : operator_host(operator_host), identity_rows(identity_rows)
   {
     auto const & dof_handler =
       operator_host.get_matrix_free().get_dof_handler(operator_host.get_dof_index());
@@ -158,14 +163,22 @@ public:
     auto const values_host =
       create_shared_view(partitioner->get_group(), values, "values", n_entries_group);
 
+    dealii::IndexSet identity(matrix_host.m());
+    if(identity_rows != nullptr)
+      identity.add_indices(identity_rows->begin(), identity_rows->end());
+
     std::size_t i = first_entry;
     for(auto const row : matrix_host.locally_owned_range_indices())
+    {
+      bool const is_identity = identity.is_element(row);
       for(auto entry = matrix_host.begin(row); entry != matrix_host.end(row); ++entry)
       {
         AssertThrow(i < first_entry + n_entries_rank,
                     dealii::ExcMessage("The sparsity pattern of the matrix has changed."));
-        values_host(i++) = entry->value();
+        values_host(i++) =
+          is_identity ? Number(entry->column() == row ? 1.0 : 0.0) : Number(entry->value());
       }
+    }
     values_host.copy_to_device(values);
   }
 
@@ -196,6 +209,8 @@ public:
 private:
   OperatorHost const & operator_host;
 
+  std::vector<dealii::types::global_dof_index> const * identity_rows;
+
   // The matrix is kept, since the setup of the sparsity pattern is expensive.
   dealii::TrilinosWrappers::SparseMatrix matrix_host;
 
@@ -215,10 +230,12 @@ private:
  */
 template<typename Number, typename OperatorHost>
 std::shared_ptr<OperatorBase<Number>>
-create_matrix_operator([[maybe_unused]] OperatorHost const & operator_host)
+create_matrix_operator(
+  [[maybe_unused]] OperatorHost const &                                 operator_host,
+  [[maybe_unused]] std::vector<dealii::types::global_dof_index> const * identity_rows = nullptr)
 {
 #ifdef DEAL_II_WITH_TRILINOS
-  return std::make_shared<MatrixOperator<OperatorHost, Number>>(operator_host);
+  return std::make_shared<MatrixOperator<OperatorHost, Number>>(operator_host, identity_rows);
 #else
   AssertThrow(false,
               dealii::ExcMessage("This operator is only implemented on the device if deal.II is "

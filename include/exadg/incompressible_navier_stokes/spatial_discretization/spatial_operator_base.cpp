@@ -27,6 +27,7 @@
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_projection.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
 #include <exadg/matrix_free/integrators_mixed.h>
+#include <exadg/matrix_free/portable/matrix_operator.h>
 #include <exadg/operators/constraints.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/grid_related_time_step_restrictions.h>
@@ -515,6 +516,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   if(param.spatial_discretization == SpatialDiscretization::HDIV)
     inverse_mass_operator_data_velocity.parameters.implementation_type =
       InverseMassType::GlobalKrylovSolver;
+  inverse_mass_operator_data_velocity.parameters.device = param.device;
   inverse_mass_velocity.initialize(*matrix_free,
                                    inverse_mass_operator_data_velocity,
                                    param.spatial_discretization == SpatialDiscretization::L2 ?
@@ -945,6 +947,7 @@ SpatialOperatorBase<dim, Number>::setup_after_coarsening_and_refinement()
   preconditioner_mass_rows.reset();
   preconditioner_mass.reset();
   mass_operator_rows.reset();
+  mass_operator_device_rows.reset();
 
   reset_for_amr();
 
@@ -2350,6 +2353,11 @@ SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_mat
   // updated after the grid has been deformed.
   inverse_mass_velocity.update();
   inverse_mass_velocity_scalar.update();
+  if(mass_operator_device_rows != nullptr)
+  {
+    mass_operator_device_rows->set_update_needed();
+    preconditioner_mass->update();
+  }
   reduced_order_port_operators.update_after_grid_motion();
 
   // note that the update of div-div and continuity penalty terms is done separately
@@ -2377,6 +2385,10 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
 {
   if(has_velocity_dirichlet_normal_rows())
   {
+    if(param.device == Device::GPU)
+      mass_operator_device_rows =
+        Portable::create_matrix_operator<Number>(mass_operator, &dirichlet_normal_dofs_u);
+
     mass_operator_rows =
       std::make_shared<OperatorWithIdentityRows<MassOperator<dim, dim, Number>, VectorType>>(
         mass_operator, dirichlet_normal_dofs_u);
@@ -2384,19 +2396,35 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
       preconditioner_mass =
         std::make_shared<AdditiveSchwarzPreconditioner<MassOperator<dim, dim, Number>>>(
           mass_operator, true);
+    else if(mass_operator_device_rows != nullptr)
+    {
+      preconditioner_mass =
+        std::make_shared<Portable::JacobiPreconditioner<Number>>(mass_operator_device_rows);
+      preconditioner_mass->update();
+    }
     else
       preconditioner_mass =
         std::make_shared<JacobiPreconditioner<MassOperator<dim, dim, Number>>>(mass_operator, true);
     preconditioner_mass_rows =
       std::make_shared<PreconditionerWithIdentityRows<Number>>(*preconditioner_mass,
                                                                dirichlet_normal_dofs_u);
-    mass_solver_rows = std::make_shared<
-      Krylov::KrylovSolver<OperatorWithIdentityRows<MassOperator<dim, dim, Number>, VectorType>,
-                           PreconditionerBase<Number>,
-                           VectorType>>(*mass_operator_rows,
-                                        *preconditioner_mass_rows,
-                                        param.inverse_mass_operator.solver_data,
-                                        true /* use_preconditioner */);
+    if(mass_operator_device_rows != nullptr)
+      mass_solver_rows =
+        std::make_shared<Portable::KrylovSolver<MassOperator<dim, dim, Number>, Number>>(
+          mass_operator,
+          mass_operator_device_rows,
+          preconditioner_mass->is_implemented_on_device() ? preconditioner_mass.get() :
+                                                            preconditioner_mass_rows.get(),
+          param.inverse_mass_operator.solver_data,
+          true /* use_preconditioner */);
+    else
+      mass_solver_rows = std::make_shared<
+        Krylov::KrylovSolver<OperatorWithIdentityRows<MassOperator<dim, dim, Number>, VectorType>,
+                             PreconditionerBase<Number>,
+                             VectorType>>(*mass_operator_rows,
+                                          *preconditioner_mass_rows,
+                                          param.inverse_mass_operator.solver_data,
+                                          true /* use_preconditioner */);
   }
 
   // skip setup of projection solver

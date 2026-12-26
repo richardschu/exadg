@@ -812,6 +812,9 @@ protected:
   std::shared_ptr<PreconditionerBase<Number>>     preconditioner_mass_rows;
   std::shared_ptr<Krylov::SolverBase<VectorType>> mass_solver_rows;
 
+  // mass operator with identity rows on the device (GPU), only used for Device::GPU
+  std::shared_ptr<Portable::OperatorBase<Number>> mass_operator_device_rows;
+
   /*
    * Calculators used to obtain derived quantities.
    */

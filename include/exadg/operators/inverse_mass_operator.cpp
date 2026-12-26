@@ -28,7 +28,9 @@
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/matrix_free/operators.h>
 
+#include <exadg/matrix_free/portable/matrix_operator.h>
 #include <exadg/operators/inverse_mass_operator.h>
+#include <exadg/solvers_and_preconditioners/portable/krylov_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/additive_schwarz_preconditioner.h>
 
 namespace ExaDG
@@ -177,9 +179,21 @@ InverseMassOperator<dim, n_components, Number>::initialize(
     }
     else if(data.implementation_type == InverseMassType::GlobalKrylovSolver)
     {
+      global_preconditioner.reset();
+      mass_operator_device.reset();
+      if(data.device == Device::GPU)
+        mass_operator_device = Portable::create_matrix_operator<Number>(mass_operator);
+
       if(data.preconditioner == PreconditionerMass::None)
       {
         // no setup required.
+      }
+      else if(data.preconditioner == PreconditionerMass::PointJacobi and
+              mass_operator_device != nullptr)
+      {
+        global_preconditioner =
+          std::make_shared<Portable::JacobiPreconditioner<Number>>(mass_operator_device);
+        global_preconditioner->update();
       }
       else if(data.preconditioner == PreconditionerMass::PointJacobi)
       {
@@ -219,12 +233,22 @@ InverseMassOperator<dim, n_components, Number>::initialize(
                                    VectorType>
         SolverType;
 
-      global_solver = std::make_shared<SolverType>(mass_operator,
-                                                   global_preconditioner.get(),
-                                                   data.solver_data,
-                                                   use_preconditioner,
-                                                   compute_performance_metrics,
-                                                   compute_eigenvalues);
+      if(mass_operator_device != nullptr)
+        global_solver =
+          std::make_shared<Portable::KrylovSolver<MassOperator<dim, n_components, Number>, Number>>(
+            mass_operator,
+            mass_operator_device,
+            global_preconditioner.get(),
+            data.solver_data,
+            use_preconditioner,
+            compute_performance_metrics);
+      else
+        global_solver = std::make_shared<SolverType>(mass_operator,
+                                                     global_preconditioner.get(),
+                                                     data.solver_data,
+                                                     use_preconditioner,
+                                                     compute_performance_metrics,
+                                                     compute_eigenvalues);
     }
     else
     {
@@ -316,7 +340,11 @@ InverseMassOperator<dim, n_components, Number>::update()
   }
   else if(data.implementation_type == InverseMassType::GlobalKrylovSolver)
   {
-    global_preconditioner->update();
+    if(mass_operator_device != nullptr)
+      mass_operator_device->set_update_needed();
+
+    if(global_preconditioner != nullptr)
+      global_preconditioner->update();
   }
   else
   {

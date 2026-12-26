@@ -25,7 +25,8 @@
 /*
  * Tools for the tests that compare the incompressible Navier-Stokes solver on the device (GPU, or
  * CPU if deal.II is not compiled for a GPU) with the one on the CPU on a mesh with curved cells,
- * hanging nodes, and periodic boundaries, on simplices, and on mixed meshes.
+ * hanging nodes, and periodic boundaries, on simplices, and on mixed meshes, and for H(div)
+ * elements.
  *   1. test_operators(): Operators of the momentum equation and the projection step, their
  *      diagonals, and the inverse mass preconditioner.
  *   2. test_solve(): Solution after a few time steps.
@@ -55,6 +56,7 @@
 #include <exadg/incompressible_navier_stokes/postprocessor/postprocessor_base.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_dual_splitting.h>
 #include <exadg/incompressible_navier_stokes/user_interface/application_base.h>
+#include <exadg/matrix_free/portable/matrix_operator.h>
 
 namespace ExaDG
 {
@@ -169,11 +171,18 @@ struct Configuration
   // coupled solver
   bool iterative_pressure_block = false;
 
-  bool moving_mesh     = false;
-  bool only_dirichlet  = false;
+  bool moving_mesh    = false;
+  bool only_dirichlet = false;
+  // for hypercubes, meshes with other elements have no periodic boundaries
+  bool periodic        = true;
   bool mixed_precision = true;
   // simplices or several types of cells (with p-multigrid only)
   ElementType element_type = ElementType::Hypercube;
+
+  SpatialDiscretization spatial_discretization = SpatialDiscretization::L2;
+
+  // preconditioner of the global mass solver for H(div) elements
+  PreconditionerMass preconditioner_mass = PreconditionerMass::PointJacobi;
 
   // preconditioners that are applied on the CPU: "", "PressurePoisson", "Projection", "Momentum"
   std::vector<std::string> preconditioners_on_cpu;
@@ -244,6 +253,7 @@ private:
     param.grid.create_coarse_triangulations = not(is_mixed);
     param.mapping_degree                    = 2;
     param.mapping_degree_coarse_grids       = 2;
+    param.spatial_discretization            = config.spatial_discretization;
     param.degree_u                          = config.degree;
     param.degree_p                          = DegreePressure::MixedOrder;
 
@@ -275,6 +285,9 @@ private:
       param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
       param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
     }
+
+    param.inverse_mass_operator.preconditioner       = config.preconditioner_mass;
+    param.inverse_mass_preconditioner.preconditioner = config.preconditioner_mass;
 
     // The solutions are only comparable if the errors of the solvers are small.
     SolverData const solver_data(1000, 1.e-14, 1.e-11, LinearSolver::CG, 100);
@@ -325,6 +338,9 @@ private:
     param.multigrid_operator_type_momentum               = config.multigrid_operator_type;
     param.multigrid_data_momentum                        = param.multigrid_data_pressure_poisson;
     param.multigrid_data_momentum.smoother_data.smoother = config.smoother_momentum;
+    // no transfer to continuous elements
+    if(config.spatial_discretization == SpatialDiscretization::HDIV)
+      param.multigrid_data_momentum.type = MultigridType::phMG;
     if(config.smoother_momentum == MultigridSmoother::Jacobi)
     {
       param.multigrid_data_momentum.smoother_data.iterations        = 3;
@@ -401,8 +417,11 @@ private:
                 id += (cell->center()[0] > 0.5 ? 10 : 0);
               cell->face(f)->set_all_boundary_ids(id);
             }
-        dealii::GridTools::collect_periodic_faces(tria, 0, 1, 0, periodic_face_pairs);
-        tria.add_periodicity(periodic_face_pairs);
+        if(config.periodic)
+        {
+          dealii::GridTools::collect_periodic_faces(tria, 0, 1, 0, periodic_face_pairs);
+          tria.add_periodicity(periodic_face_pairs);
+        }
         tria.refine_global(n_refine_global);
         // hanging nodes, with the same refinement on both sides of the periodic boundary
         if(n_refine_global > 0)
@@ -448,7 +467,7 @@ private:
   void
   set_boundary_descriptor() final
   {
-    if(config.element_type != ElementType::Hypercube)
+    if(config.element_type != ElementType::Hypercube or not(config.periodic))
       for(unsigned int id = 0; id < 2; ++id)
       {
         this->boundary_descriptor->velocity->dirichlet_bc.emplace(id,
@@ -593,6 +612,8 @@ public:
   using OperatorDualSplitting<dim, Number>::OperatorDualSplitting;
   using OperatorDualSplitting<dim, Number>::momentum_operator;
   using OperatorDualSplitting<dim, Number>::projection_operator;
+  using OperatorDualSplitting<dim, Number>::mass_operator;
+  using OperatorDualSplitting<dim, Number>::get_constraint_u;
 };
 
 template<int dim, typename Number>
@@ -648,6 +669,14 @@ public:
     if(momentum.get_data().convective_problem)
       pde_operator->momentum_operator.set_solution_linearization(velocity);
     compare("momentum operator", momentum, *momentum_device);
+
+    if(application->get_parameters().spatial_discretization == SpatialDiscretization::HDIV)
+    {
+      auto const mass_device =
+        Portable::create_matrix_operator<Number>(pde_operator->mass_operator);
+      compare("mass operator", pde_operator->mass_operator, *mass_device);
+      return;
+    }
 
     // projection step
     if(pde_operator->projection_operator != nullptr)
@@ -714,6 +743,8 @@ private:
     operator_host.initialize_dof_vector(dst);
     operator_host.initialize_dof_vector(result);
     fill_random(src);
+    // The rows of constrained degrees of freedom of H(div) elements are different.
+    pde_operator->get_constraint_u().set_zero(src);
 
     Portable::VectorDevice<Number> src_device, dst_device;
     operator_device.initialize_dof_vector(src_device);

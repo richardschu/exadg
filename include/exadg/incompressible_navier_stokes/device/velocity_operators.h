@@ -40,7 +40,8 @@ namespace IncNS
  * With `mixed_precision`, the operators are also provided in single precision, see
  * Portable::KrylovSolver.
  *
- * The momentum operator on simplices is a sparse matrix, see Portable::MatrixOperator.
+ * The momentum operator on simplices and for H(div) elements is a sparse matrix, see
+ * Portable::MatrixOperator. `identity_rows` are only implemented for these elements.
  *
  * The momentum operator is also implemented for the continuous elements on the levels of multigrid.
  *
@@ -48,8 +49,10 @@ namespace IncNS
  */
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>
-create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_operator,
-                                bool const                            mixed_precision);
+create_momentum_operator_device(
+  MomentumOperator<dim, Number> const &                momentum_operator,
+  bool const                                           mixed_precision,
+  std::vector<dealii::types::global_dof_index> const * identity_rows = nullptr);
 
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>

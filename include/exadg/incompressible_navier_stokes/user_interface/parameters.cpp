@@ -755,9 +755,6 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
 
   if(device == Device::GPU)
   {
-    AssertThrow(spatial_discretization == SpatialDiscretization::L2,
-                dealii::ExcMessage("Device = GPU is only implemented for "
-                                   "SpatialDiscretization::L2."));
     unsigned int const max_degree =
       velocity_operators_device_are_matrix_free() ? max_degree_device : max_degree_device_simplex;
     AssertThrow(degree_u <= max_degree and get_degree_p(degree_u) >= 1,
@@ -777,6 +774,14 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
     };
 
     bool const coupled = is_coupled_solver();
+
+    AssertThrow(spatial_discretization == SpatialDiscretization::L2 or
+                  preconditioner_device_momentum == Device::CPU or
+                  (coupled ? preconditioner_velocity_block : preconditioner_momentum) !=
+                    MomentumPreconditioner::Multigrid,
+                dealii::ExcMessage("Multigrid for the velocity is not implemented on the GPU for "
+                                   "SpatialDiscretization::HDIV. Use "
+                                   "PreconditionerDeviceMomentum = CPU."));
 
     if(coupled and preconditioner_device_momentum == Device::GPU and
        preconditioner_velocity_block == MomentumPreconditioner::Multigrid)
@@ -805,7 +810,9 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                                "PreconditionerDevicePressurePoisson");
     }
 
-    if(preconditioner_device_projection == Device::GPU)
+    // For other elements, the projection step always runs on the CPU.
+    if(preconditioner_device_projection == Device::GPU and
+       velocity_operators_device_are_matrix_free())
       AssertThrow(preconditioner_projection != PreconditionerProjection::BlockJacobi and
                     preconditioner_projection != PreconditionerProjection::Multigrid,
                   dealii::ExcMessage("The preconditioner of the projection step is not implemented "
@@ -844,7 +851,8 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
 bool
 Parameters::velocity_operators_device_are_matrix_free() const
 {
-  return grid.element_type == ElementType::Hypercube;
+  return grid.element_type == ElementType::Hypercube and
+         spatial_discretization == SpatialDiscretization::L2;
 }
 
 bool
