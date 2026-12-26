@@ -252,6 +252,7 @@ SET(TARGET_SRC
      include/exadg/structure/spatial_discretization/operator_consistent_splitting.cpp
      include/exadg/structure/spatial_discretization/operators/consistent_splitting_operators.cpp
      include/exadg/structure/spatial_discretization/interface.cpp
+     include/exadg/structure/device/material_tangent.cpp
      include/exadg/structure/preconditioners/multigrid_preconditioner.cpp
      include/exadg/structure/preconditioners/multigrid_preconditioner_consistent_splitting.cpp
      include/exadg/structure/time_integration/driver_steady_problems.cpp

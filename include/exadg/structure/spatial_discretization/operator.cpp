@@ -34,6 +34,7 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_amg.h>
 #include <exadg/solvers_and_preconditioners/solvers/iterative_solvers_dealii_wrapper.h>
+#include <exadg/structure/device/material_tangent.h>
 #include <exadg/structure/preconditioners/multigrid_preconditioner.h>
 #include <exadg/structure/spatial_discretization/operator.h>
 #include <exadg/structure/time_integration/time_int_gen_alpha.h>
@@ -685,8 +686,9 @@ Operator<dim, Number>::setup_preconditioner()
   if(param.device == Device::GPU)
   {
     if(param.large_deformation)
-      operator_device =
-        Portable::create_quadrature_point_operator<dim, dim, Number>(elasticity_operator_nonlinear);
+      operator_device = Portable::create_quadrature_point_operator<dim, dim, Number>(
+        elasticity_operator_nonlinear,
+        create_material_tangent_evaluator<dim, Number>(elasticity_operator_nonlinear));
     else
       operator_device =
         Portable::create_quadrature_point_operator<dim, dim, Number>(elasticity_operator_linear);
@@ -1545,6 +1547,8 @@ Operator<dim, Number>::set_fsi_robin_parameters(
     }
     boundary_mass_operator_fsi_robin.set_ids_normal_coefficients(robin_c_param_fsi);
   }
+
+  set_operator_device_update_needed();
 }
 
 template<int dim, typename Number>

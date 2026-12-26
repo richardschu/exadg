@@ -26,10 +26,12 @@ namespace ExaDG
 namespace Portable
 {
 template std::shared_ptr<OperatorBase<float>>
-create_quadrature_point_operator(ExaDG::OperatorBase<2, float, 1> const &);
+create_quadrature_point_operator(ExaDG::OperatorBase<2, float, 1> const &,
+                                 std::shared_ptr<QuadraturePointMapEvaluator<2, float>>);
 
 template std::shared_ptr<OperatorBase<float>>
-create_quadrature_point_operator(ExaDG::OperatorBase<2, float, 2> const &);
+create_quadrature_point_operator(ExaDG::OperatorBase<2, float, 2> const &,
+                                 std::shared_ptr<QuadraturePointMapEvaluator<2, float>>);
 
 } // namespace Portable
 } // namespace ExaDG

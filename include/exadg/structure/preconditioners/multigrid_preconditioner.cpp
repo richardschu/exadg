@@ -29,6 +29,7 @@
 #include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/operators/quadrature.h>
 #include <exadg/solvers_and_preconditioners/multigrid/constraints.h>
+#include <exadg/structure/device/material_tangent.h>
 #include <exadg/structure/preconditioners/multigrid_preconditioner.h>
 
 namespace ExaDG
@@ -719,7 +720,8 @@ MultigridPreconditioner<dim, Number>::initialize_operator_device(unsigned int co
 {
   if(nonlinear)
     return Portable::create_quadrature_point_operator<dim, dim, MultigridNumber>(
-      *get_operator_nonlinear(level));
+      *get_operator_nonlinear(level),
+      create_material_tangent_evaluator<dim, MultigridNumber>(*get_operator_nonlinear(level)));
   else
     return Portable::create_quadrature_point_operator<dim, dim, MultigridNumber>(
       *get_operator_linear(level));

@@ -163,6 +163,32 @@ public:
                           unsigned int const       cell,
                           unsigned int const       q) const final;
 
+  MaterialLawDevice
+  get_law_device() const final
+  {
+    return modify_F_and_J_in_place(invalid_jacobian_treatment) ?
+             MaterialLawDevice::NotImplemented :
+             MaterialLawDevice::CompressibleNeoHookean;
+  }
+
+  dealii::Tensor<1, 3, scalar>
+  get_parameters_device(unsigned int const cell, unsigned int const q) const final
+  {
+    dealii::Tensor<1, 3, scalar> parameters;
+    parameters[0] = parameters_are_variable ? lambda_coefficients.get_coefficient_cell(cell, q) :
+                                              dealii::make_vectorized_array<Number>(data.lambda);
+    parameters[1] = parameters_are_variable ?
+                      shear_modulus_coefficients.get_coefficient_cell(cell, q) :
+                      dealii::make_vectorized_array<Number>(data.shear_modulus);
+    return parameters;
+  }
+
+  bool
+  parameters_may_change() const final
+  {
+    return data.stiffness_scaling_hook != nullptr;
+  }
+
   /*
    * Store linearization data depending on cache level.
    */

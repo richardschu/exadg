@@ -22,6 +22,9 @@
 #ifndef EXADG_STRUCTURE_MATERIAL_MATERIAL_H_
 #define EXADG_STRUCTURE_MATERIAL_MATERIAL_H_
 
+// C/C++
+#include <utility>
+
 // deal.II
 #include <deal.II/base/tensor.h>
 #include <deal.II/base/vectorization.h>
@@ -37,6 +40,29 @@ namespace ExaDG
 {
 namespace Structure
 {
+/**
+ * Material laws whose linearization is implemented on the device (GPU), see TangentEvaluatorDevice.
+ */
+enum class MaterialLawDevice : unsigned int
+{
+  NotImplemented,
+  StVenantKirchhoff,
+  CompressibleNeoHookean,
+  // optionally with fibers
+  IncompressibleNeoHookean
+};
+
+/**
+ * Constant parameters of the fibers, see IncompressibleFibrousTissue.
+ */
+struct FiberParametersDevice
+{
+  unsigned int n_families              = 0;
+  double       k_2                     = 0.0;
+  double       switch_limit            = 0.0;
+  double       upper_bound_exponential = 0.0;
+};
+
 template<int dim, typename Number>
 class Material
 {
@@ -49,6 +75,60 @@ public:
 
   virtual ~Material()
   {
+  }
+
+  /**
+   * Material law evaluated on the device. If it is implemented, get_parameters_device() (and
+   * get_fiber_data_device()) has to return the parameters in the quadrature points.
+   */
+  virtual MaterialLawDevice
+  get_law_device() const
+  {
+    return MaterialLawDevice::NotImplemented;
+  }
+
+  /**
+   * Returns first Lame parameter and shear modulus (St. Venant-Kirchhoff, compressible
+   * neo-Hookean), or bulk modulus and shear modulus (incompressible neo-Hookean), and the stiffness
+   * of the fibers.
+   */
+  virtual dealii::Tensor<1, 3, scalar>
+  get_parameters_device(unsigned int const cell, unsigned int const q) const
+  {
+    (void)cell;
+    (void)q;
+    AssertThrow(false, dealii::ExcMessage("Not implemented on the GPU."));
+    return dealii::Tensor<1, 3, scalar>();
+  }
+
+  /**
+   * Whether the parameters may change after the setup.
+   */
+  virtual bool
+  parameters_may_change() const
+  {
+    return false;
+  }
+
+  virtual FiberParametersDevice
+  get_fiber_parameters_device() const
+  {
+    return FiberParametersDevice();
+  }
+
+  /**
+   * Mean direction and structure tensor of a fiber family.
+   */
+  virtual std::pair<vector, symmetric_tensor>
+  get_fiber_data_device(unsigned int const family,
+                        unsigned int const cell,
+                        unsigned int const q) const
+  {
+    (void)family;
+    (void)cell;
+    (void)q;
+    AssertThrow(false, dealii::ExcMessage("Not implemented on the GPU."));
+    return std::pair<vector, symmetric_tensor>();
   }
 
   /*

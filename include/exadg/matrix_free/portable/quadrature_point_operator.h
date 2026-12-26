@@ -23,6 +23,7 @@
 #define EXADG_MATRIX_FREE_PORTABLE_QUADRATURE_POINT_OPERATOR_H_
 
 // ExaDG
+#include <exadg/matrix_free/portable/matrix_free.h>
 #include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/operators/operator_base.h>
 
@@ -34,6 +35,35 @@ namespace Portable
  * Maximum polynomial degree of create_quadrature_point_operator() on hypercubes.
  */
 unsigned int constexpr max_degree_quadrature_point_operator = 4;
+
+/**
+ * Computes the maps and factors stored by the operator returned by
+ * create_quadrature_point_operator() on the device. This is optional and faster than copying the
+ * maps, since they have many more entries than the data they depend on.
+ */
+template<int dim, typename Number>
+class QuadraturePointMapEvaluator
+{
+public:
+  typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
+
+  // quadrature point, entry of the lower triangle (see QuadraturePointMap), cell
+  typedef Kokkos::View<Number ***, Kokkos::LayoutLeft, MemorySpace> GradientMaps;
+  // quadrature point, cell
+  typedef Kokkos::View<Number **, Kokkos::LayoutLeft, MemorySpace> ValueFactors;
+
+  virtual ~QuadraturePointMapEvaluator() = default;
+
+  /**
+   * Fills the views, which are allocated on the owner of the device only. `value_factors` is empty
+   * if the operator does not depend on the values of the solution. The cells are numbered as in
+   * `matrix_free`.
+   */
+  virtual void
+  evaluate(GradientMaps const &            gradient_maps,
+           ValueFactors const &            value_factors,
+           MatrixFree<dim, Number> const & matrix_free) = 0;
+};
 
 /**
  * Creates an operator on the device that is equivalent to the homogeneous operator `operator_host`
@@ -55,11 +85,15 @@ unsigned int constexpr max_degree_quadrature_point_operator = 4;
  * `operator_host` has to exist as long as the operator on the device is used. Call `update()` (and
  * `calculate_inverse_diagonal()`) of the returned object before it is used for the first time and
  * whenever `operator_host` has changed.
+ *
+ * The maps are computed by `evaluator` instead of `operator_host` if it is given. This is only
+ * supported by QuadraturePointOperator, otherwise `evaluator` is ignored.
  */
 template<int dim, int n_components, typename Number>
 std::shared_ptr<OperatorBase<Number>>
 create_quadrature_point_operator(
-  ExaDG::OperatorBase<dim, Number, n_components> const & operator_host);
+  ExaDG::OperatorBase<dim, Number, n_components> const &    operator_host,
+  std::shared_ptr<QuadraturePointMapEvaluator<dim, Number>> evaluator = nullptr);
 
 } // namespace Portable
 } // namespace ExaDG

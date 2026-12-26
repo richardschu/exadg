@@ -42,21 +42,21 @@ struct IncompressibleFibrousTissueData : public MaterialData
   typedef dealii::LinearAlgebra::distributed::Vector<float> VectorType;
 
   IncompressibleFibrousTissueData(
-    MaterialType const &                           type,
-    double const &                                 shear_modulus,
-    double const &                                 bulk_modulus,
-    double const &                                 fiber_angle_phi_in_degree,
-    double const &                                 fiber_H_11,
-    double const &                                 fiber_H_22,
-    double const &                                 fiber_H_33,
-    double const &                                 fiber_k_1,
-    double const &                                 fiber_k_2,
-    double const &                                 fiber_switch_limit,
-    std::shared_ptr<std::vector<VectorType> const> e1_orientations,
-    std::shared_ptr<std::vector<VectorType> const> e2_orientations,
-    std::shared_ptr<std::vector<VectorType> const> stiffness_scaling,
-    std::shared_ptr<std::vector<VectorType> const> robin_k_scaling,
-    std::vector<unsigned int> const                degree_per_level,
+    MaterialType const &                             type,
+    double const &                                   shear_modulus,
+    double const &                                   bulk_modulus,
+    double const &                                   fiber_angle_phi_in_degree,
+    double const &                                   fiber_H_11,
+    double const &                                   fiber_H_22,
+    double const &                                   fiber_H_33,
+    double const &                                   fiber_k_1,
+    double const &                                   fiber_k_2,
+    double const &                                   fiber_switch_limit,
+    std::shared_ptr<std::vector<VectorType> const>   e1_orientations,
+    std::shared_ptr<std::vector<VectorType> const>   e2_orientations,
+    std::shared_ptr<std::vector<VectorType> const>   stiffness_scaling,
+    std::shared_ptr<std::vector<VectorType> const>   robin_k_scaling,
+    std::vector<unsigned int> const                  degree_per_level,
     double const &                                   point_tolerance,
     Type2D const &                                   type_two_dim,
     std::shared_ptr<dealii::Function<dim>> const     shear_modulus_function = nullptr,
@@ -306,6 +306,53 @@ public:
 
   void
   reset_fiber_switch_state() const final;
+
+  MaterialLawDevice
+  get_law_device() const final
+  {
+    return modify_F_and_J_in_place(invalid_jacobian_treatment) ?
+             MaterialLawDevice::NotImplemented :
+             MaterialLawDevice::IncompressibleNeoHookean;
+  }
+
+  dealii::Tensor<1, 3, scalar>
+  get_parameters_device(unsigned int const cell, unsigned int const q) const final
+  {
+    dealii::Tensor<1, 3, scalar> parameters;
+    parameters[0] = bulk_modulus;
+    parameters[1] = shear_modulus;
+    parameters[2] = fiber_k_1;
+    if(material_parameters_are_variable)
+      parameters *= stiffness_scaling_coefficients.get_coefficient_cell(cell, q);
+
+    return parameters;
+  }
+
+  bool
+  parameters_may_change() const final
+  {
+    return false;
+  }
+
+  FiberParametersDevice
+  get_fiber_parameters_device() const final
+  {
+    FiberParametersDevice parameters;
+    parameters.n_families              = fiber_direction_M_1.size();
+    parameters.k_2                     = fiber_k_2;
+    parameters.switch_limit            = fiber_switch_limit;
+    parameters.upper_bound_exponential = compute_numerical_upper_bound(fiber_k_1);
+    return parameters;
+  }
+
+  std::pair<vector, symmetric_tensor>
+  get_fiber_data_device(unsigned int const family,
+                        unsigned int const cell,
+                        unsigned int const q) const final
+  {
+    vector const M_1 = fiber_direction_M_1[family].get_coefficient_cell(cell, q);
+    return {M_1, get_structure_tensor(M_1, family, cell, q)};
+  }
 
 private:
   /*

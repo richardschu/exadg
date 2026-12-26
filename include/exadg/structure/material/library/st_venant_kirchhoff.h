@@ -103,10 +103,32 @@ public:
                                                         unsigned int const q) const final;
 
   void
-  update_stiffness_scaling(
-    dealii::MatrixFree<dim, Number> const &                          matrix_free,
-    dealii::LinearAlgebra::distributed::Vector<Number> const * const displacement =
-      nullptr) const final;
+  update_stiffness_scaling(dealii::MatrixFree<dim, Number> const & matrix_free,
+                           dealii::LinearAlgebra::distributed::Vector<Number> const * const
+                             displacement = nullptr) const final;
+
+  MaterialLawDevice
+  get_law_device() const final
+  {
+    return large_deformation ? MaterialLawDevice::StVenantKirchhoff :
+                               MaterialLawDevice::NotImplemented;
+  }
+
+  dealii::Tensor<1, 3, scalar>
+  get_parameters_device(unsigned int const cell, unsigned int const q) const final
+  {
+    dealii::Tensor<1, 3, scalar> parameters;
+    parameters[0] = E_is_variable ? f1_coefficients.get_coefficient_cell(cell, q) : f1;
+    parameters[1] = E_is_variable ? f2_coefficients.get_coefficient_cell(cell, q) : f2;
+
+    return parameters;
+  }
+
+  bool
+  parameters_may_change() const final
+  {
+    return data.stiffness_scaling_hook != nullptr;
+  }
 
 private:
   /*
