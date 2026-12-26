@@ -148,9 +148,9 @@ The device is selected in the section `General` of the input file:
 
 For good performance:
 - Use all cores of the CPU, e.g. `mpirun -np 16`. The ranks share the GPU, see below.
-- deal.II needs the branch `gpu_extensions`. Without it, all results are correct, but solvers with many scalar
-  products are slower with several ranks per GPU, e.g. incompressible flow by a factor of 3 for 0.9 million and 1.3 for
-  7.2 million unknowns.
+- Use the deal.II branch `simplex_bdm` (see above), which skips scalar products on ranks without data on the
+  GPU. With other versions of deal.II, all results are correct, but solvers with many scalar products are slower with
+  several ranks per GPU, e.g. incompressible flow by a factor of 3 for 0.9 million and 1.3 for 7.2 million unknowns.
 - GeForce GPUs are slow in double precision. Multigrid always uses single precision, and the Krylov solvers of
   the incompressible Navier-Stokes solver do so for all corrections (`mixed_precision_device` in the
   parameters, default `true`). The tolerance is checked in double precision, i.e. the accuracy is the same.
