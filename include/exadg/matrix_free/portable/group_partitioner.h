@@ -25,13 +25,18 @@
 // deal.II
 #include <deal.II/base/index_set.h>
 #include <deal.II/base/partitioner.h>
+#include <deal.II/dofs/dof_handler.h>
+#include <deal.II/dofs/dof_tools.h>
 
 // ExaDG
 #include <exadg/matrix_free/portable/rank_group.h>
 #include <exadg/matrix_free/portable/vector.h>
 
 // C/C++
+#include <algorithm>
 #include <memory>
+#include <type_traits>
+#include <utility>
 
 namespace ExaDG
 {
@@ -48,12 +53,24 @@ public:
    * `owned` and `relevant` are the indices of this rank. The latter are the entries used by this
    * rank, and may include locally owned ones.
    */
-  GroupPartitioner(std::shared_ptr<RankGroup const> group,
-                   dealii::IndexSet const &         owned,
-                   dealii::IndexSet const &         relevant);
+  GroupPartitioner(MPI_Comm const &         mpi_comm,
+                   dealii::IndexSet const & owned,
+                   dealii::IndexSet const & relevant);
 
   /**
-   * Partitioner of the vectors on the device, empty if this rank is not the owner of the group.
+   * Uses the locally relevant degrees of freedom.
+   */
+  template<int dim>
+  GroupPartitioner(dealii::DoFHandler<dim> const & dof_handler)
+    : GroupPartitioner(dof_handler.get_mpi_communicator(),
+                       dof_handler.locally_owned_dofs(),
+                       dealii::DoFTools::extract_locally_relevant_dofs(dof_handler))
+  {
+  }
+
+  /**
+   * Partitioner of the vectors on the device, without any entries if this rank is not the owner of
+   * the group.
    */
   std::shared_ptr<dealii::Utilities::MPI::Partitioner const> const &
   get_partitioner() const
@@ -61,8 +78,14 @@ public:
     return partitioner;
   }
 
-  std::shared_ptr<RankGroup const> const &
+  RankGroup const &
   get_group() const
+  {
+    return *group;
+  }
+
+  std::shared_ptr<RankGroup const> const &
+  get_group_pointer() const
   {
     return group;
   }
@@ -92,6 +115,24 @@ public:
     return n_owned + ghosts.n_elements();
   }
 
+  /**
+   * First entry and number of entries owned by all ranks of the group.
+   */
+  std::pair<dealii::types::global_dof_index, unsigned int>
+  get_owned_range() const
+  {
+    return {begin, n_owned};
+  }
+
+  /**
+   * Entries of other groups used by the ranks of this group.
+   */
+  dealii::IndexSet const &
+  get_ghosts() const
+  {
+    return ghosts;
+  }
+
   bool
   has_ghosts_on_any_rank() const
   {
@@ -99,41 +140,53 @@ public:
   }
 
   /**
-   * Copies between the CPU and the device, have to be called by all ranks.
+   * Copy the locally owned entries of all ranks of the group between the CPU and the device, have
+   * to be called by all of them. The number types may be different.
    */
   template<typename Number, typename NumberHost>
   void
   copy_to_device(VectorDevice<Number> & dst, VectorHost<NumberHost> const & src) const
   {
-    if(group->size() == 1)
-    {
-      Portable::copy_to_device(dst, src);
-      return;
-    }
+    AssertThrow(src.locally_owned_size() == n_owned_rank and
+                  dst.locally_owned_size() == partitioner->locally_owned_size(),
+                dealii::ExcMessage("The vectors do not belong to this partitioner."));
 
-    AssertDimension(src.locally_owned_size(), n_owned_rank);
+    auto const view_dst = get_view(dst);
+    if constexpr(std::is_same_v<Number, NumberHost>)
+      if(group->size() == 1)
+      {
+        Kokkos::deep_copy(view_dst, get_view_host(src));
+        return;
+      }
 
-    SharedView<Kokkos::View<Number *, MemorySpace>> const values(*group, std::size_t(n_owned));
+    SharedView<Kokkos::View<Number *, MemorySpace>> const values(*group,
+                                                                 true /* pinned */,
+                                                                 std::size_t(n_owned));
     if(n_owned_rank > 0)
       std::copy(src.begin(), src.end(), &values(offset_rank));
-    values.copy_to_device(get_view(dst));
+    values.copy_to_device(view_dst);
   }
 
   template<typename Number, typename NumberHost>
   void
   copy_to_host(VectorHost<NumberHost> & dst, VectorDevice<Number> const & src) const
   {
+    AssertThrow(dst.locally_owned_size() == n_owned_rank and
+                  src.locally_owned_size() == partitioner->locally_owned_size(),
+                dealii::ExcMessage("The vectors do not belong to this partitioner."));
+
+    auto const view_src = get_view(src);
     if constexpr(std::is_same_v<Number, NumberHost>)
       if(group->size() == 1)
       {
-        Portable::copy_to_host(dst, src);
+        Kokkos::deep_copy(get_view_host(dst), view_src);
         return;
       }
 
-    AssertDimension(dst.locally_owned_size(), n_owned_rank);
-
-    SharedView<Kokkos::View<Number *, MemorySpace>> const values(*group, std::size_t(n_owned));
-    values.copy_to_host(get_view(src));
+    SharedView<Kokkos::View<Number *, MemorySpace>> const values(*group,
+                                                                 true /* pinned */,
+                                                                 std::size_t(n_owned));
+    values.copy_to_host(view_src);
     if(n_owned_rank > 0)
       std::copy_n(&values(offset_rank), n_owned_rank, dst.begin());
   }
@@ -142,11 +195,19 @@ private:
   typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
 
   template<typename Number>
-  Kokkos::View<Number *, MemorySpace>
-  get_view(VectorDevice<Number> const & vector) const
+  static Kokkos::View<Number *, MemorySpace>
+  get_view(VectorDevice<Number> const & vector)
   {
     return Kokkos::View<Number *, MemorySpace>(const_cast<Number *>(vector.get_values()),
                                                vector.locally_owned_size());
+  }
+
+  template<typename Number>
+  static auto
+  get_view_host(VectorHost<Number> const & vector)
+  {
+    return Kokkos::View<Number *, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+      const_cast<Number *>(vector.get_values()), vector.locally_owned_size());
   }
 
   std::shared_ptr<RankGroup const> group;

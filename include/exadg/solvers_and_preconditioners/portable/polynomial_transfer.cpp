@@ -21,13 +21,13 @@
 
 // deal.II
 #include <deal.II/base/exceptions.h>
+#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe.h>
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/portable/polynomial_transfer.h>
 
 // C/C++
-#include <map>
 #include <vector>
 
 namespace ExaDG
@@ -37,67 +37,92 @@ namespace Portable
 template<int dim, typename Number>
 void
 PolynomialTransfer<dim, Number>::reinit(
-  dealii::DoFHandler<dim> const &            dof_handler_fine,
-  dealii::DoFHandler<dim> const &            dof_handler_coarse,
-  dealii::AffineConstraints<Number> const &  constraints_fine,
-  dealii::AffineConstraints<Number> const &  constraints_coarse,
-  std::shared_ptr<Partitioner const> const & partitioner_fine,
-  std::shared_ptr<Partitioner const> const & partitioner_coarse)
+  dealii::DoFHandler<dim> const &           dof_handler_fine,
+  dealii::DoFHandler<dim> const &           dof_handler_coarse,
+  dealii::AffineConstraints<Number> const & constraints_fine,
+  dealii::AffineConstraints<Number> const & constraints_coarse,
+  GroupPartitioner const &                  partitioner_fine,
+  GroupPartitioner const &                  partitioner_coarse)
 {
   AssertThrow(&dof_handler_fine.get_triangulation() == &dof_handler_coarse.get_triangulation(),
               dealii::ExcMessage("The transfer needs the same mesh on both levels."));
 
   n_components = dof_handler_fine.get_fe_collection().n_components();
 
-  // one group of cells for each finite element (e.g. for different types of cells)
-  std::map<unsigned int, std::vector<typename dealii::DoFHandler<dim>::active_cell_iterator>> cells;
+  RankGroup const & ranks = partitioner_fine.get_group();
+
+  // One group of cells for each finite element (e.g. for different types of cells). The groups are
+  // the same on all ranks that share the device.
+  std::vector<std::vector<typename dealii::DoFHandler<dim>::active_cell_iterator>> cells(
+    dof_handler_fine.get_fe_collection().size());
+
+  ConstrainedDoFsBuilder<Number> coarse_dofs_builder(constraints_coarse, partitioner_coarse);
+
+  std::vector<dealii::types::global_dof_index> indices_fine, indices_coarse;
+
   for(auto const & cell : dof_handler_fine.active_cell_iterators())
     if(cell->is_locally_owned())
+    {
       cells[cell->active_fe_index()].push_back(cell);
 
-  ConstrainedDoFsBuilder<Number> coarse_dofs_builder(constraints_coarse, *partitioner_coarse);
+      auto const coarse_cell = cell->as_dof_handler_iterator(dof_handler_coarse);
+      indices_coarse.resize(coarse_cell->get_fe().n_dofs_per_cell());
+      coarse_cell->get_dof_indices(indices_coarse);
+      for(auto const index : indices_coarse)
+        coarse_dofs_builder.add(index);
+    }
 
-  VectorHost<Number> valence(partitioner_fine);
+  coarse_dofs = coarse_dofs_builder.finalize();
+
+  VectorHost<Number> valence(dof_handler_fine.locally_owned_dofs(),
+                             dealii::DoFTools::extract_locally_relevant_dofs(dof_handler_fine),
+                             dof_handler_fine.get_mpi_communicator());
 
   groups.clear();
-  for(auto const & [fe_index, group_cells] : cells)
+  for(unsigned int fe_index = 0; fe_index < cells.size(); ++fe_index)
   {
+    auto const & group_cells = cells[fe_index];
+
+    auto const [first_cell, n_cells] = ranks.get_offset_and_sum(group_cells.size());
+    if(n_cells == 0)
+      continue;
+
     dealii::FiniteElement<dim> const & fe_fine = dof_handler_fine.get_fe(fe_index);
-    dealii::FiniteElement<dim> const & fe_coarse =
-      group_cells.front()->as_dof_handler_iterator(dof_handler_coarse)->get_fe();
+    // ranks without cells do not know the element on the coarse level
+    unsigned int const fe_index_coarse = dealii::Utilities::MPI::max(
+      group_cells.empty() ?
+        0u :
+        static_cast<unsigned int>(
+          group_cells.front()->as_dof_handler_iterator(dof_handler_coarse)->active_fe_index()),
+      ranks.get_communicator());
+    dealii::FiniteElement<dim> const & fe_coarse = dof_handler_coarse.get_fe(fe_index_coarse);
 
     CellGroup group;
-    group.n_cells       = group_cells.size();
+    group.n_cells       = ranks.is_owner() ? n_cells : 0;
     group.n_dofs_fine   = fe_fine.n_dofs_per_cell() / n_components;
     group.n_dofs_coarse = fe_coarse.n_dofs_per_cell() / n_components;
 
-    group.matrix =
-      Kokkos::View<Number **, MemorySpace>("matrix", group.n_dofs_fine, group.n_dofs_coarse);
-    auto const matrix = Kokkos::create_mirror_view(group.matrix);
+    auto const matrix =
+      create_shared_view(ranks, group.matrix, "matrix", group.n_dofs_fine, group.n_dofs_coarse);
     for(unsigned int i = 0; i < group.n_dofs_fine; ++i)
       for(unsigned int j = 0; j < group.n_dofs_coarse; ++j)
         matrix(i, j) = fe_coarse.shape_value_component(fe_coarse.component_to_system_index(0, j),
                                                        fe_fine.unit_support_point(
                                                          fe_fine.component_to_system_index(0, i)),
                                                        0);
-    Kokkos::deep_copy(group.matrix, matrix);
+    matrix.copy_to_device(group.matrix);
 
-    group.dof_indices_fine = Kokkos::View<unsigned int **, MemorySpace>("dof_indices_fine",
-                                                                        fe_fine.n_dofs_per_cell(),
-                                                                        group.n_cells);
-    group.dof_indices_coarse =
-      Kokkos::View<unsigned int **, MemorySpace>("dof_indices_coarse",
-                                                 fe_coarse.n_dofs_per_cell(),
-                                                 group.n_cells);
-    auto const dof_indices_fine   = Kokkos::create_mirror_view(group.dof_indices_fine);
-    auto const dof_indices_coarse = Kokkos::create_mirror_view(group.dof_indices_coarse);
+    auto const dof_indices_fine = create_shared_view(
+      ranks, group.dof_indices_fine, "dof_indices_fine", fe_fine.n_dofs_per_cell(), n_cells);
+    auto const dof_indices_coarse = create_shared_view(
+      ranks, group.dof_indices_coarse, "dof_indices_coarse", fe_coarse.n_dofs_per_cell(), n_cells);
 
-    std::vector<dealii::types::global_dof_index> indices_fine(fe_fine.n_dofs_per_cell());
-    std::vector<dealii::types::global_dof_index> indices_coarse(fe_coarse.n_dofs_per_cell());
+    indices_fine.resize(fe_fine.n_dofs_per_cell());
+    indices_coarse.resize(fe_coarse.n_dofs_per_cell());
 
-    for(unsigned int c = 0; c < group.n_cells; ++c)
+    std::size_t c = first_cell;
+    for(auto const & cell : group_cells)
     {
-      auto const & cell = group_cells[c];
       cell->get_dof_indices(indices_fine);
       cell->as_dof_handler_iterator(dof_handler_coarse)->get_dof_indices(indices_coarse);
 
@@ -111,33 +136,29 @@ PolynomialTransfer<dim, Number>::reinit(
             dof_indices_fine(entry, c) = dealii::numbers::invalid_unsigned_int;
           else
           {
-            dof_indices_fine(entry, c) = partitioner_fine->global_to_local(index);
-            valence.local_element(dof_indices_fine(entry, c)) += Number(1.0);
+            dof_indices_fine(entry, c) = partitioner_fine.get_index(index);
+            valence(index) += Number(1.0);
           }
         }
         for(unsigned int i = 0; i < group.n_dofs_coarse; ++i)
           dof_indices_coarse(d * group.n_dofs_coarse + i, c) = coarse_dofs_builder.get_index(
             indices_coarse[fe_coarse.component_to_system_index(d, i)]);
       }
+      ++c;
     }
-    Kokkos::deep_copy(group.dof_indices_fine, dof_indices_fine);
-    Kokkos::deep_copy(group.dof_indices_coarse, dof_indices_coarse);
+    dof_indices_fine.copy_to_device(group.dof_indices_fine);
+    dof_indices_coarse.copy_to_device(group.dof_indices_coarse);
 
     groups.push_back(group);
   }
 
-  coarse_dofs = coarse_dofs_builder.copy_to_device();
-
   valence.compress(dealii::VectorOperation::add);
-  valence.update_ghost_values();
-  weights                 = Kokkos::View<Number *, MemorySpace>("weights",
-                                                partitioner_fine->locally_owned_size() +
-                                                  partitioner_fine->n_ghost_indices());
-  auto const weights_host = Kokkos::create_mirror_view(weights);
-  for(unsigned int i = 0; i < weights_host.extent(0); ++i)
-    weights_host(i) =
-      valence.local_element(i) > Number(0.5) ? Number(1.0) / valence.local_element(i) : Number(0.0);
-  Kokkos::deep_copy(weights, weights_host);
+  for(Number & value : valence)
+    value = value > Number(0.5) ? Number(1.0) / value : Number(0.0);
+
+  weights.reinit(partitioner_fine.get_partitioner());
+  partitioner_fine.copy_to_device(weights, valence);
+  weights.update_ghost_values();
 }
 
 template<int dim, typename Number>
@@ -158,7 +179,7 @@ PolynomialTransfer<dim, Number>::loop(VectorType & dst, VectorType const & src) 
   Number *       dst_ptr = dst.get_values();
 
   unsigned int const n_components = this->n_components;
-  auto const         weights      = this->weights;
+  Number const *     weights      = this->weights.get_values();
   auto const         coarse_dofs  = this->coarse_dofs;
 
   for(CellGroup const & group : groups)
@@ -194,7 +215,7 @@ PolynomialTransfer<dim, Number>::loop(VectorType & dst, VectorType const & src) 
           {
             unsigned int const index = dof_indices_fine(i, cell);
             if(index != dealii::numbers::invalid_unsigned_int)
-              value = src_ptr[index] * weights(index);
+              value = src_ptr[index] * weights[index];
           }
           local(i) = value;
         });
@@ -212,7 +233,7 @@ PolynomialTransfer<dim, Number>::loop(VectorType & dst, VectorType const & src) 
               Number sum = 0.0;
               for(unsigned int j = 0; j < n_coarse; ++j)
                 sum += matrix(row, j) * local(begin + j);
-              Kokkos::atomic_add(&dst_ptr[index], sum * weights(index));
+              Kokkos::atomic_add(&dst_ptr[index], sum * weights[index]);
             }
           }
           else

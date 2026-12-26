@@ -300,6 +300,28 @@ public:
 #  endif
   }
 
+  /**
+   * Same as `vmult_device()`, but the vectors are copied from and to the CPU.
+   */
+  template<typename Number>
+  void
+  vmult_device(Portable::VectorHost<Number> & dst, Portable::VectorHost<Number> const & src) const
+  {
+    AssertThrow(device == Device::GPU, dealii::ExcMessage("AMG is set up for the CPU."));
+#  ifdef EXADG_WITH_PORTABLE_ALGEBRAIC_MULTIGRID
+    Portable::GroupPartitioner const & partitioner = amg_device->get_group_partitioner();
+
+    Portable::VectorDevice<Number> dst_device(partitioner.get_partitioner()),
+      src_device(partitioner.get_partitioner());
+    partitioner.copy_to_device(src_device, src);
+    amg_device->vmult(dst_device, src_device);
+    partitioner.copy_to_host(dst, dst_device);
+#  else
+    (void)dst;
+    (void)src;
+#  endif
+  }
+
   template<typename Number>
   unsigned int
   solve_device(Portable::VectorDevice<Number> &       dst,
@@ -733,11 +755,7 @@ public:
 #ifdef DEAL_II_WITH_TRILINOS
       if(device == Device::GPU)
       {
-        Portable::VectorDevice<Number> dst_device(dst.get_partitioner()),
-          src_device(src.get_partitioner());
-        Portable::copy_to_device(src_device, src);
-        vmult_device(dst_device, src_device);
-        Portable::copy_to_host(dst, dst_device);
+        get_preconditioner_ml().vmult_device(dst, src);
         return;
       }
 

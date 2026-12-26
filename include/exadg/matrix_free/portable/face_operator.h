@@ -31,12 +31,11 @@
 #include <exadg/matrix_free/portable/face_integrator.h>
 #include <exadg/matrix_free/portable/local_operator.h>
 #include <exadg/matrix_free/portable/matrix_free.h>
-#include <exadg/matrix_free/portable/view.h>
 
 // C/C++
 #include <algorithm>
 #include <limits>
-#include <string>
+#include <memory>
 #include <vector>
 
 namespace ExaDG
@@ -91,7 +90,7 @@ public:
   reinit(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
          unsigned int const                          dof_index,
          unsigned int const                          quad_index,
-         dealii::Utilities::MPI::Partitioner const & partitioner)
+         GroupPartitioner const &                    partitioner)
   {
     auto const & fe = matrix_free.get_dof_handler(dof_index).get_fe();
     AssertThrow(fe.n_dofs_per_face(0) == 0 or fe.n_dofs_per_vertex() == 0,
@@ -104,17 +103,35 @@ public:
     this->dof_index  = dof_index;
     this->quad_index = quad_index;
 
-    unsigned int const n_batches =
-      matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches();
+    group = partitioner.get_group_pointer();
 
-    first_face_of_batch.resize(n_batches + 1);
-    first_face_of_batch[0] = 0;
+    unsigned int const n_inner   = matrix_free.n_inner_face_batches();
+    unsigned int const n_batches = n_inner + matrix_free.n_boundary_face_batches();
+
+    unsigned int n_inner_faces_rank = 0, n_boundary_faces_rank = 0;
     for(unsigned int batch = 0; batch < n_batches; ++batch)
-      first_face_of_batch[batch + 1] =
-        first_face_of_batch[batch] + matrix_free.n_active_entries_per_face_batch(batch);
+      (batch < n_inner ? n_inner_faces_rank : n_boundary_faces_rank) +=
+        matrix_free.n_active_entries_per_face_batch(batch);
 
-    data.n_inner_faces    = first_face_of_batch[matrix_free.n_inner_face_batches()];
-    data.n_boundary_faces = first_face_of_batch.back() - data.n_inner_faces;
+    // the inner faces of all ranks of the group are followed by the boundary faces of all ranks
+    auto const [inner_offset, n_inner_faces] = group->get_offset_and_sum(n_inner_faces_rank);
+    auto const [boundary_offset, n_boundary_faces] =
+      group->get_offset_and_sum(n_boundary_faces_rank);
+    n_inner_faces_group = n_inner_faces;
+    n_faces_group       = n_inner_faces + n_boundary_faces;
+
+    first_face_of_batch.resize(n_batches);
+    unsigned int inner_face    = inner_offset;
+    unsigned int boundary_face = n_inner_faces + boundary_offset;
+    for(unsigned int batch = 0; batch < n_batches; ++batch)
+    {
+      unsigned int & face        = batch < n_inner ? inner_face : boundary_face;
+      first_face_of_batch[batch] = face;
+      face += matrix_free.n_active_entries_per_face_batch(batch);
+    }
+
+    data.n_inner_faces    = group->is_owner() ? n_inner_faces : 0;
+    data.n_boundary_faces = group->is_owner() ? n_boundary_faces : 0;
 
     fill_shape_data(matrix_free, fe);
     fill_faces(matrix_free, partitioner);
@@ -134,8 +151,7 @@ public:
   void
   update_geometry(dealii::MatrixFree<dim, NumberHost> const & matrix_free)
   {
-    unsigned int const n_faces    = first_face_of_batch.back();
-    unsigned int const n_batches  = first_face_of_batch.size() - 1;
+    unsigned int const n_batches  = first_face_of_batch.size();
     unsigned int const n_inner    = matrix_free.n_inner_face_batches();
     unsigned int const n_q_points = Integrator::n_q_points;
 
@@ -148,38 +164,48 @@ public:
       return integrator_m.get_cell_type() <= dealii::internal::MatrixFreeFunctions::affine;
     };
 
-    auto const offsets     = create_view_host(data.offsets, "offsets", n_faces);
-    auto const is_constant = create_view_host(data.is_constant, "is_constant", n_faces);
-
-    std::size_t n_entries = 0;
+    std::size_t n_entries_rank = 0;
     for(unsigned int batch = 0; batch < n_batches; ++batch)
-    {
-      bool const constant = is_affine(batch);
-      for(unsigned int f = first_face_of_batch[batch]; f < first_face_of_batch[batch + 1]; ++f)
-      {
-        offsets(f)     = n_entries;
-        is_constant(f) = constant;
-        n_entries += constant ? 1 : n_q_points;
-      }
-    }
+      n_entries_rank +=
+        matrix_free.n_active_entries_per_face_batch(batch) * (is_affine(batch) ? 1 : n_q_points);
+
+    auto const [first_entry, n_entries] = group->get_offset_and_sum(n_entries_rank);
     AssertThrow(n_entries < std::numeric_limits<unsigned int>::max(),
                 dealii::ExcMessage("Too many quadrature points for one device."));
 
-    auto const J             = create_view_host(data.J, "J", n_entries);
-    auto const normal_vector = create_view_host(data.normal_vector, "normal_vector", n_entries);
+    auto const offsets = create_shared_view(*group, data.offsets, "offsets", n_faces_group);
+    auto const is_constant =
+      create_shared_view(*group, data.is_constant, "is_constant", n_faces_group);
+
+    std::size_t entry = first_entry;
+    for(unsigned int batch = 0; batch < n_batches; ++batch)
+    {
+      bool const constant = is_affine(batch);
+      for(unsigned int v = 0; v < matrix_free.n_active_entries_per_face_batch(batch); ++v)
+      {
+        offsets(first_face_of_batch[batch] + v)     = entry;
+        is_constant(first_face_of_batch[batch] + v) = constant;
+        entry += constant ? 1 : n_q_points;
+      }
+    }
+
+    auto const J = create_shared_view(*group, data.J, "J", n_entries);
+    auto const normal_vector =
+      create_shared_view(*group, data.normal_vector, "normal_vector", n_entries);
     auto const normal_times_jacobian =
-      create_view_host(data.normal_times_jacobian, "normal_times_jacobian", n_entries);
+      create_shared_view(*group, data.normal_times_jacobian, "normal_times_jacobian", n_entries);
     auto const inverse_jacobian =
-      create_view_host(data.inverse_jacobian,
-                       "inverse_jacobian",
-                       Kernel::face_needs_full_gradients ? n_entries : 0);
+      create_shared_view(*group,
+                         data.inverse_jacobian,
+                         "inverse_jacobian",
+                         Kernel::face_needs_full_gradients ? n_entries : std::size_t(0));
 
     auto const & weights = matrix_free.get_quadrature(quad_index).get_tensor_basis()[0];
 
     for(unsigned int batch = 0; batch < n_batches; ++batch)
     {
       unsigned int const first_face = first_face_of_batch[batch];
-      unsigned int const n_lanes    = first_face_of_batch[batch + 1] - first_face;
+      unsigned int const n_lanes    = matrix_free.n_active_entries_per_face_batch(batch);
 
       integrator_m.reinit(batch);
       if(batch < n_inner)
@@ -224,12 +250,12 @@ public:
       }
     }
 
-    Kokkos::deep_copy(data.offsets, offsets);
-    Kokkos::deep_copy(data.is_constant, is_constant);
-    Kokkos::deep_copy(data.J, J);
-    Kokkos::deep_copy(data.normal_vector, normal_vector);
-    Kokkos::deep_copy(data.normal_times_jacobian, normal_times_jacobian);
-    Kokkos::deep_copy(data.inverse_jacobian, inverse_jacobian);
+    offsets.copy_to_device(data.offsets);
+    is_constant.copy_to_device(data.is_constant);
+    J.copy_to_device(data.J);
+    normal_vector.copy_to_device(data.normal_vector);
+    normal_times_jacobian.copy_to_device(data.normal_times_jacobian);
+    inverse_jacobian.copy_to_device(data.inverse_jacobian);
   }
 
   /**
@@ -241,16 +267,26 @@ public:
     return first_face_of_batch[face_batch] + v;
   }
 
+  /**
+   * Number of inner faces of all ranks of the group, whose indices are smaller than those of the
+   * boundary faces.
+   */
   unsigned int
   n_inner_faces() const
   {
-    return data.n_inner_faces;
+    return n_inner_faces_group;
   }
 
   unsigned int
   n_faces() const
   {
-    return data.n_inner_faces + data.n_boundary_faces;
+    return n_faces_group;
+  }
+
+  RankGroup const &
+  get_group() const
+  {
+    return *group;
   }
 
   void
@@ -325,7 +361,8 @@ private:
     typedef Kokkos::TeamPolicy<ExecutionSpace> TeamPolicy;
 
     unsigned int const first = inner_faces ? 0 : data.n_inner_faces;
-    unsigned int const end   = inner_faces ? data.n_inner_faces : n_faces();
+    unsigned int const end =
+      inner_faces ? data.n_inner_faces : data.n_inner_faces + data.n_boundary_faces;
     if(first == end)
       return;
 
@@ -371,8 +408,9 @@ private:
 
     unsigned int constexpr n = Integrator::n_dofs_1d * n_q_points_1d;
 
-    auto const shape_values    = create_view_host(data.shape_values, "shape_values", 3, n);
-    auto const shape_gradients = create_view_host(data.shape_gradients, "shape_gradients", 3, n);
+    auto const shape_values = create_shared_view(*group, data.shape_values, "shape_values", 3, n);
+    auto const shape_gradients =
+      create_shared_view(*group, data.shape_gradients, "shape_gradients", 3, n);
     for(unsigned int i = 0; i < n; ++i)
     {
       shape_values(0, i)    = shape_data.shape_values[i];
@@ -383,25 +421,26 @@ private:
         shape_gradients(1 + s, i) = shape_data.gradients_within_subface[s][i];
       }
     }
-    Kokkos::deep_copy(data.shape_values, shape_values);
-    Kokkos::deep_copy(data.shape_gradients, shape_gradients);
+    shape_values.copy_to_device(data.shape_values);
+    shape_gradients.copy_to_device(data.shape_gradients);
 
     auto const face_values =
-      create_view_host(data.face_values, "face_values", 2, Integrator::n_dofs_1d);
+      create_shared_view(*group, data.face_values, "face_values", 2, Integrator::n_dofs_1d);
     auto const face_gradients =
-      create_view_host(data.face_gradients, "face_gradients", 2, Integrator::n_dofs_1d);
+      create_shared_view(*group, data.face_gradients, "face_gradients", 2, Integrator::n_dofs_1d);
     for(unsigned int end = 0; end < 2; ++end)
       for(unsigned int i = 0; i < Integrator::n_dofs_1d; ++i)
       {
         face_values(end, i)    = shape_data.shape_data_on_face[end][i];
         face_gradients(end, i) = shape_data.shape_data_on_face[end][Integrator::n_dofs_1d + i];
       }
-    Kokkos::deep_copy(data.face_values, face_values);
-    Kokkos::deep_copy(data.face_gradients, face_gradients);
+    face_values.copy_to_device(data.face_values);
+    face_gradients.copy_to_device(data.face_gradients);
 
-    auto const weights = create_view_host(data.weights, "weights", Integrator::n_q_points);
+    auto const weights =
+      create_shared_view(*group, data.weights, "weights", Integrator::n_q_points);
     auto const orientations =
-      create_view_host(data.orientations, "orientations", 8, Integrator::n_q_points);
+      create_shared_view(*group, data.orientations, "orientations", 8, Integrator::n_q_points);
     for(unsigned int q = 0; q < Integrator::n_q_points; ++q)
     {
       weights(q) = quadrature.weight(q % n_q_points_1d) *
@@ -411,33 +450,35 @@ private:
                                shape_info.face_orientations_quad(o, q) :
                                q;
     }
-    Kokkos::deep_copy(data.weights, weights);
-    Kokkos::deep_copy(data.orientations, orientations);
+    weights.copy_to_device(data.weights);
+    orientations.copy_to_device(data.orientations);
   }
 
   template<typename NumberHost>
   void
   fill_faces(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
-             dealii::Utilities::MPI::Partitioner const & partitioner)
+             GroupPartitioner const &                    partitioner)
   {
-    unsigned int const n_faces = first_face_of_batch.back();
+    unsigned int const n_faces = n_faces_group;
 
-    auto const first_dof   = create_view_host(data.first_dof, "first_dof", n_faces);
-    auto const face_no     = create_view_host(data.face_no, "face_no", n_faces);
-    auto const orientation = create_view_host(data.orientation, "orientation", n_faces);
-    auto const interval    = create_view_host(data.interval, "interval", n_faces);
+    auto const first_dof   = create_shared_view(*group, data.first_dof, "first_dof", n_faces);
+    auto const face_no     = create_shared_view(*group, data.face_no, "face_no", n_faces);
+    auto const orientation = create_shared_view(*group, data.orientation, "orientation", n_faces);
+    auto const interval    = create_shared_view(*group, data.interval, "interval", n_faces);
 
     unsigned int const n_dofs_per_cell = n_components * Integrator::n_dofs;
 
     std::vector<dealii::types::global_dof_index> dof_indices(n_dofs_per_cell);
 
-    for(unsigned int batch = 0; batch + 1 < first_face_of_batch.size(); ++batch)
+    for(unsigned int batch = 0; batch < first_face_of_batch.size(); ++batch)
     {
       auto const & info     = matrix_free.get_face_info(batch);
       bool const   is_inner = batch < matrix_free.n_inner_face_batches();
 
-      for(unsigned int f = first_face_of_batch[batch]; f < first_face_of_batch[batch + 1]; ++f)
+      for(unsigned int v = 0; v < matrix_free.n_active_entries_per_face_batch(batch); ++v)
       {
+        unsigned int const f = first_face_of_batch[batch] + v;
+
         for(unsigned int side = 0; side < 2; ++side)
         {
           first_dof(f, side)   = 0;
@@ -448,15 +489,12 @@ private:
 
         for(unsigned int side = 0; side < (is_inner ? 2 : 1); ++side)
         {
-          auto const cell =
-            matrix_free
-              .get_face_iterator(batch, f - first_face_of_batch[batch], side == 0, dof_index)
-              .first;
+          auto const cell = matrix_free.get_face_iterator(batch, v, side == 0, dof_index).first;
           cell->get_dof_indices(dof_indices);
 
-          first_dof(f, side) = partitioner.global_to_local(dof_indices[0]);
+          first_dof(f, side) = partitioner.get_index(dof_indices[0]);
           for(unsigned int i = 0; i < n_dofs_per_cell; ++i)
-            AssertThrow(partitioner.global_to_local(dof_indices[i]) == first_dof(f, side) + i,
+            AssertThrow(partitioner.get_index(dof_indices[i]) == first_dof(f, side) + i,
                         dealii::ExcMessage("The degrees of freedom of a cell need to be numbered "
                                            "consecutively."));
 
@@ -472,17 +510,22 @@ private:
       }
     }
 
-    Kokkos::deep_copy(data.first_dof, first_dof);
-    Kokkos::deep_copy(data.face_no, face_no);
-    Kokkos::deep_copy(data.orientation, orientation);
-    Kokkos::deep_copy(data.interval, interval);
+    first_dof.copy_to_device(data.first_dof);
+    face_no.copy_to_device(data.face_no);
+    orientation.copy_to_device(data.orientation);
+    interval.copy_to_device(data.interval);
   }
 
   unsigned int dof_index  = 0;
   unsigned int quad_index = 0;
 
-  // index of the first face of each batch of faces on the CPU
+  std::shared_ptr<RankGroup const> group;
+
+  // index on the device of the first face of each batch of faces on the CPU
   std::vector<unsigned int> first_face_of_batch;
+
+  // faces of all ranks of the group
+  unsigned int n_inner_faces_group = 0, n_faces_group = 0;
 
   FaceData<dim, Number> data;
 

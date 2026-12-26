@@ -608,9 +608,9 @@ public:
       Portable::VectorDevice<float> src_single, dst_single;
       operator_single->initialize_dof_vector(src_single);
       operator_single->initialize_dof_vector(dst_single);
-      Portable::copy_to_device(src_single, src);
+      operator_single->get_group_partitioner().copy_to_device(src_single, src);
       preconditioner_single->vmult_device(dst_single, src_single);
-      copy_to_host(dst_device, dst_single);
+      operator_single->get_group_partitioner().copy_to_host(dst_device, dst_single);
       print_result(name + ", inverse mass, single precision",
                    relative_difference(dst, dst_device),
                    tolerance_single,
@@ -643,12 +643,12 @@ private:
     Portable::VectorDevice<Number> src_device, dst_device;
     operator_device.initialize_dof_vector(src_device);
     operator_device.initialize_dof_vector(dst_device);
-    Portable::copy_to_device(src_device, src);
+    operator_device.get_group_partitioner().copy_to_device(src_device, src);
 
     operator_device.set_update_needed(false /* geometry_has_changed */);
     operator_device.update_if_needed();
     operator_device.vmult(dst_device, src_device);
-    Portable::copy_to_host(result, dst_device);
+    operator_device.get_group_partitioner().copy_to_host(result, dst_device);
     operator_host.vmult(dst, src);
     double difference = relative_difference(dst, result);
 
@@ -659,12 +659,12 @@ private:
       Portable::VectorDevice<float> src_single, dst_single;
       operator_single.initialize_dof_vector(src_single);
       operator_single.initialize_dof_vector(dst_single);
-      Portable::copy_to_device(src_single, src);
+      operator_single.get_group_partitioner().copy_to_device(src_single, src);
 
       // has been marked by the operator in double precision
       operator_single.update_if_needed();
       operator_single.vmult(dst_single, src_single);
-      copy_to_host(result, dst_single);
+      operator_single.get_group_partitioner().copy_to_host(result, dst_single);
       print_result(name + ", " + operator_name + ", single precision",
                    relative_difference(dst, result),
                    tolerance_single,
@@ -674,22 +674,12 @@ private:
     // diagonal
     operator_device.calculate_inverse_diagonal();
     operator_device.get_inverse_diagonal()->vmult(dst_device, src_device);
-    Portable::copy_to_host(result, dst_device);
+    operator_device.get_group_partitioner().copy_to_host(result, dst_device);
     operator_host.calculate_inverse_diagonal(dst);
     dst.scale(src);
     difference = std::max(difference, relative_difference(dst, result));
 
     print_result(name + ", " + operator_name, difference, tolerance, pcout);
-  }
-
-  static void
-  copy_to_host(VectorType & dst, Portable::VectorDevice<float> const & src)
-  {
-    dealii::LinearAlgebra::distributed::Vector<float> temp;
-    temp.reinit(src.locally_owned_size());
-    Portable::copy_to_host(temp, src);
-    for(unsigned int i = 0; i < temp.locally_owned_size(); ++i)
-      dst.local_element(i) = temp.local_element(i);
   }
 
   double const tolerance        = std::is_same_v<Number, double> ? 1.0e-12 : 1.0e-4;

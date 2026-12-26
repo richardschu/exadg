@@ -37,6 +37,7 @@
 #include <sstream>
 
 // ExaDG
+#include <exadg/matrix_free/portable/rank_group.h>
 #include <exadg/poisson/spatial_discretization/operator.h>
 
 #include "periodic_mesh.h"
@@ -152,7 +153,7 @@ test(unsigned int const degree, LocalRefinement const local_refinement)
                          Poisson::Preconditioner const preconditioner,
                          unsigned int const            n_ranks_per_device,
                          VectorType &                  solution) {
-    param.n_ranks_per_device    = n_ranks_per_device;
+    Portable::RankGroup::set_max_size(n_ranks_per_device);
     param.device                = device;
     param.preconditioner_device = preconditioner_device;
     param.preconditioner        = preconditioner;

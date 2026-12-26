@@ -129,6 +129,8 @@ private:
   std::shared_ptr<ExplicitTimeIntegrator<OperatorDevice<Number>, VectorTypeDevice>>
     rk_time_integrator_device;
 
+  std::shared_ptr<OperatorDevice<Number>> operator_device;
+
   VectorTypeDevice solution_n_device, solution_np_device;
 
   // Is solution_n_device equal to solution_n?

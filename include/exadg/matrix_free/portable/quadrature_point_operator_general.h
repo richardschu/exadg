@@ -85,35 +85,50 @@ public:
     std::sort(additional_dofs.begin(), additional_dofs.end());
     relevant_dofs.add_indices(additional_dofs.begin(), additional_dofs.end());
 
-    partitioner =
-      std::make_shared<dealii::Utilities::MPI::Partitioner>(dof_handler.locally_owned_dofs(),
-                                                            relevant_dofs,
-                                                            dof_handler.get_mpi_communicator());
+    partitioner = std::make_shared<GroupPartitioner const>(dof_handler.get_mpi_communicator(),
+                                                           dof_handler.locally_owned_dofs(),
+                                                           relevant_dofs);
 
-    // one group of cells for each finite element
-    std::map<unsigned int, std::vector<unsigned int>> batches;
+    // One group of cells for each finite element. The groups are the same on all ranks that share
+    // the device.
+    std::vector<std::vector<unsigned int>> batches(
+      std::max<unsigned int>(dof_handler.get_fe_collection().size(), 1));
     for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
       batches[matrix_free.get_cell_active_fe_index({batch, batch + 1}, dof_index)].push_back(batch);
 
     ConstrainedDoFsBuilder<Number> builder(constraints, *partitioner);
-    for(auto const & [fe_index, group_batches] : batches)
-      groups.push_back(create_group(fe_index, group_batches, builder));
-    constrained_dofs = builder.copy_to_device();
+    {
+      std::vector<dealii::types::global_dof_index> indices;
+      for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
+        for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(batch); ++v)
+        {
+          auto const cell = matrix_free.get_cell_iterator(batch, v, dof_index);
+          indices.resize(cell->get_fe().n_dofs_per_cell());
+          cell->get_dof_indices(indices);
+          for(auto const index : indices)
+            builder.add(index);
+        }
+    }
+    constrained_dofs = builder.finalize();
+
+    for(unsigned int fe_index = 0; fe_index < batches.size(); ++fe_index)
+      if(partitioner->get_group().get_offset_and_sum(batches[fe_index].size()).second > 0)
+        groups.push_back(create_group(fe_index, batches[fe_index], builder));
 
     std::vector<unsigned int> constrained;
-    for(unsigned int i = 0; i < partitioner->locally_owned_size(); ++i)
-      if(constraints.is_constrained(partitioner->local_to_global(i)))
-        constrained.push_back(i);
-    constrained_indices = decltype(constrained_indices)("constrained_indices", constrained.size());
-    auto const constrained_host = Kokkos::create_mirror_view(constrained_indices);
-    std::copy(constrained.begin(), constrained.end(), constrained_host.data());
-    Kokkos::deep_copy(constrained_indices, constrained_host);
+    for(auto const index : dof_handler.locally_owned_dofs())
+      if(constraints.is_constrained(index))
+        constrained.push_back(partitioner->get_index(index));
+    gather_values_on_device(partitioner->get_group(),
+                            constrained_indices,
+                            "constrained_indices",
+                            constrained);
   }
 
-  void
-  initialize_dof_vector(VectorType & vector) const final
+  GroupPartitioner const &
+  get_group_partitioner() const final
   {
-    vector.reinit(partitioner);
+    return *partitioner;
   }
 
   dealii::types::global_dof_index
@@ -178,7 +193,7 @@ public:
     if(this->inverse_diagonal == nullptr)
       this->inverse_diagonal = std::make_shared<DiagonalType>();
     VectorType & diagonal = this->inverse_diagonal->get_vector();
-    initialize_dof_vector(diagonal);
+    this->initialize_dof_vector(diagonal);
 
     for(CellGroup const & group : groups)
       add_diagonal(group, diagonal);
@@ -256,6 +271,8 @@ private:
   struct CellGroup : public CellGroupDevice
   {
     // on the CPU
+    unsigned int              n_cells_all_ranks = 0;
+    unsigned int              first_cell        = 0; // first cell of this rank
     std::vector<unsigned int> batches;
     std::vector<Number>       weights_host;
   };
@@ -265,6 +282,8 @@ private:
                std::vector<unsigned int> const & batches,
                ConstrainedDoFsBuilder<Number> &  builder) const
   {
+    RankGroup const & ranks = partitioner->get_group();
+
     dealii::MatrixFree<dim, Number> const & matrix_free = operator_host.get_matrix_free();
 
     unsigned int const dof_index = operator_host.get_dof_index();
@@ -281,21 +300,22 @@ private:
     group.with_values = with_values;
     group.n_dofs      = fe.n_dofs_per_cell() / n_components;
     group.n_q_points  = quadrature.size();
+
+    unsigned int n_cells_rank = 0;
     for(unsigned int const batch : batches)
-      group.n_cells += matrix_free.n_active_entries_per_cell_batch(batch);
+      n_cells_rank += matrix_free.n_active_entries_per_cell_batch(batch);
+    auto const [first_cell, n_cells] = ranks.get_offset_and_sum(n_cells_rank);
+    group.first_cell                 = first_cell;
+    group.n_cells_all_ranks          = n_cells;
+    group.n_cells                    = ranks.is_owner() ? n_cells : 0;
 
     AssertThrow(group.n_dofs <= max_dofs,
                 dealii::ExcMessage("Polynomial degree is not implemented on the device."));
 
-    group.shape_gradients =
-      decltype(group.shape_gradients)("shape_gradients", group.n_dofs, dim, group.n_q_points);
-    group.shape_values =
-      decltype(group.shape_values)("shape_values", group.n_dofs, group.n_q_points);
-    group.weights = decltype(group.weights)("weights", group.n_q_points);
-
-    auto const shape_gradients = Kokkos::create_mirror_view(group.shape_gradients);
-    auto const shape_values    = Kokkos::create_mirror_view(group.shape_values);
-    auto const weights         = Kokkos::create_mirror_view(group.weights);
+    auto const shape_gradients = create_shared_view(
+      ranks, group.shape_gradients, "shape_gradients", group.n_dofs, dim, group.n_q_points);
+    auto const shape_values =
+      create_shared_view(ranks, group.shape_values, "shape_values", group.n_dofs, group.n_q_points);
     for(unsigned int q = 0; q < group.n_q_points; ++q)
     {
       for(unsigned int i = 0; i < group.n_dofs; ++i)
@@ -307,20 +327,19 @@ private:
         for(unsigned int d = 0; d < dim; ++d)
           shape_gradients(i, d, q) = gradient[d];
       }
-      weights(q) = quadrature.weight(q) / quadrature.weight(0);
-      group.weights_host.push_back(weights(q));
+      group.weights_host.push_back(quadrature.weight(q) / quadrature.weight(0));
     }
-    Kokkos::deep_copy(group.shape_gradients, shape_gradients);
-    Kokkos::deep_copy(group.shape_values, shape_values);
-    Kokkos::deep_copy(group.weights, weights);
+    shape_gradients.copy_to_device(group.shape_gradients);
+    shape_values.copy_to_device(group.shape_values);
+    copy_values_to_device(
+      ranks, group.weights, "weights", group.weights_host, group.weights_host.size());
 
-    group.dof_indices =
-      decltype(group.dof_indices)("dof_indices", group.n_cells, fe.n_dofs_per_cell());
-    auto const dof_indices = Kokkos::create_mirror_view(group.dof_indices);
+    auto const dof_indices = create_shared_view(
+      ranks, group.dof_indices, "dof_indices", group.n_cells_all_ranks, fe.n_dofs_per_cell());
 
     std::vector<dealii::types::global_dof_index> indices(fe.n_dofs_per_cell());
 
-    unsigned int cell_index = 0;
+    unsigned int cell_index = group.first_cell;
     for(unsigned int const batch : batches)
       for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(batch); ++v)
       {
@@ -331,7 +350,7 @@ private:
               builder.get_index(indices[fe.component_to_system_index(c, i)]);
         ++cell_index;
       }
-    Kokkos::deep_copy(group.dof_indices, dof_indices);
+    dof_indices.copy_to_device(group.dof_indices);
 
     return group;
   }
@@ -348,26 +367,27 @@ private:
     unsigned int const n_q_points = group.n_q_points;
     unsigned int const n_stored   = group.is_constant ? 1 : n_q_points;
 
-    if(group.gradient_maps.extent(0) != group.n_cells or group.gradient_maps.extent(2) != n_stored)
+    RankGroup const & ranks = partitioner->get_group();
+
+    // free the memory first
+    if(ranks.is_owner() and (group.gradient_maps.extent(0) != group.n_cells_all_ranks or
+                             group.gradient_maps.extent(2) != n_stored))
     {
-      // free the memory first
       group.gradient_maps = {};
-      group.gradient_maps = decltype(
-        group.gradient_maps)(Kokkos::view_alloc("gradient_maps", Kokkos::WithoutInitializing),
-                             group.n_cells,
-                             Map::n_entries,
-                             n_stored);
-      if(with_values)
-        group.value_factors = decltype(
-          group.value_factors)(Kokkos::view_alloc("value_factors", Kokkos::WithoutInitializing),
-                               group.n_cells,
-                               n_stored);
+      group.value_factors = {};
     }
 
-    auto const gradient_maps =
-      Kokkos::create_mirror_view(Kokkos::WithoutInitializing, group.gradient_maps);
-    auto const value_factors =
-      Kokkos::create_mirror_view(Kokkos::WithoutInitializing, group.value_factors);
+    auto const gradient_maps = create_shared_view(ranks,
+                                                  group.gradient_maps,
+                                                  "gradient_maps",
+                                                  group.n_cells_all_ranks,
+                                                  Map::n_entries,
+                                                  n_stored);
+    auto const value_factors = create_shared_view(ranks,
+                                                  group.value_factors,
+                                                  "value_factors",
+                                                  with_values ? group.n_cells_all_ranks : 0,
+                                                  n_stored);
 
     CellIntegratorMixed<dim, n_components, Number> integrator(matrix_free,
                                                               operator_host.get_dof_index(),
@@ -379,9 +399,13 @@ private:
     Number const tolerance = Number(100.0) * std::numeric_limits<Number>::epsilon();
 
     LocalVector  matrices;
-    unsigned int cell = 0;
+    unsigned int cell        = group.first_cell;
+    bool         is_constant = true;
     for(unsigned int const batch : group.batches)
     {
+      if(not(is_constant))
+        break;
+
       integrator.reinit(batch);
       operator_host.compute_quadrature_point_matrices(integrator.get(), batch, matrices);
 
@@ -404,7 +428,7 @@ private:
                 group.weights_host[q] * (matrices[i * n + i] + matrices[j * n + j]);
               for(unsigned int v = 0; v < n_filled; ++v)
                 if(not(difference[v] <= tolerance * std::abs(reference[v])))
-                  return false;
+                  is_constant = false;
             }
           }
       }
@@ -430,8 +454,11 @@ private:
 
     Map::check_deviation(deviation);
 
-    Kokkos::deep_copy(group.gradient_maps, gradient_maps);
-    Kokkos::deep_copy(group.value_factors, value_factors);
+    if(dealii::Utilities::MPI::logical_or(not(is_constant), ranks.get_communicator()))
+      return false;
+
+    gradient_maps.copy_to_device(group.gradient_maps);
+    value_factors.copy_to_device(group.value_factors);
 
     return true;
   }
@@ -617,7 +644,7 @@ private:
 
   dealii::types::global_dof_index n_dofs;
 
-  std::shared_ptr<dealii::Utilities::MPI::Partitioner const> partitioner;
+  std::shared_ptr<GroupPartitioner const> partitioner;
 
   std::vector<CellGroup> groups;
 

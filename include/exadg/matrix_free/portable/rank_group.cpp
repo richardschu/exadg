@@ -29,7 +29,6 @@
 
 // C/C++
 #include <algorithm>
-#include <exception>
 #include <set>
 
 namespace ExaDG
@@ -55,14 +54,56 @@ get_device_id()
 }
 } // namespace
 
+namespace
+{
+unsigned int max_size = 0;
+
+// The groups are not kept alive, since MPI has to be active when they are destroyed.
+std::vector<std::weak_ptr<RankGroup const>> existing_groups;
+} // namespace
+
+void
+RankGroup::set_max_size(unsigned int const n_ranks_max)
+{
+  if(n_ranks_max != max_size)
+    existing_groups.clear();
+  max_size = n_ranks_max;
+}
+
+std::shared_ptr<RankGroup const>
+RankGroup::get(MPI_Comm const & mpi_comm)
+{
+  std::erase_if(existing_groups, [](auto const & group) { return group.expired(); });
+
+  for(auto const & existing_group : existing_groups)
+  {
+    auto const group = existing_group.lock();
+
+    int       result = MPI_UNEQUAL;
+    int const ierr   = MPI_Comm_compare(mpi_comm, group->parent_communicator, &result);
+    AssertThrowMPI(ierr);
+    if(result == MPI_IDENT or result == MPI_CONGRUENT)
+      return group;
+  }
+
+  auto const group = std::make_shared<RankGroup const>(mpi_comm, max_size);
+  existing_groups.push_back(group);
+  return group;
+}
+
 RankGroup::RankGroup(MPI_Comm const & mpi_comm, unsigned int const n_ranks_max)
 {
+  {
+    int const ierr = MPI_Comm_dup(mpi_comm, &parent_communicator);
+    AssertThrowMPI(ierr);
+  }
+
   bool constexpr has_device =
     not(std::is_same_v<Kokkos::DefaultExecutionSpace, Kokkos::DefaultHostExecutionSpace>);
 
   if(n_ranks_max == 1 or not(has_device))
   {
-    owner_communicator = mpi_comm;
+    owner_communicator = parent_communicator;
     n_owners           = dealii::Utilities::MPI::n_mpi_processes(mpi_comm);
     return;
   }
@@ -127,6 +168,7 @@ RankGroup::~RankGroup()
     if(owner_communicator != MPI_COMM_NULL)
       MPI_Comm_free(&owner_communicator);
   }
+  MPI_Comm_free(&parent_communicator);
 }
 
 std::pair<std::size_t, std::size_t>
@@ -136,25 +178,28 @@ RankGroup::get_offset_and_sum(std::size_t const value) const
 }
 
 std::shared_ptr<RankGroup::SharedMemory const>
-RankGroup::get_shared_memory(std::size_t const n_bytes) const
+RankGroup::get_shared_memory(std::size_t const n_bytes, bool const pinned) const
 {
-  if(n_ranks == 1)
-    return std::make_shared<SharedMemory const>(*this, n_bytes);
+  if(n_ranks == 1 and not(pinned))
+    return std::make_shared<SharedMemory const>(*this, n_bytes, pinned);
 
   // All ranks have to be done with the previous use of the memory.
-  int const ierr = MPI_Barrier(communicator);
-  AssertThrowMPI(ierr);
+  if(n_ranks > 1)
+  {
+    int const ierr = MPI_Barrier(communicator);
+    AssertThrowMPI(ierr);
+  }
 
   // smallest unused memory that is large enough
   std::shared_ptr<SharedMemory const> result;
   for(auto const & memory : shared_memory)
-    if(memory.use_count() == 1 and memory->size() >= n_bytes and
+    if(memory.use_count() == 1 and memory->size() >= n_bytes and memory->is_pinned() == pinned and
        (result == nullptr or memory->size() < result->size()))
       result = memory;
 
   if(result == nullptr)
   {
-    result = std::make_shared<SharedMemory const>(*this, n_bytes);
+    result = std::make_shared<SharedMemory const>(*this, n_bytes, pinned);
     shared_memory.push_back(result);
   }
 
@@ -167,61 +212,15 @@ RankGroup::release_unused_memory() const
   std::erase_if(shared_memory, [](auto const & memory) { return memory.use_count() == 1; });
 }
 
-void
-RankGroup::run_on_owner(
-  std::function<void(std::function<void()> const & call_on_all_ranks)> const & function,
-  std::function<void()> const & function_on_all_ranks) const
-{
-  enum Command : int
-  {
-    done,
-    failed,
-    call_function
-  };
-
-  auto const broadcast = [&](int command) {
-    if(n_ranks > 1)
-    {
-      int const ierr = MPI_Bcast(&command, 1, MPI_INT, rank_owner, communicator);
-      AssertThrowMPI(ierr);
-    }
-    return command;
-  };
-
-  if(is_owner())
-  {
-    try
-    {
-      function([&]() {
-        broadcast(call_function);
-        function_on_all_ranks();
-      });
-    }
-    catch(...)
-    {
-      broadcast(failed);
-      throw;
-    }
-    broadcast(done);
-  }
-  else
-  {
-    int command;
-    while((command = broadcast(done)) == call_function)
-      function_on_all_ranks();
-
-    AssertThrow(command == done,
-                dealii::ExcMessage("The rank that works with the GPU failed, see its message."));
-  }
-}
-
-RankGroup::SharedMemory::SharedMemory(RankGroup const & group, std::size_t const n_bytes)
-  : communicator(group.get_communicator()), n_bytes(n_bytes)
+RankGroup::SharedMemory::SharedMemory(RankGroup const & group,
+                                      std::size_t const n_bytes,
+                                      bool const        pinned)
+  : communicator(group.get_communicator()), n_bytes(n_bytes), pinned(pinned)
 {
   if(group.size() == 1)
   {
-    memory_single_rank = std::make_unique_for_overwrite<std::byte[]>(n_bytes);
-    memory             = memory_single_rank.get();
+    memory = pinned ? Kokkos::kokkos_malloc<Kokkos::SharedHostPinnedSpace>(n_bytes) :
+                      Kokkos::kokkos_malloc<Kokkos::HostSpace>(n_bytes);
     return;
   }
 
@@ -241,15 +240,32 @@ RankGroup::SharedMemory::SharedMemory(RankGroup const & group, std::size_t const
   AssertThrowMPI(ierr);
   ierr = MPI_Win_lock_all(MPI_MODE_NOCHECK, window);
   AssertThrowMPI(ierr);
+
+#ifdef KOKKOS_ENABLE_CUDA
+  // This only improves the speed, i.e. it is not a problem if it fails.
+  if(pinned and group.is_owner() and n_bytes > 0)
+    is_registered = cudaHostRegister(memory, n_bytes, cudaHostRegisterDefault) == cudaSuccess;
+#endif
 }
 
 RankGroup::SharedMemory::~SharedMemory()
 {
-  if(window != MPI_WIN_NULL)
+  if(window == MPI_WIN_NULL)
   {
-    MPI_Win_unlock_all(window);
-    MPI_Win_free(&window);
+    if(pinned)
+      Kokkos::kokkos_free<Kokkos::SharedHostPinnedSpace>(memory);
+    else
+      Kokkos::kokkos_free<Kokkos::HostSpace>(memory);
+    return;
   }
+
+#ifdef KOKKOS_ENABLE_CUDA
+  if(is_registered)
+    cudaHostUnregister(memory);
+#endif
+
+  MPI_Win_unlock_all(window);
+  MPI_Win_free(&window);
 }
 
 void

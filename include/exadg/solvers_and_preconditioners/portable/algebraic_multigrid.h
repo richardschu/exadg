@@ -37,6 +37,7 @@
 
 // ExaDG
 #  include <exadg/matrix_free/portable/vector.h>
+#  include <exadg/matrix_free/portable/group_partitioner.h>
 #  include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #  include <exadg/solvers_and_preconditioners/solvers/solver_data.h>
 
@@ -52,6 +53,9 @@ namespace Portable
  * Algebraic multigrid on the device (GPU, or CPU if deal.II is not compiled for a GPU) with MueLu.
  * The matrix is assembled on the CPU and copied, while the setup of the levels and the application
  * run on the device in double precision. The matrix on the coarsest level is factorized on the CPU.
+ *
+ * If several ranks share a device, the matrix contains the rows of all of them, and only one of the
+ * ranks works with MueLu.
  */
 class AlgebraicMultigrid
 {
@@ -87,6 +91,12 @@ public:
         VectorDevice<Number> const &      src,
         MultigridCoarseGridSolver const & solver_type,
         SolverData const &                solver_data) const;
+
+  /**
+   * Numbering of the vectors, must only be called after `initialize()`.
+   */
+  GroupPartitioner const &
+  get_group_partitioner() const;
 
 private:
   // hides the types of Trilinos, which take long to compile

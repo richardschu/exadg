@@ -29,10 +29,10 @@ namespace ExaDG
 {
 namespace Portable
 {
-GroupPartitioner::GroupPartitioner(std::shared_ptr<RankGroup const> group,
-                                   dealii::IndexSet const &         owned,
-                                   dealii::IndexSet const &         relevant)
-  : group(group), n_owned_rank(owned.n_elements())
+GroupPartitioner::GroupPartitioner(MPI_Comm const &         mpi_comm,
+                                   dealii::IndexSet const & owned,
+                                   dealii::IndexSet const & relevant)
+  : group(RankGroup::get(mpi_comm)), n_owned_rank(owned.n_elements())
 {
   MPI_Comm const comm = group->get_communicator();
 
@@ -63,19 +63,15 @@ GroupPartitioner::GroupPartitioner(std::shared_ptr<RankGroup const> group,
       ghosts.add_indices(ghosts_rank);
   ghosts.compress();
 
-  unsigned int any_ghosts_group = ghosts.is_empty() ? 0 : 1;
-  if(group->is_owner())
-  {
-    partitioner =
-      std::make_shared<dealii::Utilities::MPI::Partitioner>(owned_group,
-                                                            ghosts,
-                                                            group->get_owner_communicator());
-    any_ghosts_group =
-      dealii::Utilities::MPI::max(any_ghosts_group, group->get_owner_communicator());
-  }
-  else
-    partitioner = std::make_shared<dealii::Utilities::MPI::Partitioner>();
-  any_ghosts = dealii::Utilities::MPI::max(any_ghosts_group, comm) > 0;
+  any_ghosts =
+    dealii::Utilities::MPI::max(static_cast<unsigned int>(not(ghosts.is_empty())), mpi_comm) > 0;
+
+  // Only the owner of the group has entries on the device.
+  dealii::IndexSet const empty(owned.size());
+  partitioner =
+    std::make_shared<dealii::Utilities::MPI::Partitioner>(group->is_owner() ? owned_group : empty,
+                                                          group->is_owner() ? ghosts : empty,
+                                                          mpi_comm);
 }
 
 } // namespace Portable

@@ -35,6 +35,7 @@
 #include <type_traits>
 
 // ExaDG
+#include <exadg/matrix_free/portable/rank_group.h>
 #include <exadg/utilities/device.h>
 #include <exadg/utilities/enum_patterns.h>
 
@@ -107,6 +108,8 @@ struct GeneralParameters
                   dealii::ExcMessage("The input file selects Device = GPU, but ExaDG is not "
                                      "compiled with GPU support (EXADG_WITH_GPU), which requires a "
                                      "deal.II build for the GPU."));
+
+      Portable::RankGroup::set_max_size(n_ranks_per_device_max);
     }
     else
     {
@@ -154,6 +157,14 @@ private:
                       "Device used to apply the preconditioner, only relevant for Device = GPU.",
                       Patterns::Enum<Device>(),
                       false);
+    prm.add_parameter("MaxRanksPerGPU",
+                      n_ranks_per_device_max,
+                      "Maximum number of MPI ranks that share a GPU by using it only through one "
+                      "of them. The other ranks accelerate the parts that run on the CPU, e.g. "
+                      "the setup. 0: all ranks assigned to the same GPU, 1: every rank uses its "
+                      "GPU directly.",
+                      dealii::Patterns::Integer(0),
+                      false);
   }
 
 public:
@@ -166,6 +177,8 @@ public:
   Device device = Device::CPU;
 
   Device preconditioner_device = Device::GPU;
+
+  unsigned int n_ranks_per_device_max = 0;
 };
 
 } // namespace ExaDG

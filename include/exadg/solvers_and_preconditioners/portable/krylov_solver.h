@@ -51,9 +51,9 @@ public:
     VectorDevice<Number> src_device, dst_device;
     underlying_operator->initialize_dof_vector(src_device);
     underlying_operator->initialize_dof_vector(dst_device);
-    copy_to_device(src_device, src);
+    underlying_operator->get_group_partitioner().copy_to_device(src_device, src);
     vmult_device(dst_device, src_device);
-    copy_to_host(dst, dst_device);
+    underlying_operator->get_group_partitioner().copy_to_host(dst, dst_device);
   }
 
   bool
@@ -146,13 +146,15 @@ private:
         preconditioner.vmult_device(dst, src);
       else
       {
-        copy_to_host(src_host, src);
+        partitioner.copy_to_host(src_host, src);
         preconditioner.vmult(dst_host, src_host);
-        copy_to_device(dst, dst_host);
+        partitioner.copy_to_device(dst, dst_host);
       }
     }
 
     PreconditionerBase<Number> const & preconditioner;
+
+    GroupPartitioner const & partitioner;
 
     VectorHost<Number> & src_host;
     VectorHost<Number> & dst_host;
@@ -191,19 +193,21 @@ private:
   {
     operator_device->update_if_needed();
 
-    copy_to_device(right_hand_side, rhs);
+    GroupPartitioner const & partitioner = operator_device->get_group_partitioner();
+
+    partitioner.copy_to_device(right_hand_side, rhs);
     if(dealii::PointerComparison::equal(&dst, &rhs))
       solution = Number(0.0);
     else
-      copy_to_device(solution, dst);
+      partitioner.copy_to_device(solution, dst);
 
     if(this->use_preconditioner)
       solve_on_device(solver_control,
-                      PreconditionerDevice{*this->preconditioner, src_host, dst_host});
+                      PreconditionerDevice{*this->preconditioner, partitioner, src_host, dst_host});
     else
       solve_on_device(solver_control, dealii::PreconditionIdentity());
 
-    copy_to_host(dst, solution);
+    partitioner.copy_to_host(dst, solution);
   }
 
   template<typename PreconditionerType>

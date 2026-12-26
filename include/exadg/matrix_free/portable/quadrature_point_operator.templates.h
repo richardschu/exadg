@@ -114,7 +114,7 @@ public:
   {
     update_cell_integrals();
     this->set_additional_operator(
-      assemble_boundary_face_integrals(operator_host, *this->get_matrix_free().get_partitioner()));
+      assemble_boundary_face_integrals(operator_host, this->get_group_partitioner()));
   }
 
 protected:
@@ -169,7 +169,9 @@ private:
     unsigned int constexpr n_q_points = Base::n_q_points;
     unsigned int constexpr n          = Kernel::Map::n;
 
-    if(kernel.gradient_maps.extent(2) != n_cells)
+    RankGroup const & group = this->get_group_partitioner().get_group();
+
+    if(group.is_owner() and kernel.gradient_maps.extent(2) != n_cells)
     {
       kernel.gradient_maps = decltype(
         kernel.gradient_maps)(Kokkos::view_alloc("gradient_maps", Kokkos::WithoutInitializing),
@@ -181,19 +183,30 @@ private:
           Kokkos::view_alloc("value_factors", Kokkos::WithoutInitializing), n_q_points, n_cells);
     }
 
-    // The data is large, so it is copied in parts.
-    unsigned int constexpr n_batches_per_part = 1024;
-    unsigned int constexpr n_lanes            = dealii::VectorizedArray<Number>::size();
-    unsigned int const n_cells_per_part       = std::min(n_cells, n_batches_per_part * n_lanes);
-    Kokkos::View<Number ***, Kokkos::LayoutLeft, Kokkos::SharedHostPinnedSpace> const
-      gradient_maps_host(Kokkos::view_alloc("gradient_maps_host", Kokkos::WithoutInitializing),
-                         n_q_points,
-                         Kernel::Map::n_entries,
-                         n_cells_per_part);
-    Kokkos::View<Number **, Kokkos::LayoutLeft, Kokkos::SharedHostPinnedSpace> const
-      value_factors_host(Kokkos::view_alloc("value_factors_host", Kokkos::WithoutInitializing),
-                         n_q_points,
-                         n_cells_per_part);
+    // The data is large, so it is copied in parts. All ranks of the group fill the same number of
+    // batches at once.
+    unsigned int constexpr n_lanes = dealii::VectorizedArray<Number>::size();
+    unsigned int const n_batches_per_part =
+      std::max(1024 / static_cast<unsigned int>(group.size()), 32u);
+    unsigned int const n_cells_per_part = n_batches_per_part * n_lanes;
+    unsigned int const n_parts =
+      dealii::Utilities::MPI::max((n_cell_batches + n_batches_per_part - 1) / n_batches_per_part,
+                                  group.get_communicator());
+
+    SharedView<decltype(kernel.gradient_maps)> const gradient_maps_host(group,
+                                                                        true /* pinned */,
+                                                                        n_q_points,
+                                                                        Kernel::Map::n_entries,
+                                                                        n_cells_per_part *
+                                                                          group.size());
+    SharedView<decltype(kernel.value_factors)> const value_factors_host(
+      group, true /* pinned */, n_q_points, with_values ? n_cells_per_part * group.size() : 0);
+
+    // first cell and number of cells of the current part for all ranks
+    SharedView<Kokkos::View<unsigned int **, Kokkos::LayoutLeft, Kokkos::HostSpace>> const cells(
+      group, false /* pinned */, 2, group.size());
+
+    unsigned int const first_cell_host = group.get_rank() * n_cells_per_part;
 
     // deviation from the form of the map implemented on the device
     Number deviation = 0.0;
@@ -203,18 +216,22 @@ private:
                                                      operator_host.get_quad_index());
 
     LocalVector matrices, gradient_maps_batch(n_q_points * Kernel::Map::n_entries);
-    for(unsigned int begin = 0; begin < n_cell_batches; begin += n_batches_per_part)
+    for(unsigned int part = 0; part < n_parts; ++part)
     {
-      unsigned int const end        = std::min(begin + n_batches_per_part, n_cell_batches);
+      unsigned int const begin = std::min(part * n_batches_per_part, n_cell_batches);
+      unsigned int const end   = std::min(begin + n_batches_per_part, n_cell_batches);
+
       unsigned int const first_cell = this->get_matrix_free().get_cell_index(begin, 0);
-      unsigned int const last_cell  = this->get_matrix_free().get_cell_index(end, 0);
+      cells(0, group.get_rank())    = first_cell;
+      cells(1, group.get_rank())    = this->get_matrix_free().get_cell_index(end, 0) - first_cell;
 
       for(unsigned int batch = begin; batch < end; ++batch)
       {
         operator_host.compute_quadrature_point_matrices(integrator, batch, matrices);
 
         unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(batch);
-        unsigned int const cell     = this->get_matrix_free().get_cell_index(batch, 0) - first_cell;
+        unsigned int const cell =
+          first_cell_host + this->get_matrix_free().get_cell_index(batch, 0) - first_cell;
 
         unsigned int entry = 0;
         for(unsigned int i = n_components; i < n; ++i)
@@ -252,13 +269,28 @@ private:
                    Kernel::Map::calculate_deviation(matrices, n_q_points, n_filled, with_values));
       }
 
-      auto const range  = Kokkos::make_pair(first_cell, last_cell);
-      auto const filled = Kokkos::make_pair(0u, last_cell - first_cell);
-      Kokkos::deep_copy(Kokkos::subview(kernel.gradient_maps, Kokkos::ALL, Kokkos::ALL, range),
-                        Kokkos::subview(gradient_maps_host, Kokkos::ALL, Kokkos::ALL, filled));
-      if(with_values)
-        Kokkos::deep_copy(Kokkos::subview(kernel.value_factors, Kokkos::ALL, range),
-                          Kokkos::subview(value_factors_host, Kokkos::ALL, filled));
+      cells.synchronize();
+      gradient_maps_host.synchronize();
+      if(group.is_owner())
+        for(unsigned int rank = 0; rank < group.size(); ++rank)
+        {
+          if(cells(1, rank) == 0)
+            continue;
+
+          auto const range = Kokkos::make_pair(cells(0, rank), cells(0, rank) + cells(1, rank));
+          auto const range_host =
+            Kokkos::make_pair(rank * n_cells_per_part, rank * n_cells_per_part + cells(1, rank));
+          Kokkos::deep_copy(
+            Kokkos::subview(kernel.gradient_maps, Kokkos::ALL, Kokkos::ALL, range),
+            Kokkos::subview(gradient_maps_host.get_view(), Kokkos::ALL, Kokkos::ALL, range_host));
+          if(with_values)
+            Kokkos::deep_copy(Kokkos::subview(kernel.value_factors, Kokkos::ALL, range),
+                              Kokkos::subview(value_factors_host.get_view(),
+                                              Kokkos::ALL,
+                                              range_host));
+        }
+      // wait until the memory can be filled again
+      cells.synchronize();
     }
 
     Kernel::Map::check_deviation(deviation);

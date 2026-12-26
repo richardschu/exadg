@@ -33,8 +33,13 @@
 // Trilinos
 DEAL_II_DISABLE_EXTRA_DIAGNOSTICS
 #  include <MueLu_CreateTpetraPreconditioner.hpp>
+#  include <Teuchos_DefaultMpiComm.hpp>
 #  include <Tpetra_CrsMatrix.hpp>
 DEAL_II_ENABLE_EXTRA_DIAGNOSTICS
+
+// C/C++
+#  include <algorithm>
+#  include <numeric>
 
 namespace ExaDG
 {
@@ -64,7 +69,7 @@ struct AlgebraicMultigrid::Implementation
     void
     vmult(VectorType & dst, VectorType const & src) const
     {
-      implementation.apply_operator(*implementation.matrix, dst, src);
+      implementation.apply_operator(implementation.matrix, dst, src);
     }
 
     Implementation const & implementation;
@@ -118,77 +123,175 @@ struct AlgebraicMultigrid::Implementation
   initialize_structure(dealii::TrilinosWrappers::SparseMatrix const & matrix_dealii)
   {
     auto const & matrix_host = matrix_dealii.trilinos_matrix();
+    auto const   graph_host  = matrix_host.getLocalMatrixHost().graph;
+    auto const   column_map  = matrix_host.getColMap()->getLocalElementList();
 
-    auto const copy_map = [&](auto const & map) {
-      return Teuchos::rcp(
-        new Map(map.getGlobalNumElements(), map.getLocalElementList(), 0, matrix_host.getComm()));
-    };
-    auto const rows   = copy_map(*matrix_host.getRowMap());
-    auto const domain = copy_map(*matrix_host.getDomainMap());
-    auto const range  = copy_map(*matrix_host.getRangeMap());
-    // the entries of this map are owned by several processes
-    auto const columns =
-      Teuchos::rcp(new Map(Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid(),
-                           matrix_host.getColMap()->getLocalElementList(),
-                           0,
-                           matrix_host.getComm()));
+    dealii::IndexSet const owned = matrix_dealii.locally_owned_range_indices();
+    dealii::IndexSet       relevant(owned.size());
+    {
+      std::vector<dealii::types::global_dof_index> indices(column_map.begin(), column_map.end());
+      std::sort(indices.begin(), indices.end());
+      relevant.add_indices(indices.begin(), indices.end());
+    }
 
-    auto const graph_host = matrix_host.getLocalMatrixHost().graph;
+    // As in Tpetra, the columns start with the ones owned by the process.
+    partitioner = std::make_shared<GroupPartitioner const>(matrix_dealii.get_mpi_communicator(),
+                                                           owned,
+                                                           relevant);
+    for(VectorType * const vector : {&solution, &right_hand_side, &residual, &update})
+      vector->reinit(partitioner->get_partitioner());
+
+    RankGroup const & group = partitioner->get_group();
+
+    std::size_t const n_rows_rank         = graph_host.numRows();
+    auto const [first_row, n_rows]        = group.get_offset_and_sum(n_rows_rank);
+    auto const [first_entry_, n_entries_] = group.get_offset_and_sum(graph_host.entries.extent(0));
+    first_entry                           = first_entry_;
+    n_entries                             = n_entries_;
 
     typedef typename Matrix::local_matrix_device_type LocalMatrix;
 
-    typename LocalMatrix::row_map_type::non_const_type offsets("offsets",
-                                                               graph_host.row_map.extent(0));
-    typename LocalMatrix::index_type::non_const_type   indices("indices",
-                                                             graph_host.entries.extent(0));
+    typename LocalMatrix::row_map_type::non_const_type offsets;
+    typename LocalMatrix::index_type::non_const_type   indices;
 
-    auto const offsets_host = Kokkos::create_mirror_view(offsets);
-    for(std::size_t i = 0; i < offsets_host.extent(0); ++i)
-      offsets_host(i) = graph_host.row_map(i);
-    Kokkos::deep_copy(offsets, offsets_host);
+    auto const offsets_host = create_shared_view(group, offsets, "offsets", n_rows + 1);
+    auto const indices_host = create_shared_view(group, indices, "indices", n_entries);
 
-    auto const indices_host = Kokkos::create_mirror_view(indices);
-    for(std::size_t i = 0; i < indices_host.extent(0); ++i)
-      indices_host(i) = graph_host.entries(i);
-    Kokkos::deep_copy(indices, indices_host);
+    // The entries of a row are sorted by the new index of the column.
+    permutation.resize(graph_host.entries.extent(0));
+    std::iota(permutation.begin(), permutation.end(), std::size_t(0));
+    std::vector<LO> new_indices(permutation.size());
+    for(std::size_t i = 0; i < new_indices.size(); ++i)
+      new_indices[i] = partitioner->get_index(column_map[graph_host.entries(i)]);
+
+    for(std::size_t row = 0; row < n_rows_rank; ++row)
+    {
+      std::size_t const begin = graph_host.row_map(row), end = graph_host.row_map(row + 1);
+      std::sort(permutation.begin() + begin,
+                permutation.begin() + end,
+                [&](std::size_t const i, std::size_t const j) {
+                  return new_indices[i] < new_indices[j];
+                });
+      offsets_host(first_row + row) = first_entry + begin;
+      for(std::size_t i = begin; i < end; ++i)
+        indices_host(first_entry + i) = new_indices[permutation[i]];
+    }
+    if(group.is_last_rank())
+      offsets_host(n_rows) = n_entries;
+
+    offsets_host.copy_to_device(offsets);
+    indices_host.copy_to_device(indices);
+
+    if(not(group.is_owner()))
+      return;
+
+    Teuchos::RCP<Teuchos::Comm<int> const> const comm =
+      Teuchos::rcp(new Teuchos::MpiComm<int>(group.get_owner_communicator()));
+
+    auto const rows = Teuchos::rcp(new Map(matrix_dealii.m(), n_rows, 0, comm));
+
+    std::vector<GO> column_indices(n_rows);
+    std::iota(column_indices.begin(),
+              column_indices.end(),
+              static_cast<GO>(partitioner->get_owned_range().first));
+    for(auto const index : partitioner->get_ghosts())
+      column_indices.push_back(index);
+    // the entries of this map are owned by several processes
+    auto const columns =
+      Teuchos::rcp(new Map(Teuchos::OrdinalTraits<Tpetra::global_size_t>::invalid(),
+                           Teuchos::ArrayView<GO const>(column_indices),
+                           0,
+                           comm));
 
     auto const new_graph = Teuchos::rcp(
       new typename Matrix::crs_graph_type(rows, columns, offsets, indices, Teuchos::null));
-    new_graph->fillComplete(domain, range);
+    new_graph->fillComplete(rows, rows);
     graph = new_graph;
 
-    src_tpetra = std::make_unique<MultiVector>(domain, 1);
-    dst_tpetra = std::make_unique<MultiVector>(range, 1);
-
-    auto const partitioner = std::make_shared<dealii::Utilities::MPI::Partitioner>(
-      matrix_dealii.locally_owned_range_indices(), matrix_dealii.get_mpi_communicator());
-    for(VectorType * const vector : {&solution, &right_hand_side, &residual, &update})
-      vector->reinit(partitioner);
+    src_tpetra = std::make_unique<MultiVector>(rows, 1);
+    dst_tpetra = std::make_unique<MultiVector>(rows, 1);
   }
 
+  /**
+   * Must only be called by the ranks that work with the device.
+   */
+  template<typename Values, typename Modes>
   void
-  apply_operator(Operator const & op, VectorType & dst, VectorType const & src) const
+  initialize_preconditioner(Values const &                 values,
+                            Modes const &                  modes_host,
+                            Teuchos::ParameterList const & parameters)
   {
+    matrix = Teuchos::rcp(new Matrix(graph, values));
+    if(not matrix->isFillComplete())
+      matrix->fillComplete(graph->getDomainMap(), graph->getRangeMap());
+
+    Teuchos::ParameterList parameter_list(parameters);
+
+    // For systems, MueLu drops entries differently on the GPU than on the CPU, which leads to up to
+    // twice as many iterations.
+    if(parameter_list.get<int>("number of equations", 1) > 1)
+      parameter_list.set("aggregation: drop tol", 0.0);
+
+    // The default algorithm for (I - omega D^{-1} A) P calculates wrong values on the GPU if the
+    // rows have more than about 32 entries (Trilinos 17.3), i.e. AMG converges slowly. Use separate
+    // products instead, which are equally fast.
+    parameter_list.sublist("matrixmatrix: kernel params").set("cuda: jacobi algorithm", "MSAK");
+
+    auto const modes = Teuchos::rcp(new MultiVector(graph->getDomainMap(), modes_host.extent(1)));
+    {
+      auto const view = modes->getLocalViewHost(Tpetra::Access::OverwriteAll);
+      AssertThrow(view.extent(0) == modes_host.extent(0), dealii::ExcInternalError());
+      for(unsigned int mode = 0; mode < view.extent(1); ++mode)
+        for(std::size_t i = 0; i < view.extent(0); ++i)
+          view(i, mode) = modes_host(i, mode);
+    }
+    parameter_list.sublist("user data").set("Nullspace", modes);
+
+    Teuchos::RCP<Operator> const matrix_operator = matrix;
+    preconditioner = MueLu::CreateTpetraPreconditioner(matrix_operator, parameter_list);
+  }
+
+  /**
+   * Does nothing if this rank has no data on the device.
+   */
+  template<typename OperatorType>
+  void
+  apply_operator(Teuchos::RCP<OperatorType> const & op,
+                 VectorType &                       dst,
+                 VectorType const &                 src) const
+  {
+    if(op.is_null())
+      return;
+
     copy(*src_tpetra, src);
-    op.apply(*src_tpetra, *dst_tpetra);
+    op->apply(*src_tpetra, *dst_tpetra);
     copy(dst, *dst_tpetra);
   }
 
   void
   apply_cycles(VectorType & dst, VectorType const & src) const
   {
-    apply_operator(*preconditioner, dst, src);
+    apply_operator(preconditioner, dst, src);
 
     // further cycles are applied to the residual
     for(unsigned int cycle = 1; cycle < n_cycles; ++cycle)
     {
-      apply_operator(*matrix, residual, dst);
+      apply_operator(matrix, residual, dst);
       residual.sadd(-1.0, 1.0, src);
-      apply_operator(*preconditioner, update, residual);
+      apply_operator(preconditioner, update, residual);
       dst += update;
     }
   }
 
+  // Destroyed after the objects of Trilinos, which use the communicator of the group.
+  std::shared_ptr<GroupPartitioner const> partitioner;
+
+  // Entries of the matrix: first entry of this rank, number of entries of all ranks that share the
+  // device, and original position of every entry of this rank
+  std::size_t              first_entry = 0, n_entries = 0;
+  std::vector<std::size_t> permutation;
+
+  // The objects of Trilinos only exist on the ranks that work with the device.
   Teuchos::RCP<typename Matrix::crs_graph_type const> graph;
   Teuchos::RCP<Matrix>                                matrix;
   Teuchos::RCP<Preconditioner>                        preconditioner;
@@ -213,10 +316,9 @@ AlgebraicMultigrid::initialize(dealii::TrilinosWrappers::SparseMatrix const & ma
                                std::vector<std::vector<double>> const &       near_null_space,
                                unsigned int const                             n_cycles)
 {
-  typedef typename Implementation::Matrix      Matrix;
-  typedef typename Implementation::MultiVector MultiVector;
+  typedef typename Implementation::Matrix Matrix;
 
-  if(implementation->graph.is_null())
+  if(implementation->partitioner == nullptr)
     implementation->initialize_structure(matrix);
 
   implementation->n_cycles = n_cycles;
@@ -225,47 +327,46 @@ AlgebraicMultigrid::initialize(dealii::TrilinosWrappers::SparseMatrix const & ma
   implementation->preconditioner = Teuchos::null;
   implementation->matrix         = Teuchos::null;
 
+  RankGroup const & group = implementation->partitioner->get_group();
+
+  typename Matrix::local_matrix_device_type::values_type::non_const_type values;
   {
     auto const values_host = matrix.trilinos_matrix().getLocalMatrixHost().values;
+    AssertDimension(values_host.extent(0), implementation->permutation.size());
 
-    typename Matrix::local_matrix_device_type::values_type::non_const_type values(
-      Kokkos::view_alloc(Kokkos::WithoutInitializing, "values"), values_host.extent(0));
-    Kokkos::deep_copy(values, values_host);
-
-    implementation->matrix = Teuchos::rcp(new Matrix(implementation->graph, values));
-    if(not implementation->matrix->isFillComplete())
-      implementation->matrix->fillComplete(implementation->graph->getDomainMap(),
-                                           implementation->graph->getRangeMap());
+    auto const values_group =
+      create_shared_view(group, values, "values", implementation->n_entries);
+    for(std::size_t i = 0; i < implementation->permutation.size(); ++i)
+      values_group(implementation->first_entry + i) = values_host(implementation->permutation[i]);
+    values_group.copy_to_device(values);
   }
 
-  Teuchos::ParameterList parameter_list(parameters);
+  unsigned int const n_rows = implementation->partitioner->get_owned_range().second;
+  typedef Kokkos::View<double **, Kokkos::LayoutLeft, Kokkos::HostSpace> Modes;
+  SharedView<Modes> const                                                modes_group(group,
+                                      false /* pinned */,
+                                      std::size_t(n_rows),
+                                      near_null_space.size());
+  std::size_t const                                                      first_row =
+    group.get_offset_and_sum(matrix.locally_owned_range_indices().n_elements()).first;
+  for(unsigned int mode = 0; mode < near_null_space.size(); ++mode)
+    for(std::size_t i = 0; i < near_null_space[mode].size(); ++i)
+      modes_group(first_row + i, mode) = near_null_space[mode][i];
+  modes_group.synchronize();
 
-  // For systems, MueLu drops entries differently on the GPU than on the CPU, which leads to up to
-  // twice as many iterations.
-  if(parameter_list.get<int>("number of equations", 1) > 1)
-    parameter_list.set("aggregation: drop tol", 0.0);
+  if(group.is_owner())
+    implementation->initialize_preconditioner(values, modes_group.get_view(), parameters);
 
-  // The default algorithm for (I - omega D^{-1} A) P calculates wrong values on the GPU if the rows
-  // have more than about 32 entries (Trilinos 17.3), i.e. AMG converges slowly. Use separate
-  // products instead, which are equally fast.
-  parameter_list.sublist("matrixmatrix: kernel params").set("cuda: jacobi algorithm", "MSAK");
+  // wait until the memory can be used again
+  modes_group.synchronize();
+  group.release_unused_memory();
+}
 
-  auto const domain = implementation->graph->getDomainMap();
-  auto const modes  = Teuchos::rcp(new MultiVector(domain, near_null_space.size()));
-  {
-    auto const view = modes->getLocalViewHost(Tpetra::Access::OverwriteAll);
-    for(unsigned int mode = 0; mode < near_null_space.size(); ++mode)
-    {
-      AssertThrow(near_null_space[mode].size() == view.extent(0), dealii::ExcInternalError());
-      for(unsigned int i = 0; i < view.extent(0); ++i)
-        view(i, mode) = near_null_space[mode][i];
-    }
-  }
-  parameter_list.sublist("user data").set("Nullspace", modes);
-
-  Teuchos::RCP<typename Implementation::Operator> const matrix_operator = implementation->matrix;
-  implementation->preconditioner =
-    MueLu::CreateTpetraPreconditioner(matrix_operator, parameter_list);
+GroupPartitioner const &
+AlgebraicMultigrid::get_group_partitioner() const
+{
+  AssertThrow(implementation->partitioner != nullptr, dealii::ExcNotInitialized());
+  return *implementation->partitioner;
 }
 
 template<typename Number>

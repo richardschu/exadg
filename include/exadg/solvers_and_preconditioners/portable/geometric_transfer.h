@@ -62,12 +62,12 @@ public:
    * owner of a group of ranks.
    */
   void
-  reinit(dealii::DoFHandler<dim> const &                 dof_handler_fine,
-         dealii::DoFHandler<dim> const &                 dof_handler_coarse,
-         dealii::AffineConstraints<Number> const &       constraints_fine,
-         dealii::AffineConstraints<Number> const &       constraints_coarse,
-         std::shared_ptr<GroupPartitioner const> const & partitioner_fine,
-         std::shared_ptr<GroupPartitioner const> const & partitioner_coarse);
+  reinit(dealii::DoFHandler<dim> const &           dof_handler_fine,
+         dealii::DoFHandler<dim> const &           dof_handler_coarse,
+         dealii::AffineConstraints<Number> const & constraints_fine,
+         dealii::AffineConstraints<Number> const & constraints_coarse,
+         GroupPartitioner const &                  partitioner_fine,
+         GroupPartitioner const &                  partitioner_coarse);
 
   void
   prolongate_and_add(VectorType & dst, VectorType const & src) const final;

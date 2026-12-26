@@ -36,8 +36,6 @@ namespace Poisson
 namespace DeviceImplementation
 {
 using ExaDG::Portable::copy_on_device;
-using ExaDG::Portable::copy_to_device;
-using ExaDG::Portable::copy_to_host;
 using ExaDG::Portable::VectorDevice;
 using ExaDG::Portable::VectorHost;
 
@@ -72,14 +70,12 @@ public:
 
   template<typename NumberHost>
   void
-  initialize(dealii::MatrixFree<dim, NumberHost> const &       matrix_free,
-             dealii::AffineConstraints<Number> const &         affine_constraints,
-             unsigned int const                                dof_index,
-             unsigned int const                                quad_index,
-             std::shared_ptr<ExaDG::Portable::RankGroup const> group = nullptr)
+  initialize(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
+             dealii::AffineConstraints<Number> const &   affine_constraints,
+             unsigned int const                          dof_index,
+             unsigned int const                          quad_index)
   {
-    Base::initialize(
-      matrix_free, affine_constraints, dof_index, quad_index, LaplaceKernel(), true, group);
+    Base::initialize(matrix_free, affine_constraints, dof_index, quad_index);
     Base::calculate_inverse_diagonal();
   }
 

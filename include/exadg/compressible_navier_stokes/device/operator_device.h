@@ -29,6 +29,7 @@
 #include <exadg/compressible_navier_stokes/user_interface/boundary_descriptor.h>
 #include <exadg/compressible_navier_stokes/user_interface/field_functions.h>
 #include <exadg/compressible_navier_stokes/user_interface/parameters.h>
+#include <exadg/matrix_free/portable/group_partitioner.h>
 #include <exadg/matrix_free/portable/vector.h>
 
 namespace ExaDG
@@ -47,8 +48,17 @@ public:
 
   virtual ~OperatorDevice() = default;
 
-  virtual void
-  initialize_dof_vector(VectorType & vector) const = 0;
+  /**
+   * Numbering of the vectors, which copies them between the CPU and the device.
+   */
+  virtual Portable::GroupPartitioner const &
+  get_group_partitioner() const = 0;
+
+  void
+  initialize_dof_vector(VectorType & vector) const
+  {
+    vector.reinit(get_group_partitioner().get_partitioner());
+  }
 
   /**
    * Same as Operator::evaluate().

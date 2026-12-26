@@ -210,12 +210,13 @@ test()
   Portable::VectorDevice<Number> src_device, dst_device;
   device_operator.initialize_dof_vector(src_device);
   device_operator.initialize_dof_vector(dst_device);
-  Portable::copy_to_device(src_device, src);
+  device_operator.get_group_partitioner().copy_to_device(src_device, src);
   device_operator.vmult(dst_device, src_device);
 
   Portable::VectorHost<Number> dst(src), diagonal(src);
-  Portable::copy_to_host(dst, dst_device);
-  Portable::copy_to_host(diagonal, device_operator.get_inverse_diagonal()->get_vector());
+  device_operator.get_group_partitioner().copy_to_host(dst, dst_device);
+  device_operator.get_group_partitioner().copy_to_host(
+    diagonal, device_operator.get_inverse_diagonal()->get_vector());
 
   double tolerance = std::is_same_v<Number, double> ? 1.e-12 : 1.e-5;
 
@@ -261,7 +262,7 @@ test()
   matrix_free_other.update_mapping(mapping);
   device_operator.update_geometry(matrix_free_other);
   device_operator.vmult(dst_device, src_device);
-  Portable::copy_to_host(dst, dst_device);
+  device_operator.get_group_partitioner().copy_to_host(dst, dst_device);
 
   // the geometry has the lower accuracy of both number types
   tolerance = 1.e-5;

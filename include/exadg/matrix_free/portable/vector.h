@@ -25,10 +25,6 @@
 // deal.II
 #include <deal.II/lac/la_parallel_vector.h>
 
-// C/C++
-#include <algorithm>
-#include <type_traits>
-
 namespace ExaDG
 {
 namespace Portable
@@ -41,47 +37,8 @@ using VectorDevice =
   dealii::LinearAlgebra::distributed::Vector<Number, dealii::MemorySpace::Default>;
 
 /**
- * Copies the locally owned entries, which are numbered identically on the CPU and on the device.
- */
-template<typename Number, typename NumberHost>
-void
-copy_to_device(VectorDevice<Number> & dst, VectorHost<NumberHost> const & src)
-{
-  AssertDimension(dst.locally_owned_size(), src.locally_owned_size());
-
-  if constexpr(not(std::is_same_v<Number, NumberHost>))
-  {
-    VectorHost<Number> src_converted;
-    src_converted.reinit(src.locally_owned_size());
-    std::copy(src.begin(), src.end(), src_converted.begin());
-    copy_to_device(dst, src_converted);
-  }
-  else
-  {
-    using Unmanaged = Kokkos::MemoryTraits<Kokkos::Unmanaged>;
-    Kokkos::deep_copy(Kokkos::View<Number *, dealii::MemorySpace::Default::kokkos_space, Unmanaged>(
-                        dst.get_values(), dst.locally_owned_size()),
-                      Kokkos::View<Number const *, Kokkos::HostSpace, Unmanaged>(
-                        src.get_values(), src.locally_owned_size()));
-  }
-}
-
-template<typename Number>
-void
-copy_to_host(VectorHost<Number> & dst, VectorDevice<Number> const & src)
-{
-  AssertDimension(dst.locally_owned_size(), src.locally_owned_size());
-
-  using Unmanaged = Kokkos::MemoryTraits<Kokkos::Unmanaged>;
-  Kokkos::deep_copy(
-    Kokkos::View<Number *, Kokkos::HostSpace, Unmanaged>(dst.get_values(),
-                                                         dst.locally_owned_size()),
-    Kokkos::View<Number const *, dealii::MemorySpace::Default::kokkos_space, Unmanaged>(
-      src.get_values(), src.locally_owned_size()));
-}
-
-/**
- * Copies between vectors of different precision on the device.
+ * Copies between vectors of different precision on the device, see GroupPartitioner for copies
+ * between the CPU and the device.
  */
 template<typename NumberDst, typename NumberSrc>
 void

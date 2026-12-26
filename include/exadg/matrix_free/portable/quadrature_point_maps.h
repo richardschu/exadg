@@ -150,13 +150,13 @@ struct QuadraturePointMap
 /**
  * Assembles the homogeneous boundary face integrals of `operator_host` as a sparse matrix on the
  * device, with the constraints of the operator resolved. Returns a null pointer if the cells of
- * this process do not have such integrals.
+ * the ranks that share the device do not have such integrals.
  */
 template<int dim, int n_components, typename Number>
 std::shared_ptr<SparseMatrix<Number> const>
 assemble_boundary_face_integrals(
   ExaDG::OperatorBase<dim, Number, n_components> const & operator_host,
-  dealii::Utilities::MPI::Partitioner const &            partitioner)
+  GroupPartitioner const &                               partitioner)
 {
   dealii::MatrixFree<dim, Number> const & matrix_free = operator_host.get_matrix_free_homogeneous();
   dealii::AffineConstraints<Number> const & constraints = operator_host.get_affine_constraints();
@@ -190,10 +190,10 @@ assemble_boundary_face_integrals(
           if(constraints.is_constrained(index))
           {
             for(auto const & [column, weight] : *constraints.get_constraint_entries(index))
-              resolved[i].emplace_back(partitioner.global_to_local(column), weight);
+              resolved[i].emplace_back(partitioner.get_index(column), weight);
           }
           else
-            resolved[i].emplace_back(partitioner.global_to_local(index), Number(1.0));
+            resolved[i].emplace_back(partitioner.get_index(index), Number(1.0));
         }
 
         for(unsigned int i = 0; i < dofs_per_cell; ++i)
@@ -208,7 +208,8 @@ assemble_boundary_face_integrals(
       }
     });
 
-  if(entries.empty())
+  RankGroup const & group = partitioner.get_group();
+  if(group.get_offset_and_sum(entries.size()).second == 0)
     return nullptr;
 
   // sum up the contributions of the cells
@@ -223,9 +224,10 @@ assemble_boundary_face_integrals(
     else
       entries[++last] = entries[i];
   }
-  entries.resize(last + 1);
+  if(not(entries.empty()))
+    entries.resize(last + 1);
 
-  return std::make_shared<SparseMatrix<Number> const>(entries);
+  return std::make_shared<SparseMatrix<Number> const>(group, entries);
 }
 
 } // namespace Portable

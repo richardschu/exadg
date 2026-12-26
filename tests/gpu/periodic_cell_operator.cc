@@ -180,12 +180,13 @@ test(unsigned int const    n_subdivisions,
   Portable::VectorDevice<Number> src_device, dst_device;
   device_operator.initialize_dof_vector(src_device);
   device_operator.initialize_dof_vector(dst_device);
-  Portable::copy_to_device(src_device, src);
+  device_operator.get_group_partitioner().copy_to_device(src_device, src);
   device_operator.vmult(dst_device, src_device);
 
   Portable::VectorHost<Number> dst(src), diagonal(src);
-  Portable::copy_to_host(dst, dst_device);
-  Portable::copy_to_host(diagonal, device_operator.get_inverse_diagonal()->get_vector());
+  device_operator.get_group_partitioner().copy_to_host(dst, dst_device);
+  device_operator.get_group_partitioner().copy_to_host(
+    diagonal, device_operator.get_inverse_diagonal()->get_vector());
   for(unsigned int i = 0; i < diagonal.locally_owned_size(); ++i)
     diagonal.local_element(i) = Number(1.0) / diagonal.local_element(i);
 

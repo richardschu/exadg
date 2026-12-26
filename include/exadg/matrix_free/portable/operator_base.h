@@ -27,6 +27,7 @@
 #include <deal.II/lac/diagonal_matrix.h>
 
 // ExaDG
+#include <exadg/matrix_free/portable/group_partitioner.h>
 #include <exadg/matrix_free/portable/vector.h>
 
 // C/C++
@@ -50,8 +51,17 @@ public:
 
   virtual ~OperatorBase() = default;
 
-  virtual void
-  initialize_dof_vector(VectorType & vector) const = 0;
+  /**
+   * Numbering of the vectors, which copies them between the CPU and the device.
+   */
+  virtual GroupPartitioner const &
+  get_group_partitioner() const = 0;
+
+  void
+  initialize_dof_vector(VectorType & vector) const
+  {
+    vector.reinit(get_group_partitioner().get_partitioner());
+  }
 
   virtual void
   vmult(VectorType & dst, VectorType const & src) const = 0;
@@ -122,7 +132,10 @@ public:
   update_if_needed()
   {
     if(geometry_update_needed)
+    {
       update();
+      get_group_partitioner().get_group().release_unused_memory();
+    }
     else if(update_needed)
       update_coefficients();
     set_updated();

@@ -66,9 +66,7 @@ namespace Batched = Copy::Portable::internal::batched;
  * The cells are numbered as on the CPU, see get_cell_index().
  *
  * Several MPI ranks may share a device, see RankGroup. In this case, the data on the device contain
- * the cells of all ranks of a group. Functions that use the device (loops over cells, operations on
- * vectors) must only be called by the owner of the group, but functions with a dealii::MatrixFree
- * object as argument have to be called by all ranks.
+ * the cells of all ranks of a group. All functions have to be called by all ranks.
  */
 template<int dim, typename Number>
 class MatrixFree
@@ -82,7 +80,7 @@ public:
   /**
    * `flags` contains the data needed in the quadrature points (values, gradients), which has to be
    * available in `matrix_free`. The geometry is not needed (`copy_geometry = false`) for kernels
-   * that work in reference coordinates. Without `group_in`, every rank uses the device directly.
+   * that work in reference coordinates.
    */
   template<typename NumberHost>
   void
@@ -91,8 +89,7 @@ public:
          unsigned int const                               dof_index,
          unsigned int const                               quad_index,
          dealii::EvaluationFlags::EvaluationFlags const & flags,
-         bool const                                       copy_geometry = true,
-         std::shared_ptr<RankGroup const>                 group_in      = nullptr)
+         bool const                                       copy_geometry = true)
   {
     AssertThrow(matrix_free.get_mg_level() == dealii::numbers::invalid_unsigned_int,
                 dealii::ExcMessage("Not implemented for the levels of a triangulation."));
@@ -109,9 +106,9 @@ public:
 
     n_dofs = dof_handler.n_dofs();
 
-    group = group_in;
-    if(group == nullptr)
-      group = std::make_shared<RankGroup const>(dof_handler.get_mpi_communicator());
+    partitioner = std::make_shared<GroupPartitioner const>(dof_handler);
+
+    RankGroup const & group = partitioner->get_group();
 
     first_cell_of_batch.resize(matrix_free.n_cell_batches() + 1);
     first_cell_of_batch[0] = 0;
@@ -120,14 +117,15 @@ public:
         first_cell_of_batch[batch] + matrix_free.n_active_entries_per_cell_batch(batch);
 
     // the cells of the ranks are numbered consecutively
-    auto const [cell_offset, n_cells] = group->get_offset_and_sum(first_cell_of_batch.back());
+    auto const [cell_offset, n_cells] = group.get_offset_and_sum(first_cell_of_batch.back());
+    n_cells_group                     = n_cells;
     AssertThrow(n_cells < std::numeric_limits<unsigned int>::max(),
                 dealii::ExcMessage("Too many cells for one device."));
     for(unsigned int & cell : first_cell_of_batch)
       cell += cell_offset;
 
     data              = Batched::PrecomputedData<dim, Number>();
-    data.n_cells      = n_cells;
+    data.n_cells      = group.is_owner() ? n_cells : 0;
     data.n_components = dof_handler.get_fe().n_components();
     data.first_cell   = 0;
     data.use_coloring = false;
@@ -135,7 +133,7 @@ public:
     fill_shape_data(matrix_free, dof_handler.get_fe());
     fill_dof_indices(matrix_free, dof_handler, affine_constraints);
 
-    if(not(copy_geometry) and group->is_owner())
+    if(not(copy_geometry))
     {
       // The integrators of deal.II read these entries (initialized with zeros) in all cases.
       data.cell_type          = decltype(data.cell_type)("cell_type", data.n_cells);
@@ -165,10 +163,12 @@ public:
 
     unsigned int const n_q_points = matrix_free.get_n_q_points(quad_index);
 
+    RankGroup const & group = partitioner->get_group();
+
     auto const cell_type_host =
-      create_shared_view(*group, data.cell_type, "cell_type", data.n_cells);
+      create_shared_view(group, data.cell_type, "cell_type", n_cells_group);
     auto const offsets_host =
-      create_shared_view(*group, data.data_index_offsets, "data_index_offsets", data.n_cells);
+      create_shared_view(group, data.data_index_offsets, "data_index_offsets", n_cells_group);
 
     auto const & mapping_info = matrix_free.get_mapping_info();
     auto const & weights      = matrix_free.get_quadrature(quad_index).get_weights();
@@ -182,7 +182,7 @@ public:
       n_entries_rank += (first_cell_of_batch[batch + 1] - first_cell_of_batch[batch]) *
                         get_n_entries(mapping_info.get_cell_type(batch));
 
-    auto const [entry_offset, n_entries] = group->get_offset_and_sum(n_entries_rank);
+    auto const [entry_offset, n_entries] = group.get_offset_and_sum(n_entries_rank);
     AssertThrow(n_entries < std::numeric_limits<unsigned int>::max(),
                 dealii::ExcMessage("Too many quadrature points for one device."));
 
@@ -198,8 +198,8 @@ public:
       }
     }
 
-    auto const JxW_host          = create_shared_view(*group, data.JxW, "JxW", n_entries);
-    auto const inv_jacobian_host = create_shared_view(*group,
+    auto const JxW_host          = create_shared_view(group, data.JxW, "JxW", n_entries);
+    auto const inv_jacobian_host = create_shared_view(group,
                                                       data.inv_jacobian,
                                                       "inv_jacobian",
                                                       store_jacobians ? n_entries : std::size_t(0));
@@ -259,18 +259,6 @@ public:
     return partitioner;
   }
 
-  /**
-   * Returns whether this rank works with the device.
-   */
-  bool
-  is_owner() const
-  {
-    return group->is_owner();
-  }
-
-  /**
-   * The vector is empty if this rank does not work with the device.
-   */
   void
   initialize_dof_vector(VectorType & vector) const
   {
@@ -339,10 +327,13 @@ public:
     Kokkos::fence();
   }
 
+  /**
+   * Number of cells of all ranks of the group.
+   */
   unsigned int
   n_cells() const
   {
-    return data.n_cells;
+    return n_cells_group;
   }
 
   /**
@@ -361,28 +352,6 @@ public:
   }
 
 private:
-  /**
-   * Copies values that are the same on all ranks.
-   */
-  template<typename View, typename Values>
-  void
-  copy_values(View &              view,
-              std::string const & name,
-              Values const &      values,
-              std::size_t const   n) const
-  {
-    AssertThrow(values.size() >= n, dealii::ExcInternalError());
-
-    if(group->is_owner())
-    {
-      view                 = View(name, n);
-      auto const view_host = Kokkos::create_mirror_view(view);
-      for(std::size_t i = 0; i < n; ++i)
-        view_host(i) = values[i];
-      Kokkos::deep_copy(view, view_host);
-    }
-  }
-
   template<typename NumberHost>
   void
   fill_shape_data(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
@@ -406,21 +375,27 @@ private:
     data.scratch_pad_size = dealii::Portable::internal::compute_scratch_pad_size(
       shape_info.element_type, dim, fe.degree, n_q_points_1d);
 
+    RankGroup const & group = partitioner->get_group();
+
     unsigned int const n = n_dofs_1d * n_q_points_1d;
-    copy_values(data.shape_values, "shape_values", shape_data.shape_values, n);
-    copy_values(data.shape_gradients, "shape_gradients", shape_data.shape_gradients, n);
-    copy_values(data.co_shape_gradients,
-                "co_shape_gradients",
-                shape_data.shape_gradients_collocation,
-                n_q_points_1d * n_q_points_1d);
-    copy_values(data.constraint_weights,
-                "constraint_weights",
-                shape_data.subface_interpolation_matrices[0],
-                shape_data.subface_interpolation_matrices[0].size());
-    copy_values(data.q_weights,
-                "q_weights",
-                matrix_free.get_quadrature(quad_index).get_weights(),
-                matrix_free.get_quadrature(quad_index).size());
+    copy_values_to_device(group, data.shape_values, "shape_values", shape_data.shape_values, n);
+    copy_values_to_device(
+      group, data.shape_gradients, "shape_gradients", shape_data.shape_gradients, n);
+    copy_values_to_device(group,
+                          data.co_shape_gradients,
+                          "co_shape_gradients",
+                          shape_data.shape_gradients_collocation,
+                          n_q_points_1d * n_q_points_1d);
+    copy_values_to_device(group,
+                          data.constraint_weights,
+                          "constraint_weights",
+                          shape_data.subface_interpolation_matrices[0],
+                          shape_data.subface_interpolation_matrices[0].size());
+    copy_values_to_device(group,
+                          data.q_weights,
+                          "q_weights",
+                          matrix_free.get_quadrature(quad_index).get_weights(),
+                          matrix_free.get_quadrature(quad_index).size());
   }
 
   /**
@@ -435,27 +410,23 @@ private:
   {
     typedef dealii::internal::MatrixFreeFunctions::ConstraintKinds ConstraintKinds;
 
-    dealii::IndexSet const relevant_dofs =
-      dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);
-    partitioner = std::make_shared<GroupPartitioner const>(group,
-                                                           dof_handler.locally_owned_dofs(),
-                                                           relevant_dofs);
+    RankGroup const & group = partitioner->get_group();
 
     // numbering of this rank, used to detect hanging nodes
-    auto const partitioner_rank =
-      std::make_shared<dealii::Utilities::MPI::Partitioner>(dof_handler.locally_owned_dofs(),
-                                                            relevant_dofs,
-                                                            dof_handler.get_mpi_communicator());
+    auto const partitioner_rank = std::make_shared<dealii::Utilities::MPI::Partitioner>(
+      dof_handler.locally_owned_dofs(),
+      dealii::DoFTools::extract_locally_relevant_dofs(dof_handler),
+      dof_handler.get_mpi_communicator());
 
     unsigned int const n_dofs_per_cell = dof_handler.get_fe().n_dofs_per_cell();
     bool const         is_continuous   = dof_handler.get_fe().n_dofs_per_vertex() > 0;
 
     auto const dof_indices_host =
-      create_shared_view(*group, data.dof_indices, "dof_indices", n_dofs_per_cell, data.n_cells);
-    auto const constraint_mask_host = create_shared_view(*group,
+      create_shared_view(group, data.dof_indices, "dof_indices", n_dofs_per_cell, n_cells_group);
+    auto const constraint_mask_host = create_shared_view(group,
                                                          data.constraint_mask,
                                                          "constraint_mask",
-                                                         data.n_cells * data.n_components);
+                                                         n_cells_group * data.n_components);
     for(unsigned int i = first_cell_of_batch.front() * data.n_components;
         i < first_cell_of_batch.back() * data.n_components;
         ++i)
@@ -530,7 +501,7 @@ private:
         "boundaries needs the same refinement on both sides of a periodic boundary."));
 
     data.has_hanging_nodes =
-      dealii::Utilities::MPI::logical_or(has_hanging_nodes, group->get_communicator());
+      dealii::Utilities::MPI::logical_or(has_hanging_nodes, group.get_communicator());
 
     dof_indices_host.copy_to_device(data.dof_indices);
     constraint_mask_host.copy_to_device(data.constraint_mask);
@@ -541,12 +512,7 @@ private:
       if(partitioner_rank->in_local_range(line.index))
         constrained.push_back(partitioner->get_index(line.index));
 
-    auto const [offset, n_constrained] = group->get_offset_and_sum(constrained.size());
-    auto const constrained_dofs_host =
-      create_shared_view(*group, constrained_dofs, "constrained_dofs", n_constrained);
-    for(std::size_t i = 0; i < constrained.size(); ++i)
-      constrained_dofs_host(offset + i) = constrained[i];
-    constrained_dofs_host.copy_to_device(constrained_dofs);
+    gather_values_on_device(group, constrained_dofs, "constrained_dofs", constrained);
   }
 
   unsigned int                             dof_index  = 0;
@@ -555,13 +521,15 @@ private:
 
   dealii::types::global_dof_index n_dofs = 0;
 
-  std::shared_ptr<RankGroup const>        group;
   std::shared_ptr<GroupPartitioner const> partitioner;
 
   std::vector<unsigned int> lexicographic_numbering;
 
   // index on the device of the first cell of each batch of cells on the CPU
   std::vector<unsigned int> first_cell_of_batch;
+
+  // cells of all ranks of the group
+  unsigned int n_cells_group = 0;
 
   Batched::PrecomputedData<dim, Number> data;
 

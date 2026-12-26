@@ -129,9 +129,6 @@ public:
   /**
    * Copies the geometry from `matrix_free_host`, which may use another number type. This is not
    * necessary (`copy_geometry = false`) if the kernel works in reference coordinates.
-   *
-   * If several MPI ranks share a device by `group`, all of them have to call this function and
-   * calculate_inverse_diagonal(), but only the owner of the group may use the vectors and vmult().
    */
   template<typename NumberHost>
   void
@@ -140,8 +137,7 @@ public:
              unsigned int const                          dof_index,
              unsigned int const                          quad_index,
              Kernel const &                              kernel_in     = Kernel(),
-             bool const                                  copy_geometry = true,
-             std::shared_ptr<RankGroup const>            group         = nullptr)
+             bool const                                  copy_geometry = true)
   {
     auto const & fe = matrix_free_host.get_dof_handler(dof_index).get_fe();
     AssertThrow(matrix_free_host.get_n_q_points(quad_index) == n_q_points,
@@ -152,7 +148,7 @@ public:
     kernel = kernel_in;
 
     matrix_free.reinit(
-      matrix_free_host, affine_constraints, dof_index, quad_index, flags, copy_geometry, group);
+      matrix_free_host, affine_constraints, dof_index, quad_index, flags, copy_geometry);
   }
 
   /**
@@ -186,10 +182,10 @@ public:
     return matrix_free;
   }
 
-  void
-  initialize_dof_vector(VectorType & vector) const final
+  GroupPartitioner const &
+  get_group_partitioner() const final
   {
-    matrix_free.initialize_dof_vector(vector);
+    return *matrix_free.get_group_partitioner();
   }
 
   void
@@ -236,11 +232,8 @@ public:
     if(this->inverse_diagonal == nullptr)
       this->inverse_diagonal = std::make_shared<DiagonalType>();
 
-    if(not(matrix_free.is_owner()))
-      return;
-
     VectorType & diagonal = this->inverse_diagonal->get_vector();
-    initialize_dof_vector(diagonal);
+    this->initialize_dof_vector(diagonal);
 
     if(not(add_diagonal_of_cell_integrals(diagonal)))
       add_diagonal_general(diagonal);

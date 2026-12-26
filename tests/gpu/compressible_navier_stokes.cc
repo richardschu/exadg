@@ -341,7 +341,7 @@ test_evaluate(std::string const &          name,
   Portable::VectorDevice<Number> src_device, dst_device;
   op_device->initialize_dof_vector(src_device);
   op_device->initialize_dof_vector(dst_device);
-  Portable::copy_to_device(src_device, src);
+  op_device->get_group_partitioner().copy_to_device(src_device, src);
 
   // The second evaluation is done for another time.
   for(double const time : {0.0, 0.8})
@@ -349,7 +349,7 @@ test_evaluate(std::string const &          name,
     op.evaluate(dst, src, time);
     op_device->evaluate(dst_device, src_device, time);
   }
-  Portable::copy_to_host(dst_gpu, dst_device);
+  op_device->get_group_partitioner().copy_to_host(dst_gpu, dst_device);
 
   print_result(name + ", degree " + std::to_string(degree) +
                  (std::is_same_v<Number, double> ? "" : ", float"),

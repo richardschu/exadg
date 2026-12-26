@@ -27,7 +27,6 @@
 #include <exadg/incompressible_navier_stokes/user_interface/parameters.h>
 #include <exadg/matrix_free/portable/discontinuous_operator.h>
 #include <exadg/matrix_free/portable/matrix_operator.h>
-#include <exadg/matrix_free/portable/view.h>
 #include <exadg/solvers_and_preconditioners/portable/inverse_mass_preconditioner.h>
 
 namespace ExaDG
@@ -88,9 +87,10 @@ struct VelocityKernel
   {
     n_inner_faces = face_operator.n_inner_faces();
 
-    auto const types = Portable::create_view_host(boundary_types,
-                                                  "boundary_types",
-                                                  face_operator.n_faces() - n_inner_faces);
+    auto const types = Portable::create_shared_view(face_operator.get_group(),
+                                                    boundary_types,
+                                                    "boundary_types",
+                                                    face_operator.n_faces() - n_inner_faces);
 
     unsigned int const begin = matrix_free.n_inner_face_batches();
     Portable::for_each_face(
@@ -103,7 +103,7 @@ struct VelocityKernel
           boundary_descriptor.get_boundary_type(matrix_free.get_boundary_id(batch)));
       });
 
-    Kokkos::deep_copy(boundary_types, types);
+    types.copy_to_device(boundary_types);
   }
 
   /**
@@ -236,9 +236,10 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     point_m.submit_value(-value_flux);
   }
 
-  template<typename NumberHost, typename FaceOperator>
+  template<typename NumberHost, typename MatrixFreeDevice, typename FaceOperator>
   void
   update(MomentumOperator<dim, NumberHost> const & momentum_operator,
+         MatrixFreeDevice const &                  matrix_free_device,
          FaceOperator const &                      face_operator)
   {
     MomentumOperatorData<dim> const & data = momentum_operator.get_data();
@@ -256,8 +257,10 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
 
     this->update_boundary_types(matrix_free, *data.bc, face_operator);
 
-    auto const tau =
-      Portable::create_view_host(penalty_parameter, "penalty_parameter", face_operator.n_faces());
+    auto const tau = Portable::create_shared_view(face_operator.get_group(),
+                                                  penalty_parameter,
+                                                  "penalty_parameter",
+                                                  face_operator.n_faces());
 
     if(not(data.viscous_problem))
     {
@@ -280,10 +283,11 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     unsigned int const n_q_points_face =
       viscosity_is_variable ? FaceOperator::Integrator::n_q_points : 0;
     auto const nu_face =
-      Portable::create_view_host(viscosity_face,
-                                 "viscosity_face",
-                                 viscosity_is_variable ? face_operator.n_faces() : 0,
-                                 n_q_points_face);
+      Portable::create_shared_view(face_operator.get_group(),
+                                   viscosity_face,
+                                   "viscosity_face",
+                                   viscosity_is_variable ? face_operator.n_faces() : 0,
+                                   n_q_points_face);
 
     Base::for_each_face_batch(
       matrix_free,
@@ -306,26 +310,28 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
       },
       momentum_operator.get_dof_index());
 
-    Kokkos::deep_copy(penalty_parameter, tau);
-    Kokkos::deep_copy(viscosity_face, nu_face);
+    tau.copy_to_device(penalty_parameter);
+    nu_face.copy_to_device(viscosity_face);
 
     if(viscosity_is_variable)
     {
       unsigned int const n_q_points =
         matrix_free.get_n_q_points(momentum_operator.get_quad_index());
 
-      unsigned int n_cells = 0;
+      auto const nu_cell = Portable::create_shared_view(face_operator.get_group(),
+                                                        viscosity_cell,
+                                                        "viscosity_cell",
+                                                        matrix_free_device.n_cells(),
+                                                        n_q_points);
       Portable::for_each_cell(matrix_free,
-                              [&](unsigned int, unsigned int, unsigned int) { ++n_cells; });
-
-      auto const nu_cell =
-        Portable::create_view_host(viscosity_cell, "viscosity_cell", n_cells, n_q_points);
-      Portable::for_each_cell(
-        matrix_free, [&](unsigned int const batch, unsigned int const v, unsigned int const cell) {
-          for(unsigned int q = 0; q < n_q_points; ++q)
-            nu_cell(cell, q) = viscous_kernel.get_viscosity_cell(batch, q)[v];
-        });
-      Kokkos::deep_copy(viscosity_cell, nu_cell);
+                              matrix_free_device,
+                              [&](unsigned int const batch,
+                                  unsigned int const v,
+                                  unsigned int const cell) {
+                                for(unsigned int q = 0; q < n_q_points; ++q)
+                                  nu_cell(cell, q) = viscous_kernel.get_viscosity_cell(batch, q)[v];
+                              });
+      nu_cell.copy_to_device(viscosity_cell);
     }
   }
 
@@ -460,9 +466,10 @@ struct ProjectionKernel : public VelocityKernel<dim, Number>
     point_m.submit_value(calculate_flux(point_m, jump));
   }
 
-  template<typename NumberHost, typename FaceOperator>
+  template<typename NumberHost, typename MatrixFreeDevice, typename FaceOperator>
   void
   update(ProjectionOperator<dim, NumberHost> const & projection_operator,
+         MatrixFreeDevice const &                    matrix_free_device,
          FaceOperator const &                        face_operator)
   {
     ProjectionOperatorData<dim> const data = projection_operator.get_data();
@@ -476,24 +483,26 @@ struct ProjectionKernel : public VelocityKernel<dim, Number>
       this->update_boundary_types(matrix_free, *data.bc, face_operator);
     this->n_inner_faces = face_operator.n_inner_faces();
 
-    unsigned int n_cells = 0;
-    Portable::for_each_cell(matrix_free,
-                            [&](unsigned int, unsigned int, unsigned int) { ++n_cells; });
-
-    auto const tau_cell =
-      Portable::create_view_host(divergence_penalty, "divergence_penalty", n_cells);
+    auto const tau_cell = Portable::create_shared_view(face_operator.get_group(),
+                                                       divergence_penalty,
+                                                       "divergence_penalty",
+                                                       matrix_free_device.n_cells());
     Portable::for_each_cell(
-      matrix_free, [&](unsigned int const batch, unsigned int const v, unsigned int const cell) {
+      matrix_free,
+      matrix_free_device,
+      [&](unsigned int const batch, unsigned int const v, unsigned int const cell) {
         tau_cell(cell) =
           data.use_divergence_penalty ?
             time_step_size *
               projection_operator.get_divergence_kernel()->get_penalty_parameter(batch)[v] :
             Number(0.0);
       });
-    Kokkos::deep_copy(divergence_penalty, tau_cell);
+    tau_cell.copy_to_device(divergence_penalty);
 
-    auto const tau_face =
-      Portable::create_view_host(continuity_penalty, "continuity_penalty", face_operator.n_faces());
+    auto const tau_face = Portable::create_shared_view(face_operator.get_group(),
+                                                       continuity_penalty,
+                                                       "continuity_penalty",
+                                                       face_operator.n_faces());
     if(data.use_continuity_penalty)
     {
       Operators::ContinuityPenaltyKernel<dim, NumberHost> const & kernel_host =
@@ -515,9 +524,9 @@ struct ProjectionKernel : public VelocityKernel<dim, Number>
                                       time_step_size * tau[v];
                                 });
     }
-    else
-      Kokkos::deep_copy(tau_face, Number(0.0));
-    Kokkos::deep_copy(continuity_penalty, tau_face);
+    tau_face.copy_to_device(continuity_penalty);
+    if(not(data.use_continuity_penalty))
+      Kokkos::deep_copy(continuity_penalty, Number(0.0));
   }
 
 private:

@@ -26,7 +26,6 @@
 #include <exadg/matrix_free/portable/discontinuous_operator.h>
 #include <exadg/matrix_free/portable/matrix_operator.h>
 #include <exadg/matrix_free/portable/quadrature_point_operator.h>
-#include <exadg/matrix_free/portable/view.h>
 #include <exadg/poisson/device/laplace_operator.h>
 #include <exadg/poisson/device/laplace_operator_device.h>
 #include <exadg/poisson/user_interface/parameters.h>
@@ -87,20 +86,24 @@ struct LaplaceKernelDG : public LaplaceKernel
     point_m.submit_value(-value_flux);
   }
 
-  template<int dim, int n_components, typename FaceOperator>
+  template<int dim, int n_components, typename MatrixFreeDevice, typename FaceOperator>
   void
   update(Poisson::LaplaceOperator<dim, Number, n_components> const & operator_host,
-         FaceOperator const &                                        face_operator)
+         MatrixFreeDevice const &,
+         FaceOperator const & face_operator)
   {
     dealii::MatrixFree<dim, Number> const & matrix_free = operator_host.get_matrix_free();
 
     n_inner_faces = face_operator.n_inner_faces();
 
-    auto const tau =
-      Portable::create_view_host(penalty_parameter, "penalty_parameter", face_operator.n_faces());
-    auto const dirichlet = Portable::create_view_host(is_dirichlet_boundary,
-                                                      "is_dirichlet_boundary",
-                                                      face_operator.n_faces() - n_inner_faces);
+    auto const tau       = Portable::create_shared_view(face_operator.get_group(),
+                                                  penalty_parameter,
+                                                  "penalty_parameter",
+                                                  face_operator.n_faces());
+    auto const dirichlet = Portable::create_shared_view(face_operator.get_group(),
+                                                        is_dirichlet_boundary,
+                                                        "is_dirichlet_boundary",
+                                                        face_operator.n_faces() - n_inner_faces);
 
     auto const tau_batches = operator_host.get_penalty_parameter_of_faces();
     Portable::for_each_face(
@@ -119,8 +122,8 @@ struct LaplaceKernelDG : public LaplaceKernel
         }
       });
 
-    Kokkos::deep_copy(penalty_parameter, tau);
-    Kokkos::deep_copy(is_dirichlet_boundary, dirichlet);
+    tau.copy_to_device(penalty_parameter);
+    dirichlet.copy_to_device(is_dirichlet_boundary);
   }
 
   unsigned int n_inner_faces = 0;

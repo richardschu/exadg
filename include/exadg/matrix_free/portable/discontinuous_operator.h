@@ -43,9 +43,11 @@ namespace Portable
  * CellOperator and FaceOperator, and has to provide the function
  *
  *   // copies the coefficients from the operator on the CPU
- *   template<typename FaceOperator>
+ *   template<typename MatrixFreeDevice, typename FaceOperator>
  *   void
- *   update(OperatorHost const & operator_host, FaceOperator const & face_operator);
+ *   update(OperatorHost const &     operator_host,
+ *          MatrixFreeDevice const & matrix_free_device,
+ *          FaceOperator const &     face_operator);
  *
  * OperatorHost is a class derived from ExaDG::OperatorBase, which may use another number type.
  */
@@ -80,7 +82,7 @@ public:
     face_operator->reinit(operator_host.get_matrix_free(),
                           operator_host.get_dof_index(),
                           operator_host.get_quad_index(),
-                          *cell_operator.get_matrix_free().get_partitioner());
+                          get_group_partitioner());
 
     cell_operator.set_additional_operator(face_operator);
 
@@ -88,10 +90,10 @@ public:
     this->set_updated();
   }
 
-  void
-  initialize_dof_vector(VectorType & vector) const final
+  GroupPartitioner const &
+  get_group_partitioner() const final
   {
-    cell_operator.initialize_dof_vector(vector);
+    return cell_operator.get_group_partitioner();
   }
 
   void
@@ -118,7 +120,7 @@ public:
   void
   update_coefficients() final
   {
-    kernel.update(operator_host, *face_operator);
+    kernel.update(operator_host, cell_operator.get_matrix_free(), *face_operator);
 
     cell_operator.set_kernel(kernel);
     face_operator->set_kernel(kernel);
@@ -138,8 +140,8 @@ public:
     // keep the object, since solvers may refer to it
     if(this->inverse_diagonal == nullptr)
       this->inverse_diagonal = std::make_shared<DiagonalType>();
-    initialize_dof_vector(this->inverse_diagonal->get_vector());
-    copy_to_device(this->inverse_diagonal->get_vector(), diagonal);
+    this->initialize_dof_vector(this->inverse_diagonal->get_vector());
+    get_group_partitioner().copy_to_device(this->inverse_diagonal->get_vector(), diagonal);
   }
 
 private:
@@ -176,14 +178,15 @@ for_each_face(dealii::MatrixFree<dim, Number> const & matrix_free,
  * Calls `function(batch, v, cell)` for all locally owned cells, where `cell` is the index of the
  * cell on the device, see get_quadrature_point().
  */
-template<int dim, typename Number, typename Function>
+template<int dim, typename Number, typename NumberDevice, typename Function>
 void
-for_each_cell(dealii::MatrixFree<dim, Number> const & matrix_free, Function const & function)
+for_each_cell(dealii::MatrixFree<dim, Number> const & matrix_free,
+              MatrixFree<dim, NumberDevice> const &   matrix_free_device,
+              Function const &                        function)
 {
-  unsigned int cell = 0;
   for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
-    for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(batch); ++v, ++cell)
-      function(batch, v, cell);
+    for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(batch); ++v)
+      function(batch, v, matrix_free_device.get_cell_index(batch, v));
 }
 
 } // namespace Portable

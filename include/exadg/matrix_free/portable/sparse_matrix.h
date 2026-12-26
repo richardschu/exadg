@@ -24,6 +24,7 @@
 
 // ExaDG
 #include <exadg/matrix_free/portable/local_operator.h>
+#include <exadg/matrix_free/portable/rank_group.h>
 
 // C/C++
 #include <utility>
@@ -49,48 +50,32 @@ public:
   typedef std::vector<std::pair<std::pair<unsigned int, unsigned int>, Number>> Entries;
 
   /**
-   * The entries have to be sorted and unique.
+   * The entries of this rank have to be sorted and unique. The matrix is the sum over all ranks of
+   * the `group`, with indices that refer to the whole group.
    */
-  SparseMatrix(Entries const & entries)
+  SparseMatrix(RankGroup const & group, Entries const & entries)
   {
-    unsigned int n_rows   = 0;
-    unsigned int last_row = dealii::numbers::invalid_unsigned_int;
+    unsigned int const first_entry = group.get_offset_and_sum(entries.size()).first;
+
+    std::vector<unsigned int> rows_rank, offsets_rank, columns_rank;
+    std::vector<Number>       values_rank;
     for(auto const & [index, value] : entries)
     {
-      if(index.first != last_row)
-        ++n_rows;
-      last_row = index.first;
-    }
-
-    rows    = Kokkos::View<unsigned int *, MemorySpace>("rows", n_rows);
-    offsets = Kokkos::View<unsigned int *, MemorySpace>("offsets", n_rows + 1);
-    columns = Kokkos::View<unsigned int *, MemorySpace>("columns", entries.size());
-    values  = Kokkos::View<Number *, MemorySpace>("values", entries.size());
-
-    auto const rows_host    = Kokkos::create_mirror_view(rows);
-    auto const offsets_host = Kokkos::create_mirror_view(offsets);
-    auto const columns_host = Kokkos::create_mirror_view(columns);
-    auto const values_host  = Kokkos::create_mirror_view(values);
-
-    unsigned int row = 0, i = 0;
-    for(auto const & [index, value] : entries)
-    {
-      if(i == 0 or index.first != rows_host(row - 1))
+      if(rows_rank.empty() or index.first != rows_rank.back())
       {
-        rows_host(row)    = index.first;
-        offsets_host(row) = i;
-        ++row;
+        rows_rank.push_back(index.first);
+        offsets_rank.push_back(first_entry + columns_rank.size());
       }
-      columns_host(i) = index.second;
-      values_host(i)  = value;
-      ++i;
+      columns_rank.push_back(index.second);
+      values_rank.push_back(value);
     }
-    offsets_host(n_rows) = i;
+    if(group.is_last_rank())
+      offsets_rank.push_back(first_entry + entries.size());
 
-    Kokkos::deep_copy(rows, rows_host);
-    Kokkos::deep_copy(offsets, offsets_host);
-    Kokkos::deep_copy(columns, columns_host);
-    Kokkos::deep_copy(values, values_host);
+    gather_values_on_device(group, rows, "rows", rows_rank);
+    gather_values_on_device(group, offsets, "offsets", offsets_rank);
+    gather_values_on_device(group, columns, "columns", columns_rank);
+    gather_values_on_device(group, values, "values", values_rank);
   }
 
   void
@@ -108,7 +93,8 @@ public:
         Number sum = 0.0;
         for(unsigned int i = offsets(row); i < offsets(row + 1); ++i)
           sum += values(i) * src_ptr[columns(i)];
-        dst_ptr[rows(row)] += sum;
+        // different ranks may contribute to the same row
+        Kokkos::atomic_add(&dst_ptr[rows(row)], sum);
       });
     Kokkos::fence();
   }
@@ -126,7 +112,7 @@ public:
       KOKKOS_LAMBDA(int const row) {
         for(unsigned int i = offsets(row); i < offsets(row + 1); ++i)
           if(columns(i) == rows(row))
-            dst_ptr[rows(row)] += values(i);
+            Kokkos::atomic_add(&dst_ptr[rows(row)], values(i));
       });
     Kokkos::fence();
   }

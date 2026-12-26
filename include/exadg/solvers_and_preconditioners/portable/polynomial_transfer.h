@@ -53,15 +53,14 @@ public:
   typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
   typedef typename MemorySpace::execution_space      ExecutionSpace;
   typedef VectorDevice<Number>                       VectorType;
-  typedef dealii::Utilities::MPI::Partitioner        Partitioner;
 
   void
-  reinit(dealii::DoFHandler<dim> const &            dof_handler_fine,
-         dealii::DoFHandler<dim> const &            dof_handler_coarse,
-         dealii::AffineConstraints<Number> const &  constraints_fine,
-         dealii::AffineConstraints<Number> const &  constraints_coarse,
-         std::shared_ptr<Partitioner const> const & partitioner_fine,
-         std::shared_ptr<Partitioner const> const & partitioner_coarse);
+  reinit(dealii::DoFHandler<dim> const &           dof_handler_fine,
+         dealii::DoFHandler<dim> const &           dof_handler_coarse,
+         dealii::AffineConstraints<Number> const & constraints_fine,
+         dealii::AffineConstraints<Number> const & constraints_coarse,
+         GroupPartitioner const &                  partitioner_fine,
+         GroupPartitioner const &                  partitioner_coarse);
 
   void
   prolongate_and_add(VectorType & dst, VectorType const & src) const;
@@ -73,6 +72,7 @@ private:
   // Cells with the same finite elements.
   struct CellGroup
   {
+    // zero if this rank is not the owner of the device
     unsigned int n_cells;
     // per component
     unsigned int n_dofs_fine;
@@ -96,7 +96,7 @@ private:
   std::vector<CellGroup> groups;
 
   // inverse number of cells that contribute to a degree of freedom on the fine level
-  Kokkos::View<Number *, MemorySpace> weights;
+  VectorType weights;
 
   // constraints on the coarse level
   ConstrainedDoFs<Number> coarse_dofs;

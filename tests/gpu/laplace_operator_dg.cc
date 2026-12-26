@@ -163,9 +163,9 @@ test(unsigned int const degree, unsigned int const orientation, dealii::Conditio
   Portable::VectorDevice<Number> src_portable, dst_portable;
   laplace_operator_device->initialize_dof_vector(src_portable);
   laplace_operator_device->initialize_dof_vector(dst_portable);
-  Portable::copy_to_device(src_portable, src);
+  laplace_operator_device->get_group_partitioner().copy_to_device(src_portable, src);
   laplace_operator_device->vmult(dst_portable, src_portable);
-  Portable::copy_to_host(dst_device, dst_portable);
+  laplace_operator_device->get_group_partitioner().copy_to_host(dst_device, dst_portable);
 
   double const norm = dst.l2_norm();
   dst_device -= dst;

@@ -20,14 +20,15 @@
  */
 
 // deal.II
+#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/lac/precondition.h>
 #include <deal.II/multigrid/mg_transfer_global_coarsening.h>
-#include <deal.II/multigrid/portable_mg_transfer_global_coarsening.h>
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_algorithm.h>
 #include <exadg/solvers_and_preconditioners/multigrid/smoothers/smoother_base.h>
 #include <exadg/solvers_and_preconditioners/multigrid/transfer_base.h>
+#include <exadg/solvers_and_preconditioners/portable/geometric_transfer.h>
 #include <exadg/solvers_and_preconditioners/portable/multigrid.h>
 #include <exadg/solvers_and_preconditioners/portable/polynomial_transfer.h>
 
@@ -53,10 +54,13 @@ public:
                         dealii::DoFHandler<dim> const &           dof_handler_coarse,
                         dealii::AffineConstraints<Number> const & constraints_fine,
                         dealii::AffineConstraints<Number> const & constraints_coarse,
-                        VectorType const &                        vector_fine,
-                        VectorType const &                        vector_coarse)
-    : fine(vector_fine.get_partitioner()), coarse(vector_coarse.get_partitioner())
+                        GroupPartitioner const &                  partitioner_fine,
+                        GroupPartitioner const &                  partitioner_coarse)
+    : partitioner_fine(partitioner_fine), partitioner_coarse(partitioner_coarse)
   {
+    initialize_vector(fine, dof_handler_fine);
+    initialize_vector(coarse, dof_handler_coarse);
+
     transfer.reinit_geometric_transfer(dof_handler_fine,
                                        dof_handler_coarse,
                                        constraints_fine,
@@ -66,30 +70,41 @@ public:
   void
   restrict_and_add(VectorType & dst, VectorType const & src) const
   {
-    copy_to_host(fine, src);
-    copy_to_host(coarse, dst);
+    partitioner_fine.copy_to_host(fine, src);
+    partitioner_coarse.copy_to_host(coarse, dst);
     transfer.restrict_and_add(coarse, fine);
-    copy_to_device(dst, coarse);
+    partitioner_coarse.copy_to_device(dst, coarse);
   }
 
   void
   prolongate_and_add(VectorType & dst, VectorType const & src) const
   {
-    copy_to_host(coarse, src);
-    copy_to_host(fine, dst);
+    partitioner_coarse.copy_to_host(coarse, src);
+    partitioner_fine.copy_to_host(fine, dst);
     transfer.prolongate_and_add(fine, coarse);
-    copy_to_device(dst, fine);
+    partitioner_fine.copy_to_device(dst, fine);
   }
 
 private:
+  static void
+  initialize_vector(VectorHost<Number> & vector, dealii::DoFHandler<dim> const & dof_handler)
+  {
+    vector.reinit(dof_handler.locally_owned_dofs(),
+                  dealii::DoFTools::extract_locally_relevant_dofs(dof_handler),
+                  dof_handler.get_mpi_communicator());
+  }
+
+  GroupPartitioner const & partitioner_fine;
+  GroupPartitioner const & partitioner_coarse;
+
   dealii::MGTwoLevelTransfer<dim, VectorHost<Number>> transfer;
 
   mutable VectorHost<Number> fine, coarse;
 };
 
 /**
- * Transfer between the levels: change of the mesh by deal.II, change of the degree and from
- * discontinuous to continuous elements by ExaDG.
+ * Transfer between the levels: change of the mesh, of the degree, and from discontinuous to
+ * continuous elements.
  */
 template<int dim, typename Number>
 class MultigridTransfer : public MultigridTransferBase<VectorDevice<Number>>
@@ -113,9 +128,8 @@ public:
       dealii::DoFHandler<dim> const & fine   = *dof_handlers[level];
       dealii::DoFHandler<dim> const & coarse = *dof_handlers[level - 1];
 
-      VectorType vector_fine, vector_coarse;
-      operators[level]->initialize_dof_vector(vector_fine);
-      operators[level - 1]->initialize_dof_vector(vector_coarse);
+      GroupPartitioner const & partitioner_fine   = operators[level]->get_group_partitioner();
+      GroupPartitioner const & partitioner_coarse = operators[level - 1]->get_group_partitioner();
 
       bool const is_geometric = &fine.get_triangulation() != &coarse.get_triangulation();
       bool const is_continuous_tensor_product = fine.get_fe_collection().size() == 1 and
@@ -124,19 +138,23 @@ public:
 
       if(is_geometric and not(is_continuous_tensor_product))
       {
-        geometric_host[level] = std::make_shared<GeometricTransferHost<dim, Number>>(
-          fine, coarse, *constraints[level], *constraints[level - 1], vector_fine, vector_coarse);
+        geometric_host[level] =
+          std::make_shared<GeometricTransferHost<dim, Number>>(fine,
+                                                               coarse,
+                                                               *constraints[level],
+                                                               *constraints[level - 1],
+                                                               partitioner_fine,
+                                                               partitioner_coarse);
       }
       else if(is_geometric)
       {
-        geometric[level] =
-          std::make_shared<dealii::Portable::MGTwoLevelTransfer<dim, VectorType>>();
-        geometric[level]->reinit_geometric_transfer(fine,
-                                                    coarse,
-                                                    *constraints[level],
-                                                    *constraints[level - 1]);
-        geometric[level]->enable_inplace_operations_if_possible(vector_coarse.get_partitioner(),
-                                                                vector_fine.get_partitioner());
+        geometric[level] = std::make_shared<GeometricTransfer<dim, Number>>();
+        geometric[level]->reinit(fine,
+                                 coarse,
+                                 *constraints[level],
+                                 *constraints[level - 1],
+                                 partitioner_fine,
+                                 partitioner_coarse);
       }
       else
       {
@@ -145,8 +163,8 @@ public:
                                   coarse,
                                   *constraints[level],
                                   *constraints[level - 1],
-                                  vector_fine.get_partitioner(),
-                                  vector_coarse.get_partitioner());
+                                  partitioner_fine,
+                                  partitioner_coarse);
       }
     }
   }
@@ -180,8 +198,7 @@ public:
   }
 
 private:
-  dealii::MGLevelObject<std::shared_ptr<dealii::Portable::MGTwoLevelTransfer<dim, VectorType>>>
-                                                                             geometric;
+  dealii::MGLevelObject<std::shared_ptr<GeometricTransfer<dim, Number>>>     geometric;
   dealii::MGLevelObject<std::shared_ptr<GeometricTransferHost<dim, Number>>> geometric_host;
   dealii::MGLevelObject<std::shared_ptr<PolynomialTransfer<dim, Number>>>    polynomial;
 };
@@ -237,8 +254,9 @@ class CoarseGridSolver : public dealii::MGCoarseGridBase<VectorDevice<Number>>
 {
 public:
   CoarseGridSolver(CoarseGridSolverInterface<Number> const & solver_host,
-                   VectorHost<Number> const &                vector)
-    : solver_host(solver_host), src_host(vector), dst_host(vector)
+                   VectorHost<Number> const &                vector,
+                   GroupPartitioner const &                  partitioner)
+    : solver_host(solver_host), partitioner(partitioner), src_host(vector), dst_host(vector)
   {
   }
 
@@ -253,13 +271,15 @@ public:
       return;
     }
 
-    copy_to_host(src_host, src);
+    partitioner.copy_to_host(src_host, src);
     solver_host(level, dst_host, src_host);
-    copy_to_device(dst, dst_host);
+    partitioner.copy_to_device(dst, dst_host);
   }
 
 private:
   CoarseGridSolverInterface<Number> const & solver_host;
+
+  GroupPartitioner const & partitioner;
 
   mutable VectorHost<Number> src_host, dst_host;
 };
@@ -287,7 +307,10 @@ Multigrid<dim, Number>::Multigrid(
   for(unsigned int level = 1; level <= operators.max_level(); ++level)
     smoothers[level] = std::make_shared<ChebyshevSmoother<Number>>(operators[level], smoother_data);
 
-  coarse_grid_solver = std::make_shared<CoarseGridSolver<Number>>(solver_host, vector_coarse_grid);
+  coarse_grid_solver =
+    std::make_shared<CoarseGridSolver<Number>>(solver_host,
+                                               vector_coarse_grid,
+                                               operators[0]->get_group_partitioner());
 
   multigrid_algorithm = std::make_shared<MultigridAlgorithm<VectorType, Operator, Smoother>>(
     this->operators, *coarse_grid_solver, *transfer, smoothers, mpi_comm);
@@ -306,6 +329,8 @@ Multigrid<dim, Number>::update()
     operators[level]->update();
     smoothers[level]->update();
   }
+
+  operators[0]->get_group_partitioner().get_group().release_unused_memory();
 }
 
 template<int dim, typename Number>
@@ -330,21 +355,11 @@ void
 Multigrid<dim, Number>::vmult(VectorHost<NumberKrylov> &       dst,
                               VectorHost<NumberKrylov> const & src) const
 {
-  if constexpr(std::is_same_v<Number, NumberKrylov>)
-  {
-    copy_to_device(src_device, src);
-    multigrid_algorithm->vmult(dst_device, src_device);
-    copy_to_host(dst, dst_device);
-  }
-  else
-  {
-    VectorHost<Number> vector(src.get_partitioner());
-    vector.copy_locally_owned_data_from(src);
-    copy_to_device(src_device, vector);
-    multigrid_algorithm->vmult(dst_device, src_device);
-    copy_to_host(vector, dst_device);
-    dst.copy_locally_owned_data_from(vector);
-  }
+  GroupPartitioner const & partitioner = operators[operators.max_level()]->get_group_partitioner();
+
+  partitioner.copy_to_device(src_device, src);
+  multigrid_algorithm->vmult(dst_device, src_device);
+  partitioner.copy_to_host(dst, dst_device);
 }
 
 #define EXADG_INSTANTIATE_PORTABLE_MULTIGRID(dim, Number, NumberKrylov)                  \

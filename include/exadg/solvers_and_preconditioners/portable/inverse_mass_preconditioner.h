@@ -52,12 +52,9 @@ public:
                             unsigned int const                          dof_index,
                             unsigned int const                          quad_index,
                             bool const                                  with_single_precision)
-    : matrix_free(matrix_free)
+    : matrix_free(matrix_free), partitioner(matrix_free.get_dof_handler(dof_index))
   {
-    inverse_mass_operator.initialize(matrix_free,
-                                     dof_index,
-                                     quad_index,
-                                     *matrix_free.get_vector_partitioner(dof_index));
+    inverse_mass_operator.initialize(matrix_free, dof_index, quad_index, partitioner);
 
     if constexpr(not(std::is_same_v<Number, float>))
       if(with_single_precision)
@@ -72,10 +69,10 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const final
   {
-    VectorDevice<Number> vector(src.get_partitioner());
-    copy_to_device(vector, src);
+    VectorDevice<Number> vector(partitioner.get_partitioner());
+    partitioner.copy_to_device(vector, src);
     inverse_mass_operator.apply(vector, vector);
-    copy_to_host(dst, vector);
+    partitioner.copy_to_host(dst, vector);
   }
 
   bool
@@ -111,6 +108,8 @@ private:
   typedef InverseMassPreconditioner<dim, degree, n_components, float, NumberHost> SinglePrecision;
 
   dealii::MatrixFree<dim, NumberHost> const & matrix_free;
+
+  GroupPartitioner const partitioner;
 
   InverseMassOperator<dim, degree, n_components, Number> inverse_mass_operator;
 

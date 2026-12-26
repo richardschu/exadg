@@ -29,6 +29,7 @@
 #endif
 
 // ExaDG
+#include <exadg/matrix_free/portable/group_partitioner.h>
 #include <exadg/matrix_free/portable/operator_base.h>
 
 // C/C++
@@ -36,6 +37,7 @@
 #include <memory>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace ExaDG
 {
@@ -78,46 +80,43 @@ public:
 
     operator_host.init_system_matrix(matrix_host, mpi_comm);
 
-    n_rows  = matrix_host.locally_owned_range_indices().n_elements();
-    offsets = Kokkos::View<unsigned int *, MemorySpace>("offsets", n_rows + 1);
-
     dealii::IndexSet const & owned  = dof_handler.locally_owned_dofs();
     dealii::IndexSet         ghosts = dealii::DoFTools::extract_locally_active_dofs(dof_handler);
 
-    std::size_t n_entries = 0;
     for(auto const row : owned)
-      for(auto entry = matrix_host.begin(row); entry != matrix_host.end(row); ++entry, ++n_entries)
+      for(auto entry = matrix_host.begin(row); entry != matrix_host.end(row);
+          ++entry, ++n_entries_rank)
         if(not(owned.is_element(entry->column())))
           ghosts.add_index(entry->column());
+
+    partitioner = std::make_shared<GroupPartitioner const>(mpi_comm, owned, ghosts);
+
+    RankGroup const & group        = partitioner->get_group();
+    auto const [offset, n_entries] = group.get_offset_and_sum(n_entries_rank);
+    first_entry                    = offset;
     AssertThrow(n_entries < std::numeric_limits<unsigned int>::max(),
                 dealii::ExcMessage("Too many entries for one device."));
 
-    partitioner =
-      std::make_shared<dealii::Utilities::MPI::Partitioner const>(owned, ghosts, mpi_comm);
-
-    columns = Kokkos::View<unsigned int *, MemorySpace>("columns", n_entries);
-    values  = Kokkos::View<Number *, MemorySpace>("values", n_entries);
-
-    auto const offsets_host = Kokkos::create_mirror_view(offsets);
-    auto const columns_host = Kokkos::create_mirror_view(columns);
-
-    unsigned int i = 0, row_local = 0;
+    std::vector<unsigned int> offsets_rank, columns_rank;
+    columns_rank.reserve(n_entries_rank);
     for(auto const row : owned)
     {
-      offsets_host(row_local++) = i;
+      offsets_rank.push_back(first_entry + columns_rank.size());
       for(auto entry = matrix_host.begin(row); entry != matrix_host.end(row); ++entry)
-        columns_host(i++) = partitioner->global_to_local(entry->column());
+        columns_rank.push_back(partitioner->get_index(entry->column()));
     }
-    offsets_host(row_local) = i;
+    if(group.is_last_rank())
+      offsets_rank.push_back(first_entry + columns_rank.size());
 
-    Kokkos::deep_copy(offsets, offsets_host);
-    Kokkos::deep_copy(columns, columns_host);
+    gather_values_on_device(group, offsets, "offsets", offsets_rank);
+    gather_values_on_device(group, columns, "columns", columns_rank);
+    n_entries_group = n_entries;
   }
 
-  void
-  initialize_dof_vector(VectorType & vector) const final
+  GroupPartitioner const &
+  get_group_partitioner() const final
   {
-    vector.reinit(partitioner);
+    return *partitioner;
   }
 
   void
@@ -132,7 +131,7 @@ public:
     auto const values = this->values;
     Kokkos::parallel_for(
       "ExaDG::Portable::MatrixOperator::vmult",
-      Kokkos::RangePolicy<ExecutionSpace>(0, n_rows),
+      Kokkos::RangePolicy<ExecutionSpace>(0, dst.locally_owned_size()),
       KOKKOS_LAMBDA(int const row) {
         Number sum = 0.0;
         for(unsigned int i = offsets(row); i < offsets(row + 1); ++i)
@@ -147,7 +146,7 @@ public:
   dealii::types::global_dof_index
   m() const final
   {
-    return partitioner->size();
+    return matrix_host.m();
   }
 
   void
@@ -156,16 +155,18 @@ public:
     matrix_host = 0.0;
     operator_host.calculate_system_matrix(matrix_host);
 
-    auto const values_host = Kokkos::create_mirror_view(values);
+    auto const values_host =
+      create_shared_view(partitioner->get_group(), values, "values", n_entries_group);
 
-    unsigned int i = 0;
-    for(auto const row : partitioner->locally_owned_range())
+    std::size_t i = first_entry;
+    for(auto const row : matrix_host.locally_owned_range_indices())
       for(auto entry = matrix_host.begin(row); entry != matrix_host.end(row); ++entry)
+      {
+        AssertThrow(i < first_entry + n_entries_rank,
+                    dealii::ExcMessage("The sparsity pattern of the matrix has changed."));
         values_host(i++) = entry->value();
-    AssertThrow(i == values.extent(0),
-                dealii::ExcMessage("The sparsity pattern of the matrix has changed."));
-
-    Kokkos::deep_copy(values, values_host);
+      }
+    values_host.copy_to_device(values);
   }
 
   void
@@ -174,15 +175,16 @@ public:
     // keep the object, since solvers may refer to it
     if(this->inverse_diagonal == nullptr)
       this->inverse_diagonal = std::make_shared<DiagonalType>();
-    initialize_dof_vector(this->inverse_diagonal->get_vector());
+    VectorType & dst = this->inverse_diagonal->get_vector();
+    this->initialize_dof_vector(dst);
 
-    Number * dst_ptr = this->inverse_diagonal->get_vector().get_values();
+    Number * dst_ptr = dst.get_values();
 
     auto const offsets = this->offsets, columns = this->columns;
     auto const values = this->values;
     Kokkos::parallel_for(
       "ExaDG::Portable::MatrixOperator::calculate_inverse_diagonal",
-      Kokkos::RangePolicy<ExecutionSpace>(0, n_rows),
+      Kokkos::RangePolicy<ExecutionSpace>(0, dst.locally_owned_size()),
       KOKKOS_LAMBDA(int const row) {
         for(unsigned int i = offsets(row); i < offsets(row + 1); ++i)
           if(columns(i) == static_cast<unsigned int>(row))
@@ -197,9 +199,10 @@ private:
   // The matrix is kept, since the setup of the sparsity pattern is expensive.
   dealii::TrilinosWrappers::SparseMatrix matrix_host;
 
-  std::shared_ptr<dealii::Utilities::MPI::Partitioner const> partitioner;
+  std::shared_ptr<GroupPartitioner const> partitioner;
 
-  unsigned int n_rows = 0;
+  // entries of this rank and number of entries of all ranks of the group
+  std::size_t first_entry = 0, n_entries_rank = 0, n_entries_group = 0;
 
   Kokkos::View<unsigned int *, MemorySpace> offsets, columns;
   Kokkos::View<Number *, MemorySpace>       values;

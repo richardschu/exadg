@@ -97,8 +97,7 @@ TimeIntExplRK<Number>::initialize_time_integrator()
 {
   if(param.device == Device::GPU)
   {
-    std::shared_ptr<OperatorDevice<Number>> const operator_device =
-      pde_operator->create_operator_device();
+    operator_device = pde_operator->create_operator_device();
 
     rk_time_integrator_device =
       create_rk_time_integrator<OperatorDevice<Number>, VectorTypeDevice>(operator_device, param);
@@ -272,14 +271,14 @@ TimeIntExplRK<Number>::do_timestep_solve()
   if(param.device == Device::GPU)
   {
     if(not(solution_n_is_on_device))
-      Portable::copy_to_device(solution_n_device, this->solution_n);
+      operator_device->get_group_partitioner().copy_to_device(solution_n_device, this->solution_n);
 
     rk_time_integrator_device->solve_timestep(solution_np_device,
                                               solution_n_device,
                                               this->time,
                                               this->time_step);
 
-    Portable::copy_to_host(this->solution_np, solution_np_device);
+    operator_device->get_group_partitioner().copy_to_host(this->solution_np, solution_np_device);
 
     // The base class swaps solution_n and solution_np at the end of the time step.
     solution_n_device.swap(solution_np_device);

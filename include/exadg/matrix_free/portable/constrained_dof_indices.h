@@ -23,15 +23,12 @@
 #define EXADG_MATRIX_FREE_PORTABLE_CONSTRAINED_DOF_INDICES_H_
 
 // deal.II
-#include <deal.II/base/partitioner.h>
 #include <deal.II/lac/affine_constraints.h>
 
 // ExaDG
-#include <exadg/matrix_free/portable/vector.h>
+#include <exadg/matrix_free/portable/group_partitioner.h>
 
 // C/C++
-#include <algorithm>
-#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -80,70 +77,83 @@ struct ConstrainedDoFs
 };
 
 /**
- * Collects the constraints that are used by the indices requested with `get_index()`.
+ * Collects the constraints that are used by the indices requested with `get_index()`. The indices
+ * refer to the constraints of all ranks that share the device, hence all indices have to be passed
+ * to `add()` first, and `finalize()` has to be called by all ranks.
  */
 template<typename Number>
 class ConstrainedDoFsBuilder
 {
 public:
-  ConstrainedDoFsBuilder(dealii::AffineConstraints<Number> const &   constraints,
-                         dealii::Utilities::MPI::Partitioner const & partitioner)
-    : constraints(constraints),
-      partitioner(partitioner),
-      size(partitioner.locally_owned_size() + partitioner.n_ghost_indices()),
-      offsets(1, 0)
+  ConstrainedDoFsBuilder(dealii::AffineConstraints<Number> const & constraints,
+                         GroupPartitioner const &                  partitioner)
+    : constraints(constraints), partitioner(partitioner)
   {
   }
 
-  unsigned int
-  get_index(dealii::types::global_dof_index const global_index)
+  void
+  add(dealii::types::global_dof_index const global_index)
   {
-    if(not(constraints.is_constrained(global_index)))
-      return partitioner.global_to_local(global_index);
-
-    auto const [row, is_new] = rows.insert({global_index, rows.size()});
-    if(is_new)
+    if(constraints.is_constrained(global_index) and rows.insert({global_index, rows.size()}).second)
     {
-      for(auto const & [column, value] : *constraints.get_constraint_entries(global_index))
+      auto const & entries = *constraints.get_constraint_entries(global_index);
+      n_entries.push_back(entries.size());
+      for(auto const & [column, value] : entries)
       {
-        columns.push_back(partitioner.global_to_local(column));
+        columns.push_back(partitioner.get_index(column));
         values.push_back(value);
       }
-      offsets.push_back(columns.size());
     }
-    return size + row->second;
   }
 
   ConstrainedDoFs<Number>
-  copy_to_device() const
+  finalize()
   {
+    RankGroup const & group = partitioner.get_group();
+
+    first_index = partitioner.size() + group.get_offset_and_sum(rows.size()).first;
+
+    // position of the first entry of every row
+    std::vector<unsigned int> offsets;
+    offsets.reserve(n_entries.size() + 1);
+    unsigned int offset = group.get_offset_and_sum(columns.size()).first;
+    for(unsigned int const n : n_entries)
+    {
+      offsets.push_back(offset);
+      offset += n;
+    }
+    if(group.is_last_rank())
+      offsets.push_back(offset);
+
     ConstrainedDoFs<Number> result;
-    result.size = size;
-    copy(result.offsets, "constraint_offsets", offsets);
-    copy(result.columns, "constraint_columns", columns);
-    copy(result.values, "constraint_values", values);
+    result.size = partitioner.size();
+    gather_values_on_device(group, result.offsets, "constraint_offsets", offsets);
+    gather_values_on_device(group, result.columns, "constraint_columns", columns);
+    gather_values_on_device(group, result.values, "constraint_values", values);
     return result;
   }
 
-private:
-  template<typename View, typename Vector>
-  static void
-  copy(View & view, std::string const & name, Vector const & vector)
+  /**
+   * Must only be called after `finalize()`.
+   */
+  unsigned int
+  get_index(dealii::types::global_dof_index const global_index) const
   {
-    view                 = View(name, vector.size());
-    auto const view_host = Kokkos::create_mirror_view(view);
-    std::copy(vector.begin(), vector.end(), view_host.data());
-    Kokkos::deep_copy(view, view_host);
+    auto const row = rows.find(global_index);
+    return row != rows.end() ? first_index + row->second : partitioner.get_index(global_index);
   }
 
-  dealii::AffineConstraints<Number> const &   constraints;
-  dealii::Utilities::MPI::Partitioner const & partitioner;
-  unsigned int const                          size;
+private:
+  dealii::AffineConstraints<Number> const & constraints;
+  GroupPartitioner const &                  partitioner;
 
   std::unordered_map<dealii::types::global_dof_index, unsigned int> rows;
 
-  std::vector<unsigned int> offsets, columns;
+  std::vector<unsigned int> n_entries, columns;
   std::vector<Number>       values;
+
+  // index of the first constraint of this rank
+  unsigned int first_index = 0;
 };
 
 } // namespace Portable

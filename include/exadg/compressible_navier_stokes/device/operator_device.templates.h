@@ -51,11 +51,8 @@ public:
   virtual void
   evaluate(VectorType & dst, VectorType const & src, Number const time) = 0;
 
-  virtual void
-  initialize_dof_vector(VectorType & vector) const = 0;
-
-  virtual std::shared_ptr<dealii::Utilities::MPI::Partitioner const>
-  get_partitioner() const = 0;
+  virtual Portable::GroupPartitioner const &
+  get_group_partitioner() const = 0;
 };
 
 template<int dim, int degree, int n_q_points_1d, typename Number, bool convective, bool viscous>
@@ -86,27 +83,30 @@ public:
     cell_operator.initialize(matrix_free, constraints, data.dof_index, quad_index, kernel);
 
     face_operator = std::make_shared<FaceOperator>();
-    face_operator->reinit(matrix_free, data.dof_index, quad_index, *get_partitioner());
+    face_operator->reinit(matrix_free, data.dof_index, quad_index, get_group_partitioner());
     cell_operator.set_additional_operator(face_operator);
 
     kernel.n_inner_faces = face_operator->n_inner_faces();
 
     if(viscous)
     {
-      kernel.penalty_parameter =
-        decltype(kernel.penalty_parameter)("penalty_parameter", face_operator->n_faces());
-      auto const penalty_parameter = Kokkos::create_mirror_view(kernel.penalty_parameter);
+      auto const penalty_parameter = Portable::create_shared_view(face_operator->get_group(),
+                                                                  kernel.penalty_parameter,
+                                                                  "penalty_parameter",
+                                                                  face_operator->n_faces());
       for_each_face(0,
                     [&](unsigned int const batch, unsigned int const v, unsigned int const face) {
                       penalty_parameter(face) = data.penalty_parameter[batch][v];
                     });
-      Kokkos::deep_copy(kernel.penalty_parameter, penalty_parameter);
+      penalty_parameter.copy_to_device(kernel.penalty_parameter);
     }
 
-    unsigned int const n_boundary_faces = face_operator->n_faces() - kernel.n_inner_faces;
+    n_boundary_faces = face_operator->n_faces() - kernel.n_inner_faces;
 
-    kernel.boundary_types     = decltype(kernel.boundary_types)("boundary_types", n_boundary_faces);
-    auto const boundary_types = Kokkos::create_mirror_view(kernel.boundary_types);
+    auto const boundary_types = Portable::create_shared_view(face_operator->get_group(),
+                                                             kernel.boundary_types,
+                                                             "boundary_types",
+                                                             n_boundary_faces);
     for_each_face(matrix_free.n_inner_face_batches(),
                   [&](unsigned int const batch, unsigned int const, unsigned int const face) {
                     auto const   id = matrix_free.get_boundary_id(batch);
@@ -120,13 +120,16 @@ public:
                     types.energy_is_temperature =
                       bc.energy.get_boundary_variable(id) == EnergyBoundaryVariable::Temperature;
                   });
-    Kokkos::deep_copy(kernel.boundary_types, boundary_types);
+    boundary_types.copy_to_device(kernel.boundary_types);
 
-    kernel.boundary_values = decltype(kernel.boundary_values)("boundary_values",
-                                                              n_boundary_faces,
-                                                              FaceOperator::Integrator::n_q_points,
-                                                              FluxKernel::n_boundary_values);
-    boundary_values_host   = Kokkos::create_mirror_view(kernel.boundary_values);
+    if(n_boundary_faces > 0)
+      boundary_values = std::make_shared<Portable::SharedView<BoundaryValues>>(
+        Portable::create_shared_view(face_operator->get_group(),
+                                     kernel.boundary_values,
+                                     "boundary_values",
+                                     n_boundary_faces,
+                                     FaceOperator::Integrator::n_q_points,
+                                     FluxKernel::n_boundary_values));
 
     cell_operator.set_kernel(kernel);
     face_operator->set_kernel(kernel);
@@ -140,23 +143,18 @@ public:
     cell_operator.vmult(dst, src);
   }
 
-  void
-  initialize_dof_vector(VectorType & vector) const final
+  Portable::GroupPartitioner const &
+  get_group_partitioner() const final
   {
-    cell_operator.initialize_dof_vector(vector);
-  }
-
-  std::shared_ptr<dealii::Utilities::MPI::Partitioner const>
-  get_partitioner() const final
-  {
-    return cell_operator.get_matrix_free().get_partitioner();
+    return cell_operator.get_group_partitioner();
   }
 
 private:
   typedef Portable::CellOperator<dim, degree, dim + 2, Number, FluxKernel, n_q_points_1d>
     CellOperator;
   typedef Portable::FaceOperator<dim, degree, dim + 2, Number, FluxKernel, n_q_points_1d>
-    FaceOperator;
+                                              FaceOperator;
+  typedef typename FluxKernel::BoundaryValues BoundaryValues;
 
   static bool
   is_dirichlet(BoundaryDescriptorStd<dim> const & bc, dealii::types::boundary_id const id)
@@ -183,12 +181,16 @@ private:
   void
   update_boundary_values(Number const time)
   {
+    if(n_boundary_faces == 0)
+      return;
+
     dealii::MatrixFree<dim, Number> const & matrix_free = *data.matrix_free;
 
     unsigned int const begin = matrix_free.n_inner_face_batches();
     unsigned int const end   = begin + matrix_free.n_boundary_face_batches();
-    if(begin == end)
-      return;
+
+    // The memory is not used by the previous call anymore.
+    boundary_values->synchronize();
 
     BoundaryDescriptor<dim> const & bc = *data.boundary_descriptor;
 
@@ -210,9 +212,9 @@ private:
         auto const store = [&](unsigned int const                      index,
                                dealii::VectorizedArray<Number> const & value) {
           for(unsigned int v = 0; v < n_lanes; ++v)
-            boundary_values_host(face_operator->get_face_index(batch, v) - kernel.n_inner_faces,
-                                 q,
-                                 index) = value[v];
+            (*boundary_values)(face_operator->get_face_index(batch, v) - kernel.n_inner_faces,
+                               q,
+                               index) = value[v];
         };
 
         // Neumann boundary conditions are only relevant for velocity and energy in the viscous
@@ -242,7 +244,7 @@ private:
       }
     }
 
-    Kokkos::deep_copy(kernel.boundary_values, boundary_values_host);
+    boundary_values->copy_to_device(kernel.boundary_values);
   }
 
   OperatorDeviceData<dim, Number> const data;
@@ -251,7 +253,10 @@ private:
 
   FluxKernel kernel;
 
-  typename FluxKernel::BoundaryValues::host_mirror_type boundary_values_host;
+  // boundary faces of all ranks that share the device
+  unsigned int n_boundary_faces = 0;
+
+  std::shared_ptr<Portable::SharedView<BoundaryValues>> boundary_values;
 
   CellOperator cell_operator;
 
@@ -311,35 +316,34 @@ public:
     {
       flux_operators.push_back(create_flux_operator<true, false>(n_q_points_1d_convective));
       flux_operators.push_back(create_flux_operator<false, true>(n_q_points_1d_viscous));
-      initialize_dof_vector(tmp);
+      this->initialize_dof_vector(tmp);
     }
 
     inverse_mass_operator.initialize(matrix_free,
                                      data.dof_index,
                                      data.quad_index_standard,
-                                     *flux_operators[0]->get_partitioner());
+                                     get_group_partitioner());
 
     if(data.param->right_hand_side)
     {
       dealii::AffineConstraints<Number> constraints;
       constraints.close();
 
-      unsigned int n_cells = 0;
-      for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
-        n_cells += matrix_free.n_active_entries_per_cell_batch(batch);
-      body_force_kernel.values = decltype(body_force_kernel.values)(
-        "body_force", n_cells, dealii::Utilities::pow(degree + 1, dim), dim + 2);
-
-      body_force_operator.initialize(
-        matrix_free, constraints, data.dof_index, data.quad_index_standard, body_force_kernel);
-      initialize_dof_vector(tmp);
+      body_force_operator.initialize(matrix_free,
+                                     constraints,
+                                     data.dof_index,
+                                     data.quad_index_standard);
+      // allocate the memory on the device
+      get_body_force_values();
+      body_force_operator.set_kernel(body_force_kernel);
+      this->initialize_dof_vector(tmp);
     }
   }
 
-  void
-  initialize_dof_vector(VectorType & vector) const final
+  Portable::GroupPartitioner const &
+  get_group_partitioner() const final
   {
-    flux_operators[0]->initialize_dof_vector(vector);
+    return flux_operators[0]->get_group_partitioner();
   }
 
   void
@@ -394,23 +398,40 @@ private:
     return nullptr;
   }
 
+  /**
+   * Returns a view on the CPU to fill the values of all ranks that share the device.
+   */
+  auto
+  get_body_force_values() const
+  {
+    return Portable::create_shared_view(get_group_partitioner().get_group(),
+                                        body_force_kernel.values,
+                                        "body_force",
+                                        body_force_operator.get_matrix_free().n_cells(),
+                                        dealii::Utilities::pow(degree + 1, dim),
+                                        dim + 2);
+  }
+
   void
   update_body_force(Number const time) const
   {
     dealii::MatrixFree<dim, Number> const & matrix_free = *data.matrix_free;
 
-    auto const values = Kokkos::create_mirror_view(body_force_kernel.values);
+    Portable::MatrixFree<dim, Number> const & matrix_free_device =
+      body_force_operator.get_matrix_free();
+
+    auto const values = get_body_force_values();
 
     CellIntegrator<dim, dim + 2, Number> integrator(matrix_free,
                                                     data.dof_index,
                                                     data.quad_index_standard);
 
-    unsigned int first_cell = 0;
     for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
     {
       integrator.reinit(batch);
 
-      unsigned int const n_lanes = matrix_free.n_active_entries_per_cell_batch(batch);
+      unsigned int const first_cell = matrix_free_device.get_cell_index(batch, 0);
+      unsigned int const n_lanes    = matrix_free.n_active_entries_per_cell_batch(batch);
       for(unsigned int q = 0; q < integrator.n_q_points; ++q)
       {
         auto const                            q_points = integrator.quadrature_point(q);
@@ -434,10 +455,9 @@ private:
           values(first_cell + v, q, 1 + dim) = energy[v];
         }
       }
-      first_cell += n_lanes;
     }
 
-    Kokkos::deep_copy(body_force_kernel.values, values);
+    values.copy_to_device(body_force_kernel.values);
   }
 
   OperatorDeviceData<dim, Number> const data;
@@ -446,7 +466,7 @@ private:
 
   Portable::InverseMassOperator<dim, degree, dim + 2, Number> inverse_mass_operator;
 
-  BodyForceKernel<dim, Number> body_force_kernel;
+  mutable BodyForceKernel<dim, Number> body_force_kernel;
   Portable::CellOperator<dim, degree, dim + 2, Number, BodyForceKernel<dim, Number>>
     body_force_operator;
 

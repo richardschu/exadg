@@ -186,13 +186,12 @@ get_coarse_cells(dealii::DoFHandler<dim> const &                 dof_handler_fin
 
 template<int dim, typename Number>
 void
-GeometricTransfer<dim, Number>::reinit(
-  dealii::DoFHandler<dim> const &                 dof_handler_fine,
-  dealii::DoFHandler<dim> const &                 dof_handler_coarse,
-  dealii::AffineConstraints<Number> const &       constraints_fine,
-  dealii::AffineConstraints<Number> const &       constraints_coarse,
-  std::shared_ptr<GroupPartitioner const> const & partitioner_fine,
-  std::shared_ptr<GroupPartitioner const> const & partitioner_coarse)
+GeometricTransfer<dim, Number>::reinit(dealii::DoFHandler<dim> const &           dof_handler_fine,
+                                       dealii::DoFHandler<dim> const &           dof_handler_coarse,
+                                       dealii::AffineConstraints<Number> const & constraints_fine,
+                                       dealii::AffineConstraints<Number> const & constraints_coarse,
+                                       GroupPartitioner const &                  partitioner_fine,
+                                       GroupPartitioner const &                  partitioner_coarse)
 {
   dealii::FiniteElement<dim> const & fe = dof_handler_fine.get_fe();
 
@@ -203,11 +202,11 @@ GeometricTransfer<dim, Number>::reinit(
   AssertThrow(fe == dof_handler_coarse.get_fe(),
               dealii::ExcMessage("The finite elements of the two levels have to be the same."));
 
-  RankGroup const & group = *partitioner_fine->get_group();
+  RankGroup const & group = partitioner_fine.get_group();
 
   this->dof_handler_fine   = &dof_handler_fine;
-  this->partitioner_fine   = partitioner_fine->get_partitioner();
-  this->partitioner_coarse = partitioner_coarse->get_partitioner();
+  this->partitioner_fine   = partitioner_fine.get_partitioner();
+  this->partitioner_coarse = partitioner_coarse.get_partitioner();
 
   n_components = fe.n_components();
   n_dofs_1d    = fe.degree + 1;
@@ -265,13 +264,13 @@ GeometricTransfer<dim, Number>::reinit(
     relevant_dofs.compress();
 
     partitioner_transfer =
-      std::make_shared<GroupPartitioner const>(partitioner_coarse->get_group(),
+      std::make_shared<GroupPartitioner const>(dof_handler_coarse.get_mpi_communicator(),
                                                dof_handler_coarse.locally_owned_dofs(),
                                                relevant_dofs);
   }
 
   use_vector_coarse = partitioner_transfer->has_ghosts_on_any_rank();
-  vector_coarse.reinit(use_vector_coarse and group.is_owner() ?
+  vector_coarse.reinit(use_vector_coarse ?
                          partitioner_transfer->get_partitioner() :
                          std::make_shared<dealii::Utilities::MPI::Partitioner const>());
 
@@ -387,7 +386,7 @@ GeometricTransfer<dim, Number>::reinit(
             dof_indices(i, c) = dealii::numbers::invalid_unsigned_int;
           else
           {
-            dof_indices(i, c) = partitioner_fine->get_index(index);
+            dof_indices(i, c) = partitioner_fine.get_index(index);
             valence(index) += Number(1.0);
           }
         }
@@ -402,10 +401,9 @@ GeometricTransfer<dim, Number>::reinit(
     for(Number & value : valence)
       value = value > Number(0.5) ? Number(1.0) / value : Number(0.0);
 
-    weights.reinit(partitioner_fine->get_partitioner());
-    partitioner_fine->copy_to_device(weights, valence);
-    if(group.is_owner())
-      weights.update_ghost_values();
+    weights.reinit(partitioner_fine.get_partitioner());
+    partitioner_fine.copy_to_device(weights, valence);
+    weights.update_ghost_values();
   }
 }
 
