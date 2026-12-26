@@ -24,19 +24,13 @@
 
 // deal.II
 #include <deal.II/base/parameter_handler.h>
-#include <deal.II/base/vectorization.h>
-
-// Kokkos
-#include <Kokkos_Core.hpp>
 
 // C/C++
 #include <fstream>
 #include <string>
-#include <type_traits>
 #include <utility>
 
 // ExaDG
-#include <exadg/matrix_free/portable/rank_group.h>
 #include <exadg/utilities/device.h>
 #include <exadg/utilities/enum_patterns.h>
 
@@ -85,42 +79,12 @@ struct GeneralParameters
     return general;
   }
 
+  /**
+   * This function is part of the library, i.e. programs that link to ExaDG do not have to define
+   * EXADG_WITH_GPU.
+   */
   void
-  check_device(bool const gpu_is_implemented) const
-  {
-    // Is Kokkos (and hence deal.II) compiled for a GPU?
-    bool constexpr deal_ii_supports_gpu =
-      not(std::is_same_v<Kokkos::DefaultExecutionSpace, Kokkos::DefaultHostExecutionSpace>);
-
-#ifdef EXADG_WITH_GPU
-    bool constexpr gpu_is_available = true;
-    static_assert(deal_ii_supports_gpu, "EXADG_WITH_GPU requires a deal.II build for the GPU.");
-#else
-    bool constexpr gpu_is_available = false;
-#endif
-
-    if(uses_gpu())
-    {
-      AssertThrow(gpu_is_implemented,
-                  dealii::ExcMessage("The input file selects Device = GPU, but this solver is only "
-                                     "implemented for the CPU. Use Device = CPU."));
-
-      AssertThrow(gpu_is_available,
-                  dealii::ExcMessage("The input file selects Device = GPU, but ExaDG is not "
-                                     "compiled with GPU support (EXADG_WITH_GPU), which requires a "
-                                     "deal.II build for the GPU."));
-
-      Portable::RankGroup::set_max_size(n_ranks_per_device_max);
-    }
-    else
-    {
-      // deal.II disables the vectorization on the CPU if it is compiled with nvcc.
-      AssertThrow(not(deal_ii_supports_gpu) or dealii::VectorizedArray<double>::size() > 1,
-                  dealii::ExcMessage("The input file selects Device = CPU, but deal.II is compiled "
-                                     "for the GPU without vectorization on the CPU. Use a deal.II "
-                                     "build for the CPU."));
-    }
-  }
+  check_device(bool const gpu_is_implemented) const;
 
   void
   add_parameters(dealii::ParameterHandler & prm)
