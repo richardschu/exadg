@@ -241,7 +241,7 @@ Polymer contraction diagnostics (t = 1.500000e-02):
   Realized viscosity min:       2.000000e-03
   Realized viscosity max:       2.000000e-03
   Realized viscosity contrast:  1.000000e+00
-Additive Schwarz preconditioner (2316 dofs): 220 applications
+Additive Schwarz preconditioner (2316 dofs): 200 applications
 Additive Schwarz preconditioner (2316 dofs): 414 applications
 Vertex patch solver (2316 dofs): 28 applications
 Additive Schwarz preconditioner (2316 dofs): 382 applications
