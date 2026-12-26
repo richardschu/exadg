@@ -230,7 +230,8 @@ mesh, geometric multigrid without a matrix is faster (0.29 s for 0.82 million un
 An operator is defined by a small kernel for one quadrature point, see
 `include/exadg/matrix_free/portable`: `cell_operator.h` (cell integrals), `discontinuous_operator.h` (cell and
 face integrals), `quadrature_point_operator.h` (any operator with symmetric cell integrals, e.g. all
-materials, without writing a kernel), and `general_operator.h` (cell and face integrals on simplices, mixed meshes,
+materials, without writing a kernel; nonlinear materials on hypercubes use a form with less data, see
+`quadrature_point_maps.h`), `boundary_face_operator.h` (boundary integrals of continuous elements), and `general_operator.h` (cell and face integrals on simplices, mixed meshes,
 and for H(div) elements, with the same kernels). The last one uses `Portable::GeneralMatrixFree` of deal.II (branch
 `gpu_extensions`): the shape functions are dense matrices, and the integrals are computed for one cell or face per
 thread. The viscosity of generalized Newtonian fluids is computed on the GPU from the velocity on these elements.
@@ -252,16 +253,18 @@ Ryzen 9 9955HX3D (16 ranks). A GPU for data centers is much faster in double pre
 | Poisson, discontinuous, degree 3, curved cells, one solve | 2.1 million | **0.18 s** | 0.24 s | 0.37 s |
 | Linear elasticity, degree 2, one solve | 0.82 million | 0.61 s | 0.56 s | 0.12 s |
 | | 6.4 million | 4.5 s | 3.7 s | 1.6 s |
-| Compressible neo-Hookean, degree 2, 10 load steps | 0.11 million | 1.9 s | 2.1 s | 0.47 s |
-| | 0.82 million | 10.8 s | 7.8 s | 5.2 s |
-| Compressible neo-Hookean, degree 3, 10 load steps | 0.35 million | 5.4 s | 5.0 s | 1.7 s |
-| Fibrous tissue, degree 2, 10 load steps | 0.82 million | 20 s | **16 s** | 18 s |
+| Compressible neo-Hookean, degree 2, 10 load steps | 0.11 million | - | 1.3 s | 0.47 s |
+| | 0.82 million | - | **3.8 s** | 5.2 s |
+| Compressible neo-Hookean, degree 3, 10 load steps | 0.35 million | - | 4.3 s | 1.8 s |
+| Fibrous tissue, degree 2, 10 load steps | 0.82 million | - | **9.6 s** | 18 s |
 | Compressible Navier-Stokes, degree 3, 50 time steps | 10.5 million | 17 s | 18 s | 9.0 s |
 | the same in single precision | 10.5 million | 4.3 s | - | 3.3 s |
 | Incompressible Navier-Stokes, degree 3, 20 time steps | 0.90 million | 1.2 s | 1.0 s | 0.47 s |
 | | 7.2 million | 8.5 s | **6.7 s** | 10.1 s |
 | Incompressible Navier-Stokes, tetrahedra, degree 2, 10 time steps | 5.6 million | - | **13 s** | 20 s |
 | the same with curved cells | 5.6 million | - | **16 s** | 27 s |
+| Fluid-structure interaction, degree 2, 3 time steps | 2.2 (fluid) + 0.2 (structure) million | - | 10.0 s | 5.1 s |
+| | 7.3 + 0.45 million | - | 16.0 s | 14.3 s |
 
 The setup is not included. With several ranks per GPU, a solve needs up to 0.1 s more, i.e. one rank is faster for a
 single solve of a small problem, but the setup and all other parts on the CPU are much slower, see above.
