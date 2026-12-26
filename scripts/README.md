@@ -143,11 +143,14 @@ The device is selected in the section `General` of the input file:
 | | `GPU` | Krylov solver and operator (compressible flow: time integration) on the GPU |
 | `PreconditionerDevice` | `GPU` (default) | preconditioner on the GPU: none, point Jacobi, inverse mass matrix, multigrid, algebraic multigrid with MueLu (Poisson, structure) |
 | | `CPU` | any preconditioner of ExaDG on the CPU, copies two vectors per iteration |
+| `MaxRanksPerGPU` | `0` (default) | all ranks of a compute node with the same GPU share it, see below |
+| | n > 0 | at most n ranks use the GPU through one of them |
 
 For good performance:
-- Poisson with continuous elements on hypercubes and without algebraic multigrid: use all cores of the CPU,
-  e.g. `mpirun -np 16`. The ranks share the GPU, see below.
-- All other solvers: use one rank per GPU. Several ranks shorten the setup, but the solver is much slower.
+- Use all cores of the CPU, e.g. `mpirun -np 16`. The ranks share the GPU, see below.
+- deal.II needs the branch `gpu_extensions`. Without it, all results are correct, but solvers with many scalar
+  products are slower with several ranks per GPU, e.g. incompressible flow by a factor of 3 for 0.9 million and 1.3 for
+  7.2 million unknowns.
 - GeForce GPUs are slow in double precision. Multigrid always uses single precision, and the Krylov solvers of
   the incompressible Navier-Stokes solver do so for all corrections (`mixed_precision_device` in the
   parameters, default `true`). The tolerance is checked in double precision, i.e. the accuracy is the same.
@@ -156,27 +159,29 @@ For good performance:
 
 ### Several ranks per GPU
 
-Everything except for the linear solver runs on the CPU, where ExaDG only uses one core per MPI rank. For
-Poisson problems with continuous elements on hypercubes, all ranks compute the data of their cells, but only one
-rank per GPU copies the data to the GPU and runs the solver, i.e. the solver is as fast as with one rank. The
-number of iterations does not depend on the number of ranks. This is used automatically. The parameter
-`n_ranks_per_device` limits the number of ranks that use the GPU through one of them (default `0`: no limit, `1`:
-every rank uses the GPU directly).
+Everything except for the linear solvers and the operators on the GPU runs on the CPU, where ExaDG only uses one core
+per MPI rank. All ranks compute the data of their cells, but only one rank per GPU copies the data to the GPU and
+launches kernels. The other ranks execute the same solver with empty vectors. This is used automatically for all
+solvers. The parameter `MaxRanksPerGPU` in the section `General` limits the number of ranks that use the GPU through one
+of them (default `0`: no limit, `1`: every rank uses the GPU directly, which is slow for several ranks).
 
-Complete run for Poisson with multigrid, degree 3, curved cells, 7.2 million unknowns, on the computer described
-below:
+Complete runs in 3D with degree 3 on the computer described below:
 
-| | GPU, 1 rank | GPU, 4 ranks | GPU, 16 ranks | CPU, 16 ranks |
-|---|---|---|---|---|
-| Setup | 6.4 s | 2.7 s | 1.7 s | 1.2 s |
-| Right-hand side | 0.54 s | 0.16 s | 0.08 s | 0.08 s |
-| Solver | 0.37 s | 0.39 s | 0.39 s | 2.2 s |
-| Postprocessing (error) | 14.0 s | 3.4 s | 0.97 s | 0.97 s |
-| Total | 21.7 s | 6.8 s | **3.2 s** | 4.5 s |
-| GPU memory | 3.9 GB | 4.4 GB | 6.3 GB | |
+| | GPU, 1 rank | GPU, 16 ranks | CPU, 16 ranks |
+|---|---|---|---|
+| Poisson, curved cells, 7.2 million unknowns, geometric multigrid | 21.5 s | **3.3 s** | 4.4 s |
+| - setup / solver / postprocessing (error) | 6.5 / 0.37 / 13.7 s | 1.7 / 0.50 / 0.97 s | 1.2 / 2.1 / 0.97 s |
+| the same, coarse solver AMG | 23.8 s | **3.1 s** | 4.4 s |
+| - setup / solver / postprocessing (error) | 8.6 / 0.54 / 13.7 s | 1.5 / 0.55 / 0.94 s | 1.2 / 2.1 / 0.99 s |
+| Incompressible Navier-Stokes, 7.2 million unknowns, 20 time steps | 9.5 s | **7.3 s** | 10.3 s |
+| - setup / time loop | 1.5 / 8.1 s | 0.59 / 6.7 s | 0.22 / 10.1 s |
 
-Every rank needs about 160 MB of GPU memory, even if it does not use the GPU. The ranks of a compute node have to be
-numbered consecutively, which is the default of `mpirun`.
+Every rank needs about 160 to 190 MB of GPU memory, even if it does not use the GPU, i.e. 16 ranks need 3 GB more
+than one rank. Use fewer ranks if the memory is not sufficient. The ranks of a compute node have to be numbered
+consecutively, which is the default of `mpirun`. Several GPUs per compute node have not been tested yet.
+
+The explicit convective term of the incompressible Navier-Stokes solver remains on the CPU: for 6.3 million unknowns,
+one evaluation takes 11 ms on 16 cores, and 18 ms on the GPU including the copies of the vectors (10 ms without them).
 
 ### Algebraic multigrid on the GPU
 
@@ -193,6 +198,10 @@ precision, the coarsest level is solved on the CPU. The parameters in `ml_data` 
 - The aggregation threshold is not used for systems like elasticity, since it increases the number of
   iterations on the GPU.
 - MueLu forms other aggregates on the GPU, i.e. the number of iterations is similar, but not equal.
+
+Several ranks per GPU assemble the matrix together, and the levels are set up on the GPU. For linear elasticity in 3D
+with degree 2, 2.4 million unknowns, and p-multigrid with AMG as coarse solver, 16 ranks reduce the setup of the
+preconditioner from 4.3 s to 2.2 s (CPU: 0.9 s), and the solver takes 1.5 s (CPU: 2.1 s).
 
 Linear elasticity in 3D with degree 2 on the computer described below, GPU with 1 rank and CPU with 16 ranks.
 The setup is the assembly of the matrix and the setup of the levels, it is repeated if the operator changes:
@@ -218,31 +227,30 @@ simplices). The evaluation of the shape functions on continuous hypercubes is pa
 
 ### Is the GPU faster?
 
-Only for large problems. All times are for 3D and double precision, on a laptop with an RTX 5070 Ti (1 rank) and
-a 16-core Ryzen 9 9955HX3D (16 ranks). A GPU for data centers is much faster in double precision.
+Only for large problems. All times are for 3D and double precision, on a laptop with an RTX 5070 Ti and a 16-core
+Ryzen 9 9955HX3D (16 ranks). A GPU for data centers is much faster in double precision.
 
-| Problem | Unknowns | GPU | CPU |
-|---|---|---|---|
-| Poisson, degree 3, one solve | 0.91 million | 0.042 s | 0.033 s |
-| | 7.2 million | **0.28 s** | 0.60 s |
-| Poisson, degree 3, curved cells, one solve | 0.91 million | **0.060 s** | 0.13 s |
-| Poisson, discontinuous, degree 3, one solve | 2.1 million | 0.15 s | 0.11 s |
-| | 16.8 million | **1.4 s** | 1.6 s |
-| Poisson, discontinuous, degree 3, curved cells, one solve | 2.1 million | **0.18 s** | 0.37 s |
-| Linear elasticity, degree 2, one solve | 0.82 million | 0.61 s | 0.12 s |
-| | 6.4 million | 4.5 s | 1.6 s |
-| Compressible neo-Hookean, degree 2, 10 load steps | 0.11 million | 1.9 s | 0.47 s |
-| | 0.82 million | 10.8 s | 5.2 s |
-| Compressible neo-Hookean, degree 3, 10 load steps | 0.35 million | 5.4 s | 1.7 s |
-| Fibrous tissue, degree 2, 10 load steps | 0.82 million | 20 s | 18 s |
-| Compressible Navier-Stokes, degree 3, 50 time steps | 10.5 million | 17 s | 9.0 s |
-| the same in single precision | 10.5 million | 4.3 s | 3.3 s |
-| Incompressible Navier-Stokes, degree 3, 20 time steps | 0.90 million | 1.2 s | 0.47 s |
-| | 7.2 million | **8.5 s** | 10.1 s |
+| Problem | Unknowns | GPU, 1 rank | GPU, 16 ranks | CPU |
+|---|---|---|---|---|
+| Poisson, degree 3, one solve | 0.91 million | 0.042 s | 0.11 s | 0.033 s |
+| | 7.2 million | **0.28 s** | 0.38 s | 0.60 s |
+| Poisson, degree 3, curved cells, one solve | 0.91 million | **0.060 s** | 0.12 s | 0.13 s |
+| Poisson, discontinuous, degree 3, one solve | 2.1 million | 0.15 s | 0.20 s | 0.11 s |
+| | 16.8 million | **1.4 s** | 1.5 s | 1.6 s |
+| Poisson, discontinuous, degree 3, curved cells, one solve | 2.1 million | **0.18 s** | 0.24 s | 0.37 s |
+| Linear elasticity, degree 2, one solve | 0.82 million | 0.61 s | 0.56 s | 0.12 s |
+| | 6.4 million | 4.5 s | 3.7 s | 1.6 s |
+| Compressible neo-Hookean, degree 2, 10 load steps | 0.11 million | 1.9 s | 2.1 s | 0.47 s |
+| | 0.82 million | 10.8 s | 7.8 s | 5.2 s |
+| Compressible neo-Hookean, degree 3, 10 load steps | 0.35 million | 5.4 s | 5.0 s | 1.7 s |
+| Fibrous tissue, degree 2, 10 load steps | 0.82 million | 20 s | **16 s** | 18 s |
+| Compressible Navier-Stokes, degree 3, 50 time steps | 10.5 million | 17 s | 18 s | 9.0 s |
+| the same in single precision | 10.5 million | 4.3 s | - | 3.3 s |
+| Incompressible Navier-Stokes, degree 3, 20 time steps | 0.90 million | 1.2 s | 1.0 s | 0.47 s |
+| | 7.2 million | 8.5 s | **6.7 s** | 10.1 s |
 
-The setup is not included. It runs on one core of the CPU if one rank is used, i.e. the GPU only pays off for many
-solves with the same operator. Poisson problems with continuous elements are an exception, see "Several ranks per
-GPU".
+The setup is not included. With several ranks per GPU, a solve needs up to 0.1 s more, i.e. one rank is faster for a
+single solve of a small problem, but the setup and all other parts on the CPU are much slower, see above.
 
 ## Epetra and ML
 
