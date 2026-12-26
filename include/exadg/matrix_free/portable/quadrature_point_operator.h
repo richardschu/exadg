@@ -30,6 +30,7 @@
 
 // C/C++
 #include <memory>
+#include <vector>
 
 namespace ExaDG
 {
@@ -39,6 +40,41 @@ namespace Portable
  * Maximum polynomial degree of create_quadrature_point_operator() on hypercubes.
  */
 unsigned int constexpr max_degree_quadrature_point_operator = 4;
+
+/**
+ * Cells with the same finite element, for which an operator on general types of cells stores maps
+ * (see QuadraturePointOperatorGeneral). The cells of all ranks that share the device are numbered
+ * in the order of the ranks, and the cells of a rank in the order of `batches`.
+ */
+template<typename Number>
+struct QuadraturePointMapCells
+{
+  typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
+
+  // cell batches of this rank
+  std::vector<unsigned int> batches;
+
+  // number of cells of all ranks, first cell of this rank
+  unsigned int n_cells    = 0;
+  unsigned int first_cell = 0;
+
+  unsigned int n_q_points = 0;
+
+  // whether the gradients of the shape functions are the same in all quadrature points
+  bool shape_gradients_are_constant = false;
+
+  // whether the operator needs `value_factors`
+  bool with_values = false;
+
+  // Whether the maps and factors are the same in all quadrature points except for the quadrature
+  // weight. Only the ones of the first quadrature point are stored in this case.
+  bool is_constant = false;
+
+  // cell, entry (see QuadraturePointMap and FactorizedQuadraturePointMap), quadrature point
+  Kokkos::View<Number ***, Kokkos::LayoutLeft, MemorySpace> gradient_maps;
+  // cell, quadrature point
+  Kokkos::View<Number **, Kokkos::LayoutLeft, MemorySpace> value_factors;
+};
 
 /**
  * Computes the maps and factors stored by the operator returned by
@@ -76,6 +112,13 @@ public:
   evaluate(GradientMaps const &            gradient_maps,
            ValueFactors const &            value_factors,
            MatrixFree<dim, Number> const & matrix_free) = 0;
+
+  /**
+   * Same for general types of cells with one entry of `cells` for each finite element, in the order
+   * of the index of the finite element. Allocates the views and sets `is_constant`.
+   */
+  virtual void
+  evaluate(std::vector<QuadraturePointMapCells<Number> *> const & cells) = 0;
 };
 
 /**
@@ -100,8 +143,7 @@ public:
  * whenever `operator_host` has changed.
  *
  * The maps are computed by `evaluator` instead of `operator_host` if it is given, which may use a
- * form with less entries that is faster to apply, see FactorizedQuadraturePointMap. This is only
- * supported by QuadraturePointOperator, otherwise `evaluator` is ignored.
+ * form with less entries that is faster to apply, see FactorizedQuadraturePointMap.
  */
 template<int dim, int n_components, typename Number>
 std::shared_ptr<OperatorBase<Number>>

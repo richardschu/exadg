@@ -21,6 +21,7 @@
 
 // ExaDG
 #include <exadg/matrix_free/portable/cell_data.h>
+#include <exadg/matrix_free/portable/general_matrix_free.h>
 #include <exadg/matrix_free/portable/quadrature_point_maps.h>
 #include <exadg/structure/device/material_tangent.h>
 
@@ -40,8 +41,11 @@ namespace Structure
  *
  * apart from the St. Venant-Kirchhoff material, S = lambda * tr(E) * I + 2 * mu * E. The maps are
  * stored in a factorized form unless this material is combined with other ones.
+ *
+ * The index of the quadrature point runs fastest with Kokkos::LayoutLeft, and the index of the cell
+ * with Kokkos::LayoutRight.
  */
-template<int dim, typename Number>
+template<int dim, typename Number, typename Layout = Kokkos::LayoutLeft>
 struct MaterialTangentKernel
 {
   typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
@@ -49,7 +53,7 @@ struct MaterialTangentKernel
   typedef Portable::FactorizedQuadraturePointMap<dim> FactorizedMap;
 
   // quadrature point, entry, cell
-  typedef Kokkos::View<Number ***, Kokkos::LayoutLeft, MemorySpace> QuadraturePointData;
+  typedef Kokkos::View<Number ***, Layout, MemorySpace> QuadraturePointData;
 
   static constexpr unsigned int n_entries_symmetric = dim * (dim + 1) / 2;
   static constexpr unsigned int n_entries_geometry  = dim * dim + 1;
@@ -66,8 +70,8 @@ struct MaterialTangentKernel
   QuadraturePointData parameters;
   // mean direction and structure tensor of all fiber families
   QuadraturePointData fibers;
-  // law and parameters of the fibers for each cell
-  Kokkos::View<Number **, Kokkos::LayoutLeft, MemorySpace> cell_data;
+  // law and parameters of the fibers for each cell (only one quadrature point)
+  QuadraturePointData cell_data;
 
   // changes in every update
   QuadraturePointData gradient_displacement;
@@ -78,8 +82,8 @@ struct MaterialTangentKernel
   Portable::QuadraturePointMapForm form;
 
   // results
-  QuadraturePointData                                      gradient_maps;
-  Kokkos::View<Number **, Kokkos::LayoutLeft, MemorySpace> value_factors;
+  QuadraturePointData                          gradient_maps;
+  Kokkos::View<Number **, Layout, MemorySpace> value_factors;
 
   static DEAL_II_HOST_DEVICE Number
   multiply(Number const (&a)[dim], Number const (&b)[dim])
@@ -93,16 +97,32 @@ struct MaterialTangentKernel
   DEAL_II_HOST_DEVICE void
   operator()(int const q, int const cell) const
   {
-    // gradients of the reference coordinates and of the displacement
-    Number g[dim][dim], H[dim][dim], F[dim][dim];
+    Number g[dim][dim], H[dim][dim];
     for(unsigned int i = 0; i < dim; ++i)
       for(unsigned int j = 0; j < dim; ++j)
       {
         g[i][j] = geometry(q, i * dim + j, cell);
         H[i][j] = gradient_displacement(q, i * dim + j, cell);
-        F[i][j] = H[i][j] + (i == j ? Number(1.0) : Number(0.0));
       }
-    Number const JxW = geometry(q, dim * dim, cell);
+
+    compute(q, cell, g, geometry(q, dim * dim, cell), H);
+  }
+
+  /**
+   * Computes the map from the gradients of the reference coordinates `g`, JxW, and the gradient of
+   * the displacement `H`.
+   */
+  DEAL_II_HOST_DEVICE void
+  compute(int const q,
+          int const cell,
+          Number const (&g)[dim][dim],
+          Number const JxW,
+          Number const (&H)[dim][dim]) const
+  {
+    Number F[dim][dim];
+    for(unsigned int i = 0; i < dim; ++i)
+      for(unsigned int j = 0; j < dim; ++j)
+        F[i][j] = H[i][j] + (i == j ? Number(1.0) : Number(0.0));
 
     if(value_factors.extent(0) > 0)
       value_factors(q, cell) = density * JxW;
@@ -145,7 +165,8 @@ struct MaterialTangentKernel
       trace_E += H[i][i] + Number(0.5) * multiply(H[i], H[i]);
 
     // coefficients of the stress and its derivative, see below
-    auto const law = static_cast<MaterialLawDevice>(static_cast<unsigned int>(cell_data(0, cell)));
+    auto const law =
+      static_cast<MaterialLawDevice>(static_cast<unsigned int>(cell_data(0, 0, cell)));
     Number const first = parameters(q, 0, cell);
     Number const mu    = parameters(q, 1, cell);
     Number       s_0 = 0.0, c_1 = 0.0, alpha = 0.0, beta = 0.0, lambda = 0.0, mu_svk = 0.0;
@@ -236,12 +257,12 @@ struct MaterialTangentKernel
         }
     }
 
-    unsigned int const n_families = static_cast<unsigned int>(cell_data(1, cell));
+    unsigned int const n_families = static_cast<unsigned int>(cell_data(0, 1, cell));
     for(unsigned int family = 0; family < n_families; ++family)
     {
-      Number const k_2          = cell_data(2, cell);
-      Number const switch_limit = cell_data(3, cell);
-      Number const upper_bound  = cell_data(4, cell);
+      Number const k_2          = cell_data(0, 2, cell);
+      Number const switch_limit = cell_data(0, 3, cell);
+      Number const upper_bound  = cell_data(0, 4, cell);
 
       unsigned int const first_entry = family * n_entries_fiber;
 
@@ -365,6 +386,48 @@ private:
   }
 };
 
+/**
+ * Computes the maps for general types of cells from the displacement, see
+ * Portable::GeneralMatrixFree::evaluate_cells().
+ */
+template<int dim, typename Number>
+struct MaterialTangentKernelGeneral
+{
+  static constexpr dealii::EvaluationFlags::EvaluationFlags evaluate =
+    dealii::EvaluationFlags::gradients;
+  static constexpr dealii::EvaluationFlags::EvaluationFlags integrate =
+    dealii::EvaluationFlags::nothing;
+
+  template<typename Integrator>
+  DEAL_II_HOST_DEVICE void
+  operator()(Integrator & integrator, unsigned int const q) const
+  {
+    if(q >= n_stored)
+      return;
+
+    auto const gradient         = integrator.get_gradient(q);
+    auto const inverse_jacobian = integrator.inverse_jacobian(q);
+
+    Number g[dim][dim], H[dim][dim];
+    for(unsigned int i = 0; i < dim; ++i)
+      for(unsigned int j = 0; j < dim; ++j)
+      {
+        g[i][j] = inverse_jacobian[j][i];
+        H[i][j] = gradient[i][j];
+      }
+
+    kernel.compute(q, integrator.get_current_cell_index() - first_cell, g, integrator.JxW(q), H);
+  }
+
+  MaterialTangentKernel<dim, Number, Kokkos::LayoutRight> kernel;
+
+  // first cell with this finite element
+  unsigned int first_cell = 0;
+
+  // number of quadrature points for which the maps are stored
+  unsigned int n_stored = 0;
+};
+
 template<int dim, typename Number>
 class MaterialTangentEvaluator : public Portable::QuadraturePointMapEvaluator<dim, Number>
 {
@@ -457,19 +520,25 @@ public:
                               operator_host.get_data().dof_index_inhomogeneous,
                               operator_host.get_data().quad_index);
 
+    unsigned int const n_q_points = integrator.n_q_points;
+
+    auto const copy = [&](auto & view, unsigned int const n_entries, auto const & fill) {
+      copy_data(view, n_q_points, n_entries, matrix_free, fill);
+    };
+
     if(not(initialized))
     {
-      copy_geometry(matrix_free, integrator);
-      copy_fibers(matrix_free, integrator.n_q_points);
+      copy_geometry(copy, integrator);
+      copy_data(kernel.cell_data, 1, Kernel::n_entries_cell, matrix_free, FillCellData{*this});
+      copy(kernel.fibers, n_families * Kernel::n_entries_fiber, FillFibers{*this, n_q_points});
     }
     if(not(initialized) or parameters_may_change)
-      copy_parameters(matrix_free, integrator.n_q_points);
+      copy(kernel.parameters, get_n_parameters(), FillParameters{*this, n_q_points});
     initialized = true;
 
-    copy_gradient_displacement(matrix_free, integrator);
+    copy_gradient_displacement(copy, integrator);
 
-    kernel.density =
-      operator_host.get_scaling_factor_mass_operator() * operator_host.get_data().density;
+    kernel.density = get_density();
 
     if(matrix_free.get_group_partitioner()->get_group().is_owner())
     {
@@ -479,11 +548,10 @@ public:
       typedef Kokkos::MDRangePolicy<typename Kernel::MemorySpace::execution_space,
                                     Kokkos::Rank<2, Kokkos::Iterate::Left, Kokkos::Iterate::Left>>
         Policy;
-      Kokkos::parallel_for("ExaDG::Structure::MaterialTangentEvaluator::evaluate",
-                           Policy({0, 0},
-                                  {static_cast<int>(integrator.n_q_points),
-                                   static_cast<int>(matrix_free.n_cells())}),
-                           kernel);
+      Kokkos::parallel_for(
+        "ExaDG::Structure::MaterialTangentEvaluator::evaluate",
+        Policy({0, 0}, {static_cast<int>(n_q_points), static_cast<int>(matrix_free.n_cells())}),
+        kernel);
       Kokkos::fence();
 
       // the maps belong to the operator
@@ -492,139 +560,325 @@ public:
     }
   }
 
+  void
+  evaluate(std::vector<Portable::QuadraturePointMapCells<Number> *> const & cells) final
+  {
+    dealii::MatrixFree<dim, Number> const & matrix_free = operator_host.get_matrix_free();
+
+    unsigned int const dof_index = operator_host.get_data().dof_index_inhomogeneous;
+
+    if(matrix_free_general == nullptr)
+    {
+      typedef Portable::GeneralMatrixFree<dim, dim, Number> GeneralMatrixFree;
+
+      typename GeneralMatrixFree::AdditionalData additional_data;
+      additional_data.inner_faces    = false;
+      additional_data.boundary_faces = false;
+
+      matrix_free_general = std::make_shared<GeneralMatrixFree>();
+      matrix_free_general->initialize(matrix_free,
+                                      matrix_free.get_affine_constraints(dof_index),
+                                      dof_index,
+                                      operator_host.get_data().quad_index,
+                                      additional_data);
+
+      kernels_general.resize(cells.size());
+    }
+
+    Portable::RankGroup const & group = matrix_free_general->get_group();
+
+    std::vector<MaterialTangentKernelGeneral<dim, Number>> kernels;
+
+    unsigned int first_cell = 0;
+    for(unsigned int i = 0; i < cells.size(); ++i)
+    {
+      Portable::QuadraturePointMapCells<Number> & cell_data = *cells[i];
+      KernelData &                                data      = kernels_general[i];
+
+      unsigned int const n_q_points = cell_data.n_q_points;
+
+      if(not(data.initialized))
+      {
+        bool is_constant = cell_data.shape_gradients_are_constant;
+        for(unsigned int const batch : cell_data.batches)
+          if(matrix_free.get_mapping_info().get_cell_type(batch) >
+             dealii::internal::MatrixFreeFunctions::affine)
+            is_constant = false;
+
+        copy_data(
+          data.kernel.cell_data, 1, Kernel::n_entries_cell, cell_data, group, FillCellData{*this});
+        if(not(copy_data(data.kernel.fibers,
+                         n_q_points,
+                         n_families * Kernel::n_entries_fiber,
+                         cell_data,
+                         group,
+                         FillFibers{*this, n_q_points})))
+          is_constant = false;
+
+        data.is_constant_without_parameters = is_constant;
+      }
+      if(not(data.initialized) or parameters_may_change)
+      {
+        bool const is_constant = copy_data(data.kernel.parameters,
+                                           n_q_points,
+                                           get_n_parameters(),
+                                           cell_data,
+                                           group,
+                                           FillParameters{*this, n_q_points});
+
+        cell_data.is_constant = not(dealii::Utilities::MPI::logical_or(
+          not(is_constant and data.is_constant_without_parameters), group.get_communicator()));
+      }
+      data.initialized = true;
+
+      unsigned int const n_stored = cell_data.is_constant ? 1 : n_q_points;
+
+      if(group.is_owner() and (cell_data.gradient_maps.extent(0) != cell_data.n_cells or
+                               cell_data.gradient_maps.extent(2) != n_stored))
+        allocate_maps(cell_data, n_stored);
+
+      kernels.push_back({data.kernel, first_cell, n_stored});
+
+      auto & kernel_i        = kernels.back().kernel;
+      kernel_i.form          = kernel.form;
+      kernel_i.density       = get_density();
+      kernel_i.gradient_maps = decltype(kernel_i.gradient_maps)(cell_data.gradient_maps.data(),
+                                                                cell_data.gradient_maps.extent(2),
+                                                                cell_data.gradient_maps.extent(1),
+                                                                cell_data.gradient_maps.extent(0));
+      kernel_i.value_factors = decltype(kernel_i.value_factors)(cell_data.value_factors.data(),
+                                                                cell_data.value_factors.extent(1),
+                                                                cell_data.value_factors.extent(0));
+
+      first_cell += cell_data.n_cells;
+    }
+
+    AssertThrow(first_cell == matrix_free_general->n_cells(), dealii::ExcInternalError());
+
+    matrix_free_general->evaluate_cells(kernels, operator_host.get_solution_linearization());
+  }
+
 private:
   typedef CellIntegrator<dim, dim, Number> IntegratorCell;
 
-  static void
-  resize(typename Kernel::QuadraturePointData &    view,
-         std::string const &                       name,
-         unsigned int const                        n_q_points,
-         unsigned int const                        n_entries,
-         Portable::MatrixFree<dim, Number> const & matrix_free)
+  /**
+   * The following functors compute data of a cell batch on the CPU, where entry i in quadrature
+   * point q has the index i * n_q_points + q.
+   */
+  struct FillCellData
+  {
+    void
+    operator()(unsigned int const batch, LocalVector & data) const
+    {
+      auto const & material =
+        evaluator.operator_host.get_material_in_cell(evaluator.operator_host.get_matrix_free(),
+                                                     batch);
+      auto const parameters = material.get_fiber_parameters_device();
+
+      data[0] = static_cast<Number>(static_cast<unsigned int>(material.get_law_device()));
+      data[1] = static_cast<Number>(parameters.n_families);
+      data[2] = static_cast<Number>(parameters.k_2);
+      data[3] = static_cast<Number>(parameters.switch_limit);
+      data[4] = static_cast<Number>(parameters.upper_bound_exponential);
+    }
+
+    MaterialTangentEvaluator const & evaluator;
+  };
+
+  struct FillFibers
+  {
+    void
+    operator()(unsigned int const batch, LocalVector & data) const
+    {
+      auto const & material =
+        evaluator.operator_host.get_material_in_cell(evaluator.operator_host.get_matrix_free(),
+                                                     batch);
+
+      for(unsigned int family = 0; family < evaluator.n_families; ++family)
+      {
+        auto * const values = data.data() + family * Kernel::n_entries_fiber * n_q_points;
+
+        for(unsigned int q = 0; q < n_q_points; ++q)
+          if(family < material.get_fiber_parameters_device().n_families)
+          {
+            auto const [M_1, H_i] = material.get_fiber_data_device(family, batch, q);
+
+            unsigned int entry = 0;
+            for(unsigned int i = 0; i < dim; ++i, ++entry)
+              values[entry * n_q_points + q] = M_1[i];
+            for(unsigned int i = 0; i < dim; ++i)
+              for(unsigned int j = 0; j <= i; ++j, ++entry)
+                values[entry * n_q_points + q] = H_i[i][j];
+          }
+          else
+          {
+            for(unsigned int entry = 0; entry < Kernel::n_entries_fiber; ++entry)
+              values[entry * n_q_points + q] = Number(0.0);
+          }
+      }
+    }
+
+    MaterialTangentEvaluator const & evaluator;
+    unsigned int const               n_q_points;
+  };
+
+  struct FillParameters
+  {
+    void
+    operator()(unsigned int const batch, LocalVector & data) const
+    {
+      auto const & material =
+        evaluator.operator_host.get_material_in_cell(evaluator.operator_host.get_matrix_free(),
+                                                     batch);
+
+      for(unsigned int q = 0; q < n_q_points; ++q)
+      {
+        auto const parameters = material.get_parameters_device(batch, q);
+        for(unsigned int i = 0; i < evaluator.get_n_parameters(); ++i)
+          data[i * n_q_points + q] = parameters[i];
+      }
+    }
+
+    MaterialTangentEvaluator const & evaluator;
+    unsigned int const               n_q_points;
+  };
+
+  unsigned int
+  get_n_parameters() const
+  {
+    // the last parameter is only needed for fibers
+    return n_families > 0 ? 3 : 2;
+  }
+
+  Number
+  get_density() const
+  {
+    return operator_host.get_scaling_factor_mass_operator() * operator_host.get_data().density;
+  }
+
+  /**
+   * Allocates the view if necessary and copies the data of all cells computed by `fill`.
+   */
+  template<typename Fill>
+  void
+  copy_data(typename Kernel::QuadraturePointData &    view,
+            unsigned int const                        n_q_points,
+            unsigned int const                        n_entries,
+            Portable::MatrixFree<dim, Number> const & matrix_free,
+            Fill const &                              fill) const
   {
     if(matrix_free.get_group_partitioner()->get_group().is_owner() and
        (view.extent(0) != n_q_points or view.extent(1) != n_entries or
         view.extent(2) != matrix_free.n_cells()))
-      view =
-        typename Kernel::QuadraturePointData(Kokkos::view_alloc(name, Kokkos::WithoutInitializing),
-                                             n_q_points,
-                                             n_entries,
-                                             matrix_free.n_cells());
+      view = typename Kernel::QuadraturePointData(Kokkos::view_alloc("MaterialTangentEvaluator",
+                                                                     Kokkos::WithoutInitializing),
+                                                  n_q_points,
+                                                  n_entries,
+                                                  matrix_free.n_cells());
+
+    Portable::copy_cell_data_to_device<dim, Number>({{view.data(), n_q_points * n_entries}},
+                                                    operator_host.get_matrix_free(),
+                                                    matrix_free,
+                                                    fill);
+  }
+
+  /**
+   * Same for general types of cells. Returns whether the data is the same in all quadrature points
+   * of every cell of this rank.
+   */
+  template<typename View, typename Fill>
+  bool
+  copy_data(View &                                            view,
+            unsigned int const                                n_q_points,
+            unsigned int const                                n_entries,
+            Portable::QuadraturePointMapCells<Number> const & cells,
+            Portable::RankGroup const &                       group,
+            Fill const &                                      fill) const
+  {
+    if(n_entries == 0)
+      return true;
+
+    auto const view_host = Portable::create_shared_view(
+      group, view, "MaterialTangentEvaluator", n_q_points, n_entries, cells.n_cells);
+
+    LocalVector data(n_q_points * n_entries);
+
+    bool         is_constant = true;
+    unsigned int cell        = cells.first_cell;
+    for(unsigned int const batch : cells.batches)
+    {
+      fill(batch, data);
+
+      unsigned int const n_filled =
+        operator_host.get_matrix_free().n_active_entries_per_cell_batch(batch);
+      for(unsigned int q = 0; q < n_q_points; ++q)
+        for(unsigned int i = 0; i < n_entries; ++i)
+          for(unsigned int v = 0; v < n_filled; ++v)
+          {
+            Number const value        = data[i * n_q_points + q][v];
+            view_host(q, i, cell + v) = value;
+            if(value != data[i * n_q_points][v])
+              is_constant = false;
+          }
+
+      cell += n_filled;
+    }
+    view_host.copy_to_device(view);
+
+    return is_constant;
   }
 
   void
-  copy_geometry(Portable::MatrixFree<dim, Number> const & matrix_free, IntegratorCell & integrator)
+  allocate_maps(Portable::QuadraturePointMapCells<Number> & cells,
+                unsigned int const                          n_stored) const
+  {
+    typedef Portable::QuadraturePointMap<dim, dim>      Map;
+    typedef Portable::FactorizedQuadraturePointMap<dim> FactorizedMap;
+
+    // free the memory first
+    cells.gradient_maps = {};
+    cells.value_factors = {};
+
+    unsigned int const n_entries = kernel.form.type == Portable::QuadraturePointMapType::Full ?
+                                     Map::n_entries :
+                                     FactorizedMap::get_n_entries(kernel.form.n_tensors);
+
+    cells.gradient_maps = decltype(
+      cells.gradient_maps)(Kokkos::view_alloc("gradient_maps", Kokkos::WithoutInitializing),
+                           cells.n_cells,
+                           n_entries,
+                           n_stored);
+    if(cells.with_values)
+      cells.value_factors = decltype(cells.value_factors)(
+        Kokkos::view_alloc("value_factors", Kokkos::WithoutInitializing), cells.n_cells, n_stored);
+  }
+
+  template<typename Copy>
+  void
+  copy_geometry(Copy const & copy, IntegratorCell & integrator)
   {
     unsigned int const n_q_points = integrator.n_q_points;
 
-    resize(kernel.geometry, "geometry", n_q_points, Kernel::n_entries_geometry, matrix_free);
-
-    Portable::copy_cell_data_to_device<dim, Number>(
-      {{kernel.geometry.data(), n_q_points * Kernel::n_entries_geometry}},
-      operator_host.get_matrix_free(),
-      matrix_free,
-      [&](unsigned int const batch, LocalVector & data) {
-        integrator.reinit(batch);
-        for(unsigned int q = 0; q < n_q_points; ++q)
-        {
-          auto const inverse_jacobian = integrator.inverse_jacobian(q);
-          for(unsigned int a = 0; a < dim; ++a)
-            for(unsigned int i = 0; i < dim; ++i)
-              data[(a * dim + i) * n_q_points + q] = inverse_jacobian[i][a];
-          data[dim * dim * n_q_points + q] = integrator.JxW(q);
-        }
-      });
+    copy(kernel.geometry,
+         Kernel::n_entries_geometry,
+         [&](unsigned int const batch, LocalVector & data) {
+           integrator.reinit(batch);
+           for(unsigned int q = 0; q < n_q_points; ++q)
+           {
+             auto const inverse_jacobian = integrator.inverse_jacobian(q);
+             for(unsigned int a = 0; a < dim; ++a)
+               for(unsigned int i = 0; i < dim; ++i)
+                 data[(a * dim + i) * n_q_points + q] = inverse_jacobian[i][a];
+             data[dim * dim * n_q_points + q] = integrator.JxW(q);
+           }
+         });
   }
 
+  template<typename Copy>
   void
-  copy_fibers(Portable::MatrixFree<dim, Number> const & matrix_free, unsigned int const n_q_points)
-  {
-    dealii::MatrixFree<dim, Number> const & matrix_free_host = operator_host.get_matrix_free();
-
-    unsigned int const n_entries = n_families * Kernel::n_entries_fiber;
-
-    resize(kernel.fibers, "fibers", n_q_points, n_entries, matrix_free);
-    if(matrix_free.get_group_partitioner()->get_group().is_owner())
-      kernel.cell_data =
-        decltype(kernel.cell_data)(Kokkos::view_alloc("cell_data", Kokkos::WithoutInitializing),
-                                   Kernel::n_entries_cell,
-                                   matrix_free.n_cells());
-
-    Portable::copy_cell_data_to_device<dim, Number>(
-      {{kernel.cell_data.data(), Kernel::n_entries_cell},
-       {kernel.fibers.data(), n_q_points * n_entries}},
-      matrix_free_host,
-      matrix_free,
-      [&](unsigned int const batch, LocalVector & data) {
-        auto const & material   = operator_host.get_material_in_cell(matrix_free_host, batch);
-        auto const   parameters = material.get_fiber_parameters_device();
-
-        data[0] = static_cast<Number>(static_cast<unsigned int>(material.get_law_device()));
-        data[1] = static_cast<Number>(parameters.n_families);
-        data[2] = static_cast<Number>(parameters.k_2);
-        data[3] = static_cast<Number>(parameters.switch_limit);
-        data[4] = static_cast<Number>(parameters.upper_bound_exponential);
-
-        for(unsigned int family = 0; family < n_families; ++family)
-        {
-          auto * const values =
-            data.data() + Kernel::n_entries_cell + family * Kernel::n_entries_fiber * n_q_points;
-
-          for(unsigned int q = 0; q < n_q_points; ++q)
-            if(family < parameters.n_families)
-            {
-              auto const [M_1, H_i] = material.get_fiber_data_device(family, batch, q);
-
-              unsigned int entry = 0;
-              for(unsigned int i = 0; i < dim; ++i, ++entry)
-                values[entry * n_q_points + q] = M_1[i];
-              for(unsigned int i = 0; i < dim; ++i)
-                for(unsigned int j = 0; j <= i; ++j, ++entry)
-                  values[entry * n_q_points + q] = H_i[i][j];
-            }
-            else
-            {
-              for(unsigned int entry = 0; entry < Kernel::n_entries_fiber; ++entry)
-                values[entry * n_q_points + q] = Number(0.0);
-            }
-        }
-      });
-  }
-
-  void
-  copy_parameters(Portable::MatrixFree<dim, Number> const & matrix_free,
-                  unsigned int const                        n_q_points)
-  {
-    dealii::MatrixFree<dim, Number> const & matrix_free_host = operator_host.get_matrix_free();
-
-    // the last parameter is only needed for fibers
-    unsigned int const n_entries = n_families > 0 ? 3 : 2;
-
-    resize(kernel.parameters, "parameters", n_q_points, n_entries, matrix_free);
-
-    Portable::copy_cell_data_to_device<dim, Number>(
-      {{kernel.parameters.data(), n_q_points * n_entries}},
-      matrix_free_host,
-      matrix_free,
-      [&](unsigned int const batch, LocalVector & data) {
-        auto const & material = operator_host.get_material_in_cell(matrix_free_host, batch);
-        for(unsigned int q = 0; q < n_q_points; ++q)
-        {
-          auto const parameters = material.get_parameters_device(batch, q);
-          for(unsigned int i = 0; i < n_entries; ++i)
-            data[i * n_q_points + q] = parameters[i];
-        }
-      });
-  }
-
-  void
-  copy_gradient_displacement(Portable::MatrixFree<dim, Number> const & matrix_free,
-                             IntegratorCell &                          integrator)
+  copy_gradient_displacement(Copy const & copy, IntegratorCell & integrator)
   {
     unsigned int const n_q_points = integrator.n_q_points;
-
-    resize(
-      kernel.gradient_displacement, "gradient_displacement", n_q_points, dim * dim, matrix_free);
 
     auto const & displacement = operator_host.get_solution_linearization();
 
@@ -632,21 +886,19 @@ private:
     if(not(has_ghost_elements))
       displacement.update_ghost_values();
 
-    Portable::copy_cell_data_to_device<dim, Number>(
-      {{kernel.gradient_displacement.data(), n_q_points * dim * dim}},
-      operator_host.get_matrix_free(),
-      matrix_free,
-      [&](unsigned int const batch, LocalVector & data) {
-        integrator.reinit(batch);
-        integrator.gather_evaluate(displacement, dealii::EvaluationFlags::gradients);
-        for(unsigned int q = 0; q < n_q_points; ++q)
-        {
-          auto const gradient = integrator.get_gradient(q);
-          for(unsigned int i = 0; i < dim; ++i)
-            for(unsigned int j = 0; j < dim; ++j)
-              data[(i * dim + j) * n_q_points + q] = gradient[i][j];
-        }
-      });
+    copy(kernel.gradient_displacement,
+         dim * dim,
+         [&](unsigned int const batch, LocalVector & data) {
+           integrator.reinit(batch);
+           integrator.gather_evaluate(displacement, dealii::EvaluationFlags::gradients);
+           for(unsigned int q = 0; q < n_q_points; ++q)
+           {
+             auto const gradient = integrator.get_gradient(q);
+             for(unsigned int i = 0; i < dim; ++i)
+               for(unsigned int j = 0; j < dim; ++j)
+                 data[(i * dim + j) * n_q_points + q] = gradient[i][j];
+           }
+         });
 
     if(not(has_ghost_elements))
       displacement.zero_out_ghost_values();
@@ -660,6 +912,21 @@ private:
   unsigned int n_families = 0;
 
   Kernel kernel;
+
+  // general types of cells: evaluation of the displacement, and data for each finite element
+  struct KernelData
+  {
+    bool initialized = false;
+
+    // whether everything except for the parameters is the same in all quadrature points
+    bool is_constant_without_parameters = false;
+
+    MaterialTangentKernel<dim, Number, Kokkos::LayoutRight> kernel;
+  };
+
+  std::shared_ptr<Portable::GeneralMatrixFree<dim, dim, Number>> matrix_free_general;
+
+  std::vector<KernelData> kernels_general;
 };
 
 template<int dim, typename Number>

@@ -367,7 +367,7 @@ create_quadrature_point_operator(
   if(dof_handler.get_fe_collection().size() > 1 or
      not(dof_handler.get_fe().reference_cell().is_hyper_cube()))
     return std::make_shared<QuadraturePointOperatorGeneral<dim, n_components, Number>>(
-      operator_host);
+      operator_host, evaluator);
 
   unsigned int const degree = dof_handler.get_fe().degree;
 

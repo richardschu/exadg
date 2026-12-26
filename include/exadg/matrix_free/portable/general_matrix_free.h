@@ -95,6 +95,18 @@ public:
   }
 
   DEAL_II_HOST_DEVICE auto
+  JxW(int const) const
+  {
+    return evaluation.JxW();
+  }
+
+  DEAL_II_HOST_DEVICE auto
+  inverse_jacobian(int const) const
+  {
+    return evaluation.inverse_jacobian();
+  }
+
+  DEAL_II_HOST_DEVICE auto
   get_value(int const) const
   {
     return evaluation.get_value();
@@ -391,6 +403,29 @@ public:
     Base::cell_loop(kernel, nullptr, vector.get_values(), constrained_dofs);
     if constexpr(GeneralKernel<Kernel>::has_faces)
       Base::face_loop(kernel, nullptr, vector.get_values(), constrained_dofs);
+  }
+
+  /**
+   * Same as above for the cells only with a different kernel (object) for each category of cells.
+   */
+  template<typename Kernel, typename NumberHost>
+  void
+  evaluate_cells(std::vector<Kernel> const & kernels, VectorHost<NumberHost> const & src) const
+  {
+    static_assert(GeneralKernel<Kernel>::integrate == dealii::EvaluationFlags::nothing);
+
+    AssertThrow(kernels.size() == this->n_cell_categories(), dealii::ExcInternalError());
+
+    VectorType vector(partitioner->get_partitioner());
+    partitioner->copy_to_device(vector, src);
+    vector.update_ghost_values();
+
+    for(unsigned int category = 0; category < kernels.size(); ++category)
+      Base::cell_loop_category(category,
+                               GeneralKernel<Kernel>{kernels[category]},
+                               nullptr,
+                               vector.get_values(),
+                               constrained_dofs);
   }
 
   /**

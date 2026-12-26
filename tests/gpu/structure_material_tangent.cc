@@ -23,7 +23,8 @@
  * Compares the linearized operators of nonlinear elasticity with the material laws evaluated on the
  * device (GPU, or CPU if deal.II is not compiled for a GPU) with the ones that use the maps
  * computed on the CPU, for all material laws and large deformations on a curved mesh with hanging
- * nodes. The displacement is changed after the setup, i.e. the operators have to be updated.
+ * nodes, and on simplices and meshes with several types of cells. The displacement is changed after
+ * the setup, i.e. the operators have to be updated.
  */
 
 // C/C++
@@ -47,7 +48,11 @@
 // ExaDG
 #include <exadg/functions_and_boundary_conditions/interpolate.h>
 #include <exadg/grid/deformed_cube_manifold.h>
+#include <exadg/grid/grid_utilities.h>
+#include <exadg/grid/hyper_rectangle.h>
 #include <exadg/matrix_free/portable/quadrature_point_operator.h>
+#include <exadg/operators/finite_element.h>
+#include <exadg/operators/quadrature.h>
 #include <exadg/structure/device/material_tangent.h>
 #include <exadg/structure/material/library/compressible_neo_hookean.h>
 #include <exadg/structure/material/library/incompressible_fibrous_tissue.h>
@@ -69,6 +74,9 @@ struct Configuration
   bool         stable_formulation  = false;
   CacheLevel   cache_level         = CacheLevel::Scalars;
   unsigned int degree              = 2;
+  ElementType  element_type        = ElementType::Hypercube;
+  // constant Jacobian for simplices
+  bool affine = false;
   // second material in a part of the domain
   bool         two_materials   = false;
   MaterialType second_material = MaterialType::CompressibleNeoHookean;
@@ -154,23 +162,70 @@ run(Configuration const & config, MPI_Comm const & mpi_comm)
   dealii::ConditionalOStream pcout(std::cout,
                                    dealii::Utilities::MPI::this_mpi_process(mpi_comm) == 0);
 
-  dealii::parallel::distributed::Triangulation<dim> triangulation(mpi_comm);
-  dealii::GridGenerator::hyper_cube(triangulation, 0.0, 1.0, true /* colorize */);
-  apply_deformed_cube_manifold(triangulation, 0.0, 1.0, 0.08 /* deformation */, 1 /* frequency */);
-  triangulation.refine_global(1);
-  for(auto const & cell : triangulation.active_cell_iterators())
-    if(cell->is_locally_owned() and cell->center()[0] > 0.5 and cell->center()[1] > 0.5)
-      cell->set_refine_flag();
-  triangulation.execute_coarsening_and_refinement();
+  bool const is_hypercube = config.element_type == ElementType::Hypercube;
+
+  GridData grid_data;
+  grid_data.element_type = config.element_type;
+  grid_data.triangulation_type =
+    is_hypercube ? TriangulationType::Distributed : TriangulationType::FullyDistributed;
+  grid_data.n_refine_global = config.element_type == ElementType::Mixed ? 0 : 1;
+
+  Grid<dim> grid;
+  GridUtilities::create_triangulation<dim>(
+    grid,
+    mpi_comm,
+    grid_data,
+    [&](dealii::Triangulation<dim> & tria,
+        auto &,
+        unsigned int const n_refine_global,
+        std::vector<unsigned int> const &) {
+      if(is_hypercube)
+      {
+        dealii::GridGenerator::hyper_cube(tria, 0.0, 1.0, true /* colorize */);
+      }
+      else
+      {
+        dealii::Point<dim> p1, p2;
+        for(unsigned int d = 0; d < dim; ++d)
+          p2[d] = 1.0;
+        create_subdivided_hyper_rectangle(
+          tria,
+          std::vector<unsigned int>(dim, config.element_type == ElementType::Mixed ? 3 : 1),
+          p1,
+          p2,
+          config.element_type,
+          true /* colorize */);
+      }
+      if(is_hypercube)
+        apply_deformed_cube_manifold(tria, 0.0, 1.0, 0.08 /* deformation */, 1 /* frequency */);
+      tria.refine_global(n_refine_global);
+    },
+    {});
+  dealii::Triangulation<dim> & triangulation = *grid.triangulation;
+
+  // manifolds are not copied to the fully distributed triangulation
+  if(not(is_hypercube) and not(config.affine))
+    apply_deformed_cube_manifold(
+      triangulation, 0.0, 1.0, 0.08 /* deformation */, 1 /* frequency */);
+
+  if(is_hypercube)
+  {
+    for(auto const & cell : triangulation.active_cell_iterators())
+      if(cell->is_locally_owned() and cell->center()[0] > 0.5 and cell->center()[1] > 0.5)
+        cell->set_refine_flag();
+    triangulation.execute_coarsening_and_refinement();
+  }
   for(auto const & cell : triangulation.active_cell_iterators())
     cell->set_material_id(config.two_materials and cell->center()[dim - 1] > 0.5 ? 1 : 0);
 
   // The displacement of the mesh for spatial integration has the same degree as the mapping.
-  auto const mapping = std::make_shared<dealii::MappingQ<dim>>(config.degree);
+  std::shared_ptr<dealii::Mapping<dim>> mapping;
+  GridUtilities::create_mapping(mapping, config.element_type, config.affine ? 1 : config.degree);
 
-  dealii::FESystem<dim> const fe(dealii::FE_Q<dim>(config.degree), dim);
-  dealii::DoFHandler<dim>     dof_handler(triangulation);
-  dof_handler.distribute_dofs(fe);
+  auto const fe =
+    create_finite_element<dim>(config.element_type, false /* is_dg */, dim, config.degree);
+  dealii::DoFHandler<dim> dof_handler(triangulation);
+  distribute_dofs(dof_handler, *fe);
 
   dealii::IndexSet const relevant_dofs =
     dealii::DoFTools::extract_locally_relevant_dofs(dof_handler);
@@ -201,7 +256,8 @@ run(Configuration const & config, MPI_Comm const & mpi_comm)
                      std::vector<dealii::DoFHandler<dim> const *>{&dof_handler, &dof_handler},
                      std::vector<dealii::AffineConstraints<Number> const *>{&constraints,
                                                                             &hanging_nodes},
-                     std::vector<dealii::Quadrature<1>>{dealii::QGauss<1>(config.degree + 1)},
+                     std::vector<dealii::hp::QCollection<dim>>{
+                       *create_quadrature<dim>(config.element_type, config.degree + 1)},
                      additional_data);
 
   auto const zero = std::make_shared<dealii::Functions::ZeroFunction<dim>>(dim);
@@ -293,7 +349,15 @@ run(Configuration const & config, MPI_Comm const & mpi_comm)
   }
 
   if(std::getenv("VERBOSE") != nullptr)
+  {
+    unsigned int n_curved = 0;
+    for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
+      n_curved += matrix_free.get_mapping_info().get_cell_type(batch) >
+                  dealii::internal::MatrixFreeFunctions::affine;
+    pcout << "    curved cell batches: " << n_curved << " of " << matrix_free.n_cell_batches()
+          << std::endl;
     pcout << "    differences " << difference << ", " << difference_diagonal << std::endl;
+  }
 
   pcout << "  " << config.name << (std::is_same_v<Number, float> ? ", float" : ", double") << ": "
         << (evaluator != nullptr ? "" : "NOT IMPLEMENTED, ") << "vmult "
@@ -352,6 +416,35 @@ run_all(MPI_Comm const & mpi_comm)
     two_materials.two_materials = true;
     configurations.push_back(two_materials);
   }
+
+  // The maps are the same in all quadrature points on affine simplices with linear shape functions.
+  std::vector<Configuration> const configurations_hypercube = configurations;
+  for(auto const & [element_type, name] : {std::make_pair(ElementType::Simplex, "simplices"),
+                                           std::make_pair(ElementType::Mixed, "mixed mesh")})
+    for(auto config : configurations_hypercube)
+    {
+      if(config.spatial_integration)
+        continue;
+      // dealii::MatrixFree does not support categories for several types of cells
+      if(config.two_materials and element_type == ElementType::Mixed)
+        continue;
+
+      config.element_type    = element_type;
+      std::string const base = std::string(name) + ", " + config.name;
+
+      for(bool const affine : {false, true})
+        for(unsigned int degree = 1; degree <= 2; ++degree)
+        {
+          // short test
+          if(affine != (degree == 1))
+            continue;
+
+          config.affine = affine;
+          config.degree = degree;
+          config.name   = base + ", degree " + std::to_string(degree);
+          configurations.push_back(config);
+        }
+    }
 
   for(auto const & config : configurations)
   {

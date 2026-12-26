@@ -30,6 +30,7 @@
 #include <exadg/matrix_free/portable/constrained_dof_indices.h>
 #include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/matrix_free/portable/quadrature_point_maps.h>
+#include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/matrix_free/portable/vector.h>
 
 namespace ExaDG
@@ -44,7 +45,8 @@ namespace Portable
  *
  * Every thread computes the integrals of one cell, where nothing has to be stored between the
  * quadrature points. For cells with constant Jacobian and constant coefficients, only one map is
- * stored for all quadrature points.
+ * stored for all quadrature points. The maps are computed by `evaluator` on the device if it is
+ * given, and by `operator_host` otherwise.
  */
 template<int dim, int n_components, typename Number>
 class QuadraturePointOperatorGeneral : public OperatorBase<Number>
@@ -57,13 +59,26 @@ public:
   typedef dealii::MemorySpace::Default::kokkos_space     MemorySpace;
   typedef typename MemorySpace::execution_space          ExecutionSpace;
   typedef QuadraturePointMap<dim, n_components>          Map;
+  typedef FactorizedQuadraturePointMap<dim>              FactorizedMap;
+  typedef QuadraturePointMapEvaluator<dim, Number>       Evaluator;
+
+  // The factorized forms are available for vectors only.
+  static constexpr bool may_be_factorized = n_components == dim;
 
   // maximum number of degrees of freedom per cell and component (hypercube of degree 3)
   static constexpr unsigned int max_dofs = 64;
 
-  QuadraturePointOperatorGeneral(OperatorHost const & operator_host)
-    : operator_host(operator_host), with_values(operator_host.cell_integral_needs_values())
+  QuadraturePointOperatorGeneral(OperatorHost const &       operator_host,
+                                 std::shared_ptr<Evaluator> evaluator = nullptr)
+    : operator_host(operator_host),
+      evaluator(evaluator),
+      with_values(operator_host.cell_integral_needs_values())
   {
+    if(evaluator != nullptr)
+      form = evaluator->get_form();
+    AssertThrow(form.type == QuadraturePointMapType::Full or may_be_factorized,
+                dealii::ExcMessage("The factorized forms are available for vectors only."));
+
     dealii::MatrixFree<dim, Number> const &   matrix_free = operator_host.get_matrix_free();
     dealii::AffineConstraints<Number> const & constraints = operator_host.get_affine_constraints();
 
@@ -142,14 +157,23 @@ public:
   void
   update() final
   {
-    for(CellGroup & group : groups)
+    if(evaluator != nullptr)
     {
-      // Try to store one map per cell. If this was not possible in the last update, it is unlikely
-      // to be possible now.
-      if(group.is_constant)
-        group.is_constant = update_cell_integrals(group);
-      if(not(group.is_constant))
-        update_cell_integrals(group);
+      std::vector<QuadraturePointMapCells<Number> *> cells;
+      for(CellGroup & group : groups)
+        cells.push_back(&group.maps);
+      evaluator->evaluate(cells);
+
+      for(CellGroup & group : groups)
+      {
+        group.is_constant   = group.maps.is_constant;
+        group.gradient_maps = group.maps.gradient_maps;
+        group.value_factors = group.maps.value_factors;
+      }
+    }
+    else
+    {
+      update_cell_integrals();
     }
 
     boundary_face_operator.update(operator_host, *partitioner);
@@ -161,16 +185,20 @@ public:
     dst = Number(0.0);
     src.update_ghost_values();
 
-    for(CellGroup const & group : groups)
-    {
-      // small arrays on the stack for elements with few degrees of freedom
-      if(group.n_dofs <= 10)
-        apply_cell_integrals<10>(group, dst, src);
-      else if(group.n_dofs <= 27)
-        apply_cell_integrals<27>(group, dst, src);
-      else
-        apply_cell_integrals<max_dofs>(group, dst, src);
-    }
+    call_with_type([&](auto const type_constant) {
+      constexpr QuadraturePointMapType type = decltype(type_constant)::value;
+
+      for(CellGroup const & group : groups)
+      {
+        // small arrays on the stack for elements with few degrees of freedom
+        if(group.n_dofs <= 10)
+          apply_cell_integrals<10, type>(group, dst, src);
+        else if(group.n_dofs <= 27)
+          apply_cell_integrals<27, type>(group, dst, src);
+        else
+          apply_cell_integrals<max_dofs, type>(group, dst, src);
+      }
+    });
 
     boundary_face_operator.vmult_add(dst, src);
 
@@ -196,8 +224,10 @@ public:
     VectorType & diagonal = this->inverse_diagonal->get_vector();
     this->initialize_dof_vector(diagonal);
 
-    for(CellGroup const & group : groups)
-      add_diagonal(group, diagonal);
+    call_with_type([&](auto const type_constant) {
+      for(CellGroup const & group : groups)
+        add_diagonal<decltype(type_constant)::value>(group, diagonal);
+    });
 
     boundary_face_operator.add_diagonal(diagonal);
 
@@ -217,11 +247,28 @@ public:
   }
 
 private:
+  /**
+   * Evaluates the maps on the CPU.
+   */
+  void
+  update_cell_integrals()
+  {
+    for(CellGroup & group : groups)
+    {
+      // Try to store one map per cell. If this was not possible in the last update, it is unlikely
+      // to be possible now.
+      if(group.is_constant)
+        group.is_constant = update_cell_integrals(group);
+      if(not(group.is_constant))
+        update_cell_integrals(group);
+    }
+  }
+
   // Cells with the same finite element. The index of the cell runs fastest, since neighboring
   // threads work on neighboring cells.
   struct CellGroupDevice
   {
-    template<typename Gradient, typename Value>
+    template<QuadraturePointMapType type, typename Gradient, typename Value>
     DEAL_II_HOST_DEVICE void
     apply_map(unsigned int const cell,
               unsigned int const q,
@@ -231,10 +278,15 @@ private:
       unsigned int const index  = is_constant ? 0 : q;
       Number const       factor = is_constant ? weights(q) : Number(1.0);
 
-      Number flux[Map::n_gradient];
-      Map::apply(flux, gradient, [&](unsigned int const entry) {
+      auto const get_entry = [&](unsigned int const entry) {
         return gradient_maps(cell, entry, index);
-      });
+      };
+
+      Number flux[Map::n_gradient];
+      if constexpr(type == QuadraturePointMapType::Full)
+        Map::apply(flux, gradient, get_entry);
+      else
+        FactorizedMap::template apply<type>(flux, gradient, n_tensors, get_entry);
       for(unsigned int i = 0; i < Map::n_gradient; ++i)
         gradient[i] = factor * flux[i];
 
@@ -252,6 +304,9 @@ private:
     // The maps are the same in all quadrature points except for the quadrature weight.
     bool is_constant = true;
 
+    // see FactorizedQuadraturePointMap
+    unsigned int n_tensors = 0;
+
     // degree of freedom, direction, quadrature point
     Kokkos::View<Number ***, Kokkos::LayoutLeft, MemorySpace> shape_gradients;
     // degree of freedom, quadrature point
@@ -259,7 +314,7 @@ private:
     // quadrature weights relative to the first quadrature point
     Kokkos::View<Number *, MemorySpace> weights;
 
-    // cell, entry of the lower triangle, quadrature point
+    // cell, entry (see Map and FactorizedMap), quadrature point
     Kokkos::View<Number ***, Kokkos::LayoutLeft, MemorySpace> gradient_maps;
     // cell, quadrature point
     Kokkos::View<Number **, Kokkos::LayoutLeft, MemorySpace> value_factors;
@@ -275,7 +330,31 @@ private:
     unsigned int              first_cell        = 0; // first cell of this rank
     std::vector<unsigned int> batches;
     std::vector<Number>       weights_host;
+
+    // used by the evaluator
+    QuadraturePointMapCells<Number> maps;
   };
+
+  /**
+   * Calls the function with the type of the maps as a compile-time constant, such that every loop
+   * on the device only contains the code for one type.
+   */
+  template<typename Function>
+  void
+  call_with_type(Function const & function) const
+  {
+    typedef QuadraturePointMapType Type;
+
+    if constexpr(may_be_factorized)
+    {
+      if(form.type == Type::FactorizedIdentity)
+        return function(std::integral_constant<Type, Type::FactorizedIdentity>());
+      if(form.type == Type::FactorizedMetric)
+        return function(std::integral_constant<Type, Type::FactorizedMetric>());
+    }
+
+    function(std::integral_constant<Type, Type::Full>());
+  }
 
   CellGroup
   create_group(unsigned int const                fe_index,
@@ -300,6 +379,7 @@ private:
     group.with_values = with_values;
     group.n_dofs      = fe.n_dofs_per_cell() / n_components;
     group.n_q_points  = quadrature.size();
+    group.n_tensors   = form.n_tensors;
 
     unsigned int n_cells_rank = 0;
     for(unsigned int const batch : batches)
@@ -329,6 +409,23 @@ private:
       }
       group.weights_host.push_back(quadrature.weight(q) / quadrature.weight(0));
     }
+
+    double max_difference = 0.0;
+    for(unsigned int q = 1; q < group.n_q_points; ++q)
+      for(unsigned int i = 0; i < group.n_dofs; ++i)
+        max_difference = std::max(
+          max_difference,
+          (fe.shape_grad_component(fe.component_to_system_index(0, i), quadrature.point(q), 0) -
+           fe.shape_grad_component(fe.component_to_system_index(0, i), quadrature.point(0), 0))
+            .norm());
+
+    group.maps.batches                      = batches;
+    group.maps.n_cells                      = group.n_cells_all_ranks;
+    group.maps.first_cell                   = group.first_cell;
+    group.maps.n_q_points                   = group.n_q_points;
+    group.maps.with_values                  = with_values;
+    group.maps.shape_gradients_are_constant = max_difference < 1.e-12;
+
     shape_gradients.copy_to_device(group.shape_gradients);
     shape_values.copy_to_device(group.shape_values);
     copy_values_to_device(
@@ -466,7 +563,7 @@ private:
 public:
   // public since lambda functions executed on the device can not be part of private functions
 
-  template<unsigned int max_dofs_per_component>
+  template<unsigned int max_dofs_per_component, QuadraturePointMapType type>
   void
   apply_cell_integrals(CellGroup const & group_in, VectorType & dst, VectorType const & src) const
   {
@@ -506,7 +603,7 @@ public:
                 value[c] += group.shape_values(i, q) * solution[c * n_dofs + i];
           }
 
-          group.apply_map(cell, q, gradient, value);
+          group.template apply_map<type>(cell, q, gradient, value);
 
           for(unsigned int i = 0; i < n_dofs; ++i)
           {
@@ -528,6 +625,7 @@ public:
     Kokkos::fence();
   }
 
+  template<QuadraturePointMapType type>
   void
   add_diagonal(CellGroup const & group_in, VectorType & diagonal) const
   {
@@ -553,7 +651,7 @@ public:
               gradient[c_j * dim + d] = group.shape_gradients(j % n_dofs, d, q);
             value[c_j] = group.shape_values(j % n_dofs, q);
 
-            group.apply_map(cell, q, gradient, value);
+            group.template apply_map<type>(cell, q, gradient, value);
 
             for(unsigned int d = 0; d < dim; ++d)
               sum += group.shape_gradients(i % n_dofs, d, q) * gradient[c_i * dim + d];
@@ -639,6 +737,10 @@ private:
   }
 
   OperatorHost const & operator_host;
+
+  std::shared_ptr<Evaluator> evaluator;
+
+  QuadraturePointMapForm form;
 
   bool const with_values;
 

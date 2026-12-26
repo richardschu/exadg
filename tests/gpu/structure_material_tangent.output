@@ -23,6 +23,70 @@ dim = 2
   incompressible neo-Hookean, spatial integration, degree 3, float: vmult OK, diagonal OK
   incompressible neo-Hookean, two materials, double: vmult OK, diagonal OK
   incompressible neo-Hookean, two materials, float: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, degree 2, double: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, degree 2, float: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, degree 1, double: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, degree 1, float: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, degree 2, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, degree 2, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, degree 1, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, degree 1, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean and St. Venant-Kirchhoff, degree 2, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean and St. Venant-Kirchhoff, degree 2, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean and St. Venant-Kirchhoff, degree 1, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean and St. Venant-Kirchhoff, degree 1, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, two materials, degree 2, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, two materials, degree 2, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, two materials, degree 1, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, two materials, degree 1, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, degree 2, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, degree 2, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, degree 1, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, degree 1, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean and St. Venant-Kirchhoff, degree 2, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean and St. Venant-Kirchhoff, degree 2, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean and St. Venant-Kirchhoff, degree 1, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean and St. Venant-Kirchhoff, degree 1, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, two materials, degree 2, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, two materials, degree 2, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, two materials, degree 1, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, two materials, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, variable stiffness, degree 1, float: vmult OK, diagonal OK
 dim = 3
   St. Venant-Kirchhoff, double: vmult OK, diagonal OK
   St. Venant-Kirchhoff, float: vmult OK, diagonal OK
@@ -58,3 +122,91 @@ dim = 3
   fibrous tissue, spatial integration, degree 3, float: vmult OK, diagonal OK
   fibrous tissue, two materials, double: vmult OK, diagonal OK
   fibrous tissue, two materials, float: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, degree 2, double: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, degree 2, float: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, degree 1, double: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, degree 1, float: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  simplices, St. Venant-Kirchhoff, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, degree 2, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, degree 2, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, degree 1, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, degree 1, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean and St. Venant-Kirchhoff, degree 2, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean and St. Venant-Kirchhoff, degree 2, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean and St. Venant-Kirchhoff, degree 1, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean and St. Venant-Kirchhoff, degree 1, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, two materials, degree 2, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, two materials, degree 2, float: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, two materials, degree 1, double: vmult OK, diagonal OK
+  simplices, compressible neo-Hookean, two materials, degree 1, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, degree 2, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, degree 2, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, degree 1, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, degree 1, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean and St. Venant-Kirchhoff, degree 2, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean and St. Venant-Kirchhoff, degree 2, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean and St. Venant-Kirchhoff, degree 1, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean and St. Venant-Kirchhoff, degree 1, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, two materials, degree 2, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, two materials, degree 2, float: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, two materials, degree 1, double: vmult OK, diagonal OK
+  simplices, incompressible neo-Hookean, two materials, degree 1, float: vmult OK, diagonal OK
+  simplices, fibrous tissue, degree 2, double: vmult OK, diagonal OK
+  simplices, fibrous tissue, degree 2, float: vmult OK, diagonal OK
+  simplices, fibrous tissue, degree 1, double: vmult OK, diagonal OK
+  simplices, fibrous tissue, degree 1, float: vmult OK, diagonal OK
+  simplices, fibrous tissue, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  simplices, fibrous tissue, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  simplices, fibrous tissue, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  simplices, fibrous tissue, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  simplices, fibrous tissue and St. Venant-Kirchhoff, degree 2, double: vmult OK, diagonal OK
+  simplices, fibrous tissue and St. Venant-Kirchhoff, degree 2, float: vmult OK, diagonal OK
+  simplices, fibrous tissue and St. Venant-Kirchhoff, degree 1, double: vmult OK, diagonal OK
+  simplices, fibrous tissue and St. Venant-Kirchhoff, degree 1, float: vmult OK, diagonal OK
+  simplices, fibrous tissue, two materials, degree 2, double: vmult OK, diagonal OK
+  simplices, fibrous tissue, two materials, degree 2, float: vmult OK, diagonal OK
+  simplices, fibrous tissue, two materials, degree 1, double: vmult OK, diagonal OK
+  simplices, fibrous tissue, two materials, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, St. Venant-Kirchhoff, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, compressible neo-Hookean, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, incompressible neo-Hookean, variable stiffness, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, fibrous tissue, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, fibrous tissue, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, fibrous tissue, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, fibrous tissue, degree 1, float: vmult OK, diagonal OK
+  mixed mesh, fibrous tissue, variable stiffness, degree 2, double: vmult OK, diagonal OK
+  mixed mesh, fibrous tissue, variable stiffness, degree 2, float: vmult OK, diagonal OK
+  mixed mesh, fibrous tissue, variable stiffness, degree 1, double: vmult OK, diagonal OK
+  mixed mesh, fibrous tissue, variable stiffness, degree 1, float: vmult OK, diagonal OK

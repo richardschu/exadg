@@ -230,10 +230,11 @@ mesh, geometric multigrid without a matrix is faster (0.29 s for 0.82 million un
 An operator is defined by a small kernel for one quadrature point, see
 `include/exadg/matrix_free/portable`: `cell_operator.h` (cell integrals), `discontinuous_operator.h` (cell and
 face integrals), `quadrature_point_operator.h` (any operator with symmetric cell integrals, e.g. all
-materials, without writing a kernel; nonlinear materials on hypercubes use a form with less data, see
-`quadrature_point_maps.h`), `boundary_face_operator.h` (boundary integrals of continuous elements), and `general_operator.h` (cell and face integrals on simplices, mixed meshes,
-and for H(div) elements, with the same kernels). The last one uses `Portable::GeneralMatrixFree` of deal.II (branch
-`gpu_extensions`): the shape functions are dense matrices, and the integrals are computed for one cell or face per
+materials, without writing a kernel; nonlinear materials use a form with less data, see `quadrature_point_maps.h`,
+and a single map per cell on simplices with constant gradients), `boundary_face_operator.h` (boundary integrals of
+continuous elements), and `general_operator.h` (cell and face integrals on simplices, mixed meshes, and for H(div)
+elements, with the same kernels). The last one uses `Portable::GeneralMatrixFree` of deal.II (branch
+`simplex_bdm`): the shape functions are dense matrices, and the integrals are computed for one cell or face per
 thread. The viscosity of generalized Newtonian fluids is computed on the GPU from the velocity on these elements.
 The evaluation of the shape functions on continuous hypercubes is part of
 `bundled/portable_multigrid`.
@@ -257,6 +258,9 @@ Ryzen 9 9955HX3D (16 ranks). A GPU for data centers is much faster in double pre
 | | 0.82 million | - | **3.8 s** | 5.2 s |
 | Compressible neo-Hookean, degree 3, 10 load steps | 0.35 million | - | 4.3 s | 1.8 s |
 | Fibrous tissue, degree 2, 10 load steps | 0.82 million | - | **9.6 s** | 18 s |
+| Compressible neo-Hookean, tetrahedra, degree 2, 10 load steps | 0.054 million | - | 1.6 s | 0.94 s |
+| | 0.41 million | - | **7.6 s** | 13.4 s |
+| Fibrous tissue, tetrahedra, degree 2, 10 load steps | 0.41 million | - | **19.5 s** | 52 s |
 | Compressible Navier-Stokes, degree 3, 50 time steps | 10.5 million | 17 s | 18 s | 9.0 s |
 | the same in single precision | 10.5 million | 4.3 s | - | 3.3 s |
 | Incompressible Navier-Stokes, degree 3, 20 time steps | 0.90 million | 1.2 s | 1.0 s | 0.47 s |
