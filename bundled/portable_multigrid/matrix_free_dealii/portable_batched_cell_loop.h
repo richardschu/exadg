@@ -508,7 +508,12 @@ namespace Copy
                 do_color(color);
 
               exec.fence();
-              dst.compress(VectorOperation::add);
+
+              // compress() copies the vector to the CPU and back even if there
+              // is nothing to exchange
+              if (dst.get_partitioner()->n_ghost_indices() > 0 ||
+                  dst.get_partitioner()->n_import_indices() > 0)
+                dst.compress(VectorOperation::add);
 
               src.zero_out_ghost_values();
             }

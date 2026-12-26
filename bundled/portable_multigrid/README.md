@@ -17,3 +17,4 @@ Changes for ExaDG:
 - include paths
 - storage for one instead of five `DoFHandler`s (up to three times faster)
 - the search for hanging nodes is skipped if a mesh has none
+- ghost values are only exchanged if there are any

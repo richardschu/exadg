@@ -56,6 +56,20 @@ copy_on_device(VectorDevice<NumberDst> & dst, VectorDevice<NumberSrc> const & sr
     KOKKOS_LAMBDA(int const i) { dst_ptr[i] = static_cast<NumberDst>(src_ptr[i]); });
 }
 
+/**
+ * Adds the ghost values to the values of their owners. If MPI cannot access the memory of the
+ * device, the function of deal.II copies the whole vector to the CPU and back even if there is
+ * nothing to exchange, e.g. if all ranks share one device.
+ */
+template<typename Number>
+void
+compress_add(VectorDevice<Number> & vector)
+{
+  auto const & partitioner = *vector.get_partitioner();
+  if(partitioner.n_ghost_indices() > 0 or partitioner.n_import_indices() > 0)
+    vector.compress(dealii::VectorOperation::add);
+}
+
 } // namespace Portable
 } // namespace ExaDG
 

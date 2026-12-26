@@ -25,6 +25,7 @@
 #include <deal.II/fe/fe.h>
 
 // ExaDG
+#include <exadg/matrix_free/portable/vector.h>
 #include <exadg/solvers_and_preconditioners/portable/polynomial_transfer.h>
 
 // C/C++
@@ -251,7 +252,7 @@ PolynomialTransfer<dim, Number>::loop(VectorType & dst, VectorType const & src) 
   }
   Kokkos::fence();
 
-  dst.compress(dealii::VectorOperation::add);
+  compress_add(dst);
   src.zero_out_ghost_values();
 }
 

@@ -212,7 +212,7 @@ public:
       src.update_ghost_values();
       Batched::cell_loop(cell_loop_data, CellOperation{kernel}, src, dst, batch_size);
       additional_operator->vmult_add(dst, src);
-      dst.compress(dealii::VectorOperation::add);
+      compress_add(dst);
       src.zero_out_ghost_values();
     }
 
@@ -240,7 +240,7 @@ public:
 
     if(additional_operator != nullptr)
       additional_operator->add_diagonal(diagonal);
-    diagonal.compress(dealii::VectorOperation::add);
+    compress_add(diagonal);
 
     matrix_free.set_constrained_values(diagonal, Number(1.0));
 

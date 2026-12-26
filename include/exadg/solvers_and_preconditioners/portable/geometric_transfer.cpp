@@ -31,6 +31,7 @@
 
 // ExaDG
 #include <exadg/matrix_free/portable/rank_group.h>
+#include <exadg/matrix_free/portable/vector.h>
 #include <exadg/solvers_and_preconditioners/portable/geometric_transfer.h>
 
 // C/C++
@@ -397,7 +398,7 @@ GeometricTransfer<dim, Number>::reinit(dealii::DoFHandler<dim> const &          
     numbers.copy_to_device(matrix_numbers);
     dof_indices.copy_to_device(dof_indices_fine);
 
-    valence.compress(add);
+    valence.compress(dealii::VectorOperation::add);
     for(Number & value : valence)
       value = value > Number(0.5) ? Number(1.0) / value : Number(0.0);
 
@@ -519,7 +520,7 @@ GeometricTransfer<dim, Number>::prolongate_and_add(VectorType & dst, VectorType 
   else
     loop<true>(dst, src);
 
-  dst.compress(dealii::VectorOperation::add);
+  compress_add(dst);
 }
 
 template<int dim, typename Number>
@@ -532,7 +533,7 @@ GeometricTransfer<dim, Number>::restrict_and_add(VectorType & dst, VectorType co
   {
     vector_coarse = Number(0.0);
     loop<false>(vector_coarse, src);
-    vector_coarse.compress(dealii::VectorOperation::add);
+    compress_add(vector_coarse);
 
     // only the locally owned entries, since the ghost entries are different
     Number *       dst_ptr = dst.get_values();

@@ -29,6 +29,7 @@
 #include <exadg/matrix_free/portable/constrained_dof_indices.h>
 #include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/matrix_free/portable/quadrature_point_maps.h>
+#include <exadg/matrix_free/portable/vector.h>
 
 namespace ExaDG
 {
@@ -173,7 +174,7 @@ public:
     if(additional_matrix != nullptr)
       additional_matrix->vmult_add(dst, src);
 
-    dst.compress(dealii::VectorOperation::add);
+    compress_add(dst);
     src.zero_out_ghost_values();
 
     Number const * src_ptr = src.get_values();
@@ -201,7 +202,7 @@ public:
     if(additional_matrix != nullptr)
       additional_matrix->add_diagonal(diagonal);
 
-    diagonal.compress(dealii::VectorOperation::add);
+    compress_add(diagonal);
 
     Number *   values  = diagonal.get_values();
     auto const indices = constrained_indices;
