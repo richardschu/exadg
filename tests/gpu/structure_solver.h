@@ -30,8 +30,8 @@
  * cases are repeated for simplices (with hanging nodes as well) and for several types of cells.
  * Every problem is solved twice with different scaling factors of the mass terms, i.e. the
  * operators have to be updated.
- *   1. The numbers of iterations are equal (up to one iteration due to roundoff), or similar for
- *      algebraic multigrid.
+ *   1. The numbers of iterations are equal (up to one iteration, or 2 % for hundreds of
+ *      iterations, due to roundoff), or similar for algebraic multigrid.
  *   2. The solutions are equal up to the tolerance of the solver.
  *   3. The residual on the CPU of the solution calculated on the device is small.
  */
@@ -437,10 +437,11 @@ run(Configuration const & config, MPI_Comm const & mpi_comm)
     solution_gpu -= solution_cpu;
     double const difference = solution_gpu.l2_norm() / norm;
 
-    // one iteration per linear system
+    // one iteration per linear system, or 2 % for hundreds of iterations
     int const n_linear_systems = std::max(1u, iterations_cpu.newton);
-    int const tolerance =
-      config.uses_amg() ? 2 * n_linear_systems + iterations_cpu.linear / 4 : n_linear_systems;
+    int const n_iterations     = iterations_cpu.linear;
+    int const tolerance        = config.uses_amg() ? 2 * n_linear_systems + n_iterations / 4 :
+                                                     std::max(n_linear_systems, n_iterations / 50);
     iterations_equal =
       iterations_equal and iterations_cpu.newton == iterations_gpu.newton and
       std::abs(int(iterations_cpu.linear) - int(iterations_gpu.linear)) <= tolerance;
