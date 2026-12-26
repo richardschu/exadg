@@ -23,6 +23,7 @@
 #define EXADG_MATRIX_FREE_PORTABLE_QUADRATURE_POINT_OPERATOR_TEMPLATES_H_
 
 // ExaDG
+#include <exadg/matrix_free/portable/boundary_face_operator.h>
 #include <exadg/matrix_free/portable/cell_data.h>
 #include <exadg/matrix_free/portable/cell_operator.h>
 #include <exadg/matrix_free/portable/diagonal.h>
@@ -101,7 +102,9 @@ public:
 
   QuadraturePointOperator(OperatorHost const &                                      operator_host,
                           std::shared_ptr<QuadraturePointMapEvaluator<dim, Number>> evaluator)
-    : operator_host(operator_host), evaluator(evaluator)
+    : operator_host(operator_host),
+      evaluator(evaluator),
+      boundary_face_operator(std::make_shared<BoundaryFaceOperator<dim, n_components, Number>>())
   {
     Base::initialize(operator_host.get_matrix_free(),
                      operator_host.get_affine_constraints(),
@@ -115,8 +118,10 @@ public:
   update() final
   {
     update_cell_integrals();
-    this->set_additional_operator(
-      assemble_boundary_face_integrals(operator_host, this->get_group_partitioner()));
+
+    boundary_face_operator->update(operator_host, this->get_group_partitioner());
+    this->set_additional_operator(boundary_face_operator->empty() ? nullptr :
+                                                                    boundary_face_operator);
   }
 
 protected:
@@ -233,6 +238,8 @@ private:
   OperatorHost const & operator_host;
 
   std::shared_ptr<QuadraturePointMapEvaluator<dim, Number>> evaluator;
+
+  std::shared_ptr<BoundaryFaceOperator<dim, n_components, Number>> boundary_face_operator;
 
   Kernel kernel;
 };

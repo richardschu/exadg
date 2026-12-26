@@ -128,13 +128,18 @@ public:
       single_precision_operator->set_update_needed(geometry_has_changed);
   }
 
+  /**
+   * The memory shared by the ranks for the geometry is released by default, since it is only needed
+   * again if the mesh is moved.
+   */
   void
-  update_if_needed()
+  update_if_needed(bool const release_memory = true)
   {
     if(geometry_update_needed)
     {
       update();
-      get_group_partitioner().get_group().release_unused_memory();
+      if(release_memory)
+        get_group_partitioner().get_group().release_unused_memory();
     }
     else if(update_needed)
       update_coefficients();

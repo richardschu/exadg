@@ -24,7 +24,6 @@
 
 // ExaDG
 #include <exadg/matrix_free/integrators_mixed.h>
-#include <exadg/matrix_free/portable/sparse_matrix.h>
 #include <exadg/operators/operator_base.h>
 
 // C/C++
@@ -146,89 +145,6 @@ struct QuadraturePointMap
                                    "scalar factor for the values)."));
   }
 };
-
-/**
- * Assembles the homogeneous boundary face integrals of `operator_host` as a sparse matrix on the
- * device, with the constraints of the operator resolved. Returns a null pointer if the cells of
- * the ranks that share the device do not have such integrals.
- */
-template<int dim, int n_components, typename Number>
-std::shared_ptr<SparseMatrix<Number> const>
-assemble_boundary_face_integrals(
-  ExaDG::OperatorBase<dim, Number, n_components> const & operator_host,
-  GroupPartitioner const &                               partitioner)
-{
-  dealii::MatrixFree<dim, Number> const & matrix_free = operator_host.get_matrix_free_homogeneous();
-  dealii::AffineConstraints<Number> const & constraints = operator_host.get_affine_constraints();
-
-  typename SparseMatrix<Number>::Entries entries;
-
-  std::vector<dealii::types::global_dof_index> dof_indices;
-
-  // degrees of freedom (local index and weight) that a degree of freedom of an element depends on
-  std::vector<std::vector<std::pair<unsigned int, Number>>> resolved;
-
-  operator_host.loop_over_boundary_face_matrices(
-    [&](unsigned int const face, auto const & integrator, auto const & matrix) {
-      unsigned int const dofs_per_cell = integrator.dofs_per_cell;
-      auto const &       numbering     = integrator.get_internal_dof_numbering();
-
-      dof_indices.resize(dofs_per_cell);
-      resolved.resize(dofs_per_cell);
-
-      for(unsigned int v = 0; v < matrix_free.n_active_entries_per_face_batch(face); ++v)
-      {
-        auto const cell = matrix_free.get_face_iterator(face, v).first;
-        cell->as_dof_handler_iterator(matrix_free.get_dof_handler(operator_host.get_dof_index()))
-          ->get_dof_indices(dof_indices);
-
-        for(unsigned int i = 0; i < dofs_per_cell; ++i)
-        {
-          dealii::types::global_dof_index const index = dof_indices[numbering[i]];
-
-          resolved[i].clear();
-          if(constraints.is_constrained(index))
-          {
-            for(auto const & [column, weight] : *constraints.get_constraint_entries(index))
-              resolved[i].emplace_back(partitioner.get_index(column), weight);
-          }
-          else
-            resolved[i].emplace_back(partitioner.get_index(index), Number(1.0));
-        }
-
-        for(unsigned int i = 0; i < dofs_per_cell; ++i)
-          for(unsigned int j = 0; j < dofs_per_cell; ++j)
-          {
-            Number const value = matrix[i * dofs_per_cell + j][v];
-            if(value != Number(0.0))
-              for(auto const & [row, weight_row] : resolved[i])
-                for(auto const & [column, weight_column] : resolved[j])
-                  entries.push_back({{row, column}, weight_row * value * weight_column});
-          }
-      }
-    });
-
-  RankGroup const & group = partitioner.get_group();
-  if(group.get_offset_and_sum(entries.size()).second == 0)
-    return nullptr;
-
-  // sum up the contributions of the cells
-  std::sort(entries.begin(), entries.end(), [](auto const & a, auto const & b) {
-    return a.first < b.first;
-  });
-  std::size_t last = 0;
-  for(std::size_t i = 1; i < entries.size(); ++i)
-  {
-    if(entries[i].first == entries[last].first)
-      entries[last].second += entries[i].second;
-    else
-      entries[++last] = entries[i];
-  }
-  if(not(entries.empty()))
-    entries.resize(last + 1);
-
-  return std::make_shared<SparseMatrix<Number> const>(group, entries);
-}
 
 } // namespace Portable
 } // namespace ExaDG

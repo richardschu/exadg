@@ -582,15 +582,25 @@ public:
                                     LocalVector &      matrices) const;
 
   /*
-   * Calls `function(face, integrator, matrix)` for all boundary face batches with homogeneous
-   * boundary face integrals (e.g. Robin boundary conditions). Entry (i, j) of the element matrix is
-   * stored in `matrix[i * dofs_per_cell + j]`, with the numbering of the integrator. Boundary faces
-   * without contribution are skipped.
+   * Calls `function(face, n_q_points, matrices)` for all boundary face batches on which the
+   * homogeneous boundary face integrals do not vanish (e.g. Robin boundary conditions of continuous
+   * elements). The matrices have the same format as in compute_quadrature_point_matrices(), where
+   * the derivatives are ordered as in dealii::FEFaceEvaluation::begin_gradients(). Integrals that
+   * are tested with the gradients of the test functions are not supported.
    */
   void
-  loop_over_boundary_face_matrices(
-    std::function<void(unsigned int const, IntegratorFace const &, LocalVector const &)> const &
+  loop_over_boundary_face_quadrature_point_matrices(
+    std::function<void(unsigned int const, unsigned int const, LocalVector const &)> const &
       function) const;
+
+  /*
+   * Returns whether the boundary face integrals depend on the gradients of the solution.
+   */
+  bool
+  boundary_face_integral_needs_gradients() const
+  {
+    return integrator_flags.face_evaluate & dealii::EvaluationFlags::gradients;
+  }
 
 protected:
   void
@@ -844,6 +854,13 @@ protected:
 
   void
   boundary_face_compute_matrix(IntegratorFace & integrator_m) const;
+
+  /*
+   * Homogeneous boundary face integral in the quadrature points for continuous and discontinuous
+   * elements.
+   */
+  void
+  do_homogeneous_boundary_integral(IntegratorFace & integrator_m, unsigned int const face) const;
 
 private:
   void

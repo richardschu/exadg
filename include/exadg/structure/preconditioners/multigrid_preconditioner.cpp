@@ -189,7 +189,9 @@ MultigridPreconditioner<dim, Number>::update()
 
   // Update the smoothers and the coarse grid solver. This is generic functionality implemented in
   // the base class.
-  this->update_smoothers();
+  // The operators on the device do not store the geometry, but compute their coefficients from the
+  // operators on the CPU in every update.
+  this->update_smoothers(false /* geometry_has_changed */);
   this->update_coarse_solver();
 
   this->update_needed = false;

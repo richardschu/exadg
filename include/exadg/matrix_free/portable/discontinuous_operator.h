@@ -23,10 +23,10 @@
 #define EXADG_MATRIX_FREE_PORTABLE_DISCONTINUOUS_OPERATOR_H_
 
 // ExaDG
+#include <exadg/matrix_free/portable/boundary_face_operator.h>
 #include <exadg/matrix_free/portable/cell_operator.h>
 #include <exadg/matrix_free/portable/face_operator.h>
 #include <exadg/matrix_free/portable/operator_base.h>
-#include <exadg/matrix_free/portable/quadrature_point_maps.h>
 
 // C/C++
 #include <memory>
@@ -160,8 +160,8 @@ private:
 
 /**
  * Same as DiscontinuousOperator for continuous elements, where the operator has no integrals over
- * interior faces. Homogeneous integrals over boundary faces are applied as a sparse matrix. This is
- * used on the levels of multigrid. The Kernel has to provide the function
+ * interior faces. Homogeneous integrals over boundary faces are applied by BoundaryFaceOperator.
+ * This is used on the levels of multigrid. The Kernel has to provide the function
  *
  *   template<typename MatrixFreeDevice>
  *   void
@@ -182,7 +182,9 @@ class ContinuousOperator
 public:
   typedef CellOperator<dim, degree, n_components, Number, Kernel, n_q_points_1d> Base;
 
-  ContinuousOperator(OperatorHost const & operator_host) : operator_host(operator_host)
+  ContinuousOperator(OperatorHost const & operator_host)
+    : operator_host(operator_host),
+      boundary_face_operator(std::make_shared<BoundaryFaceOperator<dim, n_components, Number>>())
   {
     Base::initialize(operator_host.get_matrix_free(),
                      operator_host.get_affine_constraints(),
@@ -206,12 +208,15 @@ public:
                         this->get_group_partitioner().get_group());
     this->set_kernel(kernel);
 
-    this->set_additional_operator(
-      assemble_boundary_face_integrals(operator_host, this->get_group_partitioner()));
+    boundary_face_operator->update(operator_host, this->get_group_partitioner());
+    this->set_additional_operator(boundary_face_operator->empty() ? nullptr :
+                                                                    boundary_face_operator);
   }
 
 private:
   OperatorHost const & operator_host;
+
+  std::shared_ptr<BoundaryFaceOperator<dim, n_components, Number>> boundary_face_operator;
 
   Kernel kernel;
 };

@@ -26,6 +26,7 @@
 #include <deal.II/dofs/dof_tools.h>
 
 // ExaDG
+#include <exadg/matrix_free/portable/boundary_face_operator.h>
 #include <exadg/matrix_free/portable/constrained_dof_indices.h>
 #include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/matrix_free/portable/quadrature_point_maps.h>
@@ -151,7 +152,7 @@ public:
         update_cell_integrals(group);
     }
 
-    additional_matrix = assemble_boundary_face_integrals(operator_host, *partitioner);
+    boundary_face_operator.update(operator_host, *partitioner);
   }
 
   void
@@ -171,8 +172,7 @@ public:
         apply_cell_integrals<max_dofs>(group, dst, src);
     }
 
-    if(additional_matrix != nullptr)
-      additional_matrix->vmult_add(dst, src);
+    boundary_face_operator.vmult_add(dst, src);
 
     compress_add(dst);
     src.zero_out_ghost_values();
@@ -199,8 +199,7 @@ public:
     for(CellGroup const & group : groups)
       add_diagonal(group, diagonal);
 
-    if(additional_matrix != nullptr)
-      additional_matrix->add_diagonal(diagonal);
+    boundary_face_operator.add_diagonal(diagonal);
 
     compress_add(diagonal);
 
@@ -654,7 +653,7 @@ private:
   // constrained degrees of freedom owned by this process
   Kokkos::View<unsigned int *, MemorySpace> constrained_indices;
 
-  std::shared_ptr<SparseMatrix<Number> const> additional_matrix;
+  BoundaryFaceOperator<dim, n_components, Number> boundary_face_operator;
 };
 
 } // namespace Portable

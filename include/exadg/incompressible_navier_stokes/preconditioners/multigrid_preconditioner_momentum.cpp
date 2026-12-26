@@ -417,7 +417,7 @@ MultigridPreconditioner<dim, Number>::update()
   if(mesh_is_moving or update_mass_data or update_convective_data or update_viscous_data or
      update_penalty_data or this->update_needed)
   {
-    this->update_smoothers();
+    this->update_smoothers(mesh_is_moving);
     this->update_coarse_solver();
   }
 

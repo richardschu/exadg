@@ -1072,12 +1072,13 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_smoother(
 
 template<int dim, typename Number, typename MultigridNumber>
 void
-MultigridPreconditionerBase<dim, Number, MultigridNumber>::update_smoothers()
+MultigridPreconditionerBase<dim, Number, MultigridNumber>::update_smoothers(
+  bool const geometry_has_changed)
 {
   if(device == Device::CPU)
     for_all_smoothing_levels([&](unsigned int const level) { smoothers[level]->update(); });
   else
-    multigrid_device->update();
+    multigrid_device->update(geometry_has_changed);
 }
 
 template<int dim, typename Number, typename MultigridNumber>

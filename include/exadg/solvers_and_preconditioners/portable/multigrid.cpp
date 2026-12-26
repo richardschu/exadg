@@ -392,16 +392,20 @@ Multigrid<dim, Number>::Multigrid(
 
 template<int dim, typename Number>
 void
-Multigrid<dim, Number>::update()
+Multigrid<dim, Number>::update(bool const geometry_has_changed)
 {
   // the operator on the coarsest level is not used on the device
   for(unsigned int level = 1; level <= operators.max_level(); ++level)
   {
-    operators[level]->update();
+    operators[level]->set_update_needed(geometry_has_changed);
+    operators[level]->update_if_needed(false /* release_memory */);
     smoothers[level]->update();
   }
 
-  operators[0]->get_group_partitioner().get_group().release_unused_memory();
+  // The memory needed by the first update or to update the geometry is not needed all the time.
+  if(geometry_has_changed or not(is_initialized))
+    operators[0]->get_group_partitioner().get_group().release_unused_memory();
+  is_initialized = true;
 }
 
 template<int dim, typename Number>

@@ -196,10 +196,11 @@ protected:
 
   /**
    * This function updates the smoother for all smoothing levels.
-   * The prerequisite to call this function is that the multigrid operators have been updated.
+   * The prerequisite to call this function is that the multigrid operators have been updated. The
+   * operators on the device do not copy the geometry again if it has not changed.
    */
   void
-  update_smoothers();
+  update_smoothers(bool const geometry_has_changed = true);
 
   /**
    * This function updates the coarse-grid solver.

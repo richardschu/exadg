@@ -76,10 +76,11 @@ public:
     MPI_Comm const &             mpi_comm);
 
   /**
-   * Updates the operators and the smoothers after the operators on the CPU have changed.
+   * Updates the operators and the smoothers after the operators on the CPU have changed. The
+   * geometry is only copied again if it has changed.
    */
   void
-  update();
+  update(bool const geometry_has_changed = true);
 
   /**
    * The Krylov solver may use another number type.
@@ -100,6 +101,9 @@ private:
   dealii::MGLevelObject<std::shared_ptr<Smoother>> smoothers;
 
   std::shared_ptr<dealii::MGCoarseGridBase<VectorType>> coarse_grid_solver;
+
+  // whether update() has been called
+  bool is_initialized = false;
 
   std::shared_ptr<MultigridAlgorithm<VectorType, Operator, Smoother>> multigrid_algorithm;
 

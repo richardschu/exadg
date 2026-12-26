@@ -928,8 +928,10 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::set_operator_device_update_needed() const
 {
+  // The operator on the device does not store the geometry, but computes its coefficients from the
+  // operator on the CPU in every update.
   if(operator_device != nullptr)
-    operator_device->set_update_needed();
+    operator_device->set_update_needed(false /* geometry_has_changed */);
 }
 
 template<int dim, typename Number>

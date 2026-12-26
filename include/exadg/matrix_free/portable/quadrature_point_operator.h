@@ -79,8 +79,8 @@ public:
  *   (grad(v), D : grad(u)) + (v, c u),
  *
  * with symmetric D, e.g. for all linearized material models of elasticity, at the cost of the
- * memory for D. Homogeneous boundary face integrals (e.g. Robin boundary conditions) are applied as
- * a sparse matrix.
+ * memory for D. The same is done for homogeneous boundary face integrals (e.g. Robin boundary
+ * conditions), see BoundaryFaceOperator.
  *
  * `operator_host` has to exist as long as the operator on the device is used. Call `update()` (and
  * `calculate_inverse_diagonal()`) of the returned object before it is used for the first time and

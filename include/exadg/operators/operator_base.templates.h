@@ -1840,6 +1840,17 @@ OperatorBase<dim, Number, n_components>::boundary_face_compute_matrix(
 
   integrator_m.evaluate(integrator_flags.face_evaluate);
 
+  this->do_homogeneous_boundary_integral(integrator_m, face);
+
+  integrator_m.integrate(integrator_flags.face_integrate);
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::do_homogeneous_boundary_integral(
+  IntegratorFace &   integrator_m,
+  unsigned int const face) const
+{
   auto const bid = matrix_free->get_boundary_id(face);
   if(is_dg)
   {
@@ -1849,29 +1860,32 @@ OperatorBase<dim, Number, n_components>::boundary_face_compute_matrix(
   {
     this->do_boundary_integral_continuous(integrator_m, OperatorType::homogeneous, face, bid);
   }
-
-  integrator_m.integrate(integrator_flags.face_integrate);
 }
 
-template<int dim, typename Number, int n_components>
+/*
+ * Applies `integral`, i.e. the operation in the quadrature points, to all unit vectors. See
+ * OperatorBase::compute_quadrature_point_matrices() for the format of the result.
+ */
+template<int dim, int n_components, typename Integrator, typename LocalVector, typename Integral>
 void
-OperatorBase<dim, Number, n_components>::compute_quadrature_point_matrices(
-  IntegratorCell &   integrator,
-  unsigned int const cell,
-  LocalVector &      matrices) const
+apply_integral_to_unit_vectors(Integrator &                                   integrator,
+                               dealii::EvaluationFlags::EvaluationFlags const evaluate,
+                               dealii::EvaluationFlags::EvaluationFlags const integrate,
+                               Integral const &                               integral,
+                               LocalVector &                                  matrices)
 {
-  this->reinit_cell(integrator, cell);
+  typedef typename LocalVector::value_type VectorizedArrayType;
 
   unsigned int const n_q_points = integrator.n_q_points;
   unsigned int const n          = n_components * (dim + 1);
 
   matrices.resize_fast(n_q_points * n * n);
-  matrices.fill(dealii::make_vectorized_array<Number>(0.0));
+  matrices.fill(VectorizedArrayType(0.0));
 
-  bool const evaluate_values  = integrator_flags.cell_evaluate & dealii::EvaluationFlags::values;
-  bool const evaluate_grads   = integrator_flags.cell_evaluate & dealii::EvaluationFlags::gradients;
-  bool const integrate_values = integrator_flags.cell_integrate & dealii::EvaluationFlags::values;
-  bool const integrate_grads = integrator_flags.cell_integrate & dealii::EvaluationFlags::gradients;
+  bool const evaluate_values  = evaluate & dealii::EvaluationFlags::values;
+  bool const evaluate_grads   = evaluate & dealii::EvaluationFlags::gradients;
+  bool const integrate_values = integrate & dealii::EvaluationFlags::values;
+  bool const integrate_grads  = integrate & dealii::EvaluationFlags::gradients;
 
   unsigned int const n_values    = n_components * n_q_points;
   unsigned int const n_gradients = n_values * dim;
@@ -1884,11 +1898,9 @@ OperatorBase<dim, Number, n_components>::compute_quadrature_point_matrices(
 
     // unit vector in all quadrature points
     if(evaluate_values or integrate_values)
-      std::fill_n(integrator.begin_values(), n_values, dealii::make_vectorized_array<Number>(0.0));
+      std::fill_n(integrator.begin_values(), n_values, VectorizedArrayType(0.0));
     if(evaluate_grads or integrate_grads)
-      std::fill_n(integrator.begin_gradients(),
-                  n_gradients,
-                  dealii::make_vectorized_array<Number>(0.0));
+      std::fill_n(integrator.begin_gradients(), n_gradients, VectorizedArrayType(0.0));
     for(unsigned int q = 0; q < n_q_points; ++q)
     {
       if(is_value)
@@ -1902,7 +1914,7 @@ OperatorBase<dim, Number, n_components>::compute_quadrature_point_matrices(
       }
     }
 
-    this->do_cell_integral(integrator);
+    integral();
 
     for(unsigned int c = 0; c < n_components; ++c)
     {
@@ -1921,9 +1933,26 @@ OperatorBase<dim, Number, n_components>::compute_quadrature_point_matrices(
 
 template<int dim, typename Number, int n_components>
 void
-OperatorBase<dim, Number, n_components>::loop_over_boundary_face_matrices(
-  std::function<void(unsigned int const, IntegratorFace const &, LocalVector const &)> const &
-    function) const
+OperatorBase<dim, Number, n_components>::compute_quadrature_point_matrices(
+  IntegratorCell &   integrator,
+  unsigned int const cell,
+  LocalVector &      matrices) const
+{
+  this->reinit_cell(integrator, cell);
+
+  apply_integral_to_unit_vectors<dim, n_components>(
+    integrator,
+    integrator_flags.cell_evaluate,
+    integrator_flags.cell_integrate,
+    [&]() { this->do_cell_integral(integrator); },
+    matrices);
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::loop_over_boundary_face_quadrature_point_matrices(
+  std::function<void(unsigned int const, unsigned int const, LocalVector const &)> const & function)
+  const
 {
   if(not(evaluate_face_integrals()))
     return;
@@ -1936,41 +1965,38 @@ OperatorBase<dim, Number, n_components>::loop_over_boundary_face_matrices(
   if(begin == end)
     return;
 
+  AssertThrow(not(integrator_flags.face_integrate & dealii::EvaluationFlags::gradients),
+              dealii::ExcMessage("Boundary face integrals tested with gradients are not "
+                                 "implemented."));
+
   FaceIntegratorMixed<dim, n_components, Number> integrator_mixed(matrix_free,
                                                                   true,
                                                                   this->data.dof_index,
                                                                   this->data.quad_index);
 
-  LocalVector matrix;
+  LocalVector matrices;
 
   for(unsigned int face = begin; face < end; ++face)
   {
     integrator_mixed.reinit(face);
     IntegratorFace & integrator = integrator_mixed.get();
+    this->reinit_boundary_face_derived(integrator, face);
 
-    unsigned int const dofs_per_cell = integrator.dofs_per_cell;
-    matrix.resize_fast(dofs_per_cell * dofs_per_cell);
+    apply_integral_to_unit_vectors<dim, n_components>(
+      integrator,
+      integrator_flags.face_evaluate,
+      integrator_flags.face_integrate,
+      [&]() { this->do_homogeneous_boundary_integral(integrator, face); },
+      matrices);
 
-    // The integral of a vector without zeros is zero on boundary faces without contribution.
-    for(unsigned int i = 0; i < dofs_per_cell; ++i)
-      integrator.begin_dof_values()[i] = Number(1.0) + Number(0.1) * Number(i % 7);
-    boundary_face_compute_matrix(integrator);
+    // a value that is not a number is a contribution as well
     bool has_contribution = false;
-    for(unsigned int i = 0; i < dofs_per_cell; ++i)
+    for(auto const & entry : matrices)
       for(unsigned int v = 0; v < matrix_free.n_active_entries_per_face_batch(face); ++v)
-        has_contribution |= integrator.begin_dof_values()[i][v] != Number(0.0);
-    if(not(has_contribution))
-      continue;
+        has_contribution |= entry[v] != Number(0.0);
 
-    for(unsigned int j = 0; j < dofs_per_cell; ++j)
-    {
-      create_standard_basis(j, integrator);
-      boundary_face_compute_matrix(integrator);
-      for(unsigned int i = 0; i < dofs_per_cell; ++i)
-        matrix[i * dofs_per_cell + j] = integrator.begin_dof_values()[i];
-    }
-
-    function(face, integrator, matrix);
+    if(has_contribution)
+      function(face, integrator.n_q_points, matrices);
   }
 }
 
