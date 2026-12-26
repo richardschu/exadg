@@ -87,8 +87,6 @@ Parameters::check() const
                                    std::to_string(max_degree) + " for this type of elements."));
     AssertThrow(not(use_matrix_based_operator),
                 dealii::ExcMessage("Device = GPU is only implemented for matrix-free operators."));
-    AssertThrow(solver_data.linear_solver == LinearSolver::CG,
-                dealii::ExcMessage("Device = GPU is only implemented for LinearSolver::CG."));
 
     if(preconditioner_device == Device::GPU)
     {
@@ -116,12 +114,13 @@ Parameters::check() const
       }
       else if(preconditioner == Preconditioner::Multigrid)
       {
-        AssertThrow(multigrid_data.smoother_data.smoother == MultigridSmoother::Chebyshev and
+        AssertThrow((multigrid_data.smoother_data.smoother == MultigridSmoother::Chebyshev or
+                     multigrid_data.smoother_data.smoother == MultigridSmoother::Jacobi) and
                       multigrid_data.smoother_data.preconditioner ==
                         PreconditionerSmoother::PointJacobi,
-                    dealii::ExcMessage(
-                      "Multigrid on the GPU is only implemented for the Chebyshev smoother with "
-                      "point Jacobi. Use PreconditionerDevice = CPU for other settings."));
+                    dealii::ExcMessage("Multigrid on the GPU is only implemented for the Chebyshev "
+                                       "and Jacobi smoothers with point Jacobi. Use "
+                                       "PreconditionerDevice = CPU for other settings."));
         AssertThrow(not(multigrid_data.involves_h_transfer()) or grid.create_coarse_triangulations,
                     dealii::ExcMessage("Multigrid on the GPU needs global coarsening "
                                        "(GridData::create_coarse_triangulations)."));
@@ -137,6 +136,18 @@ Parameters::involves_h_multigrid() const
     return true;
   else
     return false;
+}
+
+void
+Parameters::set_devices(Device const device_in, Device const preconditioner_device_in)
+{
+  device                = device_in;
+  preconditioner_device = preconditioner_device_in;
+
+  // Multigrid on the GPU needs global coarsening.
+  if(device == Device::GPU and preconditioner_device == Device::GPU and
+     not(use_continuous_hypercube_solver_device()) and involves_h_multigrid())
+    grid.create_coarse_triangulations = true;
 }
 
 void

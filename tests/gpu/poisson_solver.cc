@@ -125,6 +125,27 @@ create_configurations()
       }
     }
 
+  // solvers for non-symmetric operators
+  for(auto const & [linear_solver, name] : {std::make_pair(LinearSolver::GMRES, "GMRES"),
+                                            std::make_pair(LinearSolver::FGMRES, "FGMRES"),
+                                            std::make_pair(LinearSolver::BiCGStab, "BiCGStab")})
+    for(bool const is_dg : {false, true})
+      for(Preconditioner const preconditioner :
+          {Preconditioner::PointJacobi, Preconditioner::Multigrid})
+        for(ElementType const element_type : {ElementType::Hypercube, ElementType::Simplex})
+          configurations.push_back(
+            {std::string(is_dg ? "DG, " : "") +
+               (element_type == ElementType::Hypercube ? "hypercubes, " : "simplices, ") +
+               (preconditioner == Preconditioner::Multigrid ? "multigrid, " : "PointJacobi, ") +
+               name,
+             element_type,
+             2 /* degree */,
+             preconditioner,
+             is_dg ? MultigridType::cphMG : MultigridType::phMG,
+             Device::GPU,
+             is_dg,
+             linear_solver});
+
   return configurations;
 }
 } // namespace

@@ -30,7 +30,9 @@
  *      iterations needed without preconditioner, due to roundoff), or similar for algebraic
  *      multigrid.
  *   2. The solutions are equal up to the tolerance of the solver.
- *   3. The residual on the CPU of the solution calculated on the device is small.
+ *   3. The residual on the CPU of the solution calculated on the device is small. The accuracy of
+ *      GMRES is limited by multigrid in single precision, also on the CPU. Hence, a larger error is
+ *      accepted if the residual of the solution calculated on the CPU is similar.
  */
 
 // C/C++
@@ -71,6 +73,7 @@ struct Configuration
   MultigridType  multigrid_type        = MultigridType::Undefined;
   Device         preconditioner_device = Device::GPU;
   bool           is_dg                 = false;
+  LinearSolver   linear_solver         = LinearSolver::CG;
 
   // Algebraic multigrid: the aggregates on the device are different from the ones on the CPU, i.e.
   // the numbers of iterations are only similar. The solver of the coarsest level is replaced by AMG
@@ -141,7 +144,7 @@ create_problem(Configuration const & config, Device const device, MPI_Comm const
   param.mapping_degree              = 2;
   param.mapping_degree_coarse_grids = 2;
 
-  param.solver_data    = SolverData(10000, 1.0e-14, 1.0e-11, LinearSolver::CG);
+  param.solver_data    = SolverData(10000, 1.0e-14, 1.0e-11, config.linear_solver);
   param.preconditioner = config.preconditioner;
   if(config.preconditioner == Preconditioner::Multigrid)
   {
@@ -271,22 +274,28 @@ run(Configuration const & config, MPI_Comm const & mpi_comm)
   // The constrained values are set by solve().
   solution_cpu.zero_out_ghost_values();
   solution_gpu.zero_out_ghost_values();
-  VectorType homogeneous(solution_gpu);
-  cpu.op->get_constraints().set_zero(homogeneous);
-  cpu.op->vmult(residual, homogeneous);
-  residual -= rhs;
-  cpu.op->get_constraints().set_zero(residual);
   cpu.op->get_constraints().set_zero(rhs);
-  double const relative_residual = residual.l2_norm() / rhs.l2_norm();
+  auto const calculate_residual = [&](VectorType const & solution) -> double {
+    VectorType homogeneous(solution);
+    cpu.op->get_constraints().set_zero(homogeneous);
+    cpu.op->vmult(residual, homogeneous);
+    residual -= rhs;
+    cpu.op->get_constraints().set_zero(residual);
+    return residual.l2_norm() / rhs.l2_norm();
+  };
+  double const residual_cpu = calculate_residual(solution_cpu);
+  double const residual_gpu = calculate_residual(solution_gpu);
 
   double const norm = solution_cpu.l2_norm();
   solution_gpu -= solution_cpu;
   double const difference = solution_gpu.l2_norm() / norm;
 
-  int const  tolerance        = config.uses_amg() ? 2 + iterations_cpu / 4 : iterations_cpu / 50;
+  // The convergence of BiCGStab is irregular, i.e. sensitive to round-off errors.
+  bool const irregular        = config.uses_amg() or config.linear_solver == LinearSolver::BiCGStab;
+  int const  tolerance        = irregular ? 2 + iterations_cpu / 4 : iterations_cpu / 50;
   bool const iterations_equal = std::abs(iterations_cpu - iterations_gpu) <= std::max(1, tolerance);
-  bool const solution_equal   = norm > 0.0 and difference < 1.0e-8;
-  bool const residual_small   = relative_residual < 1.0e-9;
+  bool const solution_equal   = norm > 0.0 and difference < std::max(1.0e-8, 10.0 * residual_cpu);
+  bool const residual_small   = residual_gpu < std::max(1.0e-9, 5.0 * residual_cpu);
 
   pcout << "  " << config.name << ", degree " << config.degree << ", " << n_components
         << " component(s): "
@@ -295,7 +304,7 @@ run(Configuration const & config, MPI_Comm const & mpi_comm)
      not(iterations_equal and solution_equal and residual_small))
     pcout << "    " << cpu.op->get_number_of_dofs() << " dofs, norm " << norm << ", iterations CPU "
           << iterations_cpu << ", GPU " << iterations_gpu << ", difference " << difference
-          << ", residual " << relative_residual << std::endl;
+          << ", residual CPU " << residual_cpu << ", GPU " << residual_gpu << std::endl;
 }
 
 template<int dim>

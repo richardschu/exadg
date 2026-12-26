@@ -249,6 +249,69 @@ private:
   Chebyshev chebyshev;
 };
 
+/**
+ * Damped Jacobi iteration with point Jacobi, see JacobiSmoother for the CPU.
+ */
+template<typename Number>
+class PointJacobiSmoother : public SmootherBase<VectorDevice<Number>>
+{
+public:
+  typedef VectorDevice<Number> VectorType;
+  typedef OperatorBase<Number> Operator;
+
+  PointJacobiSmoother(std::shared_ptr<Operator> underlying_operator, SmootherData const & data)
+    : underlying_operator(underlying_operator), data(data)
+  {
+    underlying_operator->initialize_dof_vector(residual);
+  }
+
+  void
+  update() final
+  {
+    underlying_operator->calculate_inverse_diagonal();
+  }
+
+  void
+  vmult(VectorType & dst, VectorType const & src) const final
+  {
+    if(data.iterations == 0)
+    {
+      dst = 0;
+      return;
+    }
+
+    // first iteration with dst = 0
+    underlying_operator->get_inverse_diagonal()->vmult(dst, src);
+    dst *= static_cast<Number>(data.relaxation_factor);
+
+    iterate(dst, src, data.iterations - 1);
+  }
+
+  void
+  step(VectorType & dst, VectorType const & src) const final
+  {
+    iterate(dst, src, data.iterations);
+  }
+
+private:
+  void
+  iterate(VectorType & dst, VectorType const & src, unsigned int const n_iterations) const
+  {
+    for(unsigned int k = 0; k < n_iterations; ++k)
+    {
+      underlying_operator->vmult(residual, dst);
+      residual.sadd(-1.0, 1.0, src);
+      residual.scale(underlying_operator->get_inverse_diagonal()->get_vector());
+      dst.add(static_cast<Number>(data.relaxation_factor), residual);
+    }
+  }
+
+  std::shared_ptr<Operator> underlying_operator;
+  SmootherData const        data;
+
+  mutable VectorType residual;
+};
+
 template<typename Number>
 class CoarseGridSolver : public dealii::MGCoarseGridBase<VectorDevice<Number>>
 {
@@ -296,16 +359,24 @@ Multigrid<dim, Number>::Multigrid(
   MPI_Comm const &           mpi_comm)
   : operators(operators)
 {
-  AssertThrow(smoother_data.smoother == MultigridSmoother::Chebyshev and
+  AssertThrow((smoother_data.smoother == MultigridSmoother::Chebyshev or
+               smoother_data.smoother == MultigridSmoother::Jacobi) and
                 smoother_data.preconditioner == PreconditionerSmoother::PointJacobi,
-              dealii::ExcMessage("Multigrid on the GPU is only implemented for the Chebyshev "
-                                 "smoother with point Jacobi."));
+              dealii::ExcMessage("Multigrid on the GPU is only implemented for the Chebyshev and "
+                                 "Jacobi smoothers with point Jacobi."));
 
   transfer = std::make_shared<MultigridTransfer<dim, Number>>(operators, dof_handlers, constraints);
 
   smoothers.resize(0, operators.max_level());
   for(unsigned int level = 1; level <= operators.max_level(); ++level)
-    smoothers[level] = std::make_shared<ChebyshevSmoother<Number>>(operators[level], smoother_data);
+  {
+    if(smoother_data.smoother == MultigridSmoother::Chebyshev)
+      smoothers[level] =
+        std::make_shared<ChebyshevSmoother<Number>>(operators[level], smoother_data);
+    else
+      smoothers[level] =
+        std::make_shared<PointJacobiSmoother<Number>>(operators[level], smoother_data);
+  }
 
   coarse_grid_solver =
     std::make_shared<CoarseGridSolver<Number>>(solver_host,

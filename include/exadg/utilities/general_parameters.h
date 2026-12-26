@@ -33,6 +33,7 @@
 #include <fstream>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 // ExaDG
 #include <exadg/matrix_free/portable/rank_group.h>
@@ -98,7 +99,7 @@ struct GeneralParameters
     bool constexpr gpu_is_available = false;
 #endif
 
-    if(device == Device::GPU)
+    if(uses_gpu())
     {
       AssertThrow(gpu_is_implemented,
                   dealii::ExcMessage("The input file selects Device = GPU, but this solver is only "
@@ -157,6 +158,28 @@ private:
                       "Device used to apply the preconditioner, only relevant for Device = GPU.",
                       Patterns::Enum<Device>(),
                       false);
+    for(auto const & [name, device_of_preconditioner] :
+        {std::make_pair("PressurePoisson", &preconditioner_device_pressure_poisson),
+         std::make_pair("Projection", &preconditioner_device_projection),
+         std::make_pair("Momentum", &preconditioner_device_momentum)})
+      prm.add_parameter("PreconditionerDevice" + std::string(name),
+                        *device_of_preconditioner,
+                        "Incompressible Navier-Stokes: device used to apply this preconditioner. "
+                        "Default: same as PreconditionerDevice.",
+                        dealii::Patterns::Selection("Default|CPU|GPU"),
+                        false);
+    prm.add_parameter("DeviceStructure",
+                      device_structure,
+                      "Fluid-structure interaction: device used by the solver of the structure. "
+                      "Default: same as Device.",
+                      dealii::Patterns::Selection("Default|CPU|GPU"),
+                      false);
+    prm.add_parameter("DeviceMeshMotion",
+                      device_mesh_motion,
+                      "Incompressible Navier-Stokes and fluid-structure interaction: device used "
+                      "to solve for the motion of the mesh. Default: same as Device.",
+                      dealii::Patterns::Selection("Default|CPU|GPU"),
+                      false);
     prm.add_parameter("MaxRanksPerGPU",
                       n_ranks_per_device_max,
                       "Maximum number of MPI ranks that share a GPU by using it only through one "
@@ -178,7 +201,50 @@ public:
 
   Device preconditioner_device = Device::GPU;
 
+  // Incompressible Navier-Stokes solver: "Default" (same as `preconditioner_device`), "CPU", "GPU"
+  std::string preconditioner_device_pressure_poisson = "Default";
+  std::string preconditioner_device_projection       = "Default";
+  std::string preconditioner_device_momentum         = "Default";
+
+  // Moving meshes and fluid-structure interaction: "Default" (same as `device`), "CPU", "GPU"
+  std::string device_structure   = "Default";
+  std::string device_mesh_motion = "Default";
+
+  Device
+  get_preconditioner_device(std::string const & device_of_preconditioner) const
+  {
+    return get_device(device_of_preconditioner, preconditioner_device);
+  }
+
+  Device
+  get_device_structure() const
+  {
+    return get_device(device_structure, device);
+  }
+
+  Device
+  get_device_mesh_motion() const
+  {
+    return get_device(device_mesh_motion, device);
+  }
+
+  bool
+  uses_gpu() const
+  {
+    return device == Device::GPU or get_device_structure() == Device::GPU or
+           get_device_mesh_motion() == Device::GPU;
+  }
+
   unsigned int n_ranks_per_device_max = 0;
+
+private:
+  static Device
+  get_device(std::string const & name, Device const default_device)
+  {
+    if(name == "Default")
+      return default_device;
+    return name == "GPU" ? Device::GPU : Device::CPU;
+  }
 };
 
 } // namespace ExaDG

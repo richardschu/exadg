@@ -100,7 +100,9 @@ public:
     // parameters
     parse_parameters();
     set_parameters();
-    set_device_parameters();
+
+    GeneralParameters const general = GeneralParameters::read_devices(parameter_file);
+    param.set_devices(general.device, general.preconditioner_device);
     param.check();
     param.print(pcout, "List of parameters:");
 
@@ -181,20 +183,6 @@ protected:
   bool compute_aspect_ratio = false;
 
 private:
-  void
-  set_device_parameters()
-  {
-    GeneralParameters const general = GeneralParameters::read_devices(parameter_file);
-
-    param.device                = general.device;
-    param.preconditioner_device = general.preconditioner_device;
-
-    // Multigrid on the GPU needs global coarsening.
-    if(param.device == Device::GPU and param.preconditioner_device == Device::GPU and
-       not(param.use_continuous_hypercube_solver_device()) and param.involves_h_multigrid())
-      param.grid.create_coarse_triangulations = true;
-  }
-
   virtual void
   set_parameters() = 0;
 

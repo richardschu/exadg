@@ -44,6 +44,12 @@ public:
   void
   check() const;
 
+  /**
+   * Selects the devices, see `device` and `preconditioner_device`. To be called before check().
+   */
+  void
+  set_devices(Device const device, Device const preconditioner_device);
+
   bool
   involves_h_multigrid() const;
 
@@ -139,7 +145,8 @@ public:
   use_continuous_hypercube_solver_device() const
   {
     return device == Device::GPU and spatial_discretization == SpatialDiscretization::CG and
-           grid.element_type == ElementType::Hypercube and not(uses_amg_device());
+           grid.element_type == ElementType::Hypercube and not(uses_amg_device()) and
+           solver_data.linear_solver == LinearSolver::CG;
   }
 
   // Algebraic multigrid on the device as preconditioner or coarse grid solver

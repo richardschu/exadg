@@ -94,6 +94,54 @@
   DG, mixed, PointJacobi, degree 2, 2 component(s): OK
   DG, mixed, p-multigrid, degree 2, 1 component(s): OK
   DG, mixed, p-multigrid, degree 2, 2 component(s): OK
+  hypercubes, PointJacobi, GMRES, degree 2, 1 component(s): OK
+  hypercubes, PointJacobi, GMRES, degree 2, 2 component(s): OK
+  simplices, PointJacobi, GMRES, degree 2, 1 component(s): OK
+  simplices, PointJacobi, GMRES, degree 2, 2 component(s): OK
+  hypercubes, multigrid, GMRES, degree 2, 1 component(s): OK
+  hypercubes, multigrid, GMRES, degree 2, 2 component(s): OK
+  simplices, multigrid, GMRES, degree 2, 1 component(s): OK
+  simplices, multigrid, GMRES, degree 2, 2 component(s): OK
+  DG, hypercubes, PointJacobi, GMRES, degree 2, 1 component(s): OK
+  DG, hypercubes, PointJacobi, GMRES, degree 2, 2 component(s): OK
+  DG, simplices, PointJacobi, GMRES, degree 2, 1 component(s): OK
+  DG, simplices, PointJacobi, GMRES, degree 2, 2 component(s): OK
+  DG, hypercubes, multigrid, GMRES, degree 2, 1 component(s): OK
+  DG, hypercubes, multigrid, GMRES, degree 2, 2 component(s): OK
+  DG, simplices, multigrid, GMRES, degree 2, 1 component(s): OK
+  DG, simplices, multigrid, GMRES, degree 2, 2 component(s): OK
+  hypercubes, PointJacobi, FGMRES, degree 2, 1 component(s): OK
+  hypercubes, PointJacobi, FGMRES, degree 2, 2 component(s): OK
+  simplices, PointJacobi, FGMRES, degree 2, 1 component(s): OK
+  simplices, PointJacobi, FGMRES, degree 2, 2 component(s): OK
+  hypercubes, multigrid, FGMRES, degree 2, 1 component(s): OK
+  hypercubes, multigrid, FGMRES, degree 2, 2 component(s): OK
+  simplices, multigrid, FGMRES, degree 2, 1 component(s): OK
+  simplices, multigrid, FGMRES, degree 2, 2 component(s): OK
+  DG, hypercubes, PointJacobi, FGMRES, degree 2, 1 component(s): OK
+  DG, hypercubes, PointJacobi, FGMRES, degree 2, 2 component(s): OK
+  DG, simplices, PointJacobi, FGMRES, degree 2, 1 component(s): OK
+  DG, simplices, PointJacobi, FGMRES, degree 2, 2 component(s): OK
+  DG, hypercubes, multigrid, FGMRES, degree 2, 1 component(s): OK
+  DG, hypercubes, multigrid, FGMRES, degree 2, 2 component(s): OK
+  DG, simplices, multigrid, FGMRES, degree 2, 1 component(s): OK
+  DG, simplices, multigrid, FGMRES, degree 2, 2 component(s): OK
+  hypercubes, PointJacobi, BiCGStab, degree 2, 1 component(s): OK
+  hypercubes, PointJacobi, BiCGStab, degree 2, 2 component(s): OK
+  simplices, PointJacobi, BiCGStab, degree 2, 1 component(s): OK
+  simplices, PointJacobi, BiCGStab, degree 2, 2 component(s): OK
+  hypercubes, multigrid, BiCGStab, degree 2, 1 component(s): OK
+  hypercubes, multigrid, BiCGStab, degree 2, 2 component(s): OK
+  simplices, multigrid, BiCGStab, degree 2, 1 component(s): OK
+  simplices, multigrid, BiCGStab, degree 2, 2 component(s): OK
+  DG, hypercubes, PointJacobi, BiCGStab, degree 2, 1 component(s): OK
+  DG, hypercubes, PointJacobi, BiCGStab, degree 2, 2 component(s): OK
+  DG, simplices, PointJacobi, BiCGStab, degree 2, 1 component(s): OK
+  DG, simplices, PointJacobi, BiCGStab, degree 2, 2 component(s): OK
+  DG, hypercubes, multigrid, BiCGStab, degree 2, 1 component(s): OK
+  DG, hypercubes, multigrid, BiCGStab, degree 2, 2 component(s): OK
+  DG, simplices, multigrid, BiCGStab, degree 2, 1 component(s): OK
+  DG, simplices, multigrid, BiCGStab, degree 2, 2 component(s): OK
 3D:
   hypercubes, None, degree 1, 1 component(s): OK
   hypercubes, PointJacobi, degree 1, 1 component(s): OK
@@ -190,3 +238,51 @@
   DG, mixed, PointJacobi, degree 2, 3 component(s): OK
   DG, mixed, p-multigrid, degree 2, 1 component(s): OK
   DG, mixed, p-multigrid, degree 2, 3 component(s): OK
+  hypercubes, PointJacobi, GMRES, degree 2, 1 component(s): OK
+  hypercubes, PointJacobi, GMRES, degree 2, 3 component(s): OK
+  simplices, PointJacobi, GMRES, degree 2, 1 component(s): OK
+  simplices, PointJacobi, GMRES, degree 2, 3 component(s): OK
+  hypercubes, multigrid, GMRES, degree 2, 1 component(s): OK
+  hypercubes, multigrid, GMRES, degree 2, 3 component(s): OK
+  simplices, multigrid, GMRES, degree 2, 1 component(s): OK
+  simplices, multigrid, GMRES, degree 2, 3 component(s): OK
+  DG, hypercubes, PointJacobi, GMRES, degree 2, 1 component(s): OK
+  DG, hypercubes, PointJacobi, GMRES, degree 2, 3 component(s): OK
+  DG, simplices, PointJacobi, GMRES, degree 2, 1 component(s): OK
+  DG, simplices, PointJacobi, GMRES, degree 2, 3 component(s): OK
+  DG, hypercubes, multigrid, GMRES, degree 2, 1 component(s): OK
+  DG, hypercubes, multigrid, GMRES, degree 2, 3 component(s): OK
+  DG, simplices, multigrid, GMRES, degree 2, 1 component(s): OK
+  DG, simplices, multigrid, GMRES, degree 2, 3 component(s): OK
+  hypercubes, PointJacobi, FGMRES, degree 2, 1 component(s): OK
+  hypercubes, PointJacobi, FGMRES, degree 2, 3 component(s): OK
+  simplices, PointJacobi, FGMRES, degree 2, 1 component(s): OK
+  simplices, PointJacobi, FGMRES, degree 2, 3 component(s): OK
+  hypercubes, multigrid, FGMRES, degree 2, 1 component(s): OK
+  hypercubes, multigrid, FGMRES, degree 2, 3 component(s): OK
+  simplices, multigrid, FGMRES, degree 2, 1 component(s): OK
+  simplices, multigrid, FGMRES, degree 2, 3 component(s): OK
+  DG, hypercubes, PointJacobi, FGMRES, degree 2, 1 component(s): OK
+  DG, hypercubes, PointJacobi, FGMRES, degree 2, 3 component(s): OK
+  DG, simplices, PointJacobi, FGMRES, degree 2, 1 component(s): OK
+  DG, simplices, PointJacobi, FGMRES, degree 2, 3 component(s): OK
+  DG, hypercubes, multigrid, FGMRES, degree 2, 1 component(s): OK
+  DG, hypercubes, multigrid, FGMRES, degree 2, 3 component(s): OK
+  DG, simplices, multigrid, FGMRES, degree 2, 1 component(s): OK
+  DG, simplices, multigrid, FGMRES, degree 2, 3 component(s): OK
+  hypercubes, PointJacobi, BiCGStab, degree 2, 1 component(s): OK
+  hypercubes, PointJacobi, BiCGStab, degree 2, 3 component(s): OK
+  simplices, PointJacobi, BiCGStab, degree 2, 1 component(s): OK
+  simplices, PointJacobi, BiCGStab, degree 2, 3 component(s): OK
+  hypercubes, multigrid, BiCGStab, degree 2, 1 component(s): OK
+  hypercubes, multigrid, BiCGStab, degree 2, 3 component(s): OK
+  simplices, multigrid, BiCGStab, degree 2, 1 component(s): OK
+  simplices, multigrid, BiCGStab, degree 2, 3 component(s): OK
+  DG, hypercubes, PointJacobi, BiCGStab, degree 2, 1 component(s): OK
+  DG, hypercubes, PointJacobi, BiCGStab, degree 2, 3 component(s): OK
+  DG, simplices, PointJacobi, BiCGStab, degree 2, 1 component(s): OK
+  DG, simplices, PointJacobi, BiCGStab, degree 2, 3 component(s): OK
+  DG, hypercubes, multigrid, BiCGStab, degree 2, 1 component(s): OK
+  DG, hypercubes, multigrid, BiCGStab, degree 2, 3 component(s): OK
+  DG, simplices, multigrid, BiCGStab, degree 2, 1 component(s): OK
+  DG, simplices, multigrid, BiCGStab, degree 2, 3 component(s): OK

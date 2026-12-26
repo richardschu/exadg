@@ -49,6 +49,12 @@ public:
   void
   check() const;
 
+  /**
+   * Selects the devices, see `device` and `preconditioner_device`. To be called before check().
+   */
+  void
+  set_devices(Device const device, Device const preconditioner_device);
+
   bool
   involves_h_multigrid() const;
 
