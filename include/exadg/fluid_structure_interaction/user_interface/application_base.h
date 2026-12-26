@@ -49,6 +49,7 @@
 #include <exadg/structure/user_interface/field_functions.h>
 #include <exadg/structure/user_interface/material_descriptor.h>
 #include <exadg/structure/user_interface/parameters.h>
+#include <exadg/utilities/general_parameters.h>
 
 namespace ExaDG
 {
@@ -98,6 +99,10 @@ public:
     if(param.enable_adaptivity)
       param.grid.create_coarse_triangulations = true;
     apply_prestress_parameters();
+
+    GeneralParameters const general = GeneralParameters::read_devices(parameter_file);
+    param.set_devices(general.get_device_structure(), general.preconditioner_device);
+
     param.check();
     // Some FSI specific Asserts
     if(param.large_deformation)
@@ -328,6 +333,7 @@ public:
     if(param.enable_adaptivity)
       param.grid.create_coarse_triangulations = true;
     apply_prestress_parameters();
+    set_device_parameters();
     param.check(pcout);
     param.print(pcout, "List of parameters for incompressible flow solver:");
 
@@ -363,6 +369,7 @@ public:
       ale_poisson_param.grid = param.grid;
       set_parameters_ale_poisson();
       assert_grid_data_of_fluid(ale_poisson_param.grid, "Poisson");
+      set_devices_mesh_motion(ale_poisson_param);
       ale_poisson_param.check();
       AssertThrow(ale_poisson_param.right_hand_side == false,
                   dealii::ExcMessage("Parameter does not make sense in context of FSI."));
@@ -387,6 +394,7 @@ public:
       ale_elasticity_param.grid = param.grid;
       set_parameters_ale_elasticity();
       assert_grid_data_of_fluid(ale_elasticity_param.grid, "elasticity");
+      set_devices_mesh_motion(ale_elasticity_param);
       ale_elasticity_param.check();
       AssertThrow(ale_elasticity_param.body_force == false,
                   dealii::ExcMessage("Parameter does not make sense in context of FSI."));
@@ -582,6 +590,28 @@ private:
   // ALE and fluid use the same Grid, i.e., the grid parameters of the ALE
   // solver are those of the fluid and must not be changed in
   // set_parameters_ale_*().
+  // To be called after set_parameters(), selects the devices specified in the input file.
+  void
+  set_device_parameters()
+  {
+    GeneralParameters const general = GeneralParameters::read_devices(parameter_file);
+
+    param.set_devices(
+      general.device,
+      general.get_preconditioner_device(general.preconditioner_device_pressure_poisson),
+      general.get_preconditioner_device(general.preconditioner_device_projection),
+      general.get_preconditioner_device(general.preconditioner_device_momentum),
+      general.get_device_mesh_motion() == Device::GPU /* coarse_triangulations_needed */);
+  }
+
+  template<typename ParametersMeshMotion>
+  void
+  set_devices_mesh_motion(ParametersMeshMotion & parameters) const
+  {
+    GeneralParameters const general = GeneralParameters::read_devices(parameter_file);
+    parameters.set_devices(general.get_device_mesh_motion(), general.preconditioner_device);
+  }
+
   void
   assert_grid_data_of_fluid(GridData const & data, std::string const & solver) const
   {

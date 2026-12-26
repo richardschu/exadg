@@ -108,7 +108,7 @@ main(int argc, char ** argv)
     }
   }
 
-  ExaDG::GeneralParameters general(input_file);
+  ExaDG::GeneralParameters general(input_file, true /* gpu_is_implemented */);
 
   // run the simulation
   if(general.dim == 2 and general.precision == "float")
