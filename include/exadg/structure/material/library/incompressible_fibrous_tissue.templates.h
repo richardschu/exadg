@@ -1270,6 +1270,45 @@ template<int dim,
          InvalidJacobianTreatment invalid_jacobian_treatment,
          bool                     stable_formulation,
          CacheLevel               cache_level>
+FiberParametersDevice
+IncompressibleFibrousTissue<dim,
+                            Number,
+                            invalid_jacobian_treatment,
+                            stable_formulation,
+                            cache_level>::get_fiber_parameters_device() const
+{
+  FiberParametersDevice parameters;
+  parameters.n_families              = fiber_direction_M_1.size();
+  parameters.k_2                     = fiber_k_2;
+  parameters.switch_limit            = fiber_switch_limit;
+  parameters.upper_bound_exponential = compute_numerical_upper_bound(fiber_k_1);
+  return parameters;
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
+std::pair<dealii::Tensor<1, dim, dealii::VectorizedArray<Number>>,
+          dealii::SymmetricTensor<2, dim, dealii::VectorizedArray<Number>>>
+IncompressibleFibrousTissue<dim,
+                            Number,
+                            invalid_jacobian_treatment,
+                            stable_formulation,
+                            cache_level>::get_fiber_data_device(unsigned int const family,
+                                                                unsigned int const cell,
+                                                                unsigned int const q) const
+{
+  vector const M_1 = fiber_direction_M_1[family].get_coefficient_cell(cell, q);
+  return {M_1, get_structure_tensor(M_1, family, cell, q)};
+}
+
+template<int dim,
+         typename Number,
+         InvalidJacobianTreatment invalid_jacobian_treatment,
+         bool                     stable_formulation,
+         CacheLevel               cache_level>
 void
 IncompressibleFibrousTissue<dim,
                             Number,
