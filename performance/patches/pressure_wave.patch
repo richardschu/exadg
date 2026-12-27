@@ -9,7 +9,21 @@
      param.viscosity  = FLUID_VISCOSITY;
      param.density    = FLUID_DENSITY;
  
-@@ -690,7 +690,7 @@
+@@ -264,6 +264,13 @@
+     param.use_scaling_continuity = false;
+ 
+     // nonlinear solver (Newton solver)
++    std::string const mixed = std::getenv("MIXED") ? std::getenv("MIXED") : "";
++    if(mixed == "none")
++    {
++      param.solver_data_projection.mixed_precision = MixedPrecision::None;
++      param.solver_data_momentum.mixed_precision   = MixedPrecision::None;
++    }
++
+     param.newton_solver_data_coupled = Newton::SolverData(100, ABS_TOL, REL_TOL);
+ 
+     // linear solver
+@@ -690,7 +697,7 @@
      param.weak_damping_active      = weak_damping_coefficient > 0.0;
  
      param.start_time                           = 0.0;
@@ -18,11 +32,13 @@
      param.time_step_size                       = TIME_STEP_SIZE;
      param.gen_alpha_type                       = GenAlphaType::BossakAlpha;
      param.spectral_radius                      = 0.8;
-@@ -706,10 +706,19 @@
+@@ -706,10 +713,21 @@
          SolverData(1e4, ABS_TOL_LINEARIZED, REL_TOL_LINEARIZED, LinearSolver::FGMRES, 100);
      else
        param.solver_data = SolverData(1e4, ABS_TOL, REL_TOL, LinearSolver::FGMRES, 100);
 -    param.preconditioner                               = Preconditioner::AMG; // Multigrid;
++    if(std::getenv("MIXED") and std::string(std::getenv("MIXED")) == "basis")
++      param.solver_data.mixed_precision = MixedPrecision::KrylovBasis;
 +    param.preconditioner                               = Preconditioner::Multigrid;
      param.multigrid_data.type                          = MultigridType::phMG;
 +    param.multigrid_data.p_sequence = PSequenceType::Bisect;

@@ -8,7 +8,7 @@
      this->param.viscosity  = viscosity;
  
  
-@@ -318,6 +319,70 @@
+@@ -318,6 +319,83 @@
  
      // preconditioner Schur-complement block
      this->param.preconditioner_pressure_block = SchurComplementPreconditioner::CahouetChabard;
@@ -75,6 +75,19 @@
 +      p.use_continuity_penalty  = false;
 +      p.preconditioner_momentum = MomentumPreconditioner::PointJacobi;
 +      p.update_preconditioner_momentum = true;
++    }
++
++    // mixed precision: default, MIXED=none, or MIXED=basis
++    std::string const mixed = std::getenv("MIXED") ? std::getenv("MIXED") : "";
++    if(mixed == "none")
++    {
++      p.solver_data_projection.mixed_precision = MixedPrecision::None;
++      p.solver_data_momentum.mixed_precision   = MixedPrecision::None;
++    }
++    if(mixed == "basis")
++    {
++      p.solver_data_momentum.mixed_precision = MixedPrecision::KrylovBasis;
++      p.solver_data_coupled.mixed_precision  = MixedPrecision::KrylovBasis;
 +    }
    }
  

@@ -27,6 +27,18 @@ at the beginning of a block, see `include/exadg/utilities/profiler.h`. The scope
 noticeable if the profiler is switched off. Compare total times without the profiler, since it waits
 for the GPU at each scope.
 
+## Mixed precision
+
+The multigrid preconditioners and the corrections of the velocity (momentum equation and projection
+step) use single precision by default. The tolerances are checked in double precision. To compare to
+double precision,
+- set `SolverData::mixed_precision` to `MixedPrecision::None` for one solver, or
+- change the defaults for all solvers and preconditioners in
+  `include/exadg/solvers_and_preconditioners/number_types.h` and recompile.
+
+The benchmarks also accept the environment variable `MIXED=none` (solvers in double precision) and
+`MIXED=basis` (GMRES and FGMRES store the basis in single precision).
+
 ## Large memory pages
 
 `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` makes the C library request large memory pages. This saves
