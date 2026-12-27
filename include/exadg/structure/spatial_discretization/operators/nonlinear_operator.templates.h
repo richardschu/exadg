@@ -873,6 +873,43 @@ NonLinearOperator<dim, Number>::apply(VectorType & dst, VectorType const & src) 
 
 template<int dim, typename Number>
 void
+NonLinearOperator<dim, Number>::apply_before_after(
+  VectorType &                                                        dst,
+  VectorType const &                                                  src,
+  std::function<void(const unsigned int, const unsigned int)> const & before,
+  std::function<void(const unsigned int, const unsigned int)> const & after) const
+{
+  assert_consistent_linearization_state();
+
+  if(this->operator_data.spatial_integration or
+     this->operator_data.problem_type == ProblemType::InverseAnalysis)
+  {
+    if(this->evaluate_face_integrals())
+    {
+      matrix_free_spatial.loop(&This::cell_loop,
+                               &This::face_loop_empty,
+                               &This::boundary_face_loop_hom_operator,
+                               this,
+                               dst,
+                               src,
+                               before,
+                               after,
+                               this->operator_data.dof_index);
+    }
+    else
+    {
+      matrix_free_spatial.cell_loop(
+        &This::cell_loop, this, dst, src, before, after, this->operator_data.dof_index);
+    }
+  }
+  else
+  {
+    OperatorBase<dim, Number, dim /* n_components */>::apply_before_after(dst, src, before, after);
+  }
+}
+
+template<int dim, typename Number>
+void
 NonLinearOperator<dim, Number>::apply_add(VectorType & dst, VectorType const & src) const
 {
   (void)dst;

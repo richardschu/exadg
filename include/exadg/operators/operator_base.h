@@ -321,7 +321,8 @@ public:
 
   /*
    * Version of apply() with fused operations `before` and `after`, see
-   * vmult(). Only for DG.
+   * vmult(). Derived classes overriding apply() have to override this function
+   * as well.
    */
   virtual void
   apply_before_after(
@@ -945,6 +946,13 @@ protected:
    */
   bool
   evaluate_face_integrals() const;
+
+  /*
+   * Returns the data of neighboring cells accessed by the face integrals for the given flags. The
+   * loops of dealii::MatrixFree then only exchange this data between processes.
+   */
+  typename dealii::MatrixFree<dim, Number>::DataAccessOnFaces
+  get_data_access_on_faces(dealii::EvaluationFlags::EvaluationFlags const flags) const;
 
 private:
   /*

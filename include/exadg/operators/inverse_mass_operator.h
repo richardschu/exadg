@@ -22,6 +22,9 @@
 #ifndef EXADG_OPERATORS_INVERSE_MASS_OPERATOR_H_
 #define EXADG_OPERATORS_INVERSE_MASS_OPERATOR_H_
 
+// C/C++
+#include <functional>
+
 // deal.II
 #include <deal.II/fe/fe_data.h>
 #include <deal.II/lac/la_parallel_vector.h>
@@ -144,6 +147,17 @@ public:
   // dst = M^-1 * src
   void
   apply(VectorType & dst, VectorType const & src) const;
+
+  // Same as apply(), but executes `before` and `after` on ranges of vector entries within the loop
+  // over the cells, see OperatorBase::vmult(). Only available if supports_fused_operations().
+  void
+  apply(VectorType &                                                        dst,
+        VectorType const &                                                  src,
+        std::function<void(const unsigned int, const unsigned int)> const & before,
+        std::function<void(const unsigned int, const unsigned int)> const & after) const;
+
+  bool
+  supports_fused_operations() const;
 
   // dst = scaling_factor * (M^-1 * src)
   void

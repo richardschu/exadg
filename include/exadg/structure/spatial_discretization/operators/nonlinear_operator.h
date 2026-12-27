@@ -247,6 +247,13 @@ public:
   apply(VectorType & dst, VectorType const & src) const override;
 
   void
+  apply_before_after(
+    VectorType &                                                        dst,
+    VectorType const &                                                  src,
+    std::function<void(const unsigned int, const unsigned int)> const & before,
+    std::function<void(const unsigned int, const unsigned int)> const & after) const override;
+
+  void
   apply_add(VectorType & dst, VectorType const & src) const override;
 
   void
@@ -294,8 +301,8 @@ private:
 
   /*
    * The Newton solver does not update degrees of freedom constrained by hanging nodes or
-   * periodicity. Integrators resolve them when reading, but a mapping reads all values, so they have
-   * to be resolved before the mapping of the deformed configuration is updated.
+   * periodicity. Integrators resolve them when reading, but a mapping reads all values, so they
+   * have to be resolved before the mapping of the deformed configuration is updated.
    */
   void
   resolve_hanging_node_and_periodicity_constraints(VectorType & displacement) const;

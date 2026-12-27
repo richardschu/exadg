@@ -202,19 +202,14 @@ OperatorBase<dim, Number, n_components>::vmult(
 {
   ProfilerScope const scope("Operator (CPU)");
 
-  if(is_dg and not this->data.use_matrix_based_operator_level)
+  if(not this->data.use_matrix_based_operator_level)
   {
     this->apply_before_after(dst, src, before, after);
   }
   else
   {
     // Execute `before` and `after` on all locally owned indices around the
-    // standard operator evaluation. For continuous elements, the fused
-    // matrix-free loop did not give the operator of `apply()` with its special
-    // treatment of constrained degrees of freedom, and the eigenvalue
-    // estimation of the Chebyshev smoother on coarse multigrid levels broke
-    // down with NaN. Derived classes overriding `apply()` only (e.g. for
-    // structure) are evaluated correctly in this way.
+    // matrix-based operator evaluation.
     dealii::DoFHandler<dim> const & dof_handler =
       this->matrix_free->get_dof_handler(this->data.dof_index);
     dealii::IndexSet const & owned_dofs =
@@ -225,10 +220,7 @@ OperatorBase<dim, Number, n_components>::vmult(
       before(0, n_elements);
     }
 
-    if(this->data.use_matrix_based_operator_level)
-      this->apply_matrix_based(dst, src);
-    else
-      this->apply(dst, src);
+    this->apply_matrix_based(dst, src);
 
     if(n_elements > 0)
     {
@@ -345,7 +337,9 @@ OperatorBase<dim, Number, n_components>::apply(VectorType & dst, VectorType cons
                         this,
                         dst,
                         src,
-                        true /* zero_dst_vector */);
+                        true /* zero_dst_vector */,
+                        this->get_data_access_on_faces(integrator_flags.face_integrate),
+                        this->get_data_access_on_faces(integrator_flags.face_evaluate));
     }
     else
     {
@@ -387,23 +381,27 @@ OperatorBase<dim, Number, n_components>::apply_before_after(
   std::function<void(const unsigned int, const unsigned int)> const & before,
   std::function<void(const unsigned int, const unsigned int)> const & after) const
 {
-  AssertThrow(is_dg, dealii::ExcMessage("Fused operations are used for DG only, see vmult()."));
-
   if(evaluate_face_integrals())
   {
     matrix_free->loop(&This::cell_loop,
-                      &This::face_loop,
+                      is_dg ? &This::face_loop : &This::face_loop_empty,
                       &This::boundary_face_loop_hom_operator,
                       this,
                       dst,
                       src,
                       before,
-                      after);
+                      after,
+                      this->data.dof_index,
+                      this->get_data_access_on_faces(integrator_flags.face_integrate),
+                      this->get_data_access_on_faces(integrator_flags.face_evaluate));
   }
   else
   {
-    matrix_free->cell_loop(&This::cell_loop, this, dst, src, before, after);
+    matrix_free->cell_loop(&This::cell_loop, this, dst, src, before, after, this->data.dof_index);
   }
+
+  // As opposed to apply(), the values of constrained degrees of freedom are copied to `dst` by
+  // dealii::MatrixFree (before the operation `after`).
 }
 
 template<int dim, typename Number, int n_components>
@@ -414,8 +412,15 @@ OperatorBase<dim, Number, n_components>::apply_add(VectorType & dst, VectorType 
   {
     if(is_dg)
     {
-      matrix_free->loop(
-        &This::cell_loop, &This::face_loop, &This::boundary_face_loop_hom_operator, this, dst, src);
+      matrix_free->loop(&This::cell_loop,
+                        &This::face_loop,
+                        &This::boundary_face_loop_hom_operator,
+                        this,
+                        dst,
+                        src,
+                        false /* zero_dst_vector */,
+                        this->get_data_access_on_faces(integrator_flags.face_integrate),
+                        this->get_data_access_on_faces(integrator_flags.face_evaluate));
     }
     else
     {
@@ -687,7 +692,10 @@ OperatorBase<dim, Number, n_components>::evaluate_add(VectorType &       dst,
                         &This::boundary_face_loop_full_operator,
                         this,
                         dst,
-                        src);
+                        src,
+                        false /* zero_dst_vector */,
+                        this->get_data_access_on_faces(integrator_flags.face_integrate),
+                        this->get_data_access_on_faces(integrator_flags.face_evaluate));
     }
     else
     {
@@ -2358,6 +2366,23 @@ OperatorBase<dim, Number, n_components>::set_constrained_dofs_to_one(VectorType 
   // set (diagonal) entries to 1.0 for constrained dofs
   for(auto i : matrix_free->get_constrained_dofs(this->data.dof_index))
     vector.local_element(i) = 1.0;
+}
+
+template<int dim, typename Number, int n_components>
+typename dealii::MatrixFree<dim, Number>::DataAccessOnFaces
+OperatorBase<dim, Number, n_components>::get_data_access_on_faces(
+  dealii::EvaluationFlags::EvaluationFlags const flags) const
+{
+  typedef typename dealii::MatrixFree<dim, Number>::DataAccessOnFaces DataAccessOnFaces;
+
+  if(not is_dg)
+    return DataAccessOnFaces::none;
+  else if(flags & dealii::EvaluationFlags::hessians)
+    return DataAccessOnFaces::unspecified;
+  else if(flags & dealii::EvaluationFlags::gradients)
+    return DataAccessOnFaces::gradients;
+  else
+    return DataAccessOnFaces::values;
 }
 
 template<int dim, typename Number, int n_components>

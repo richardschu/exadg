@@ -70,6 +70,22 @@ public:
   }
 
   void
+  vmult(VectorType &                                                        dst,
+        VectorType const &                                                  src,
+        std::function<void(const unsigned int, const unsigned int)> const & before,
+        std::function<void(const unsigned int, const unsigned int)> const & after) const final
+  {
+    if(inverse_mass_operator.supports_fused_operations())
+    {
+      ProfilerScope const scope("Inverse mass");
+
+      inverse_mass_operator.apply(dst, src, before, after);
+    }
+    else
+      PreconditionerBase<Number>::vmult(dst, src, before, after);
+  }
+
+  void
   update() final
   {
     inverse_mass_operator.update();

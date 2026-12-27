@@ -35,6 +35,7 @@
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/solvers/preconditioner_update_controller.h>
+#include <exadg/solvers_and_preconditioners/solvers/solver_cg.h>
 #include <exadg/solvers_and_preconditioners/solvers/solver_data.h>
 #include <exadg/solvers_and_preconditioners/utilities/compute_eigenvalues.h>
 #include <exadg/utilities/profiler.h>
@@ -395,6 +396,18 @@ protected:
              VectorTypeSolver const &   rhs,
              PreconditionerType const & preconditioner_) const
   {
+    typedef SolverCGFused<typename VectorTypeSolver::value_type> SolverCG;
+    if constexpr(SolverCG::
+                   template is_applicable<OperatorType, VectorTypeSolver, PreconditionerType>())
+    {
+      if(solver_name == "cg")
+      {
+        SolverCG solver(solver_control);
+        solver.solve(operator_, dst, rhs, preconditioner_);
+        return;
+      }
+    }
+
     dealii::SolverSelector<VectorTypeSolver> solver(solver_name, solver_control);
 
     // Additional settings depending on requested solver type.
