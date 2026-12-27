@@ -217,7 +217,8 @@ public:
   get_shared_memory(std::size_t const n_bytes, bool const pinned = false) const;
 
   /**
-   * Frees the shared memory that is not used at the moment.
+   * Frees the shared memory that is not used at the moment, except for the pinned memory used to
+   * copy vectors.
    */
   void
   release_unused_memory() const;

@@ -29,6 +29,7 @@
 // ExaDG
 #include <exadg/matrix_free/portable/group_partitioner.h>
 #include <exadg/matrix_free/portable/vector.h>
+#include <exadg/utilities/profiler.h>
 
 // C/C++
 #include <memory>
@@ -129,19 +130,26 @@ public:
   }
 
   /**
-   * The memory shared by the ranks for the geometry is released by default, since it is only needed
-   * again if the mesh is moved.
+   * The memory shared by the ranks for the geometry is released by default after the first update,
+   * since it is only needed again if the mesh is moved. In this case, i.e. if the geometry is
+   * updated once more, it is kept for the next time steps.
    */
   void
   update_if_needed(bool const release_memory = true)
   {
+    if(not(update_needed or geometry_update_needed))
+      return;
+
+    ProfilerScope const scope("Update operator (GPU)");
+
     if(geometry_update_needed)
     {
       update();
-      if(release_memory)
+      if(release_memory and is_first_geometry_update)
         get_group_partitioner().get_group().release_unused_memory();
+      is_first_geometry_update = false;
     }
-    else if(update_needed)
+    else
       update_coefficients();
     set_updated();
   }
@@ -193,6 +201,8 @@ private:
   std::shared_ptr<OperatorBase<float>> single_precision_operator;
 
   bool update_needed = true, geometry_update_needed = true;
+
+  bool is_first_geometry_update = true;
 };
 
 } // namespace Portable

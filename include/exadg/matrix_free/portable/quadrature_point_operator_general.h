@@ -158,8 +158,6 @@ public:
   void
   update() final
   {
-    ProfilerScope const scope("Update operator (GPU)");
-
     if(evaluator != nullptr)
     {
       std::vector<QuadraturePointMapCells<Number> *> cells;

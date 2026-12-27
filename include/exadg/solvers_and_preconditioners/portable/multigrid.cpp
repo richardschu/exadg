@@ -401,8 +401,8 @@ Multigrid<dim, Number>::update(bool const geometry_has_changed)
     smoothers[level]->update();
   }
 
-  // The memory needed by the first update or to update the geometry is not needed all the time.
-  if(geometry_has_changed or not(is_initialized))
+  // This memory is not needed all the time, see OperatorBase::update_if_needed().
+  if(not(is_initialized))
     operators[operators.min_level()]->get_group_partitioner().get_group().release_unused_memory();
   is_initialized = true;
 }
