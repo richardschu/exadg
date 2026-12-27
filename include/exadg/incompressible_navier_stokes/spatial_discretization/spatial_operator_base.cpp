@@ -40,6 +40,7 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
 #include <exadg/time_integration/restart.h>
 #include <exadg/utilities/exceptions.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -2324,8 +2325,12 @@ template<int dim, typename Number>
 void
 SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_matrix_free)
 {
+  ProfilerScope const scope("Update after mesh motion");
+
   if(update_matrix_free)
   {
+    ProfilerScope const scope_geometry("Geometry");
+
     // Since matrix_free points to matrix_free_own_storage, we also update the actual/main
     // MatrixFree object called matrix_free.
     matrix_free_own_storage->update_mapping(*get_mapping());
@@ -2339,6 +2344,8 @@ SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_mat
 
   if(this->param.viscous_problem())
   {
+    ProfilerScope const scope_penalty("Penalty parameter");
+
     // update SIPG penalty parameter of viscous operator which depends on the deformation
     // of elements
     viscous_kernel->calculate_penalty_parameter(*matrix_free, get_dof_index_velocity());
