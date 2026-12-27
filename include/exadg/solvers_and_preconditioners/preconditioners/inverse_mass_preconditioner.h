@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/operators/inverse_mass_operator.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -58,6 +59,8 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const final
   {
+    ProfilerScope const scope("Inverse mass");
+
     // The global solver uses dst as initial guess, but the vectors passed by
     // outer Krylov solvers might not be initialized.
     if(use_global_krylov_solver)

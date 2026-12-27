@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/matrix_free/portable/general_matrix_free.h>
 #include <exadg/matrix_free/portable/operator_base.h>
+#include <exadg/utilities/profiler.h>
 
 // C/C++
 #include <memory>
@@ -156,6 +157,8 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const final
   {
+    ProfilerScope const scope("Operator (GPU)");
+
     matrix_free_device.apply(kernel, dst, src);
 
     Number const * src_ptr = src.get_values();

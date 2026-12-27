@@ -7,3 +7,4 @@ build/
 build_gpu/
 programs/
 *exadg_revision.h
+performance/results/

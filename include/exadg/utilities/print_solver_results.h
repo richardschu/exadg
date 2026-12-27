@@ -32,6 +32,7 @@
 
 // ExaDG
 #include <exadg/utilities/print_functions.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -168,6 +169,8 @@ print_costs(dealii::ConditionalOStream const & pcout,
         << "  Computational costs     = " << std::scientific << std::setprecision(2) << overall_time_avg * (double)N_mpi_processes / 3600.0 << " CPUh" << std::endl
         << std::flush;
   // clang-format on
+
+  Profiler::print(pcout);
 }
 
 inline void

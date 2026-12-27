@@ -37,6 +37,7 @@
 #include <exadg/solvers_and_preconditioners/solvers/preconditioner_update_controller.h>
 #include <exadg/solvers_and_preconditioners/solvers/solver_data.h>
 #include <exadg/solvers_and_preconditioners/utilities/compute_eigenvalues.h>
+#include <exadg/utilities/profiler.h>
 #include <exadg/utilities/timer_tree.h>
 
 namespace ExaDG
@@ -241,6 +242,8 @@ public:
   unsigned int
   solve(VectorType & dst, VectorType const & rhs) const override
   {
+    ProfilerScope const scope("Krylov solver");
+
     dealii::Timer timer;
 
     // The iterative solvers only update the owned entries of `dst`. If the initial guess was marked

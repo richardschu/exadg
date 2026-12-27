@@ -99,6 +99,7 @@ SET(TARGET_SRC
      include/exadg/utilities/evaluate_convergence_study.cpp
      include/exadg/utilities/timer_tree.cpp
      include/exadg/utilities/print_general_infos.cpp
+     include/exadg/utilities/profiler.cpp
      include/exadg/utilities/check_input_file.cpp
      include/exadg/utilities/general_parameters.cpp
      include/exadg/time_integration/bdf_constants.cpp

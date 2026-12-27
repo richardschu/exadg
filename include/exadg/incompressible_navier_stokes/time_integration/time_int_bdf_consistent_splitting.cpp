@@ -28,6 +28,7 @@
 #include <exadg/time_integration/time_step_calculation.h>
 #include <exadg/time_integration/vector_handling.h>
 #include <exadg/utilities/print_solver_results.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -549,6 +550,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::pressure_step()
 {
+  ProfilerScope const scope("Pressure step");
+
   dealii::Timer timer;
   timer.restart();
 
@@ -695,6 +698,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
 {
+  ProfilerScope const scope("Right-hand side");
+
   /*
    *  I. convective extrapolation
    */
@@ -804,6 +809,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
 {
+  ProfilerScope const scope("Momentum step");
+
   dealii::Timer timer;
   timer.restart();
 
@@ -1096,6 +1103,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::rhs_momentum(VectorType &       rhs,
                                                          VectorType const & transport_velocity,
                                                          bool const residual_evaluation) const
 {
+  ProfilerScope const scope("Right-hand side");
+
   /*
    *  Pressure gradient term
    */
@@ -1165,6 +1174,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::penalty_step()
 {
+  ProfilerScope const scope("Penalty step");
+
   if(this->param.use_divergence_penalty == true or this->param.use_continuity_penalty == true)
   {
     dealii::Timer timer;

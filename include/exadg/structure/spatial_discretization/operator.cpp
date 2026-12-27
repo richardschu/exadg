@@ -40,6 +40,7 @@
 #include <exadg/structure/time_integration/time_int_gen_alpha.h>
 #include <exadg/time_integration/restart.h>
 #include <exadg/utilities/exceptions.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -1562,6 +1563,8 @@ Operator<dim, Number>::evaluate_nonlinear_residual(VectorType &       dst,
                                                    double const       factor_boundary,
                                                    double const       time) const
 {
+  ProfilerScope const scope("Residual");
+
   // elasticity operator: make sure that constrained degrees of freedom have been set correctly
   // before evaluating the elasticity operator.
   ++n_residual_evaluations;
@@ -1960,6 +1963,8 @@ Operator<dim, Number>::solve_nonlinear(VectorType &       sol,
                                        double const       time,
                                        bool const         update_preconditioner) const
 {
+  ProfilerScope const scope("Newton solver");
+
   // update operators
   double const scaling_factor_mass =
     compute_scaling_factor_mass(scaling_factor_acceleration, scaling_factor_velocity);

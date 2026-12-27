@@ -46,6 +46,7 @@
 #include <exadg/solvers_and_preconditioners/portable/multigrid.h>
 #include <exadg/solvers_and_preconditioners/utilities/compute_eigenvalues.h>
 #include <exadg/utilities/mpi.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -902,6 +903,8 @@ template<int dim, typename Number, typename MultigridNumber>
 void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::update()
 {
+  ProfilerScope const scope("Update multigrid");
+
   // do nothing in base class (has to be implemented by derived classes if necessary)
 }
 
@@ -929,6 +932,8 @@ void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::vmult(VectorType &       dst,
                                                                  VectorType const & src) const
 {
+  ProfilerScope const scope("Multigrid");
+
   AssertThrow(not this->update_needed,
               dealii::ExcMessage(
                 "Multigrid preconditioner can not be applied because it needs to be updated."));

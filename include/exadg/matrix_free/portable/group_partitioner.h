@@ -31,6 +31,7 @@
 // ExaDG
 #include <exadg/matrix_free/portable/rank_group.h>
 #include <exadg/matrix_free/portable/vector.h>
+#include <exadg/utilities/profiler.h>
 
 // C/C++
 #include <algorithm>
@@ -147,6 +148,8 @@ public:
   void
   copy_to_device(VectorDevice<Number> & dst, VectorHost<NumberHost> const & src) const
   {
+    ProfilerScope const scope("Copy to GPU");
+
     AssertThrow(src.locally_owned_size() == n_owned_rank and
                   dst.locally_owned_size() == partitioner->locally_owned_size(),
                 dealii::ExcMessage("The vectors do not belong to this partitioner."));
@@ -171,6 +174,8 @@ public:
   void
   copy_to_host(VectorHost<NumberHost> & dst, VectorDevice<Number> const & src) const
   {
+    ProfilerScope const scope("Copy to CPU");
+
     AssertThrow(dst.locally_owned_size() == n_owned_rank and
                   src.locally_owned_size() == partitioner->locally_owned_size(),
                 dealii::ExcMessage("The vectors do not belong to this partitioner."));

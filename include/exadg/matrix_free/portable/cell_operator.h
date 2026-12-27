@@ -38,6 +38,7 @@
 #include <exadg/matrix_free/portable/matrix_free.h>
 #include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/matrix_free/portable/vector.h>
+#include <exadg/utilities/profiler.h>
 
 // C/C++
 #include <memory>
@@ -195,6 +196,8 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const final
   {
+    ProfilerScope const scope("Operator (GPU)");
+
     dst = Number(0.0);
 
     if constexpr(requires { kernel.call_with_specialized_kernel([](auto const &) {}); })

@@ -28,6 +28,7 @@
 #include <exadg/time_integration/time_step_calculation.h>
 #include <exadg/time_integration/vector_handling.h>
 #include <exadg/utilities/print_solver_results.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -473,6 +474,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::convective_step()
 {
+  ProfilerScope const scope("Convective step");
+
   dealii::Timer timer;
   timer.restart();
 
@@ -578,6 +581,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::pressure_step()
 {
+  ProfilerScope const scope("Pressure step");
+
   dealii::Timer timer;
   timer.restart();
 
@@ -692,6 +697,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
 {
+  ProfilerScope const scope("Right-hand side");
+
   /*
    *  I. calculate divergence term
    */
@@ -842,6 +849,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::projection_step()
 {
+  ProfilerScope const scope("Projection step");
+
   dealii::Timer timer;
   timer.restart();
 
@@ -927,6 +936,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::rhs_projection(VectorType & rhs) const
 {
+  ProfilerScope const scope("Right-hand side");
+
   /*
    *  I. calculate pressure gradient term
    */
@@ -948,6 +959,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::viscous_step()
 {
+  ProfilerScope const scope("Viscous step");
+
   dealii::Timer timer;
   timer.restart();
 
@@ -1210,6 +1223,8 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_viscous(VectorType &       rhs,
                                                   VectorType const & velocity_mass_operator,
                                                   VectorType const & transport_velocity) const
 {
+  ProfilerScope const scope("Right-hand side");
+
   /*
    *  apply mass operator
    */
@@ -1276,6 +1291,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::penalty_step()
 {
+  ProfilerScope const scope("Penalty step");
+
   if(this->param.use_divergence_penalty == true or this->param.use_continuity_penalty == true)
   {
     dealii::Timer timer;

@@ -46,6 +46,7 @@
 #include <exadg/solvers_and_preconditioners/utilities/invert_diagonal.h>
 #include <exadg/solvers_and_preconditioners/utilities/linear_algebra_utilities.h>
 #include <exadg/solvers_and_preconditioners/utilities/verify_calculation_of_diagonal.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -179,6 +180,8 @@ template<int dim, typename Number, int n_components>
 void
 OperatorBase<dim, Number, n_components>::vmult(VectorType & dst, VectorType const & src) const
 {
+  ProfilerScope const scope("Operator (CPU)");
+
   if(this->data.use_matrix_based_operator_level)
   {
     this->apply_matrix_based(dst, src);
@@ -197,6 +200,8 @@ OperatorBase<dim, Number, n_components>::vmult(
   std::function<void(const unsigned int, const unsigned int)> const & before,
   std::function<void(const unsigned int, const unsigned int)> const & after) const
 {
+  ProfilerScope const scope("Operator (CPU)");
+
   if(is_dg and not this->data.use_matrix_based_operator_level)
   {
     this->apply_before_after(dst, src, before, after);
@@ -662,6 +667,8 @@ template<int dim, typename Number, int n_components>
 void
 OperatorBase<dim, Number, n_components>::evaluate(VectorType & dst, VectorType const & src) const
 {
+  ProfilerScope const scope("Operator (CPU)");
+
   dst = 0;
   evaluate_add(dst, src);
 }

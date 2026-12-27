@@ -30,6 +30,7 @@
 #include <exadg/matrix_free/portable/quadrature_point_maps.h>
 #include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/matrix_free/portable/quadrature_point_operator_general.h>
+#include <exadg/utilities/profiler.h>
 
 // C/C++
 #include <algorithm>
@@ -179,6 +180,8 @@ public:
   void
   update() final
   {
+    ProfilerScope const scope("Update operator (GPU)");
+
     update_cell_integrals();
 
     boundary_face_operator->update(operator_host, this->get_group_partitioner());

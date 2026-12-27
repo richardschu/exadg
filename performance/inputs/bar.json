@@ -1,0 +1,53 @@
+{
+  "General": {
+    "Precision": "double",
+    "Dim": "3",
+    "IsTest": "false",
+    "Device": "@DEVICE@"
+  },
+  "SpatialResolution": {
+    "DegreeMin": "2",
+    "DegreeMax": "2",
+    "RefineSpaceMin": "5",
+    "RefineSpaceMax": "5"
+  },
+  "TemporalResolution": {
+    "RefineTimeMin": "0",
+    "RefineTimeMax": "0"
+  },
+  "Application": {
+    "Length": "100",
+    "Height": "10.0",
+    "Width": "10.0",
+    "ProblemType": "QuasiStatic",
+    "MaterialType": "CompressibleNeoHookean",
+    "LargeDeformation": "true",
+    "Preconditioner": "Multigrid",
+    "WeakDamping": "0.0",
+    "LoadIncrement": "0.1",
+    "UseVolumeForce": "false",
+    "VolumeForce": "1.0",
+    "SpatialIntegration": "false",
+    "ForceMaterialResidual": "false",
+    "StableFormulation": "true",
+    "CacheLevel": "ScalarsAndTensors",
+    "InvalidJacobianTreatment": "None",
+    "MappingStrength": "0.20",
+    "BoundaryType": "Dirichlet",
+    "Displacement": "20",
+    "Traction": "0.0",
+    "SpringCoefficient": "1e5",
+    "DashpotCoefficient": "1e3",
+    "ExteriorPressure": "0",
+    "InvAnalAccelMethRamp": "Undefined",
+    "InvAnalAccelMethFinal": "Undefined",
+    "AdaptiveRefinement": "false",
+    "UseMatrixBasedOperator": "false",
+    "MinDegreeMatrixFree": "1"
+  },
+  "Output": {
+    "OutputDirectory": "results/bar/",
+    "OutputName": "test",
+    "WriteOutput": "false"
+  }
+}

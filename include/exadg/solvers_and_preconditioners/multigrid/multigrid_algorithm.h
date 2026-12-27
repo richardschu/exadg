@@ -33,6 +33,7 @@
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/multigrid/transfer_base.h>
+#include <exadg/utilities/profiler.h>
 #include <exadg/utilities/timer_tree.h>
 
 /*
@@ -269,7 +270,10 @@ private:
       timer.restart();
 #endif
 
-      (*coarse)(level, solution[level], defect[level]);
+      {
+        ProfilerScope const scope("Coarse solver");
+        (*coarse)(level, solution[level], defect[level]);
+      }
 
       if(record_level_timings)
       {
@@ -292,12 +296,16 @@ private:
       // pre-smoothing
       if(multigrid_is_a_solver)
       {
+        ProfilerScope const scope("Smoother level", level);
+
         // One has to take into account the initial guess of the solution when used as a solver
         // and, therefore, call the function step().
         (*smoother)[level]->step(solution[level], defect[level]);
       }
       else
       {
+        ProfilerScope const scope("Smoother level", level);
+
         // We can assume that solution[level] = 0 when used as a preconditioner
         // and, therefore, call the function vmult(), which makes use of this assumption
         // in order to apply optimizations (e.g., one does not need to evaluate the residual in
@@ -312,8 +320,11 @@ private:
       }
 
       // restriction
-      (*matrix)[level]->vmult_interface_down(t[level], solution[level]);
-      t[level].sadd(-1.0, 1.0, defect[level]);
+      {
+        ProfilerScope const scope("Residual level", level);
+        (*matrix)[level]->vmult_interface_down(t[level], solution[level]);
+        t[level].sadd(-1.0, 1.0, defect[level]);
+      }
 
       if(record_level_timings)
       {
@@ -321,7 +332,10 @@ private:
         lvl_timer.restart();
       }
 
-      transfer.restrict_and_add(level, defect[level - 1], t[level]);
+      {
+        ProfilerScope const scope("Restriction level", level);
+        transfer.restrict_and_add(level, defect[level - 1], t[level]);
+      }
 
       if(record_level_timings)
         time_level_transfer[level] += lvl_timer.wall_time();
@@ -340,7 +354,10 @@ private:
 #endif
 
       // prolongation
-      transfer.prolongate_and_add(level, solution[level], solution[level - 1]);
+      {
+        ProfilerScope const scope("Prolongation level", level);
+        transfer.prolongate_and_add(level, solution[level], solution[level - 1]);
+      }
 
       if(record_level_timings)
       {
@@ -349,7 +366,10 @@ private:
       }
 
       // post-smoothing
-      (*smoother)[level]->step(solution[level], defect[level]);
+      {
+        ProfilerScope const scope("Smoother level", level);
+        (*smoother)[level]->step(solution[level], defect[level]);
+      }
 
       if(record_level_timings)
         time_level_smoother[level] += lvl_timer.wall_time();

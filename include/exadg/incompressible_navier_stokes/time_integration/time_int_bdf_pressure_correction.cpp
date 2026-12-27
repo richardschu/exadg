@@ -28,6 +28,7 @@
 #include <exadg/time_integration/time_step_calculation.h>
 #include <exadg/time_integration/vector_handling.h>
 #include <exadg/utilities/print_solver_results.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -473,6 +474,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFPressureCorrection<dim, Number>::momentum_step()
 {
+  ProfilerScope const scope("Momentum step");
+
   dealii::Timer timer;
   timer.restart();
 
@@ -750,6 +753,8 @@ TimeIntBDFPressureCorrection<dim, Number>::rhs_momentum(VectorType &       rhs,
                                                         VectorType const & transport_velocity,
                                                         bool const         residual_evaluation)
 {
+  ProfilerScope const scope("Right-hand side");
+
   rhs = 0.0;
 
   /*
@@ -843,6 +848,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFPressureCorrection<dim, Number>::pressure_step(VectorType & pressure_increment)
 {
+  ProfilerScope const scope("Pressure step");
+
   dealii::Timer timer;
   timer.restart();
 
@@ -1039,6 +1046,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFPressureCorrection<dim, Number>::rhs_pressure(VectorType & rhs) const
 {
+  ProfilerScope const scope("Right-hand side");
+
   /*
    *  I. calculate divergence term
    */
@@ -1134,6 +1143,8 @@ TimeIntBDFPressureCorrection<dim, Number>::rhs_projection(
   VectorType &       rhs,
   VectorType const & pressure_increment) const
 {
+  ProfilerScope const scope("Right-hand side");
+
   /*
    *  I. apply mass operator
    */
@@ -1174,6 +1185,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFPressureCorrection<dim, Number>::projection_step(VectorType const & pressure_increment)
 {
+  ProfilerScope const scope("Projection step");
+
   dealii::Timer timer;
   timer.restart();
 
