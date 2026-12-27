@@ -268,8 +268,11 @@ NonLinearOperator<dim, Number>::set_solution_linearization(
   bool const         update_mapping,
   bool const         update_matrix_if_necessary) const
 {
-  // Check for valid deformation state.
-  bool const valid_deformation_field = valid_deformation(vector);
+  // Check for valid deformation state, but only if the result is used below.
+  bool const check_deformation =
+    this->operator_data.warn_on_invalid_jacobian or
+    this->operator_data.invalid_jacobian_treatment == InvalidJacobianTreatment::GlobalQuasiNewton;
+  bool const valid_deformation_field = not check_deformation or valid_deformation(vector);
   if(not valid_deformation_field and this->operator_data.warn_on_invalid_jacobian)
   {
     if(dealii::Utilities::MPI::this_mpi_process(

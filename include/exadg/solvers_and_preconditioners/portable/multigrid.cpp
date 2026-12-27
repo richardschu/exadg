@@ -117,13 +117,14 @@ public:
     dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> const &     dof_handlers,
     dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<Number>>> const & constraints)
   {
+    unsigned int const min_level = operators.min_level();
     unsigned int const max_level = operators.max_level();
 
-    geometric.resize(0, max_level);
-    geometric_host.resize(0, max_level);
-    polynomial.resize(0, max_level);
+    geometric.resize(min_level, max_level);
+    geometric_host.resize(min_level, max_level);
+    polynomial.resize(min_level, max_level);
 
-    for(unsigned int level = 1; level <= max_level; ++level)
+    for(unsigned int level = min_level + 1; level <= max_level; ++level)
     {
       dealii::DoFHandler<dim> const & fine   = *dof_handlers[level];
       dealii::DoFHandler<dim> const & coarse = *dof_handlers[level - 1];
@@ -367,8 +368,8 @@ Multigrid<dim, Number>::Multigrid(
 
   transfer = std::make_shared<MultigridTransfer<dim, Number>>(operators, dof_handlers, constraints);
 
-  smoothers.resize(0, operators.max_level());
-  for(unsigned int level = 1; level <= operators.max_level(); ++level)
+  smoothers.resize(operators.min_level(), operators.max_level());
+  for(unsigned int level = operators.min_level() + 1; level <= operators.max_level(); ++level)
   {
     if(smoother_data.smoother == MultigridSmoother::Chebyshev)
       smoothers[level] =
@@ -378,10 +379,8 @@ Multigrid<dim, Number>::Multigrid(
         std::make_shared<PointJacobiSmoother<Number>>(operators[level], smoother_data);
   }
 
-  coarse_grid_solver =
-    std::make_shared<CoarseGridSolver<Number>>(solver_host,
-                                               vector_coarse_grid,
-                                               operators[0]->get_group_partitioner());
+  coarse_grid_solver = std::make_shared<CoarseGridSolver<Number>>(
+    solver_host, vector_coarse_grid, operators[operators.min_level()]->get_group_partitioner());
 
   multigrid_algorithm = std::make_shared<MultigridAlgorithm<VectorType, Operator, Smoother>>(
     this->operators, *coarse_grid_solver, *transfer, smoothers, mpi_comm);
@@ -395,7 +394,7 @@ void
 Multigrid<dim, Number>::update(bool const geometry_has_changed)
 {
   // the operator on the coarsest level is not used on the device
-  for(unsigned int level = 1; level <= operators.max_level(); ++level)
+  for(unsigned int level = operators.min_level() + 1; level <= operators.max_level(); ++level)
   {
     operators[level]->set_update_needed(geometry_has_changed);
     operators[level]->update_if_needed(false /* release_memory */);
@@ -404,7 +403,7 @@ Multigrid<dim, Number>::update(bool const geometry_has_changed)
 
   // The memory needed by the first update or to update the geometry is not needed all the time.
   if(geometry_has_changed or not(is_initialized))
-    operators[0]->get_group_partitioner().get_group().release_unused_memory();
+    operators[operators.min_level()]->get_group_partitioner().get_group().release_unused_memory();
   is_initialized = true;
 }
 

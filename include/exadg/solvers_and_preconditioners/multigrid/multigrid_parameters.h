@@ -570,6 +570,10 @@ struct MultigridData
 
   // Coarse grid problem
   CoarseGridData coarse_problem;
+
+  // Multigrid on the GPU: Levels with fewer unknowns run on the CPU, since the time per level is
+  // limited by the latency of the GPU for small problems. The finest level always runs on the GPU.
+  unsigned int min_unknowns_device = 50000;
 };
 
 } // namespace ExaDG

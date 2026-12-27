@@ -294,6 +294,8 @@ private:
 
     param.solver_data_pressure_poisson    = solver_data;
     param.preconditioner_pressure_poisson = config.preconditioner_pressure;
+    // also test the small levels on the GPU
+    param.multigrid_data_pressure_poisson.min_unknowns_device = 0;
     param.multigrid_data_pressure_poisson.type =
       is_mixed ? MultigridType::cpMG : MultigridType::cphMG;
     param.multigrid_data_pressure_poisson.smoother_data.smoother = MultigridSmoother::Chebyshev;
