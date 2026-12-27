@@ -81,6 +81,8 @@ struct FaceData
   Kokkos::View<Number **, MemorySpace> shape_values, shape_gradients;
   // Same on the left and right end of the unit interval (end, dof)
   Kokkos::View<Number **, MemorySpace> face_values, face_gradients;
+  // Whether only the nodes on a face contribute to the values on this face
+  bool is_nodal = false;
   // position of a quadrature point for the orientation of the face
   Kokkos::View<unsigned int **, MemorySpace> orientations;
 };
@@ -313,13 +315,16 @@ public:
       unsigned int const end   = data.face_no(face, side) % 2;
 
       Number value = 0.0, derivative = 0.0;
-      for(unsigned int k = 0; k < n_dofs_1d; ++k)
-      {
-        Number const dof = src[first + k * stride];
-        value += data.face_values(end, k) * dof;
-        if constexpr(with_gradients)
-          derivative += data.face_gradients(end, k) * dof;
-      }
+      if(not(with_gradients) and data.is_nodal)
+        value = src[first + end * (n_dofs_1d - 1) * stride];
+      else
+        for(unsigned int k = 0; k < n_dofs_1d; ++k)
+        {
+          Number const dof = src[first + k * stride];
+          value += data.face_values(end, k) * dof;
+          if constexpr(with_gradients)
+            derivative += data.face_gradients(end, k) * dof;
+        }
       Number * const out = face_values + (f * n_components + c) * n_face_dofs * 2;
       out[i]             = value;
       if constexpr(with_gradients)

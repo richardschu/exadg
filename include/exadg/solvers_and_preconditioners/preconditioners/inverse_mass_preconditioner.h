@@ -75,7 +75,7 @@ public:
         std::function<void(const unsigned int, const unsigned int)> const & before,
         std::function<void(const unsigned int, const unsigned int)> const & after) const final
   {
-    if(inverse_mass_operator.supports_fused_operations())
+    if(supports_fused_operations())
     {
       ProfilerScope const scope("Inverse mass");
 
@@ -83,6 +83,12 @@ public:
     }
     else
       PreconditionerBase<Number>::vmult(dst, src, before, after);
+  }
+
+  bool
+  supports_fused_operations() const final
+  {
+    return inverse_mass_operator.supports_fused_operations();
   }
 
   void

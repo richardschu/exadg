@@ -29,6 +29,7 @@
 #include <type_traits>
 
 // deal.II
+#include <deal.II/base/array_view.h>
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/vectorization.h>
 #include <deal.II/lac/la_parallel_vector.h>
@@ -44,8 +45,8 @@ namespace Krylov
  * Conjugate gradient solver with the same iterates as dealii::SolverCG, where the vector operations
  * are fused into the loops over the cells of the operator and the preconditioner. For large
  * problems, the solver is limited by the memory bandwidth. An iteration of the standard algorithm
- * reads or writes 19 vectors, this one 13, since the data is still in the cache when it is used
- * again.
+ * reads or writes 19 vectors, this one 13, or 10 for preconditioners that are loops over the cells,
+ * since the data is still in the cache when it is used again.
  *
  * The operator and the preconditioner have to provide `vmult(dst, src, before, after)`, see
  * ExaDG::OperatorBase and ExaDG::PreconditionerBase. deal.II also has such a solver, but only for
@@ -106,52 +107,86 @@ public:
     MPI_Comm const     comm   = x.get_mpi_communicator();
     unsigned int const n_dofs = x.locally_owned_size();
 
+    // The updates of the solution and the residual by the previous iteration are fused into the
+    // following applications of the operator and the preconditioner, respectively. This applies the
+    // preconditioner once more than needed, i.e. it has to be cheap.
+    bool const fuse_all_updates = is_loop_over_cells(preconditioner);
+
     double       residual_norm = r.l2_norm();
     double       r_dot_z       = 0.0;
+    double       r_dot_z_old   = 0.0;
+    double       alpha         = 0.0;
     unsigned int iteration     = 0;
 
     dealii::SolverControl::State state = solver_control.check(iteration, residual_norm);
+
+    // v = P^{-1} r, where the residual is updated before if requested
+    auto const apply_preconditioner = [&](bool const update_residual) {
+      r_dot_z_old = r_dot_z;
+
+      double sums[2] = {0.0, 0.0};
+      if constexpr(preconditioned)
+        preconditioner.vmult(
+          v,
+          r,
+          [&](unsigned int const begin, unsigned int const end) {
+            if(update_residual)
+              sums[0] += update_residual_range(r, v, alpha, begin, end);
+          },
+          [&](unsigned int const begin, unsigned int const end) {
+            sums[1] += dot(r, v, begin, end);
+          });
+      dealii::Utilities::MPI::sum(dealii::ArrayView<double const>(sums, 2),
+                                  comm,
+                                  dealii::ArrayView<double>(sums, 2));
+
+      if(update_residual)
+        residual_norm = std::sqrt(sums[0]);
+      r_dot_z = preconditioned ? sums[1] : residual_norm * residual_norm;
+    };
+
+    if(state == dealii::SolverControl::iterate)
+      apply_preconditioner(false);
 
     while(state == dealii::SolverControl::iterate)
     {
       ++iteration;
 
-      // v = P^{-1} r
-      double const r_dot_z_old = r_dot_z;
-      if constexpr(preconditioned)
-      {
-        double sum = 0.0;
-        preconditioner.vmult(
-          v,
-          r,
-          [](unsigned int const, unsigned int const) {},
-          [&](unsigned int const begin, unsigned int const end) { sum += dot(r, v, begin, end); });
-        r_dot_z = dealii::Utilities::MPI::sum(sum, comm);
-      }
-      else
-        r_dot_z = residual_norm * residual_norm;
+      // x += alpha * p (previous iteration), p = z + beta * p, v = A p
+      double const beta      = iteration == 1 ? 0.0 : r_dot_z / r_dot_z_old;
+      double const alpha_old = fuse_all_updates ? alpha : 0.0;
 
-      Number const beta = iteration == 1 ? 0.0 : r_dot_z / r_dot_z_old;
-
-      // p = v + beta * p, v = A p
-      double       sum = 0.0;
-      VectorType & z   = preconditioned ? v : r;
+      double p_dot_v = 0.0;
       op.vmult(
         v,
         p,
         [&](unsigned int const begin, unsigned int const end) {
-          update_direction(p, z, v, beta, begin, end);
+          update_direction(x, p, preconditioned ? v : r, v, alpha_old, beta, begin, end);
         },
-        [&](unsigned int const begin, unsigned int const end) { sum += dot(p, v, begin, end); });
-      double const p_dot_v = dealii::Utilities::MPI::sum(sum, comm);
+        [&](unsigned int const begin, unsigned int const end) {
+          p_dot_v += dot(p, v, begin, end);
+        });
+      p_dot_v = dealii::Utilities::MPI::sum(p_dot_v, comm);
       Assert(std::abs(p_dot_v) != 0.0, dealii::ExcDivideByZero());
+      alpha = r_dot_z / p_dot_v;
 
-      // x += alpha * p, r -= alpha * v
-      sum           = update_solution_and_residual(x, r, p, v, r_dot_z / p_dot_v, n_dofs);
-      residual_norm = std::sqrt(dealii::Utilities::MPI::sum(sum, comm));
+      if(fuse_all_updates)
+        apply_preconditioner(true);
+      else
+      {
+        double const sum = update_solution_and_residual(x, r, p, v, alpha, n_dofs);
+        residual_norm    = std::sqrt(dealii::Utilities::MPI::sum(sum, comm));
+      }
 
       state = solver_control.check(iteration, residual_norm);
+
+      if(not(fuse_all_updates) and state == dealii::SolverControl::iterate)
+        apply_preconditioner(false);
     }
+
+    // the last update of the solution
+    if(fuse_all_updates)
+      x.add(alpha, p);
 
     AssertThrow(state == dealii::SolverControl::success,
                 dealii::SolverControl::NoConvergence(iteration, residual_norm));
@@ -166,6 +201,19 @@ private:
   {
     object.vmult(dst, src, operation, operation);
   };
+
+  /**
+   * Whether the preconditioner is a loop over the cells into which operations are fused.
+   */
+  template<typename Preconditioner>
+  static bool
+  is_loop_over_cells(Preconditioner const & preconditioner)
+  {
+    if constexpr(requires { preconditioner.supports_fused_operations(); })
+      return preconditioner.supports_fused_operations();
+    else
+      return false;
+  }
 
   typedef dealii::VectorizedArray<Number> scalar;
 
@@ -212,24 +260,63 @@ private:
   }
 
   /**
-   * p = z + beta * p, and v = 0 afterwards since the operator adds into v. z and v may be the same.
+   * x += alpha * p, p = z + beta * p, and v = 0 since the operator adds into v. z and v may be the
+   * same vector.
    */
   static void
-  update_direction(VectorType &       p,
+  update_direction(VectorType &       x,
+                   VectorType &       p,
                    VectorType const & z,
                    VectorType &       v,
+                   Number const       alpha,
                    Number const       beta,
                    unsigned int const begin,
                    unsigned int const end)
   {
+    Number * const       x_ptr = x.begin();
     Number * const       p_ptr = p.begin();
     Number const * const z_ptr = z.begin();
 
-    DEAL_II_OPENMP_SIMD_PRAGMA
-    for(unsigned int i = begin; i < end; ++i)
-      p_ptr[i] = z_ptr[i] + beta * p_ptr[i];
+    if(alpha != Number(0.0))
+    {
+      DEAL_II_OPENMP_SIMD_PRAGMA
+      for(unsigned int i = begin; i < end; ++i)
+      {
+        x_ptr[i] += alpha * p_ptr[i];
+        p_ptr[i] = z_ptr[i] + beta * p_ptr[i];
+      }
+    }
+    else
+    {
+      DEAL_II_OPENMP_SIMD_PRAGMA
+      for(unsigned int i = begin; i < end; ++i)
+        p_ptr[i] = z_ptr[i] + beta * p_ptr[i];
+    }
 
     std::fill(v.begin() + begin, v.begin() + end, Number(0.0));
+  }
+
+  /**
+   * r -= alpha * v. Returns the square of the norm of r in the range.
+   */
+  static double
+  update_residual_range(VectorType &       r,
+                        VectorType const & v,
+                        Number const       alpha,
+                        unsigned int const begin,
+                        unsigned int const end)
+  {
+    Number * const       r_ptr = r.begin();
+    Number const * const v_ptr = v.begin();
+
+    return sum_over_range(begin, end, [&](unsigned int const i, auto r_i) {
+      auto v_i = r_i;
+      r_i.load(r_ptr + i);
+      v_i.load(v_ptr + i);
+      r_i -= alpha * v_i;
+      r_i.store(r_ptr + i);
+      return r_i * r_i;
+    });
   }
 
   /**

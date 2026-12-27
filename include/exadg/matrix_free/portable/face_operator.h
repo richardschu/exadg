@@ -434,10 +434,13 @@ private:
       create_shared_view(*group, data.face_values, "face_values", 2, Integrator::n_dofs_1d);
     auto const face_gradients =
       create_shared_view(*group, data.face_gradients, "face_gradients", 2, Integrator::n_dofs_1d);
+    data.is_nodal = shape_data.nodal_at_cell_boundaries;
     for(unsigned int end = 0; end < 2; ++end)
       for(unsigned int i = 0; i < Integrator::n_dofs_1d; ++i)
       {
-        face_values(end, i)    = shape_data.shape_data_on_face[end][i];
+        // without round-off errors for nodal elements
+        face_values(end, i)    = data.is_nodal ? Number(i == end * degree ? 1.0 : 0.0) :
+                                                 shape_data.shape_data_on_face[end][i];
         face_gradients(end, i) = shape_data.shape_data_on_face[end][Integrator::n_dofs_1d + i];
       }
     face_values.copy_to_device(data.face_values);

@@ -708,13 +708,18 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
   // an earlier coupling iteration.
   VectorType const & velocity_intermediate =
     this->update_velocity ? velocity_np : velocity_convective_last_iter;
-  pde_operator->apply_velocity_divergence_term(rhs, velocity_intermediate);
+  {
+    ProfilerScope const scope_divergence("Divergence");
+    pde_operator->apply_velocity_divergence_term(rhs, velocity_intermediate);
+  }
 
   rhs *= -this->bdf.get_gamma0() / this->get_time_step_size();
 
   // inhomogeneous parts of boundary face integrals of velocity divergence operator
   if(this->param.divu_integrated_by_parts == true and this->param.divu_use_boundary_data == true)
   {
+    ProfilerScope const scope_boundary("Divergence, boundary terms");
+
     VectorType temp(rhs);
 
     // sum alpha_i * u_i term
@@ -759,10 +764,14 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
   }
 
   // II.3. pressure Neumann boundary condition: temporal derivative of velocity
-  VectorType acceleration(velocity_dbc_np);
-  compute_bdf_time_derivative(
-    acceleration, velocity_dbc_np, velocity_dbc, this->bdf, this->get_time_step_size());
-  pde_operator->rhs_ppe_nbc_numerical_time_derivative_add(rhs, acceleration);
+  {
+    ProfilerScope const scope_acceleration("Acceleration of the boundary");
+
+    VectorType acceleration(velocity_dbc_np);
+    compute_bdf_time_derivative(
+      acceleration, velocity_dbc_np, velocity_dbc, this->bdf, this->get_time_step_size());
+    pde_operator->rhs_ppe_nbc_numerical_time_derivative_add(rhs, acceleration);
+  }
 
   // II.4. convective term of pressure Neumann boundary condition on Gamma_D:
   //       evaluate convective term and subsequently extrapolate rhs vectors
@@ -771,6 +780,8 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
   {
     if(this->param.order_extrapolation_pressure_nbc > 0)
     {
+      ProfilerScope const scope_convective("Convective term");
+
       VectorType temp(rhs);
       for(unsigned int i = 0; i < extra_pressure_nbc.get_order(); ++i)
       {
@@ -783,6 +794,8 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
 
   if(this->param.order_extrapolation_pressure_nbc > 0 and this->param.viscous_problem())
   {
+    ProfilerScope const scope_viscous("Viscous term");
+
     // II.5. viscous term of pressure Neumann boundary condition on Gamma_D:
     //       extrapolate velocity, evaluate vorticity, and subsequently evaluate boundary
     //       face integral (this is possible since pressure Neumann BC is linear in vorticity)

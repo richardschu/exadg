@@ -92,6 +92,15 @@ public:
   }
 
   /*
+   * Returns true if `before` and `after` are fused into a loop over the cells in `vmult()`.
+   */
+  virtual bool
+  supports_fused_operations() const
+  {
+    return false;
+  }
+
+  /*
    * Returns true if `vmult_device()` is implemented. Otherwise, the solvers on the device (GPU)
    * copy the vectors and call `vmult()`.
    */
