@@ -563,10 +563,14 @@ public:
   bool
   involves_h_multigrid_device() const;
 
-  // Compute the corrections of the velocity (momentum and projection step) in single precision on
-  // the GPU. The tolerances of the solvers are checked in double precision, see
-  // Portable::KrylovSolver. Only relevant for `device == Device::GPU`.
-  bool mixed_precision_device;
+  // Momentum equation and projection step: compute the corrections of the velocity in single
+  // precision, see MixedPrecision. This is requested by `solver_data_momentum.mixed_precision` and
+  // `solver_data_projection.mixed_precision`.
+  bool
+  iterative_refinement_momentum() const;
+
+  bool
+  iterative_refinement_projection() const;
 
   // maximum polynomial degree for `device == Device::GPU`
   static unsigned int constexpr max_degree_device = 6;

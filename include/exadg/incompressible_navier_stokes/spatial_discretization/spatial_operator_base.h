@@ -43,6 +43,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/projection_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/reduced_order_port_operators.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/rhs_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/velocity_operators_single_precision.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/viscous_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/turbulence_model.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/viscosity_model_base.h>
@@ -802,6 +803,9 @@ protected:
   // projection operator on the device (GPU), only used for Device::GPU
   std::shared_ptr<Portable::OperatorBase<Number>> projection_operator_device;
 
+  // operators in single precision, only used for MixedPrecision::IterativeRefinement
+  std::shared_ptr<VelocityOperatorsSinglePrecision<dim>> velocity_operators_single;
+
   // identity rows, see has_velocity_dirichlet_normal_rows()
   std::shared_ptr<OperatorWithIdentityRows<ProjOperator, VectorType>> projection_operator_rows;
   std::shared_ptr<PreconditionerBase<Number>> preconditioner_projection_rows;
@@ -840,6 +844,13 @@ private:
   // Minimum element length h_min required for global CFL condition.
   double
   calculate_minimum_element_length() const;
+
+  /*
+   * Initializes the operators in single precision needed by the solvers of the momentum equation
+   * and the projection step.
+   */
+  void
+  initialize_velocity_operators_single();
 
   /*
    * Initialization functions called during setup phase.

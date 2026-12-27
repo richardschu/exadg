@@ -161,8 +161,9 @@ For good performance:
   GPU. With other versions of deal.II, all results are correct, but solvers with many scalar products are slower with
   several ranks per GPU, e.g. incompressible flow by a factor of 3 for 0.9 million and 1.3 for 7.2 million unknowns.
 - GeForce GPUs are slow in double precision. Multigrid always uses single precision, and the Krylov solvers of
-  the incompressible Navier-Stokes solver do so for all corrections (`mixed_precision_device` in the
-  parameters, default `true`). The tolerance is checked in double precision, i.e. the accuracy is the same.
+  the incompressible Navier-Stokes solver do so for all corrections (`SolverData::mixed_precision`, default
+  `Automatic`). The tolerance is checked in double precision, i.e. the accuracy is the same. The defaults for the
+  CPU and the GPU are set in `include/exadg/solvers_and_preconditioners/number_types.h`.
 - `export GLIBC_TUNABLES=glibc.malloc.mmap_max=0:glibc.malloc.trim_threshold=1000000000000` made the
   incompressible Navier-Stokes solver about 20 % faster, since memory on the CPU is reused.
 

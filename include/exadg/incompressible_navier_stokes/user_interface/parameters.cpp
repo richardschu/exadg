@@ -158,7 +158,6 @@ Parameters::Parameters()
     preconditioner_device_pressure_poisson(Device::GPU),
     preconditioner_device_projection(Device::GPU),
     preconditioner_device_momentum(Device::GPU),
-    mixed_precision_device(true),
 
     // PROJECTION METHODS
 
@@ -564,6 +563,24 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
     }
   }
 
+  if(device == Device::CPU)
+  {
+    auto const uses_iterative_refinement = [](SolverData const & solver_data) {
+      return solver_data.mixed_precision == MixedPrecision::IterativeRefinement;
+    };
+
+    AssertThrow(not(uses_iterative_refinement(solver_data_projection)) or
+                  (use_continuity_penalty and spatial_discretization == SpatialDiscretization::L2),
+                dealii::ExcMessage("MixedPrecision::IterativeRefinement is only implemented for "
+                                   "the global solver of the projection step, i.e., for "
+                                   "SpatialDiscretization::L2 with the continuity penalty term."));
+
+    AssertThrow(is_coupled_solver() or not(uses_iterative_refinement(solver_data_momentum)) or
+                  spatial_discretization == SpatialDiscretization::L2,
+                dealii::ExcMessage("MixedPrecision::IterativeRefinement is only implemented for "
+                                   "the momentum equation with SpatialDiscretization::L2."));
+  }
+
   if(spatial_discretization == SpatialDiscretization::HDIV)
   {
     AssertThrow(use_continuity_penalty == false,
@@ -965,6 +982,46 @@ Parameters::is_coupled_solver() const
 {
   return solver_type == SolverType::Steady or
          temporal_discretization == TemporalDiscretization::BDFCoupledSolution;
+}
+
+namespace
+{
+// Multigrid uses single precision anyway, i.e. there is little to gain for the solver.
+bool
+use_iterative_refinement(MixedPrecision const        mixed_precision,
+                         Device const                device,
+                         SpatialDiscretization const spatial_discretization,
+                         bool const                  uses_multigrid)
+{
+  if(mixed_precision == MixedPrecision::Automatic)
+    return device == Device::GPU or
+           (spatial_discretization == SpatialDiscretization::L2 and not(uses_multigrid));
+
+  return mixed_precision == MixedPrecision::IterativeRefinement;
+}
+} // namespace
+
+bool
+Parameters::iterative_refinement_momentum() const
+{
+  return not(is_coupled_solver()) and
+         use_iterative_refinement(solver_data_momentum.mixed_precision,
+                                  device,
+                                  spatial_discretization,
+                                  preconditioner_momentum == MomentumPreconditioner::Multigrid);
+}
+
+bool
+Parameters::iterative_refinement_projection() const
+{
+  // The continuity penalty term couples the elements, i.e. there is no elementwise solver.
+  bool const is_global_solver = use_continuity_penalty or device == Device::GPU;
+
+  return is_global_solver and
+         use_iterative_refinement(solver_data_projection.mixed_precision,
+                                  device,
+                                  spatial_discretization,
+                                  preconditioner_projection == PreconditionerProjection::Multigrid);
 }
 
 bool
@@ -1445,7 +1502,6 @@ Parameters::print_parameters_numerical_parameters(dealii::ConditionalOStream con
     print_parameter(pcout,
                     "Preconditioner device, momentum equation",
                     preconditioner_device_momentum);
-    print_parameter(pcout, "Mixed precision", mixed_precision_device);
   }
 }
 
