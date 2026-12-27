@@ -40,6 +40,7 @@
 #include <deal.II/multigrid/mg_tools.h>
 
 // ExaDG
+#include <exadg/matrix_free/cell_diagonal.h>
 #include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/operators/operator_base.h>
 #include <exadg/solvers_and_preconditioners/utilities/block_jacobi_matrices.h>
@@ -751,9 +752,13 @@ void
 OperatorBase<dim, Number, n_components>::add_diagonal(VectorType & diagonal) const
 {
   // compute diagonal
-  if(evaluate_face_integrals())
+  if(not is_dg)
   {
-    if(is_dg and data.use_cell_based_face_loops)
+    add_diagonal_continuous(*matrix_free, diagonal);
+  }
+  else if(evaluate_face_integrals())
+  {
+    if(data.use_cell_based_face_loops)
     {
       matrix_free->cell_loop(&This::cell_based_loop_diagonal, this, diagonal, diagonal);
     }
@@ -773,6 +778,80 @@ OperatorBase<dim, Number, n_components>::add_diagonal(VectorType & diagonal) con
   {
     dealii::MatrixFreeTools::compute_diagonal(
       *matrix_free, diagonal, &This::cell_compute_matrix, this, data.dof_index, data.quad_index);
+  }
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::add_diagonal_continuous(
+  dealii::MatrixFree<dim, Number> const & matrix_free,
+  VectorType &                            diagonal) const
+{
+  // Constraints with entries, e.g., of hanging nodes, couple the degrees of freedom of a cell.
+  auto const & lines = constraint->get_lines();
+  bool const   use_sum_factorization =
+    not matrix_free.get_dof_handler(data.dof_index).has_hp_capabilities() and
+    CellDiagonal<dim, n_components, Number>::is_supported(
+      matrix_free.get_shape_info(data.dof_index, data.quad_index),
+      integrator_flags.cell_evaluate,
+      integrator_flags.cell_integrate) and
+    std::none_of(lines.begin(), lines.end(), [](auto const & line) {
+      return not line.entries.empty();
+    });
+
+  // All processes have to use the same loops.
+  std::function<void(IntegratorCell &)> cell_operation;
+  if(dealii::Utilities::MPI::min(static_cast<unsigned int>(use_sum_factorization),
+                                 diagonal.get_mpi_communicator()) == 1)
+  {
+    VectorType src_dummy;
+    matrix_free.cell_loop(&This::cell_loop_diagonal, this, diagonal, src_dummy);
+
+    if(not evaluate_face_integrals())
+      return;
+  }
+  else
+  {
+    cell_operation = [&](IntegratorCell & integrator) { cell_compute_matrix(integrator); };
+  }
+
+  std::function<void(IntegratorFace &)> boundary_face_operation;
+  if(evaluate_face_integrals())
+    boundary_face_operation = [&](IntegratorFace & integrator) {
+      boundary_face_compute_matrix(integrator);
+    };
+
+  dealii::MatrixFreeTools::
+    compute_diagonal<dim, -1, 0, n_components, Number, dealii::VectorizedArray<Number>>(
+      matrix_free,
+      diagonal,
+      cell_operation,
+      {} /* no integrals over interior faces */,
+      boundary_face_operation,
+      data.dof_index,
+      data.quad_index);
+}
+
+template<int dim, typename Number, int n_components>
+void
+OperatorBase<dim, Number, n_components>::cell_loop_diagonal(
+  dealii::MatrixFree<dim, Number> const & matrix_free,
+  VectorType &                            dst,
+  VectorType const &,
+  Range const & range) const
+{
+  IntegratorCell integrator(matrix_free, range, data.dof_index, data.quad_index);
+
+  CellDiagonal<dim, n_components, Number> cell_diagonal(integrator.get_shape_info(),
+                                                        integrator_flags.cell_evaluate);
+
+  for(auto cell = range.first; cell < range.second; ++cell)
+  {
+    this->reinit_cell(integrator, cell);
+
+    cell_diagonal.compute(integrator, [&](IntegratorCell & phi) { this->do_cell_integral(phi); });
+
+    integrator.distribute_local_to_global(dst);
   }
 }
 

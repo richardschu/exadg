@@ -962,29 +962,7 @@ NonLinearOperator<dim, Number>::add_diagonal(VectorType & diagonal) const
   if(this->operator_data.spatial_integration or
      this->operator_data.problem_type == ProblemType::InverseAnalysis)
   {
-    // Same as `OperatorBase::add_diagonal()` with `matrix_free_spatial`,
-    // including the boundary face integrals of the linearized operator.
-    OperatorBase<dim, Number, dim /* n_components */> const * const operator_base = this;
-    if(this->evaluate_face_integrals())
-    {
-      dealii::MatrixFreeTools::compute_diagonal(this->matrix_free_spatial,
-                                                diagonal,
-                                                &This::cell_compute_matrix,
-                                                &This::face_compute_matrix,
-                                                &This::boundary_face_compute_matrix,
-                                                operator_base,
-                                                this->operator_data.dof_index,
-                                                this->operator_data.quad_index);
-    }
-    else
-    {
-      dealii::MatrixFreeTools::compute_diagonal(this->matrix_free_spatial,
-                                                diagonal,
-                                                &This::cell_compute_matrix,
-                                                operator_base,
-                                                this->operator_data.dof_index,
-                                                this->operator_data.quad_index);
-    }
+    this->add_diagonal_continuous(this->matrix_free_spatial, diagonal);
   }
   else
   {
@@ -1630,6 +1608,10 @@ NonLinearOperator<dim, Number>::reinit_cell_derived(IntegratorCell &   integrato
                                                     unsigned int const cell) const
 {
   Base::reinit_cell_derived(integrator, cell);
+
+  // The tensors stored in the integration points contain all data of the linearization.
+  if(store_tensors(this->operator_data.cache_level))
+    return;
 
   integrator_lin->reinit(cell);
 

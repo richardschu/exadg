@@ -845,6 +845,20 @@ private:
 
 protected:
   /*
+   * Adds the diagonal for continuous elements. The cell integrals are evaluated by sum
+   * factorization if the element and the constraints allow it, see `CellDiagonal`.
+   */
+  void
+  add_diagonal_continuous(dealii::MatrixFree<dim, Number> const & matrix_free,
+                          VectorType &                            diagonal) const;
+
+  void
+  cell_loop_diagonal(dealii::MatrixFree<dim, Number> const & matrix_free,
+                     VectorType &                            dst,
+                     VectorType const &                      src,
+                     Range const &                           range) const;
+
+  /*
    * Calculate matrix and diagonal using `dealii::MatrixFreeTools`.
    */
   void

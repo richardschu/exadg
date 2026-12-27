@@ -1,0 +1,12 @@
+dim = 2, degree = 1, quadrature points = 2, values: ok
+dim = 2, degree = 4, quadrature points = 5, values: ok
+dim = 3, degree = 2, quadrature points = 3, values: ok
+dim = 3, degree = 3, quadrature points = 5, values: ok
+dim = 2, degree = 1, quadrature points = 2, gradients: ok
+dim = 2, degree = 4, quadrature points = 5, gradients: ok
+dim = 3, degree = 2, quadrature points = 3, gradients: ok
+dim = 3, degree = 3, quadrature points = 5, gradients: ok
+dim = 2, degree = 1, quadrature points = 2, values, gradients: ok
+dim = 2, degree = 4, quadrature points = 5, values, gradients: ok
+dim = 3, degree = 2, quadrature points = 3, values, gradients: ok
+dim = 3, degree = 3, quadrature points = 5, values, gradients: ok

@@ -32,6 +32,7 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch_preconditioner.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -196,7 +197,7 @@ public:
 
     if(data.preconditioner == PreconditionerSmoother::PointJacobi)
     {
-      underlying_operator->calculate_inverse_diagonal(preconditioner_point_jacobi->get_vector());
+      calculate_inverse_diagonal();
 
       initialize_chebyshev_point_jacobi();
     }
@@ -234,9 +235,7 @@ public:
     {
       preconditioner_point_jacobi = std::make_shared<dealii::DiagonalMatrix<VectorType>>();
       if(initialize_preconditioner)
-      {
-        underlying_operator->calculate_inverse_diagonal(preconditioner_point_jacobi->get_vector());
-      }
+        calculate_inverse_diagonal();
 
       additional_data_point.preconditioner      = preconditioner_point_jacobi;
       additional_data_point.smoothing_range     = data.smoothing_range;
@@ -308,8 +307,17 @@ public:
 
 private:
   void
+  calculate_inverse_diagonal()
+  {
+    ProfilerScope const scope("Diagonal");
+    underlying_operator->calculate_inverse_diagonal(preconditioner_point_jacobi->get_vector());
+  }
+
+  void
   initialize_chebyshev_point_jacobi()
   {
+    ProfilerScope const scope("Eigenvalues");
+
     if(not data.use_fused_eigenvalue_estimation)
     {
       // Estimate the eigenvalues here and provide the result to the smoother.
