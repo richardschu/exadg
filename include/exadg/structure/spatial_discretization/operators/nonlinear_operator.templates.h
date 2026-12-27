@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/grid/mapping_mixed.h>
 #include <exadg/postprocessor/write_output.h>
+#include <exadg/solvers_and_preconditioners/utilities/linear_algebra_utilities.h>
 #include <exadg/structure/material/template_parameters.h>
 #include <exadg/structure/spatial_discretization/operators/boundary_conditions.h>
 #include <exadg/structure/spatial_discretization/operators/continuum_mechanics.h>
@@ -887,6 +888,10 @@ NonLinearOperator<dim, Number>::apply_before_after(
   if(this->operator_data.spatial_integration or
      this->operator_data.problem_type == ProblemType::InverseAnalysis)
   {
+    // Constrained degrees of freedom are treated as in apply().
+    auto const copy_constrained_and_after = copy_constrained_entries_before(
+      after, matrix_free_spatial.get_constrained_dofs(this->operator_data.dof_index), dst, src);
+
     if(this->evaluate_face_integrals())
     {
       matrix_free_spatial.loop(&This::cell_loop,
@@ -896,13 +901,18 @@ NonLinearOperator<dim, Number>::apply_before_after(
                                dst,
                                src,
                                before,
-                               after,
+                               copy_constrained_and_after,
                                this->operator_data.dof_index);
     }
     else
     {
-      matrix_free_spatial.cell_loop(
-        &This::cell_loop, this, dst, src, before, after, this->operator_data.dof_index);
+      matrix_free_spatial.cell_loop(&This::cell_loop,
+                                    this,
+                                    dst,
+                                    src,
+                                    before,
+                                    copy_constrained_and_after,
+                                    this->operator_data.dof_index);
     }
   }
   else

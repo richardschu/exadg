@@ -384,6 +384,10 @@ OperatorBase<dim, Number, n_components>::apply_before_after(
   std::function<void(const unsigned int, const unsigned int)> const & before,
   std::function<void(const unsigned int, const unsigned int)> const & after) const
 {
+  // Constrained degrees of freedom are treated as in apply().
+  auto const copy_constrained_and_after = copy_constrained_entries_before(
+    after, matrix_free->get_constrained_dofs(this->data.dof_index), dst, src);
+
   if(evaluate_face_integrals())
   {
     matrix_free->loop(&This::cell_loop,
@@ -393,18 +397,21 @@ OperatorBase<dim, Number, n_components>::apply_before_after(
                       dst,
                       src,
                       before,
-                      after,
+                      copy_constrained_and_after,
                       this->data.dof_index,
                       this->get_data_access_on_faces(integrator_flags.face_integrate),
                       this->get_data_access_on_faces(integrator_flags.face_evaluate));
   }
   else
   {
-    matrix_free->cell_loop(&This::cell_loop, this, dst, src, before, after, this->data.dof_index);
+    matrix_free->cell_loop(&This::cell_loop,
+                           this,
+                           dst,
+                           src,
+                           before,
+                           copy_constrained_and_after,
+                           this->data.dof_index);
   }
-
-  // As opposed to apply(), the values of constrained degrees of freedom are copied to `dst` by
-  // dealii::MatrixFree (before the operation `after`).
 }
 
 template<int dim, typename Number, int n_components>

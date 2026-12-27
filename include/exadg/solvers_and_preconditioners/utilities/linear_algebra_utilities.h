@@ -22,6 +22,11 @@
 #ifndef EXADG_SOLVERS_AND_PRECONDITIONERS_UTILITIES_LINEAR_ALGEBRA_UTILITIES_H_
 #define EXADG_SOLVERS_AND_PRECONDITIONERS_UTILITIES_LINEAR_ALGEBRA_UTILITIES_H_
 
+// C/C++
+#include <algorithm>
+#include <functional>
+#include <vector>
+
 // deal.II
 #include <deal.II/base/exceptions.h>
 #include <deal.II/lac/la_parallel_vector.h>
@@ -162,6 +167,32 @@ apply_function_in_double_precision(
     // convert: double -> Number
     dst.copy_locally_owned_data_from(dst_double);
   }
+}
+
+/**
+ * Returns an operation that copies the constrained entries of a range from `src` to `dst` and then
+ * executes `after` on this range. Loops of dealii::MatrixFree with operations on ranges of the
+ * vectors might copy the constrained entries only in the last range, i.e. after they have been read
+ * by the operation `after` of another range. The constrained indices have to be sorted.
+ */
+template<typename VectorType>
+std::function<void(unsigned int const, unsigned int const)>
+copy_constrained_entries_before(
+  std::function<void(unsigned int const, unsigned int const)> const & after,
+  std::vector<unsigned int> const &                                   constrained_indices,
+  VectorType &                                                        dst,
+  VectorType const &                                                  src)
+{
+  return [&](unsigned int const begin, unsigned int const end) {
+    for(auto it = std::lower_bound(constrained_indices.begin(), constrained_indices.end(), begin);
+        it != constrained_indices.end() and *it < end;
+        ++it)
+    {
+      dst.local_element(*it) = src.local_element(*it);
+    }
+
+    after(begin, end);
+  };
 }
 
 } // namespace ExaDG

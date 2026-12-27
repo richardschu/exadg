@@ -22,8 +22,9 @@
 // Compares the matrix-vector product with fused vector operations, i.e. with operations executed on
 // ranges of the vectors within the loops over the cells and faces, to the standard matrix-vector
 // product, and the conjugate gradient solver based on it to the one of deal.II. The mesh has
-// hanging nodes. The norms do not depend on the number of processes, although the face integrals
-// only exchange a part of the data of neighboring cells.
+// hanging nodes, and the vectors are not zero in the constrained entries. The norms do not depend
+// on the number of processes, although the face integrals only exchange a part of the data of
+// neighboring cells.
 
 // deal.II
 #include <deal.II/distributed/tria.h>
@@ -191,7 +192,6 @@ test(unsigned int const degree, unsigned int const n_refinements)
       VectorType src;
       matrix_free.initialize_dof_vector(src);
       dealii::VectorTools::interpolate(mapping, dof_handler, Function<dim>(n_components), src);
-      constraints.set_zero(src);
       src.zero_out_ghost_values();
 
       pcout << (is_projection ? "Projection operator" : "Laplace operator") << ", dim = " << dim
