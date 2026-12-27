@@ -335,24 +335,12 @@ public:
   }
 
   FiberParametersDevice
-  get_fiber_parameters_device() const final
-  {
-    FiberParametersDevice parameters;
-    parameters.n_families              = fiber_direction_M_1.size();
-    parameters.k_2                     = fiber_k_2;
-    parameters.switch_limit            = fiber_switch_limit;
-    parameters.upper_bound_exponential = compute_numerical_upper_bound(fiber_k_1);
-    return parameters;
-  }
+  get_fiber_parameters_device() const final;
 
   std::pair<vector, symmetric_tensor>
   get_fiber_data_device(unsigned int const family,
                         unsigned int const cell,
-                        unsigned int const q) const final
-  {
-    vector const M_1 = fiber_direction_M_1[family].get_coefficient_cell(cell, q);
-    return {M_1, get_structure_tensor(M_1, family, cell, q)};
-  }
+                        unsigned int const q) const final;
 
 private:
   /*
