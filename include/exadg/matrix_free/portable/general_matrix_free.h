@@ -416,15 +416,16 @@ public:
 
     AssertThrow(kernels.size() == this->n_cell_categories(), dealii::ExcInternalError());
 
-    VectorType vector(partitioner->get_partitioner());
-    partitioner->copy_to_device(vector, src);
-    vector.update_ghost_values();
+    if(vector_cells.get_partitioner() != partitioner->get_partitioner())
+      vector_cells.reinit(partitioner->get_partitioner());
+    partitioner->copy_to_device(vector_cells, src);
+    vector_cells.update_ghost_values();
 
     for(unsigned int category = 0; category < kernels.size(); ++category)
       Base::cell_loop_category(category,
                                GeneralKernel<Kernel>{kernels[category]},
                                nullptr,
-                               vector.get_values(),
+                               vector_cells.get_values(),
                                constrained_dofs);
   }
 
@@ -449,6 +450,9 @@ private:
   std::shared_ptr<GroupPartitioner const> partitioner;
 
   ConstrainedDoFs<Number> constrained_dofs;
+
+  // The vector of evaluate_cells() is kept, since the allocation of memory on the device is slow.
+  mutable VectorType vector_cells;
 };
 
 } // namespace Portable

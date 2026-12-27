@@ -255,12 +255,12 @@ Ryzen 9 9955HX3D (16 ranks). A GPU for data centers is much faster in double pre
 | Linear elasticity, degree 2, one solve | 0.82 million | 0.61 s | 0.56 s | 0.12 s |
 | | 6.4 million | 4.5 s | 3.7 s | 1.6 s |
 | Compressible neo-Hookean, degree 2, 10 load steps | 0.11 million | - | 1.3 s | 0.47 s |
-| | 0.82 million | - | **3.8 s** | 5.2 s |
+| | 0.82 million | - | **3.6 s** | 5.2 s |
 | Compressible neo-Hookean, degree 3, 10 load steps | 0.35 million | - | 4.3 s | 1.8 s |
-| Fibrous tissue, degree 2, 10 load steps | 0.82 million | - | **9.6 s** | 18 s |
-| Compressible neo-Hookean, tetrahedra, degree 2, 10 load steps | 0.054 million | - | 1.6 s | 0.94 s |
-| | 0.41 million | - | **7.6 s** | 13.4 s |
-| Fibrous tissue, tetrahedra, degree 2, 10 load steps | 0.41 million | - | **19.5 s** | 52 s |
+| Fibrous tissue, degree 2, 10 load steps | 0.82 million | - | **9.5 s** | 18 s |
+| Compressible neo-Hookean, tetrahedra, degree 2, 10 load steps | 0.054 million | - | 1.5 s | 0.94 s |
+| | 0.41 million | - | **7.2 s** | 13.4 s |
+| Fibrous tissue, tetrahedra, degree 2, 10 load steps | 0.41 million | - | **19.2 s** | 52 s |
 | Compressible Navier-Stokes, degree 3, 50 time steps | 10.5 million | 17 s | 18 s | 9.0 s |
 | the same in single precision | 10.5 million | 4.3 s | - | 3.3 s |
 | Incompressible Navier-Stokes, degree 3, 20 time steps | 0.90 million | 1.2 s | 1.0 s | 0.47 s |

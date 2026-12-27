@@ -33,8 +33,7 @@ namespace Structure
 /**
  * Returns an object that evaluates the linearized material laws of `operator_host` in the
  * quadrature points on the device, to be used by Portable::create_quadrature_point_operator(). The
- * CPU only evaluates the gradient of the displacement in each update on meshes that only consist of
- * hypercubes, and only copies the displacement on other meshes.
+ * CPU only copies the displacement in each update.
  *
  * Returns nullptr if this is not implemented, see Material::get_law_device(). The linearization is
  * then evaluated on the CPU. This function has to be called by all ranks.

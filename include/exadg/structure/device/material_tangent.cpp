@@ -21,7 +21,9 @@
 
 // ExaDG
 #include <exadg/matrix_free/portable/cell_data.h>
+#include <exadg/matrix_free/portable/cell_operator.h>
 #include <exadg/matrix_free/portable/general_matrix_free.h>
+#include <exadg/matrix_free/portable/matrix_free.h>
 #include <exadg/matrix_free/portable/quadrature_point_maps.h>
 #include <exadg/structure/device/material_tangent.h>
 
@@ -73,9 +75,6 @@ struct MaterialTangentKernel
   // law and parameters of the fibers for each cell (only one quadrature point)
   QuadraturePointData cell_data;
 
-  // changes in every update
-  QuadraturePointData gradient_displacement;
-
   // factor of the mass operator
   Number density = 0.0;
 
@@ -92,20 +91,6 @@ struct MaterialTangentKernel
     for(unsigned int i = 1; i < dim; ++i)
       result += a[i] * b[i];
     return result;
-  }
-
-  DEAL_II_HOST_DEVICE void
-  operator()(int const q, int const cell) const
-  {
-    Number g[dim][dim], H[dim][dim];
-    for(unsigned int i = 0; i < dim; ++i)
-      for(unsigned int j = 0; j < dim; ++j)
-      {
-        g[i][j] = geometry(q, i * dim + j, cell);
-        H[i][j] = gradient_displacement(q, i * dim + j, cell);
-      }
-
-    compute(q, cell, g, geometry(q, dim * dim, cell), H);
   }
 
   /**
@@ -387,6 +372,54 @@ private:
 };
 
 /**
+ * Computes the maps for a batch of hypercubes from the displacement, see
+ * Portable::Batched::cell_loop(). Does not write to the destination vector.
+ */
+template<int dim, int degree, typename Number>
+struct MaterialTangentCellOperation
+{
+  static constexpr unsigned int n_q_points = dealii::Utilities::pow(degree + 1, dim);
+
+  typedef Portable::Batched::FEEvaluation<dim, degree, degree + 1, dim, Number> Integrator;
+
+  DEAL_II_HOST_DEVICE void
+  operator()(Portable::Batched::BatchedData<dim, Number> const * data,
+             dealii::Portable::DeviceVector<Number> const &      displacement,
+             dealii::Portable::DeviceVector<Number> &) const
+  {
+    Integrator integrator(data);
+
+    integrator.read_dof_values(displacement);
+    integrator.evaluate(dealii::EvaluationFlags::gradients);
+
+    auto const & shared_data = data->shared_data[0];
+
+    data->for_each_quad_point([&](int const & index) {
+      Portable::QuadraturePoint const point = Portable::get_quadrature_point(integrator, index);
+
+      // gradients of the reference coordinates
+      Number g[dim][dim];
+      for(unsigned int a = 0; a < dim; ++a)
+        for(unsigned int i = 0; i < dim; ++i)
+          g[a][i] = kernel.geometry(point.q, a * dim + i, point.cell);
+
+      Number H[dim][dim];
+      for(unsigned int c = 0; c < dim; ++c)
+        for(unsigned int i = 0; i < dim; ++i)
+        {
+          H[c][i] = shared_data.gradients(index, 0, c) * g[0][i];
+          for(unsigned int a = 1; a < dim; ++a)
+            H[c][i] += shared_data.gradients(index, a, c) * g[a][i];
+        }
+
+      kernel.compute(point.q, point.cell, g, kernel.geometry(point.q, dim * dim, point.cell), H);
+    });
+  }
+
+  MaterialTangentKernel<dim, Number> kernel;
+};
+
+/**
  * Computes the maps for general types of cells from the displacement, see
  * Portable::GeneralMatrixFree::evaluate_cells().
  */
@@ -516,11 +549,11 @@ public:
            ValueFactors const &                      value_factors,
            Portable::MatrixFree<dim, Number> const & matrix_free) final
   {
-    IntegratorCell integrator(operator_host.get_matrix_free(),
-                              operator_host.get_data().dof_index_inhomogeneous,
-                              operator_host.get_data().quad_index);
+    dealii::MatrixFree<dim, Number> const & matrix_free_host = operator_host.get_matrix_free();
 
-    unsigned int const n_q_points = integrator.n_q_points;
+    unsigned int const dof_index  = operator_host.get_data().dof_index_inhomogeneous;
+    unsigned int const quad_index = operator_host.get_data().quad_index;
+    unsigned int const n_q_points = matrix_free_host.get_n_q_points(quad_index);
 
     auto const copy = [&](auto & view, unsigned int const n_entries, auto const & fill) {
       copy_data(view, n_q_points, n_entries, matrix_free, fill);
@@ -528,36 +561,33 @@ public:
 
     if(not(initialized))
     {
-      copy_geometry(copy, integrator);
+      copy_geometry(copy);
       copy_data(kernel.cell_data, 1, Kernel::n_entries_cell, matrix_free, FillCellData{*this});
       copy(kernel.fibers, n_families * Kernel::n_entries_fiber, FillFibers{*this, n_q_points});
+
+      // The constraints of the displacement do not contain the Dirichlet boundary conditions. The
+      // cells are numbered as in `matrix_free`.
+      matrix_free_displacement.reinit(matrix_free_host,
+                                      matrix_free_host.get_affine_constraints(dof_index),
+                                      dof_index,
+                                      quad_index,
+                                      dealii::EvaluationFlags::gradients,
+                                      false /* copy_geometry */);
+      matrix_free_displacement.initialize_dof_vector(displacement);
     }
     if(not(initialized) or parameters_may_change)
       copy(kernel.parameters, get_n_parameters(), FillParameters{*this, n_q_points});
     initialized = true;
 
-    copy_gradient_displacement(copy, integrator);
+    kernel.density       = get_density();
+    kernel.gradient_maps = gradient_maps;
+    kernel.value_factors = value_factors;
 
-    kernel.density = get_density();
+    evaluate_for_degree<1>(matrix_free_host.get_dof_handler(dof_index).get_fe().degree);
 
-    if(matrix_free.get_group_partitioner()->get_group().is_owner())
-    {
-      kernel.gradient_maps = gradient_maps;
-      kernel.value_factors = value_factors;
-
-      typedef Kokkos::MDRangePolicy<typename Kernel::MemorySpace::execution_space,
-                                    Kokkos::Rank<2, Kokkos::Iterate::Left, Kokkos::Iterate::Left>>
-        Policy;
-      Kokkos::parallel_for(
-        "ExaDG::Structure::MaterialTangentEvaluator::evaluate",
-        Policy({0, 0}, {static_cast<int>(n_q_points), static_cast<int>(matrix_free.n_cells())}),
-        kernel);
-      Kokkos::fence();
-
-      // the maps belong to the operator
-      kernel.gradient_maps = GradientMaps();
-      kernel.value_factors = ValueFactors();
-    }
+    // the maps belong to the operator
+    kernel.gradient_maps = GradientMaps();
+    kernel.value_factors = ValueFactors();
   }
 
   void
@@ -659,7 +689,35 @@ public:
   }
 
 private:
-  typedef CellIntegrator<dim, dim, Number> IntegratorCell;
+  /**
+   * Computes the maps of all hypercubes from the displacement.
+   */
+  template<int degree>
+  void
+  evaluate_for_degree(unsigned int const degree_runtime)
+  {
+    if(degree_runtime == degree)
+    {
+      matrix_free_displacement.get_group_partitioner()->copy_to_device(
+        displacement, operator_host.get_solution_linearization());
+      displacement.update_ghost_values();
+
+      // cell loop without communication
+      auto cell_loop_data        = matrix_free_displacement.get_cell_loop_data();
+      cell_loop_data.partitioner = nullptr;
+
+      Portable::Batched::cell_loop(cell_loop_data,
+                                   MaterialTangentCellOperation<dim, degree, Number>{kernel},
+                                   displacement,
+                                   displacement,
+                                   Portable::Batched::default_batch_size(
+                                     dealii::Utilities::pow(degree + 1, dim - 1)));
+    }
+    else if constexpr(degree < Portable::max_degree_quadrature_point_operator)
+      evaluate_for_degree<degree + 1>(degree_runtime);
+    else
+      AssertThrow(false, dealii::ExcMessage("Polynomial degree is not implemented on the device."));
+  }
 
   /**
    * The following functors compute data of a cell batch on the CPU, where entry i in quadrature
@@ -855,8 +913,12 @@ private:
 
   template<typename Copy>
   void
-  copy_geometry(Copy const & copy, IntegratorCell & integrator)
+  copy_geometry(Copy const & copy)
   {
+    CellIntegrator<dim, dim, Number> integrator(operator_host.get_matrix_free(),
+                                                operator_host.get_data().dof_index_inhomogeneous,
+                                                operator_host.get_data().quad_index);
+
     unsigned int const n_q_points = integrator.n_q_points;
 
     copy(kernel.geometry,
@@ -874,36 +936,6 @@ private:
          });
   }
 
-  template<typename Copy>
-  void
-  copy_gradient_displacement(Copy const & copy, IntegratorCell & integrator)
-  {
-    unsigned int const n_q_points = integrator.n_q_points;
-
-    auto const & displacement = operator_host.get_solution_linearization();
-
-    bool const has_ghost_elements = displacement.has_ghost_elements();
-    if(not(has_ghost_elements))
-      displacement.update_ghost_values();
-
-    copy(kernel.gradient_displacement,
-         dim * dim,
-         [&](unsigned int const batch, LocalVector & data) {
-           integrator.reinit(batch);
-           integrator.gather_evaluate(displacement, dealii::EvaluationFlags::gradients);
-           for(unsigned int q = 0; q < n_q_points; ++q)
-           {
-             auto const gradient = integrator.get_gradient(q);
-             for(unsigned int i = 0; i < dim; ++i)
-               for(unsigned int j = 0; j < dim; ++j)
-                 data[(i * dim + j) * n_q_points + q] = gradient[i][j];
-           }
-         });
-
-    if(not(has_ghost_elements))
-      displacement.zero_out_ghost_values();
-  }
-
   NonLinearOperator<dim, Number> const & operator_host;
 
   bool initialized = false, parameters_may_change = false;
@@ -912,6 +944,11 @@ private:
   unsigned int n_families = 0;
 
   Kernel kernel;
+
+  // hypercubes: evaluation of the displacement, where the vector is kept since the allocation of
+  // memory on the device takes longer than the evaluation
+  Portable::MatrixFree<dim, Number>                      matrix_free_displacement;
+  typename Portable::MatrixFree<dim, Number>::VectorType displacement;
 
   // general types of cells: evaluation of the displacement, and data for each finite element
   struct KernelData
