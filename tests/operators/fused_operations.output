@@ -1,0 +1,36 @@
+Laplace operator, dim = 2, degree = 2, continuous, 6757 degrees of freedom
+    Operator      : norm = 1.73219200e+01, fused ok, operation after ok
+    Preconditioner: norm = 1.84150472e+01, fused ok, operation after ok
+    CG: ok
+Laplace operator, dim = 2, degree = 2, discontinuous, 14697 degrees of freedom
+    Operator      : norm = 2.58420589e+02, fused ok, operation after ok
+    Preconditioner: norm = 1.64158314e+01, fused ok, operation after ok
+    CG: ok
+Projection operator, dim = 2, degree = 2, discontinuous, 29394 degrees of freedom
+    Operator      : norm = 1.85823260e-02, fused ok, operation after ok
+    Preconditioner: norm = 5.16391731e+07, fused ok, operation after ok
+    CG: ok
+Laplace operator, dim = 2, degree = 4, continuous, 6833 degrees of freedom
+    Operator      : norm = 2.57660740e+01, fused ok, operation after ok
+    Preconditioner: norm = 1.31998168e+01, fused ok, operation after ok
+    CG: ok
+Laplace operator, dim = 2, degree = 4, discontinuous, 10300 degrees of freedom
+    Operator      : norm = 3.77873546e+02, fused ok, operation after ok
+    Preconditioner: norm = 1.18217244e+01, fused ok, operation after ok
+    CG: ok
+Projection operator, dim = 2, degree = 4, discontinuous, 20600 degrees of freedom
+    Operator      : norm = 2.04426235e-02, fused ok, operation after ok
+    Preconditioner: norm = 4.58386545e+07, fused ok, operation after ok
+    CG: ok
+Laplace operator, dim = 3, degree = 3, continuous, 3298 degrees of freedom
+    Operator      : norm = 2.67116021e+00, fused ok, operation after ok
+    Preconditioner: norm = 1.00939148e+02, fused ok, operation after ok
+    CG: ok
+Laplace operator, dim = 3, degree = 3, discontinuous, 5888 degrees of freedom
+    Operator      : norm = 5.51284074e+01, fused ok, operation after ok
+    Preconditioner: norm = 1.41652150e+02, fused ok, operation after ok
+    CG: ok
+Projection operator, dim = 3, degree = 3, discontinuous, 17664 degrees of freedom
+    Operator      : norm = 5.28919064e-02, fused ok, operation after ok
+    Preconditioner: norm = 4.01772299e+07, fused ok, operation after ok
+    CG: ok

@@ -45,8 +45,8 @@ using namespace ExaDG;
 typedef double                                             Number;
 typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
 
-dealii::ConditionalOStream pcout(std::cout,
-                                 dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
+// active on the first process only, see main()
+dealii::ConditionalOStream pcout(std::cout, false);
 
 template<int dim>
 class Function : public dealii::Function<dim>
@@ -242,6 +242,7 @@ int
 main(int argc, char ** argv)
 {
   dealii::Utilities::MPI::MPI_InitFinalize mpi_init(argc, argv, 1);
+  pcout.set_condition(dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0);
 
   test<2>(2, 5);
   test<2>(4, 4);
