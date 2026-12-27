@@ -419,13 +419,17 @@ run_mg_consistency_tests(MPI_Comm const & mpi_comm)
                                    d_valid);
   op.get_affine_constraints().set_zero(d_valid);
 
+  // The first entry belongs to the coarse level, which has the lowest number of unknowns.
+  auto & stats_multigrid =
+    std::is_same_v<PreconditionerNumber, float> ? hook->stats_float : hook->stats_double;
+
   double const min_J_fine_valid = fine_nl_op.min_deformation_jacobian(d_valid);
-  hook->stats_float.clear();
+  stats_multigrid.clear();
   fine_nl_op.set_solution_linearization(d_valid, true, false, false);
   mg.update_material_stiffness_scaling(d_valid);
   mg.update();
 
-  auto const   coarse_stats_f4 = hook->stats_float.begin()->second;
+  auto const   coarse_stats_f4 = stats_multigrid.begin()->second;
   auto const & rep_f4          = mg.get_last_level_reports()[0];
   bool const   f4_same_state =
     std::abs(coarse_stats_f4.min_J - rep_f4.min_J_after_safeguard) < 1.0e-5;
@@ -450,14 +454,14 @@ run_mg_consistency_tests(MPI_Comm const & mpi_comm)
   op.get_affine_constraints().set_zero(d_bad_fine);
 
   double const min_J_fine_bad = fine_nl_op.min_deformation_jacobian(d_bad_fine);
-  hook->stats_float.clear();
+  stats_multigrid.clear();
   std::cout.rdbuf(sink.rdbuf());
   fine_nl_op.set_solution_linearization(d_bad_fine, true, false, false);
   std::cout.rdbuf(old_buf);
   mg.update_material_stiffness_scaling(d_bad_fine);
   mg.update();
 
-  auto const   coarse_stats_f5 = hook->stats_float.begin()->second;
+  auto const   coarse_stats_f5 = stats_multigrid.begin()->second;
   auto const & rep_f5          = mg.get_last_level_reports()[0];
   bool const   f5_safeguarded =
     rep_f5.min_J_after_safeguard >= 0.85 - 1.0e-5 and

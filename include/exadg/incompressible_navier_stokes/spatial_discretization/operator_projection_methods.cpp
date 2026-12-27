@@ -26,6 +26,7 @@
 #include <exadg/poisson/preconditioners/multigrid_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/portable/krylov_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
+#include <exadg/solvers_and_preconditioners/solvers/krylov_solver_mixed_precision.h>
 #include <exadg/solvers_and_preconditioners/utilities/check_multigrid.h>
 
 namespace ExaDG
@@ -120,7 +121,7 @@ OperatorProjectionMethods<dim, Number>::setup_preconditioners_and_solvers()
     {
       momentum_operator_device =
         create_momentum_operator_device(this->momentum_operator,
-                                        this->param.mixed_precision_device,
+                                        this->param.iterative_refinement_momentum(),
                                         this->has_velocity_dirichlet_normal_rows() ?
                                           &this->get_velocity_dirichlet_normal_dofs() :
                                           nullptr);
@@ -326,7 +327,7 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
       create_inverse_mass_preconditioner_device(this->get_matrix_free(),
                                                 this->get_dof_index_velocity(),
                                                 this->get_quad_index_velocity_standard(),
-                                                this->param.mixed_precision_device);
+                                                this->param.iterative_refinement_momentum());
   }
   else if(preconditioner_on_device and
           this->param.preconditioner_momentum == MomentumPreconditioner::PointJacobi)
@@ -493,6 +494,25 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_solver()
                                         use_preconditioner,
                                         compute_performance_metrics,
                                         compute_eigenvalues);
+  }
+  else if(this->velocity_operators_single != nullptr and
+          this->velocity_operators_single->get_momentum_operator() != nullptr)
+  {
+    if constexpr(std::is_same_v<Number, double>)
+      momentum_linear_solver =
+        std::make_shared<Krylov::KrylovSolverMixedPrecision<MomentumOperator<dim, Number>,
+                                                            MomentumOperator<dim, float>>>(
+          this->momentum_operator,
+          *this->velocity_operators_single->get_momentum_operator(),
+          momentum_preconditioner.get(),
+          this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix ?
+            this->velocity_operators_single->get_inverse_mass_preconditioner() :
+            nullptr,
+          this->param.solver_data_momentum,
+          use_preconditioner,
+          [this]() {
+            this->velocity_operators_single->update_momentum_operator(this->momentum_operator);
+          });
   }
   else
   {
@@ -872,7 +892,10 @@ OperatorProjectionMethods<dim, Number>::rhs_ppe_nbc_numerical_time_derivative_ad
                                &This::local_rhs_ppe_nbc_numerical_time_derivative_add_boundary_face,
                                this,
                                dst,
-                               acceleration);
+                               acceleration,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>
@@ -952,7 +975,10 @@ OperatorProjectionMethods<dim, Number>::interpolate_velocity_dirichlet_bc(Vector
                                &This::local_interpolate_velocity_dirichlet_bc_boundary_face,
                                this,
                                dst,
-                               src_dummy);
+                               src_dummy,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>

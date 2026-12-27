@@ -40,6 +40,7 @@
 #include <exadg/utilities/create_directories.h>
 #include <exadg/utilities/print_functions.h>
 #include <exadg/utilities/print_general_infos.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -467,6 +468,8 @@ template<int dim, typename Number>
 void
 Driver<dim, Number>::solve_subproblem_mesh(VectorType const & displacement_structure) const
 {
+  ProfilerScope const scope("Mesh motion");
+
   // update displacement condition at interface
   coupling_structure_to_ale(displacement_structure);
 
@@ -480,6 +483,8 @@ Driver<dim, Number>::solve_subproblem_fluid(unsigned int const iteration,
                                             bool const         update_velocity,
                                             bool const         update_pressure) const
 {
+  ProfilerScope const scope("Fluid");
+
   // update velocity boundary condition for fluid
   coupling_structure_to_fluid(iteration);
 
@@ -496,6 +501,8 @@ template<int dim, typename Number>
 void
 Driver<dim, Number>::solve_subproblem_structure(unsigned int const iteration) const
 {
+  ProfilerScope const scope("Structure");
+
   // update stress boundary condition for solid
   coupling_fluid_to_structure(true /* end_of_time_step */,
                               iteration == 0 /* first_coupling_iteration */);
@@ -819,16 +826,16 @@ template<int dim, typename Number>
 double
 Driver<dim, Number>::compute_fluid_domain_volume() const
 {
-  auto const &                     mf      = fluid->pde_operator->get_matrix_free();
-  unsigned int const               dof_idx = fluid->pde_operator->get_dof_index_velocity();
-  unsigned int const               q_idx = fluid->pde_operator->get_quad_index_velocity_standard();
+  auto const &       mf      = fluid->pde_operator->get_matrix_free();
+  unsigned int const dof_idx = fluid->pde_operator->get_dof_index_velocity();
+  unsigned int const q_idx   = fluid->pde_operator->get_quad_index_velocity_standard();
   CellIntegratorMixed<dim, dim, Number> integrator_mixed(mf, dof_idx, q_idx, 0);
-  double                           local_vol = 0.0;
+  double                                local_vol = 0.0;
   for(unsigned int cell = 0; cell < mf.n_cell_batches(); ++cell)
   {
     integrator_mixed.reinit(cell);
     CellIntegrator<dim, dim, Number> & integrator = integrator_mixed.get();
-    unsigned int const n_lanes = mf.n_active_entries_per_cell_batch(cell);
+    unsigned int const                 n_lanes    = mf.n_active_entries_per_cell_batch(cell);
     for(unsigned int q = 0; q < integrator.n_q_points; ++q)
     {
       auto const jxw = integrator.JxW(q);
@@ -1939,8 +1946,9 @@ Driver<dim, Number>::do_adaptive_refinement() const
         mpi_comm);
     }
 
-    structure_to_ale->rebind_after_amr(
-      ale_container, structure->pde_operator->get_dof_handler(), *structure->mapping);
+    structure_to_ale->rebind_after_amr(ale_container,
+                                       structure->pde_operator->get_dof_handler(),
+                                       *structure->mapping);
     structure_to_fluid->rebind_after_amr(fluid->pde_operator->get_container_interface_data(),
                                          structure->pde_operator->get_dof_handler(),
                                          *structure->mapping);
@@ -1997,8 +2005,10 @@ Driver<dim, Number>::do_adaptive_refinement() const
     partitioned_solver->setup(fluid, structure);
   if(pressure_structure_monolithic_solver != nullptr)
   {
-    pressure_structure_monolithic_solver->setup(
-      fluid, structure, structure_to_fluid, fluid_to_structure);
+    pressure_structure_monolithic_solver->setup(fluid,
+                                                structure,
+                                                structure_to_fluid,
+                                                fluid_to_structure);
   }
   if(monolithic_schur_solver != nullptr)
     monolithic_schur_solver->setup(fluid, structure, structure_to_fluid, fluid_to_structure);

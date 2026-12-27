@@ -111,15 +111,15 @@ public:
 
     if(preconditioner_host == nullptr and preconditioner_type == Preconditioner::Multigrid)
     {
-      dealii::AffineConstraints<float> constraints_float;
-      constraints_float.copy_from(affine_constraints);
+      dealii::AffineConstraints<PreconditionerNumber> constraints_multigrid;
+      constraints_multigrid.copy_from(affine_constraints);
 
       multigrid = std::make_shared<MultigridPreconditioner<dim, degree, n_components>>(
         matrix_free,
         dof_index,
         quad_index,
         param.mapping_degree_coarse_grids,
-        constraints_float,
+        constraints_multigrid,
         map_boundary_id_to_component_mask,
         periodic_face_pairs,
         param.multigrid_data);

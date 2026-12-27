@@ -38,8 +38,10 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/inverse_mass_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/jacobi_preconditioner.h>
+#include <exadg/solvers_and_preconditioners/solvers/krylov_solver_mixed_precision.h>
 #include <exadg/time_integration/restart.h>
 #include <exadg/utilities/exceptions.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -917,6 +919,8 @@ SpatialOperatorBase<dim, Number>::setup(
   // Finally, do set up of derived classes
   setup_derived();
 
+  initialize_velocity_operators_single();
+
   setup_preconditioners_and_solvers();
 
   pcout << std::endl << "... done!" << std::endl << std::flush;
@@ -940,6 +944,7 @@ SpatialOperatorBase<dim, Number>::setup_after_coarsening_and_refinement()
   projection_operator_rows.reset();
   preconditioner_projection.reset();
   projection_operator_device.reset();
+  velocity_operators_single.reset();
   elementwise_preconditioner_projection.reset();
   elementwise_projection_operator.reset();
   projection_operator.reset();
@@ -1562,7 +1567,10 @@ SpatialOperatorBase<dim, Number>::interpolate_stress_bc(VectorType &       stres
                     &This::local_interpolate_stress_bc_boundary_face,
                     this,
                     stress,
-                    src_dummy);
+                    src_dummy,
+                    false /* zero_dst_vector */,
+                    dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                    dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 
   velocity_ptr = nullptr;
   pressure_ptr = nullptr;
@@ -2227,6 +2235,10 @@ SpatialOperatorBase<dim, Number>::update_viscosity(VectorType const & velocity) 
     viscous_kernel->set_constant_coefficient(viscous_kernel_data.viscosity);
   }
 
+  if constexpr(std::is_same_v<Number, double>)
+    if(velocity_operators_single != nullptr)
+      velocity_operators_single->update_viscosity(velocity);
+
   // add contribution from generalized Newtonian model
   // viscosity += generalized_newtonian_viscosity(viscosity_newtonian_limit)
   if(param.generalized_newtonian_model_data.is_active)
@@ -2321,8 +2333,12 @@ template<int dim, typename Number>
 void
 SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_matrix_free)
 {
+  ProfilerScope const scope("Update after mesh motion");
+
   if(update_matrix_free)
   {
+    ProfilerScope const scope_geometry("Geometry");
+
     // Since matrix_free points to matrix_free_own_storage, we also update the actual/main
     // MatrixFree object called matrix_free.
     matrix_free_own_storage->update_mapping(*get_mapping());
@@ -2336,6 +2352,8 @@ SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_mat
 
   if(this->param.viscous_problem())
   {
+    ProfilerScope const scope_penalty("Penalty parameter");
+
     // update SIPG penalty parameter of viscous operator which depends on the deformation
     // of elements
     viscous_kernel->calculate_penalty_parameter(*matrix_free, get_dof_index_velocity());
@@ -2359,6 +2377,13 @@ SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_mat
     preconditioner_mass->update();
   }
   reduced_order_port_operators.update_after_grid_motion();
+
+  if(velocity_operators_single != nullptr)
+  {
+    ProfilerScope const scope_single("Operators in single precision");
+
+    velocity_operators_single->update_after_grid_motion(*get_mapping());
+  }
 
   // note that the update of div-div and continuity penalty terms is done separately
 
@@ -2633,6 +2658,21 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
                                                            compute_performance_metrics,
                                                            compute_eigenvalues);
     }
+    else if(velocity_operators_single != nullptr and
+            velocity_operators_single->get_projection_operator() != nullptr)
+    {
+      if constexpr(std::is_same_v<Number, double>)
+        projection_solver = std::make_shared<
+          Krylov::KrylovSolverMixedPrecision<ProjOperator, ProjectionOperator<dim, float>>>(
+          *projection_operator,
+          *velocity_operators_single->get_projection_operator(),
+          preconditioner_projection.get(),
+          param.preconditioner_projection == PreconditionerProjection::InverseMassMatrix ?
+            velocity_operators_single->get_inverse_mass_preconditioner() :
+            nullptr,
+          param.solver_data_projection,
+          use_preconditioner);
+    }
     else
     {
       projection_solver = std::make_shared<SolverType>(*projection_operator,
@@ -2647,10 +2687,68 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
 
 template<int dim, typename Number>
 void
+SpatialOperatorBase<dim, Number>::initialize_velocity_operators_single()
+{
+  if constexpr(std::is_same_v<Number, double>)
+  {
+    if(param.device != Device::CPU)
+      return;
+
+    MomentumOperatorData<dim> const & momentum_data = momentum_operator.get_data();
+
+    // The data of DirichletCached boundary conditions is only available for the operator in double
+    // precision. It is needed if the linearized convective term uses the boundary values of the
+    // velocity.
+    bool const cached_data_needed =
+      momentum_data.convective_problem and
+      (momentum_data.convective_kernel_data.temporal_treatment ==
+         TreatmentOfConvectiveTerm::Implicit or
+       momentum_data.convective_kernel_data.consistent_with_nonlinear_operator) and
+      not(momentum_data.bc->dirichlet_cached_bc.empty());
+    bool const momentum_is_implemented =
+      not(cached_data_needed or reduced_order_port_operators.has_implicit_coupling());
+
+    AssertThrow(momentum_is_implemented or param.is_coupled_solver() or
+                  param.solver_data_momentum.mixed_precision != MixedPrecision::IterativeRefinement,
+                dealii::ExcMessage(
+                  "MixedPrecision::IterativeRefinement is not implemented for the momentum "
+                  "equation with implicitly coupled reduced-order models and for an implicit "
+                  "convective term with DirichletCached boundary conditions."));
+
+    bool const momentum = param.iterative_refinement_momentum() and momentum_is_implemented;
+    bool const projection =
+      projection_operator != nullptr and param.iterative_refinement_projection();
+    if(not(momentum or projection))
+      return;
+
+    auto const & quadrature_vector = matrix_free_data->get_quadrature_vector();
+
+    velocity_operators_single = std::make_shared<VelocityOperatorsSinglePrecision<dim>>(
+      *get_mapping(),
+      dof_handler_u,
+      constraint_u,
+      quadrature_vector[get_quad_index_velocity_standard()],
+      quadrature_vector[get_quad_index_velocity_linearized()],
+      param.use_cell_based_face_loops);
+
+    if(momentum)
+      velocity_operators_single->initialize_momentum_operator(momentum_data, *get_mapping());
+
+    if(projection)
+      velocity_operators_single->initialize_projection_operator(*projection_operator);
+
+    velocity_operators_single->initialize_inverse_mass_preconditioner(
+      param.inverse_mass_preconditioner);
+  }
+}
+
+template<int dim, typename Number>
+void
 SpatialOperatorBase<dim, Number>::setup_projection_solver_device()
 {
   projection_operator_device =
-    create_projection_operator_device(*projection_operator, param.mixed_precision_device);
+    create_projection_operator_device(*projection_operator,
+                                      param.iterative_refinement_projection());
 
   bool const preconditioner_on_device = param.preconditioner_device_projection == Device::GPU;
 
@@ -2662,7 +2760,7 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver_device()
         create_inverse_mass_preconditioner_device(*matrix_free,
                                                   get_dof_index_velocity(),
                                                   get_quad_index_velocity_standard(),
-                                                  param.mixed_precision_device);
+                                                  param.iterative_refinement_projection());
     }
     else
     {
@@ -2719,6 +2817,10 @@ SpatialOperatorBase<dim, Number>::update_projection_operator(VectorType const & 
   // Update projection operator, i.e., the penalty parameters that depend on the velocity field
   // and the time step size
   projection_operator->update(velocity, time_step_size);
+
+  if constexpr(std::is_same_v<Number, double>)
+    if(velocity_operators_single != nullptr)
+      velocity_operators_single->update_projection_operator(velocity, time_step_size);
 
   if(projection_operator_device != nullptr)
     projection_operator_device->set_update_needed(false /* geometry_has_changed */);

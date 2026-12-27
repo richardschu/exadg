@@ -105,7 +105,9 @@ ContinuityPenaltyOperator<dim, Number>::rhs_add(VectorType & dst,
                     this,
                     tmp,
                     tmp,
-                    false /* zero_dst_vector */);
+                    false /* zero_dst_vector */,
+                    dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                    dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 
   // multiply by -1.0 since the boundary face integrals have to be shifted to the right-hand side
   dst.add(-1.0, tmp);
@@ -125,7 +127,9 @@ ContinuityPenaltyOperator<dim, Number>::evaluate(VectorType &       dst,
                     this,
                     dst,
                     src,
-                    true /* zero_dst_vector */);
+                    true /* zero_dst_vector */,
+                    dealii::MatrixFree<dim, Number>::DataAccessOnFaces::values,
+                    dealii::MatrixFree<dim, Number>::DataAccessOnFaces::values);
 }
 
 template<int dim, typename Number>
@@ -142,7 +146,9 @@ ContinuityPenaltyOperator<dim, Number>::evaluate_add(VectorType &       dst,
                     this,
                     dst,
                     src,
-                    false /* zero_dst_vector */);
+                    false /* zero_dst_vector */,
+                    dealii::MatrixFree<dim, Number>::DataAccessOnFaces::values,
+                    dealii::MatrixFree<dim, Number>::DataAccessOnFaces::values);
 }
 
 template<int dim, typename Number>

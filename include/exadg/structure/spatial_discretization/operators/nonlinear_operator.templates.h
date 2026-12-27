@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/grid/mapping_mixed.h>
 #include <exadg/postprocessor/write_output.h>
+#include <exadg/solvers_and_preconditioners/utilities/linear_algebra_utilities.h>
 #include <exadg/structure/material/template_parameters.h>
 #include <exadg/structure/spatial_discretization/operators/boundary_conditions.h>
 #include <exadg/structure/spatial_discretization/operators/continuum_mechanics.h>
@@ -268,8 +269,11 @@ NonLinearOperator<dim, Number>::set_solution_linearization(
   bool const         update_mapping,
   bool const         update_matrix_if_necessary) const
 {
-  // Check for valid deformation state.
-  bool const valid_deformation_field = valid_deformation(vector);
+  // Check for valid deformation state, but only if the result is used below.
+  bool const check_deformation =
+    this->operator_data.warn_on_invalid_jacobian or
+    this->operator_data.invalid_jacobian_treatment == InvalidJacobianTreatment::GlobalQuasiNewton;
+  bool const valid_deformation_field = not check_deformation or valid_deformation(vector);
   if(not valid_deformation_field and this->operator_data.warn_on_invalid_jacobian)
   {
     if(dealii::Utilities::MPI::this_mpi_process(
@@ -873,6 +877,52 @@ NonLinearOperator<dim, Number>::apply(VectorType & dst, VectorType const & src) 
 
 template<int dim, typename Number>
 void
+NonLinearOperator<dim, Number>::apply_before_after(
+  VectorType &                                                        dst,
+  VectorType const &                                                  src,
+  std::function<void(const unsigned int, const unsigned int)> const & before,
+  std::function<void(const unsigned int, const unsigned int)> const & after) const
+{
+  assert_consistent_linearization_state();
+
+  if(this->operator_data.spatial_integration or
+     this->operator_data.problem_type == ProblemType::InverseAnalysis)
+  {
+    // Constrained degrees of freedom are treated as in apply().
+    auto const copy_constrained_and_after = copy_constrained_entries_before(
+      after, matrix_free_spatial.get_constrained_dofs(this->operator_data.dof_index), dst, src);
+
+    if(this->evaluate_face_integrals())
+    {
+      matrix_free_spatial.loop(&This::cell_loop,
+                               &This::face_loop_empty,
+                               &This::boundary_face_loop_hom_operator,
+                               this,
+                               dst,
+                               src,
+                               before,
+                               copy_constrained_and_after,
+                               this->operator_data.dof_index);
+    }
+    else
+    {
+      matrix_free_spatial.cell_loop(&This::cell_loop,
+                                    this,
+                                    dst,
+                                    src,
+                                    before,
+                                    copy_constrained_and_after,
+                                    this->operator_data.dof_index);
+    }
+  }
+  else
+  {
+    OperatorBase<dim, Number, dim /* n_components */>::apply_before_after(dst, src, before, after);
+  }
+}
+
+template<int dim, typename Number>
+void
 NonLinearOperator<dim, Number>::apply_add(VectorType & dst, VectorType const & src) const
 {
   (void)dst;
@@ -925,29 +975,7 @@ NonLinearOperator<dim, Number>::add_diagonal(VectorType & diagonal) const
   if(this->operator_data.spatial_integration or
      this->operator_data.problem_type == ProblemType::InverseAnalysis)
   {
-    // Same as `OperatorBase::add_diagonal()` with `matrix_free_spatial`,
-    // including the boundary face integrals of the linearized operator.
-    OperatorBase<dim, Number, dim /* n_components */> const * const operator_base = this;
-    if(this->evaluate_face_integrals())
-    {
-      dealii::MatrixFreeTools::compute_diagonal(this->matrix_free_spatial,
-                                                diagonal,
-                                                &This::cell_compute_matrix,
-                                                &This::face_compute_matrix,
-                                                &This::boundary_face_compute_matrix,
-                                                operator_base,
-                                                this->operator_data.dof_index,
-                                                this->operator_data.quad_index);
-    }
-    else
-    {
-      dealii::MatrixFreeTools::compute_diagonal(this->matrix_free_spatial,
-                                                diagonal,
-                                                &This::cell_compute_matrix,
-                                                operator_base,
-                                                this->operator_data.dof_index,
-                                                this->operator_data.quad_index);
-    }
+    this->add_diagonal_continuous(this->matrix_free_spatial, diagonal);
   }
   else
   {
@@ -1593,6 +1621,10 @@ NonLinearOperator<dim, Number>::reinit_cell_derived(IntegratorCell &   integrato
                                                     unsigned int const cell) const
 {
   Base::reinit_cell_derived(integrator, cell);
+
+  // The tensors stored in the integration points contain all data of the linearization.
+  if(store_tensors(this->operator_data.cache_level))
+    return;
 
   integrator_lin->reinit(cell);
 

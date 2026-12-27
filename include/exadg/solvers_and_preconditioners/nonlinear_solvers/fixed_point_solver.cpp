@@ -373,7 +373,8 @@ FixedPointSolver<Number, VectorType>::solve(
             D_steps.push_back(D_history[q - 1]);
           }
 
-          std::vector<VectorType>                            Q, D_all;
+          std::vector<VectorType>                            Q;
+          std::vector<VectorType const *>                    D_all;
           std::vector<std::pair<unsigned int, unsigned int>> columns;
           for(unsigned int s = 0; s < R_steps.size(); ++s)
           {
@@ -382,7 +383,7 @@ FixedPointSolver<Number, VectorType>::solve(
             for(unsigned int i = R_steps[s]->size(); i > 0; --i)
             {
               Q.push_back((*R_steps[s])[i - 1]);
-              D_all.push_back((*D_steps[s])[i - 1]);
+              D_all.push_back(&(*D_steps[s])[i - 1]);
               columns.emplace_back(s, i - 1);
             }
           }
@@ -407,7 +408,7 @@ FixedPointSolver<Number, VectorType>::solve(
             // x_{k+1} = x_tilde_{k} + delta x_tilde, the dropped columns have alpha = 0
             x = x_tilde;
             for(unsigned int i = 0; i < iteration_counter_all; ++i)
-              x.add(alpha[i], D_all[i]);
+              x.add(alpha[i], *D_all[i]);
 
             // Remove the dropped columns, also from the reused time steps, such that they are not
             // used again. Within a time step, `columns` is ordered by descending index, such that

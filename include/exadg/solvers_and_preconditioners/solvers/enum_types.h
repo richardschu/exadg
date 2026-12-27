@@ -45,6 +45,34 @@ enum class RelTolReference
   RightHandSide
 };
 
+/*
+ * Use of single precision in Krylov solvers for vectors in double precision. The tolerances are
+ * checked with a residual in double precision in all cases, i.e., the accuracy of the solution does
+ * not depend on this setting, but the number of iterations may be slightly different. The setting
+ * has no effect if the vectors are in single precision. See number_types.h for the default.
+ *
+ *  - `Automatic`: `IterativeRefinement` for the solvers where it is implemented and faster, `None`
+ *    otherwise.
+ *
+ *  - `None`: double precision.
+ *
+ *  - `KrylovBasis`: GMRES and FGMRES store the orthonormal basis in single precision, all
+ *    operations are done in double precision. Available for all operators and preconditioners. This
+ *    saves memory, but does not pay off in terms of the run time for a small number of iterations.
+ *
+ *  - `IterativeRefinement`: The Krylov solver computes corrections in single precision with an
+ *    operator in single precision, see KrylovSolverMixedPrecision. This pays off if the time is
+ *    spent in the operator and the vector operations, i.e., for many iterations with a cheap
+ *    preconditioner. It is of little use for multigrid, which uses single precision anyway.
+ */
+enum class MixedPrecision
+{
+  Automatic,
+  None,
+  KrylovBasis,
+  IterativeRefinement
+};
+
 namespace Elementwise
 {
 /*

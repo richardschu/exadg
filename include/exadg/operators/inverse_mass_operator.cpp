@@ -389,29 +389,44 @@ InverseMassOperator<dim, n_components, Number>::apply(VectorType &       dst,
 
 template<int dim, int n_components, typename Number>
 void
+InverseMassOperator<dim, n_components, Number>::apply(
+  VectorType &                                                        dst,
+  VectorType const &                                                  src,
+  std::function<void(const unsigned int, const unsigned int)> const & before,
+  std::function<void(const unsigned int, const unsigned int)> const & after) const
+{
+  AssertThrow(supports_fused_operations(), dealii::ExcNotImplemented());
+
+  dst.zero_out_ghost_values();
+
+  matrix_free->cell_loop(
+    &This::cell_loop_matrix_free_operator, this, dst, src, before, after, dof_index);
+}
+
+template<int dim, int n_components, typename Number>
+bool
+InverseMassOperator<dim, n_components, Number>::supports_fused_operations() const
+{
+  return data.implementation_type == InverseMassType::MatrixfreeOperator;
+}
+
+template<int dim, int n_components, typename Number>
+void
 InverseMassOperator<dim, n_components, Number>::apply_scale(VectorType &       dst,
                                                             double const       scaling_factor,
                                                             VectorType const & src) const
 {
-  if(data.implementation_type == InverseMassType::MatrixfreeOperator)
+  if(supports_fused_operations())
   {
-    // In the InverseMassType::MatrixfreeOperator case we can avoid
-    // streaming the vector from memory twice.
-
-    // ghost have to be zeroed out before MatrixFree::cell_loop().
-    dst.zero_out_ghost_values();
-
-    matrix_free->cell_loop(
-      &This::cell_loop_matrix_free_operator,
-      this,
-      dst,
-      src,
-      /*operation before cell operation*/ {}, /*operation after cell operation*/
-      [&](const unsigned int start_range, const unsigned int end_range) {
-        for(unsigned int i = start_range; i < end_range; ++i)
-          dst.local_element(i) *= scaling_factor;
-      },
-      dof_index);
+    // avoid streaming the vector from memory twice
+    apply(dst,
+          src,
+          /*operation before cell operation*/ {},
+          /*operation after cell operation*/
+          [&](const unsigned int start_range, const unsigned int end_range) {
+            for(unsigned int i = start_range; i < end_range; ++i)
+              dst.local_element(i) *= scaling_factor;
+          });
   }
   else
   {

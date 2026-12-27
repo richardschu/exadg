@@ -1,0 +1,36 @@
+Iterative refinement, 2D:
+  dual splitting: OK
+  pressure correction: OK
+  consistent splitting: OK
+  point Jacobi: OK
+  no preconditioner and multigrid: OK
+  linearly implicit convective term: OK
+  implicit convective term: OK
+  implicit convective term, moving mesh: OK
+  variable viscosity: OK
+  implicit variable viscosity: OK
+  moving mesh: OK
+  simplices: OK
+  mixed mesh: OK
+Krylov basis in single precision, 2D:
+  GMRES: OK
+  FGMRES: OK
+  FGMRES with block vectors: OK
+Iterative refinement, 3D:
+  dual splitting: OK
+  pressure correction: OK
+  consistent splitting: OK
+  point Jacobi: OK
+  no preconditioner and multigrid: OK
+  linearly implicit convective term: OK
+  implicit convective term: OK
+  implicit convective term, moving mesh: OK
+  variable viscosity: OK
+  implicit variable viscosity: OK
+  moving mesh: OK
+  simplices: OK
+  mixed mesh: OK
+Krylov basis in single precision, 3D:
+  GMRES: OK
+  FGMRES: OK
+  FGMRES with block vectors: OK

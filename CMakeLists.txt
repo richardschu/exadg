@@ -99,6 +99,7 @@ SET(TARGET_SRC
      include/exadg/utilities/evaluate_convergence_study.cpp
      include/exadg/utilities/timer_tree.cpp
      include/exadg/utilities/print_general_infos.cpp
+     include/exadg/utilities/profiler.cpp
      include/exadg/utilities/check_input_file.cpp
      include/exadg/utilities/general_parameters.cpp
      include/exadg/time_integration/bdf_constants.cpp
@@ -197,6 +198,7 @@ SET(TARGET_SRC
      include/exadg/incompressible_navier_stokes/spatial_discretization/operators/momentum_operator.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/operators/augmented_momentum_operator.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/operators/projection_operator.cpp
+     include/exadg/incompressible_navier_stokes/spatial_discretization/operators/velocity_operators_single_precision.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/viscosity_model_base.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/turbulence_model.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/generalized_newtonian_model.cpp

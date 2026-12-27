@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
+#include <exadg/solvers_and_preconditioners/solvers/iterative_refinement.h>
 #include <exadg/solvers_and_preconditioners/solvers/iterative_solvers_dealii_wrapper.h>
 
 namespace ExaDG
@@ -89,12 +90,9 @@ private:
  * `operator_device` has to be equivalent to `operator_host`, and
  * `operator_device->set_update_needed()` has to be called whenever `operator_host` has changed.
  *
- * If `operator_device` provides an operator in single precision, the solver uses mixed precision:
- * The Krylov solver computes corrections in single precision, while the residual, the solution, and
- * the check of the tolerances use the precision of `Number`. The accuracy of the solution is the
- * same as without mixed precision, but the number of iterations may be slightly different. This is
- * faster if the solver is limited by the memory bandwidth, and in particular on GPUs with a low
- * performance in double precision.
+ * If `operator_device` provides an operator in single precision, the solver uses mixed precision,
+ * see Krylov::solve_iterative_refinement(). This is faster if the solver is limited by the memory
+ * bandwidth, and in particular on GPUs with a low performance in double precision.
  */
 template<typename OperatorHost, typename Number>
 class KrylovSolver
@@ -258,75 +256,27 @@ private:
                         PreconditionerType const &         preconditioner_,
                         PreconditionerTypeSingle const &   preconditioner_single) const
   {
-    // accuracy that is certainly reached by one solve in single precision
-    double constexpr min_reduction = 1.e-5;
-
-    auto const calculate_residual = [&]() -> double {
-      operator_device->vmult(residual, solution);
-      residual.sadd(Number(-1.0), Number(1.0), right_hand_side);
-      return residual.l2_norm();
-    };
-
-    double       norm       = calculate_residual();
-    unsigned int iterations = 0;
-
-    dealii::SolverControl::State state = solver_control.check(iterations, norm);
-    double const                 tolerance =
-      std::max(solver_control.tolerance(), solver_control.reduction() * norm);
-
-    while(state == dealii::SolverControl::iterate)
-    {
-      // The norm of the right-hand side is one, i.e. the range of the numbers is not critical.
-      scale_and_convert(residual_single, residual, 1.0 / norm);
-      correction_single = 0.0f;
-
-      Krylov::PrintingReductionControl control_single(
-        dealii::ReductionControl(solver_control.max_steps() - iterations,
-                                 std::max(0.9 * tolerance / norm, min_reduction),
-                                 0.0),
-        0 /* print_every_n_iterations */,
-        "");
-      try
-      {
+    Krylov::solve_iterative_refinement(
+      solver_control,
+      [&]() -> double {
+        operator_device->vmult(residual, solution);
+        residual.sadd(Number(-1.0), Number(1.0), right_hand_side);
+        return residual.l2_norm();
+      },
+      [&](Krylov::PrintingReductionControl & control_single, double const norm) {
+        scale_and_convert(residual_single, residual, 1.0 / norm);
+        correction_single = 0.0f;
         this->run_solver(control_single,
                          operator_single,
                          correction_single,
                          residual_single,
                          preconditioner_single);
-      }
-      catch(dealii::SolverControl::NoConvergence const &)
-      {
-        // The residual is computed below.
-      }
-      iterations += control_single.last_step();
-
-      double const norm_old = norm;
-      if(std::isfinite(control_single.last_value()))
-      {
-        add_scaled(solution, correction_single, norm);
-        norm = calculate_residual();
-      }
-      state = solver_control.check(iterations, norm);
-
-      // Continue in double precision if single precision is not sufficient, e.g. for
-      // ill-conditioned operators.
-      if(state == dealii::SolverControl::iterate and not(norm < 0.1 * norm_old))
-      {
-        Krylov::PrintingReductionControl control_double(
-          dealii::ReductionControl(solver_control.max_steps() - iterations, tolerance, 0.0),
-          0 /* print_every_n_iterations */,
-          "");
+      },
+      [&](double const norm) { add_scaled(solution, correction_single, norm); },
+      [&](Krylov::PrintingReductionControl & control_double) {
         this->run_solver(
           control_double, *operator_device, solution, right_hand_side, preconditioner_);
-        state = solver_control.check(iterations + control_double.last_step(),
-                                     control_double.last_value());
-        break;
-      }
-    }
-
-    AssertThrow(state == dealii::SolverControl::success,
-                dealii::SolverControl::NoConvergence(solver_control.last_step(),
-                                                     solver_control.last_value()));
+      });
   }
 
   static void

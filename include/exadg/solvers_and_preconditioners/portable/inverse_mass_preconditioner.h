@@ -25,6 +25,7 @@
 // ExaDG
 #include <exadg/matrix_free/portable/inverse_mass_operator.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/preconditioner_base.h>
+#include <exadg/utilities/profiler.h>
 
 // C/C++
 #include <memory>
@@ -84,6 +85,8 @@ public:
   void
   vmult_device(VectorDevice<Number> & dst, VectorDevice<Number> const & src) const final
   {
+    ProfilerScope const scope("Inverse mass");
+
     inverse_mass_operator.apply(dst, src);
   }
 

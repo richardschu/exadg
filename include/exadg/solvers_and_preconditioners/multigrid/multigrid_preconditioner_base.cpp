@@ -46,9 +46,36 @@
 #include <exadg/solvers_and_preconditioners/portable/multigrid.h>
 #include <exadg/solvers_and_preconditioners/utilities/compute_eigenvalues.h>
 #include <exadg/utilities/mpi.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
+namespace
+{
+/*
+ * Multigrid V-cycle on the CPU as coarse grid solver of the multigrid algorithm on the GPU.
+ */
+template<typename Number, typename Algorithm>
+class CoarseGridVCycle : public Portable::CoarseGridSolverInterface<Number>
+{
+public:
+  CoarseGridVCycle(Algorithm const & multigrid_algorithm) : multigrid_algorithm(multigrid_algorithm)
+  {
+  }
+
+  void
+  operator()(unsigned int const,
+             Portable::VectorHost<Number> &       dst,
+             Portable::VectorHost<Number> const & src) const final
+  {
+    multigrid_algorithm.vmult(dst, src);
+  }
+
+private:
+  Algorithm const & multigrid_algorithm;
+};
+} // namespace
+
 template<int dim, typename Number, typename MultigridNumber>
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::MultigridPreconditionerBase(
   MPI_Comm const & comm)
@@ -98,14 +125,22 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize(
 
   this->initialize_operators(initialize_preconditioners);
 
-  if(device == Device::CPU)
-    this->initialize_smoothers(initialize_preconditioners);
+  finest_level_host = get_number_of_levels() - 1;
+  if(device == Device::GPU)
+  {
+    while(finest_level_host > 0 and
+          (finest_level_host == get_number_of_levels() - 1 or
+           dof_handlers[finest_level_host]->n_dofs() >= data.min_unknowns_device))
+      --finest_level_host;
+  }
+
+  this->initialize_smoothers(initialize_preconditioners);
 
   this->initialize_coarse_solver(operator_is_singular, initialize_preconditioners);
 
-  if(device == Device::CPU)
-    this->initialize_multigrid_algorithm();
-  else
+  this->initialize_multigrid_algorithm();
+
+  if(device == Device::GPU)
     this->initialize_multigrid_device(initialize_preconditioners);
 }
 
@@ -841,12 +876,12 @@ void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_smoothers(
   bool const initialize_preconditioner)
 {
-  if(get_number_of_levels() >= 2)
-    this->smoothers.resize(1, get_number_of_levels() - 1);
+  // the smoothers of the finer levels run on the device
+  if(finest_level_host >= 1)
+    this->smoothers.resize(1, finest_level_host);
 
-  for_all_smoothing_levels([&](unsigned int const level) {
+  for(unsigned int level = 1; level <= finest_level_host; ++level)
     this->initialize_smoother(*this->operators[level], level, initialize_preconditioner);
-  });
 }
 
 template<int dim, typename Number, typename MultigridNumber>
@@ -871,25 +906,37 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_
   AssertThrow(dof_renumbering.empty(),
               dealii::ExcMessage("Renumbered degrees of freedom are not implemented on the GPU."));
 
+  unsigned int const finest_level = get_number_of_levels() - 1;
   dealii::MGLevelObject<std::shared_ptr<Portable::OperatorBase<MultigridNumber>>> operators_device(
-    0, get_number_of_levels() - 1);
-  for_all_levels([&](unsigned int const level) {
+    finest_level_host, finest_level);
+  for(unsigned int level = finest_level_host; level <= finest_level; ++level)
+  {
     AssertThrow(level_info[level].dealii_tria_level() == dealii::numbers::invalid_unsigned_int,
                 dealii::ExcMessage("Multigrid on the GPU needs global coarsening, i.e. "
                                    "TriangulationType::Distributed or FullyDistributed with coarse "
                                    "triangulations (GridData::create_coarse_triangulations)."));
 
     operators_device[level] = this->initialize_operator_device(level);
-  });
+  }
 
   VectorTypeMG vector_coarse_grid;
-  operators[0]->initialize_dof_vector(vector_coarse_grid);
+  operators[finest_level_host]->initialize_dof_vector(vector_coarse_grid);
+
+  Portable::CoarseGridSolverInterface<MultigridNumber> const * coarse_grid_solver_device =
+    coarse_grid_solver.get();
+  if(finest_level_host > 0)
+  {
+    typedef MultigridAlgorithm<VectorTypeMG, Operator, Smoother> Algorithm;
+    v_cycle_host =
+      std::make_shared<CoarseGridVCycle<MultigridNumber, Algorithm>>(*multigrid_algorithm);
+    coarse_grid_solver_device = v_cycle_host.get();
+  }
 
   multigrid_device =
     std::make_shared<Portable::Multigrid<dim, MultigridNumber>>(operators_device,
                                                                 dof_handlers,
                                                                 constraints,
-                                                                *coarse_grid_solver,
+                                                                *coarse_grid_solver_device,
                                                                 vector_coarse_grid,
                                                                 data.smoother_data,
                                                                 mpi_comm);
@@ -902,6 +949,8 @@ template<int dim, typename Number, typename MultigridNumber>
 void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::update()
 {
+  ProfilerScope const scope("Update multigrid");
+
   // do nothing in base class (has to be implemented by derived classes if necessary)
 }
 
@@ -929,6 +978,8 @@ void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::vmult(VectorType &       dst,
                                                                  VectorType const & src) const
 {
+  ProfilerScope const scope("Multigrid");
+
   AssertThrow(not this->update_needed,
               dealii::ExcMessage(
                 "Multigrid preconditioner can not be applied because it needs to be updated."));
@@ -1012,9 +1063,9 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_smoother(
       smoother_data.degree          = data.smoother_data.iterations;
       smoother_data.iterations_eigenvalue_estimation =
         data.smoother_data.iterations_eigenvalue_estimation;
-      // fused vector operations only for DG, see ChebyshevSmoother
-      smoother_data.use_fused_operations = level_info[level].is_dg();
-      smoother_data.vertex_patch         = data.smoother_data.vertex_patch;
+      // only for DG, see ChebyshevSmoother
+      smoother_data.use_fused_eigenvalue_estimation = level_info[level].is_dg();
+      smoother_data.vertex_patch                    = data.smoother_data.vertex_patch;
 
       std::shared_ptr<Chebyshev> smoother = std::dynamic_pointer_cast<Chebyshev>(smoothers[level]);
       smoother->setup(mg_operator, initialize_preconditioner, smoother_data);
@@ -1075,9 +1126,10 @@ void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::update_smoothers(
   bool const geometry_has_changed)
 {
-  if(device == Device::CPU)
-    for_all_smoothing_levels([&](unsigned int const level) { smoothers[level]->update(); });
-  else
+  for(unsigned int level = 1; level <= finest_level_host; ++level)
+    smoothers[level]->update();
+
+  if(device == Device::GPU)
     multigrid_device->update(geometry_has_changed);
 }
 
@@ -1097,11 +1149,12 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_coarse_sol
   Operator & coarse_operator = *operators[0];
 
   // small problems are faster on the CPU
-  AMGData const & amg_data   = data.coarse_problem.amg_data;
-  Device const    device_amg = (device == Device::GPU and amg_data.amg_type == AMGType::ML and
-                             dof_handlers[0]->n_dofs() > amg_data.min_unknowns_device) ?
-                                 Device::GPU :
-                                 Device::CPU;
+  AMGData const & amg_data = data.coarse_problem.amg_data;
+  Device const    device_amg =
+    (device == Device::GPU and finest_level_host == 0 and amg_data.amg_type == AMGType::ML and
+     dof_handlers[0]->n_dofs() > amg_data.min_unknowns_device) ?
+         Device::GPU :
+         Device::CPU;
 
   switch(data.coarse_problem.solver)
   {
@@ -1330,17 +1383,21 @@ template<int dim, typename Number, typename MultigridNumber>
 void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_algorithm()
 {
+  operators_host.resize(0, finest_level_host);
+  for(unsigned int level = 0; level <= finest_level_host; ++level)
+    operators_host[level] = operators[level];
+
   multigrid_algorithm = std::make_shared<MultigridAlgorithm<VectorTypeMG, Operator, Smoother>>(
-    operators, *coarse_grid_solver, this->get_multigrid_transfer(), smoothers, mpi_comm);
+    operators_host, *coarse_grid_solver, this->get_multigrid_transfer(), smoothers, mpi_comm);
   multigrid_algorithm->set_record_level_timings(data.smoother_data.vertex_patch.print_timings);
 }
 
-template class MultigridPreconditionerBase<2, float>;
-template class MultigridPreconditionerBase<2, double>;
+template class MultigridPreconditionerBase<2, float, float>;
+template class MultigridPreconditionerBase<2, double, float>;
 template class MultigridPreconditionerBase<2, double, double>;
 
-template class MultigridPreconditionerBase<3, float>;
-template class MultigridPreconditionerBase<3, double>;
+template class MultigridPreconditionerBase<3, float, float>;
+template class MultigridPreconditionerBase<3, double, float>;
 template class MultigridPreconditionerBase<3, double, double>;
 
 } // namespace ExaDG

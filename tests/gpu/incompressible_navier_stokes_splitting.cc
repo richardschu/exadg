@@ -86,10 +86,12 @@ run()
     config.only_dirichlet    = false;
     config.amg_coarse_solver = false;
 
-    config.mixed_precision = false;
+    config.mixed_precision_projection = MixedPrecision::None;
+    config.mixed_precision_momentum   = MixedPrecision::None;
     if(test_all)
       test_solve<dim>(name + ", double precision", config, pcout);
-    config.mixed_precision = true;
+    config.mixed_precision_projection = MixedPrecision::Automatic;
+    config.mixed_precision_momentum   = MixedPrecision::Automatic;
 
     config.preconditioner_pressure   = PreconditionerPressurePoisson::PointJacobi;
     config.preconditioner_projection = PreconditionerProjection::PointJacobi;

@@ -215,7 +215,10 @@ OperatorPressureCorrection<dim, Number>::interpolate_pressure_dirichlet_bc(
                                &This::local_interpolate_pressure_dirichlet_bc_boundary_face,
                                this,
                                dst,
-                               src_dummy);
+                               src_dummy,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>

@@ -40,6 +40,7 @@
 #include <exadg/structure/time_integration/time_int_gen_alpha.h>
 #include <exadg/time_integration/restart.h>
 #include <exadg/utilities/exceptions.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -1562,6 +1563,8 @@ Operator<dim, Number>::evaluate_nonlinear_residual(VectorType &       dst,
                                                    double const       factor_boundary,
                                                    double const       time) const
 {
+  ProfilerScope const scope("Residual");
+
   // elasticity operator: make sure that constrained degrees of freedom have been set correctly
   // before evaluating the elasticity operator.
   ++n_residual_evaluations;
@@ -1960,6 +1963,8 @@ Operator<dim, Number>::solve_nonlinear(VectorType &       sol,
                                        double const       time,
                                        bool const         update_preconditioner) const
 {
+  ProfilerScope const scope("Newton solver");
+
   // update operators
   double const scaling_factor_mass =
     compute_scaling_factor_mass(scaling_factor_acceleration, scaling_factor_velocity);
@@ -1982,7 +1987,9 @@ Operator<dim, Number>::solve_nonlinear(VectorType &       sol,
   Newton::UpdateData update;
   update.do_update                = update_preconditioner;
   update.update_every_newton_iter = param.update_preconditioner_every_newton_iterations;
-  update.update_once_converged    = param.update_preconditioner_once_newton_converged;
+  // This update would be useless if the next solve updates the preconditioner before using it.
+  update.update_once_converged = param.update_preconditioner_once_newton_converged and
+                                 param.update_preconditioner_every_time_steps > 1;
 
   // solve nonlinear problem
   auto const iter = newton_solver->solve(sol, update);

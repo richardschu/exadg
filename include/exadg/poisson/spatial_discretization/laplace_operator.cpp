@@ -123,7 +123,9 @@ LaplaceOperator<dim, Number, n_components>::rhs_add_dirichlet_bc_from_dof_vector
                           this,
                           tmp,
                           src,
-                          false /* zero_dst_vector */);
+                          false /* zero_dst_vector */,
+                          dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                          dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 
   // multiply by -1.0 since the boundary face integrals have to be shifted to the right-hand side
   dst.add(-1.0, tmp);

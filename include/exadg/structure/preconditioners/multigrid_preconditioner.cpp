@@ -31,6 +31,7 @@
 #include <exadg/solvers_and_preconditioners/multigrid/constraints.h>
 #include <exadg/structure/device/material_tangent.h>
 #include <exadg/structure/preconditioners/multigrid_preconditioner.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -120,6 +121,8 @@ template<int dim, typename Number>
 void
 MultigridPreconditioner<dim, Number>::update()
 {
+  ProfilerScope const scope("Update multigrid");
+
   // update operators for all levels
   if(data.unsteady)
   {
@@ -145,6 +148,8 @@ MultigridPreconditioner<dim, Number>::update()
 
   if(nonlinear)
   {
+    ProfilerScope const scope_linearization("Linearization");
+
     PDEOperatorNonlinear const * pde_operator_nonlinear =
       dynamic_cast<PDEOperatorNonlinear const *>(pde_operator);
     AssertThrow(pde_operator_nonlinear != nullptr,

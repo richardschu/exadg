@@ -23,6 +23,7 @@
 #define EXADG_SOLVERS_AND_PRECONDITIONERS_PRECONDITIONERS_PRECONDITIONER_BASE_H_
 
 // C/C++
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -72,6 +73,32 @@ public:
 
   virtual void
   vmult(VectorType & dst, VectorType const & src) const = 0;
+
+  /*
+   * Same as `vmult()`, but executes `before` and `after` on ranges of locally owned vector entries
+   * before the entries of `dst` are first written and after they are final, respectively.
+   * Preconditioners implemented as a loop over the cells can fuse these operations into the loop to
+   * use data that is still in the cache.
+   */
+  virtual void
+  vmult(VectorType &                                                        dst,
+        VectorType const &                                                  src,
+        std::function<void(const unsigned int, const unsigned int)> const & before,
+        std::function<void(const unsigned int, const unsigned int)> const & after) const
+  {
+    before(0, dst.locally_owned_size());
+    vmult(dst, src);
+    after(0, dst.locally_owned_size());
+  }
+
+  /*
+   * Returns true if `before` and `after` are fused into a loop over the cells in `vmult()`.
+   */
+  virtual bool
+  supports_fused_operations() const
+  {
+    return false;
+  }
 
   /*
    * Returns true if `vmult_device()` is implemented. Otherwise, the solvers on the device (GPU)

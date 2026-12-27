@@ -483,7 +483,10 @@ OperatorConsistentSplitting<dim, Number>::rhs_ppe_nbc_add(VectorType &       dst
                                &This::local_rhs_ppe_nbc_add_boundary_face,
                                this,
                                dst,
-                               src);
+                               src,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>

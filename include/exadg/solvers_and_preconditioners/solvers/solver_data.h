@@ -31,6 +31,7 @@
 #include <deal.II/lac/solver_control.h>
 
 // ExaDG
+#include <exadg/solvers_and_preconditioners/number_types.h>
 #include <exadg/solvers_and_preconditioners/solvers/enum_types.h>
 #include <exadg/utilities/print_functions.h>
 
@@ -166,6 +167,9 @@ struct SolverData
 
   // only relevant for GMRES type solvers
   unsigned int max_krylov_size;
+
+  // see enum declaration
+  MixedPrecision mixed_precision = default_mixed_precision;
 
   // print the residual every n iterations, 0 = never (diagnostics, not
   // printed by print())

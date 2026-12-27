@@ -46,6 +46,9 @@ SolverData::print(dealii::ConditionalOStream const & pcout) const
     print_parameter(pcout, "Maximum size of Krylov space", max_krylov_size);
   }
 
+  if(mixed_precision != default_mixed_precision)
+    print_parameter(pcout, "Mixed precision", mixed_precision);
+
   if(preconditioner_update.is_active())
   {
     print_parameter(pcout,

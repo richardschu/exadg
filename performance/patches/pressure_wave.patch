@@ -1,0 +1,57 @@
+--- a/application.h
++++ b/application.h
+@@ -138,7 +138,7 @@
+ 
+     // PHYSICAL QUANTITIES
+     param.start_time = 0.0;
+-    param.end_time   = END_TIME;
++    param.end_time = std::atoi(std::getenv("N_STEPS")) * TIME_STEP_SIZE;
+     param.viscosity  = FLUID_VISCOSITY;
+     param.density    = FLUID_DENSITY;
+ 
+@@ -264,6 +264,13 @@
+     param.use_scaling_continuity = false;
+ 
+     // nonlinear solver (Newton solver)
++    std::string const mixed = std::getenv("MIXED") ? std::getenv("MIXED") : "";
++    if(mixed == "none")
++    {
++      param.solver_data_projection.mixed_precision = MixedPrecision::None;
++      param.solver_data_momentum.mixed_precision   = MixedPrecision::None;
++    }
++
+     param.newton_solver_data_coupled = Newton::SolverData(100, ABS_TOL, REL_TOL);
+ 
+     // linear solver
+@@ -690,7 +697,7 @@
+     param.weak_damping_active      = weak_damping_coefficient > 0.0;
+ 
+     param.start_time                           = 0.0;
+-    param.end_time                             = END_TIME;
++    param.end_time = std::atoi(std::getenv("N_STEPS")) * TIME_STEP_SIZE;
+     param.time_step_size                       = TIME_STEP_SIZE;
+     param.gen_alpha_type                       = GenAlphaType::BossakAlpha;
+     param.spectral_radius                      = 0.8;
+@@ -706,10 +713,21 @@
+         SolverData(1e4, ABS_TOL_LINEARIZED, REL_TOL_LINEARIZED, LinearSolver::FGMRES, 100);
+     else
+       param.solver_data = SolverData(1e4, ABS_TOL, REL_TOL, LinearSolver::FGMRES, 100);
+-    param.preconditioner                               = Preconditioner::AMG; // Multigrid;
++    if(std::getenv("MIXED") and std::string(std::getenv("MIXED")) == "basis")
++      param.solver_data.mixed_precision = MixedPrecision::KrylovBasis;
++    param.preconditioner                               = Preconditioner::Multigrid;
+     param.multigrid_data.type                          = MultigridType::phMG;
++    param.multigrid_data.p_sequence = PSequenceType::Bisect;
+     param.multigrid_data.coarse_problem.solver         = MultigridCoarseGridSolver::CG;
+     param.multigrid_data.coarse_problem.preconditioner = MultigridCoarseGridPreconditioner::AMG;
++    param.multigrid_data.coarse_problem.solver_data.rel_tol         = 1e-3;
++    param.multigrid_data.coarse_problem.solver_data.max_krylov_size = 30;
++    param.multigrid_data.smoother_data.smoother          = MultigridSmoother::Chebyshev;
++    param.multigrid_data.smoother_data.preconditioner    = PreconditionerSmoother::PointJacobi;
++    param.multigrid_data.smoother_data.iterations        = 2;
++    param.multigrid_data.smoother_data.relaxation_factor = 0.7;
++    if(std::getenv("AMG_CPU"))
++      param.multigrid_data.coarse_problem.amg_data.min_unknowns_device = 1000000000;
+ 
+     param.update_preconditioner                         = true;
+     param.update_preconditioner_every_time_steps        = 10;

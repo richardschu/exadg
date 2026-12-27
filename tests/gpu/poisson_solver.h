@@ -148,7 +148,9 @@ create_problem(Configuration const & config, Device const device, MPI_Comm const
   param.preconditioner = config.preconditioner;
   if(config.preconditioner == Preconditioner::Multigrid)
   {
-    param.multigrid_data.type                  = config.multigrid_type;
+    param.multigrid_data.type = config.multigrid_type;
+    // also test the small levels on the GPU
+    param.multigrid_data.min_unknowns_device   = 0;
     param.multigrid_data.coarse_problem.solver = MultigridCoarseGridSolver::CG;
     param.multigrid_data.coarse_problem.preconditioner =
       MultigridCoarseGridPreconditioner::PointJacobi;

@@ -67,7 +67,7 @@ class MGCoarseGridBase;
 
 namespace ExaDG
 {
-template<int dim, typename Number, typename MultigridNumber_ = float>
+template<int dim, typename Number, typename MultigridNumber_ = MultigridNumberType<Number>>
 class MultigridPreconditionerBase : public PreconditionerBase<Number>
 {
 public:
@@ -107,7 +107,8 @@ public:
   /*
    * Selects the device that applies the multigrid V-cycle, to be called before initialize(). With
    * Device::GPU, the operators, smoothers and transfers run on the GPU, whereas the setup, the
-   * restriction of the linearization, and the coarse grid solver remain on the CPU.
+   * restriction of the linearization, the levels with few unknowns, and the coarse grid solver
+   * remain on the CPU.
    */
   void
   set_device(Device const device_in)
@@ -283,19 +284,6 @@ protected:
   }
 
   /**
-   * This is a generic function allowing to loop over all smoothing levels (excluding the coarsest
-   * level). The operation to be performed on each level is passed as a lambda with argument level.
-   */
-  void
-  for_all_smoothing_levels(std::function<void(unsigned int const)> const & function_on_level)
-  {
-    // level l = 0 is the coarse problem where we do not have a smoother,
-    // so we skip the coarsest level
-    for(unsigned int level = 1; level < this->get_number_of_levels(); ++level)
-      function_on_level(level);
-  }
-
-  /**
    * This is a generic function allowing to successively transfer information from the fine level to
    * all coarser multigrid levels. The operation to be performed for a transfer between two
    * successive levels is passed as a lambda with fine_level as the first argument and coarse_level
@@ -442,6 +430,17 @@ private:
   std::shared_ptr<MultigridAlgorithm<VectorTypeMG, Operator, Smoother>> multigrid_algorithm;
 
   Device device = Device::CPU;
+
+  // Device::GPU: the levels up to this one run on the CPU, see
+  // `MultigridData::min_unknowns_device`. They are the coarse grid problem of the multigrid
+  // algorithm on the GPU.
+  unsigned int finest_level_host = 0;
+
+  // operators of the levels in the V-cycle on the CPU
+  dealii::MGLevelObject<std::shared_ptr<Operator>> operators_host;
+
+  // V-cycle on the CPU for the coarser levels if there is more than one of them
+  std::shared_ptr<Portable::CoarseGridSolverInterface<MultigridNumber>> v_cycle_host;
 
   std::shared_ptr<Portable::Multigrid<dim, MultigridNumber>> multigrid_device;
 };

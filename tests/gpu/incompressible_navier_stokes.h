@@ -174,8 +174,7 @@ struct Configuration
   bool moving_mesh    = false;
   bool only_dirichlet = false;
   // for hypercubes, meshes with other elements have no periodic boundaries
-  bool periodic        = true;
-  bool mixed_precision = true;
+  bool periodic = true;
   // simplices or several types of cells (with p-multigrid only)
   ElementType element_type = ElementType::Hypercube;
 
@@ -189,6 +188,10 @@ struct Configuration
 
   // algebraic multigrid as coarse grid solver of the pressure Poisson equation
   bool amg_coarse_solver = false;
+
+  MixedPrecision mixed_precision_projection = MixedPrecision::Automatic;
+  MixedPrecision mixed_precision_momentum   = MixedPrecision::Automatic;
+  MixedPrecision mixed_precision_coupled    = MixedPrecision::Automatic;
 };
 
 template<int dim, typename Number>
@@ -294,6 +297,8 @@ private:
 
     param.solver_data_pressure_poisson    = solver_data;
     param.preconditioner_pressure_poisson = config.preconditioner_pressure;
+    // also test the small levels on the GPU
+    param.multigrid_data_pressure_poisson.min_unknowns_device = 0;
     param.multigrid_data_pressure_poisson.type =
       is_mixed ? MultigridType::cpMG : MultigridType::cphMG;
     param.multigrid_data_pressure_poisson.smoother_data.smoother = MultigridSmoother::Chebyshev;
@@ -318,8 +323,8 @@ private:
     // only relevant for a divergence penalty without continuity penalty
     if(not(config.use_continuity_penalty))
       param.solver_projection = SolverProjection::CG;
-    param.solver_data_projection = solver_data;
-    param.mixed_precision_device = config.mixed_precision;
+    param.solver_data_projection                 = solver_data;
+    param.solver_data_projection.mixed_precision = config.mixed_precision_projection;
 
     param.preconditioner_projection        = config.preconditioner_projection;
     param.update_preconditioner_projection = true;
@@ -329,11 +334,12 @@ private:
     param.order_pressure_extrapolation     = 1;
     param.rotational_formulation           = true;
 
-    param.newton_solver_data_momentum        = Newton::SolverData(100, 1.e-12, 1.e-11);
-    param.solver_data_momentum               = solver_data;
-    param.solver_data_momentum.linear_solver = config.solver_momentum;
-    param.preconditioner_momentum            = config.preconditioner_momentum;
-    param.update_preconditioner_momentum     = true;
+    param.newton_solver_data_momentum          = Newton::SolverData(100, 1.e-12, 1.e-11);
+    param.solver_data_momentum                 = solver_data;
+    param.solver_data_momentum.linear_solver   = config.solver_momentum;
+    param.solver_data_momentum.mixed_precision = config.mixed_precision_momentum;
+    param.preconditioner_momentum              = config.preconditioner_momentum;
+    param.update_preconditioner_momentum       = true;
 
     param.multigrid_operator_type_momentum               = config.multigrid_operator_type;
     param.multigrid_data_momentum                        = param.multigrid_data_pressure_poisson;
@@ -355,6 +361,7 @@ private:
     param.newton_solver_data_coupled             = Newton::SolverData(100, 1.e-12, 1.e-10);
     param.solver_data_coupled                    = solver_data;
     param.solver_data_coupled.linear_solver      = LinearSolver::FGMRES;
+    param.solver_data_coupled.mixed_precision    = config.mixed_precision_coupled;
     param.preconditioner_coupled                 = PreconditionerCoupled::BlockTriangular;
     param.update_preconditioner_coupled          = true;
     param.preconditioner_velocity_block          = config.preconditioner_momentum;
@@ -818,35 +825,53 @@ test_operators(std::string const &          name,
   comparison.run();
 }
 
+/**
+ * Returns the velocity and the pressure after a few time steps.
+ */
+template<int dim>
+std::pair<dealii::LinearAlgebra::distributed::Vector<double>,
+          dealii::LinearAlgebra::distributed::Vector<double>>
+solve(Configuration const & config, Device const device)
+{
+  Silence const silence;
+
+  auto const application = create_application<dim, double>(config, device);
+
+  Driver<dim, double> driver(MPI_COMM_WORLD, application, true /* is_test */, false);
+  driver.setup();
+  driver.solve();
+
+  return {application->postprocessor->velocity, application->postprocessor->pressure};
+}
+
+/**
+ * Compares the solution for `config` on `device` with the one for `config_reference` on the CPU.
+ */
 template<int dim>
 void
 test_solve(std::string const &          name,
+           Configuration const &        config_reference,
            Configuration const &        config,
+           Device const                 device,
            dealii::ConditionalOStream & pcout)
 {
-  typedef dealii::LinearAlgebra::distributed::Vector<double> VectorType;
-
-  auto const solve = [&](Device const device) {
-    Silence const silence;
-
-    auto const application = create_application<dim, double>(config, device);
-
-    Driver<dim, double> driver(MPI_COMM_WORLD, application, true /* is_test */, false);
-    driver.setup();
-    driver.solve();
-
-    return std::pair<VectorType, VectorType>(application->postprocessor->velocity,
-                                             application->postprocessor->pressure);
-  };
-
-  auto const reference = solve(Device::CPU);
-  auto       result    = solve(Device::GPU);
+  auto const reference = solve<dim>(config_reference, Device::CPU);
+  auto       result    = solve<dim>(config, device);
 
   print_result(name,
                std::max(relative_difference(reference.first, result.first),
                         relative_difference(reference.second, result.second)),
                1.0e-8 /* tolerance */,
                pcout);
+}
+
+template<int dim>
+void
+test_solve(std::string const &          name,
+           Configuration const &        config,
+           dealii::ConditionalOStream & pcout)
+{
+  test_solve<dim>(name, config, config, Device::GPU, pcout);
 }
 
 } // namespace

@@ -32,6 +32,7 @@
 #include <exadg/matrix_free/portable/quadrature_point_maps.h>
 #include <exadg/matrix_free/portable/quadrature_point_operator.h>
 #include <exadg/matrix_free/portable/vector.h>
+#include <exadg/utilities/profiler.h>
 
 namespace ExaDG
 {
@@ -182,6 +183,8 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const final
   {
+    ProfilerScope const scope("Operator (GPU)");
+
     dst = Number(0.0);
     src.update_ghost_values();
 

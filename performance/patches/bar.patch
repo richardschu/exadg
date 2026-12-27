@@ -1,0 +1,23 @@
+--- a/application.h
++++ b/application.h
+@@ -253,7 +253,7 @@
+     this->param.mapping_degree              = this->param.degree;
+     this->param.mapping_degree_coarse_grids = this->param.degree;
+ 
+-    this->param.grid.element_type = ElementType::Hypercube; // Simplex;
++    this->param.grid.element_type = std::getenv("ELEMENT") ? ElementType::Simplex : ElementType::Hypercube;
+     if(this->param.grid.element_type == ElementType::Simplex)
+     {
+       this->param.grid.triangulation_type           = TriangulationType::FullyDistributed;
+@@ -298,6 +298,11 @@
+     this->param.newton_solver_data                  = Newton::SolverData(1e2, 1.e-9, 1.e-4);
+     this->param.newton_solver_data.print_iterations = print_solver_info;
+     this->param.solver_data         = SolverData(1e3, 1.e-14, 1.e-8, LinearSolver::FGMRES, 30);
++    std::string const mixed = std::getenv("MIXED") ? std::getenv("MIXED") : "";
++    if(mixed == "none")
++      this->param.solver_data.mixed_precision = MixedPrecision::None;
++    if(mixed == "basis")
++      this->param.solver_data.mixed_precision = MixedPrecision::KrylovBasis;
+     this->param.preconditioner      = preconditioner;
+     this->param.multigrid_data.type = MultigridType::phMG;
+     this->param.multigrid_coarse_level_min_jacobian = multigrid_coarse_level_min_jacobian;

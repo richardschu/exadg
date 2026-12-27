@@ -215,7 +215,9 @@ RankGroup::get_shared_memory(std::size_t const n_bytes, bool const pinned) const
 void
 RankGroup::release_unused_memory() const
 {
-  std::erase_if(shared_memory, [](auto const & memory) { return memory.use_count() == 1; });
+  std::erase_if(shared_memory, [](auto const & memory) {
+    return memory.use_count() == 1 and not(memory->is_pinned());
+  });
 }
 
 RankGroup::SharedMemory::SharedMemory(RankGroup const & group,
