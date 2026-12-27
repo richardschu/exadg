@@ -76,7 +76,10 @@ OperatorDualSplitting<dim, Number>::rhs_ppe_div_term_body_forces_add(VectorType 
                                &This::local_rhs_ppe_div_term_body_forces_boundary_face,
                                this,
                                dst,
-                               src_dummy);
+                               src_dummy,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>
@@ -155,7 +158,10 @@ OperatorDualSplitting<dim, Number>::rhs_ppe_div_term_convective_term_add(
                                &This::local_rhs_ppe_div_term_convective_term_boundary_face,
                                this,
                                dst,
-                               src);
+                               src,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>
@@ -260,7 +266,10 @@ OperatorDualSplitting<dim, Number>::rhs_ppe_nbc_body_force_term_add(VectorType &
                                &This::local_rhs_ppe_nbc_body_force_term_add_boundary_face,
                                this,
                                dst,
-                               src_dummy);
+                               src_dummy,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>
@@ -327,7 +336,10 @@ OperatorDualSplitting<dim, Number>::rhs_ppe_nbc_convective_add(VectorType &     
                                &This::local_rhs_ppe_nbc_convective_add_boundary_face,
                                this,
                                dst,
-                               src);
+                               src,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>
@@ -423,7 +435,10 @@ OperatorDualSplitting<dim, Number>::rhs_ppe_nbc_viscous_add(VectorType &       d
                                &This::local_rhs_ppe_nbc_viscous_add_boundary_face,
                                this,
                                dst,
-                               src);
+                               src,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>

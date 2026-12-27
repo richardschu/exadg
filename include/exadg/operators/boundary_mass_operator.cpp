@@ -89,7 +89,9 @@ BoundaryMassOperator<dim, Number, n_components>::evaluate_add(VectorType &      
                           this,
                           dst,
                           src,
-                          false /* zero_dst_vector */);
+                          false /* zero_dst_vector */,
+                          dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                          dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number, int n_components>

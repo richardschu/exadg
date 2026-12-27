@@ -872,7 +872,10 @@ OperatorProjectionMethods<dim, Number>::rhs_ppe_nbc_numerical_time_derivative_ad
                                &This::local_rhs_ppe_nbc_numerical_time_derivative_add_boundary_face,
                                this,
                                dst,
-                               acceleration);
+                               acceleration,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>
@@ -952,7 +955,10 @@ OperatorProjectionMethods<dim, Number>::interpolate_velocity_dirichlet_bc(Vector
                                &This::local_interpolate_velocity_dirichlet_bc_boundary_face,
                                this,
                                dst,
-                               src_dummy);
+                               src_dummy,
+                               false /* zero_dst_vector */,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                               dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 }
 
 template<int dim, typename Number>

@@ -1562,7 +1562,10 @@ SpatialOperatorBase<dim, Number>::interpolate_stress_bc(VectorType &       stres
                     &This::local_interpolate_stress_bc_boundary_face,
                     this,
                     stress,
-                    src_dummy);
+                    src_dummy,
+                    false /* zero_dst_vector */,
+                    dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                    dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 
   velocity_ptr = nullptr;
   pressure_ptr = nullptr;

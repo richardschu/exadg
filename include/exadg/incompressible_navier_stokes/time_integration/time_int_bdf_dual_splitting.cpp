@@ -435,6 +435,15 @@ TimeIntBDFDualSplitting<dim, Number>::postprocessing_stability_analysis()
 
 template<int dim, typename Number>
 void
+TimeIntBDFDualSplitting<dim, Number>::ale_update()
+{
+  Base::ale_update();
+
+  rhs_pressure_explicit_is_valid = false;
+}
+
+template<int dim, typename Number>
+void
 TimeIntBDFDualSplitting<dim, Number>::do_timestep_solve()
 {
   if(this->first_coupling_iteration or (this->update_velocity and this->update_pressure))
@@ -535,6 +544,8 @@ TimeIntBDFDualSplitting<dim, Number>::convective_step()
 
   if(this->store_solution)
     velocity_convective_last_iter = velocity_np;
+
+  rhs_pressure_explicit_is_valid = false;
 
   if(this->print_solver_info() and not(this->is_test))
   {
@@ -700,38 +711,94 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
   ProfilerScope const scope("Right-hand side");
 
   /*
-   *  I. calculate divergence term
+   *  I. calculate all terms that only depend on the intermediate velocity of the
+   *  convective step and on solutions of previous time steps. These terms do not
+   *  change in coupling iterations without an update of the velocity.
    */
-  // homogeneous part of velocity divergence operator, applied to the
-  // intermediate velocity of the convective step. In coupling iterations
-  // without an update of the velocity, velocity_np holds the final velocity of
-  // an earlier coupling iteration.
-  VectorType const & velocity_intermediate =
-    this->update_velocity ? velocity_np : velocity_convective_last_iter;
+  if(this->update_velocity)
+  {
+    rhs_pressure_explicit_terms(rhs, velocity_np);
+  }
+  else
+  {
+    // velocity_np holds the final velocity of an earlier coupling iteration
+    if(not rhs_pressure_explicit_is_valid)
+    {
+      rhs_pressure_explicit.reinit(rhs, true /* omit_zeroing_entries */);
+      rhs_pressure_explicit_terms(rhs_pressure_explicit, velocity_convective_last_iter);
+      // the viscosity of the operator is updated by the function above
+      rhs_pressure_explicit_is_valid = not this->param.viscosity_is_variable();
+    }
+    rhs.copy_locally_owned_data_from(rhs_pressure_explicit);
+  }
+
+  /*
+   *  II. calculate terms originating from inhomogeneous parts of boundary face integrals of Laplace
+   *  operator with boundary data at the end of the time step
+   */
+
+  // II.1. pressure Dirichlet boundary conditions
+  {
+    ProfilerScope const scope_laplace("Laplace operator, boundary terms");
+    pde_operator->rhs_ppe_laplace_add(rhs, this->get_next_time());
+  }
+
+  // II.2. pressure Neumann boundary condition: temporal derivative of velocity,
+  //       contribution of the velocity at the end of the time step
+  {
+    ProfilerScope const scope_acceleration("Acceleration of the boundary");
+
+    VectorType acceleration;
+    acceleration.reinit(velocity_dbc_np, true /* omit_zeroing_entries */);
+    acceleration.equ(this->bdf.get_gamma0() / this->get_time_step_size(), velocity_dbc_np);
+    pde_operator->rhs_ppe_nbc_numerical_time_derivative_add(rhs, acceleration);
+  }
+
+  // special case: pressure level is undefined
+  // Set mean value of rhs to zero in order to obtain a consistent linear system of equations.
+  // This is really necessary for the dual-splitting scheme in contrast to the pressure-correction
+  // scheme and coupled solution approach due to the Dirichlet BC prescribed for the intermediate
+  // velocity field and the pressure Neumann BC in case of the dual-splitting scheme.
+  if(pde_operator->is_pressure_level_undefined())
+    dealii::VectorTools::subtract_mean_value(rhs);
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFDualSplitting<dim, Number>::rhs_pressure_explicit_terms(
+  VectorType &       rhs,
+  VectorType const & velocity_intermediate) const
+{
+  // sum alpha_i/dt * u_i for the velocity on Dirichlet boundaries
+  VectorType velocity_dbc_history;
+  velocity_dbc_history.reinit(velocity_dbc_np, true /* omit_zeroing_entries */);
+  velocity_dbc_history.equ(this->bdf.get_alpha(0) / this->get_time_step_size(), velocity_dbc[0]);
+  for(unsigned int i = 1; i < velocity_dbc.size(); ++i)
+    velocity_dbc_history.add(this->bdf.get_alpha(i) / this->get_time_step_size(), velocity_dbc[i]);
+
+  /*
+   *  I. divergence term
+   */
+
+  // homogeneous part of velocity divergence operator
   {
     ProfilerScope const scope_divergence("Divergence");
     pde_operator->apply_velocity_divergence_term(rhs, velocity_intermediate);
+    rhs *= -this->bdf.get_gamma0() / this->get_time_step_size();
   }
-
-  rhs *= -this->bdf.get_gamma0() / this->get_time_step_size();
 
   // inhomogeneous parts of boundary face integrals of velocity divergence operator
   if(this->param.divu_integrated_by_parts == true and this->param.divu_use_boundary_data == true)
   {
     ProfilerScope const scope_boundary("Divergence, boundary terms");
 
-    VectorType temp(rhs);
-
-    // sum alpha_i * u_i term
-    for(unsigned int i = 0; i < velocity.size(); ++i)
-    {
-      pde_operator->rhs_velocity_divergence_term_dirichlet_bc_from_dof_vector(temp,
-                                                                              velocity_dbc[i]);
-
-      // note that the minus sign related to this term is already taken into account
-      // in the function rhs() of the divergence operator
-      rhs.add(this->bdf.get_alpha(i) / this->get_time_step_size(), temp);
-    }
+    // sum alpha_i * u_i term: note that the minus sign related to this term is already taken into
+    // account in the function rhs() of the divergence operator
+    VectorType temp;
+    temp.reinit(rhs, true /* omit_zeroing_entries */);
+    pde_operator->rhs_velocity_divergence_term_dirichlet_bc_from_dof_vector(temp,
+                                                                            velocity_dbc_history);
+    rhs.add(1.0, temp);
 
     // convective term
     if(this->param.convective_problem())
@@ -750,30 +817,24 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
   }
 
   /*
-   *  II. calculate terms originating from inhomogeneous parts of boundary face integrals of Laplace
-   * operator
+   *  II. pressure Neumann boundary condition
    */
 
-  // II.1. pressure Dirichlet boundary conditions
-  pde_operator->rhs_ppe_laplace_add(rhs, this->get_next_time());
-
-  // II.2. pressure Neumann boundary condition: body force vector
+  // II.1. body force vector
   if(this->param.right_hand_side)
   {
     pde_operator->rhs_ppe_nbc_body_force_term_add(rhs, this->get_next_time());
   }
 
-  // II.3. pressure Neumann boundary condition: temporal derivative of velocity
+  // II.2. temporal derivative of velocity, contribution of previous time steps
   {
     ProfilerScope const scope_acceleration("Acceleration of the boundary");
 
-    VectorType acceleration(velocity_dbc_np);
-    compute_bdf_time_derivative(
-      acceleration, velocity_dbc_np, velocity_dbc, this->bdf, this->get_time_step_size());
-    pde_operator->rhs_ppe_nbc_numerical_time_derivative_add(rhs, acceleration);
+    velocity_dbc_history *= -1.0;
+    pde_operator->rhs_ppe_nbc_numerical_time_derivative_add(rhs, velocity_dbc_history);
   }
 
-  // II.4. convective term of pressure Neumann boundary condition on Gamma_D:
+  // II.3. convective term of pressure Neumann boundary condition on Gamma_D:
   //       evaluate convective term and subsequently extrapolate rhs vectors
   //       (the convective term is nonlinear!)
   if(this->param.convective_problem())
@@ -796,7 +857,7 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
   {
     ProfilerScope const scope_viscous("Viscous term");
 
-    // II.5. viscous term of pressure Neumann boundary condition on Gamma_D:
+    // II.4. viscous term of pressure Neumann boundary condition on Gamma_D:
     //       extrapolate velocity, evaluate vorticity, and subsequently evaluate boundary
     //       face integral (this is possible since pressure Neumann BC is linear in vorticity)
 
@@ -837,7 +898,7 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
                                                    viscosity_extrapolated_ppe);
     }
 
-    // II.6. normal viscous stress as part of the pressure Dirichlet data
+    // III. normal viscous stress as part of the pressure Dirichlet data
     if(this->param.pressure_dirichlet_bc_with_viscous_stress)
     {
       pde_operator->rhs_ppe_laplace_add_viscous_stress(rhs,
@@ -848,14 +909,6 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
     // Note: the divergence of the convective and body force terms and the
     // divergence of the viscous term for constant viscosity are neglected.
   }
-
-  // special case: pressure level is undefined
-  // Set mean value of rhs to zero in order to obtain a consistent linear system of equations.
-  // This is really necessary for the dual-splitting scheme in contrast to the pressure-correction
-  // scheme and coupled solution approach due to the Dirichlet BC prescribed for the intermediate
-  // velocity field and the pressure Neumann BC in case of the dual-splitting scheme.
-  if(pde_operator->is_pressure_level_undefined())
-    dealii::VectorTools::subtract_mean_value(rhs);
 }
 
 template<int dim, typename Number>
@@ -1373,6 +1426,8 @@ TimeIntBDFDualSplitting<dim, Number>::prepare_vectors_for_next_timestep()
 
   Base::prepare_vectors_for_next_timestep();
 
+  rhs_pressure_explicit_is_valid = false;
+
   // keep the oldest velocity and pressure for the projection initial guess,
   // the oldest vectors stored for the projection are overwritten below
   if(not vector_projection_velocity.empty())
@@ -1564,7 +1619,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::evaluate_monolithic_pressure_poisson_rhs(VectorType & ppe_rhs)
 {
-  this->update_velocity = false;
+  this->update_velocity          = false;
+  rhs_pressure_explicit_is_valid = false;
   pde_operator->interpolate_velocity_dirichlet_bc(velocity_dbc_np, this->get_next_time());
   ppe_rhs.reinit(pressure_np);
   auto const & port_ops = pde_operator->get_reduced_order_port_operators();

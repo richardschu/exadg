@@ -59,6 +59,9 @@ public:
   postprocessing_stability_analysis();
 
   void
+  ale_update() final;
+
+  void
   print_iterations() const final;
 
   typename Base::FluidWorkStats
@@ -177,6 +180,9 @@ private:
   rhs_pressure(VectorType & rhs) const;
 
   void
+  rhs_pressure_explicit_terms(VectorType & rhs, VectorType const & velocity_intermediate) const;
+
+  void
   projection_step();
 
   void
@@ -244,8 +250,12 @@ private:
   // intermediate velocity of the convective step, the input of the pressure
   // step in coupling iterations without an update of the velocity
   VectorType velocity_convective_last_iter;
-  VectorType velocity_projection_last_iter;
-  VectorType velocity_viscous_last_iter;
+  // terms of the right-hand side of the pressure step that do not change in
+  // these coupling iterations
+  mutable VectorType rhs_pressure_explicit;
+  mutable bool       rhs_pressure_explicit_is_valid = false;
+  VectorType         velocity_projection_last_iter;
+  VectorType         velocity_viscous_last_iter;
 
   // iteration counts
   std::pair<unsigned int /* calls */, unsigned long long /* iteration counts */>

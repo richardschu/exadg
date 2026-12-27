@@ -352,7 +352,9 @@ OperatorBase<dim, Number, n_components>::apply(VectorType & dst, VectorType cons
                         this,
                         dst,
                         src,
-                        true /* zero_dst_vector */);
+                        true /* zero_dst_vector */,
+                        dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                        dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
     }
   }
   else
@@ -432,7 +434,10 @@ OperatorBase<dim, Number, n_components>::apply_add(VectorType & dst, VectorType 
                         &This::boundary_face_loop_hom_operator,
                         this,
                         dst,
-                        src);
+                        src,
+                        false /* zero_dst_vector */,
+                        dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                        dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
     }
   }
   else
@@ -643,7 +648,10 @@ OperatorBase<dim, Number, n_components>::rhs_add(VectorType & rhs) const
                         &This::boundary_face_loop_inhom_operator,
                         this,
                         tmp,
-                        tmp);
+                        tmp,
+                        false /* zero_dst_vector */,
+                        dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                        dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
 
       // multiply by -1.0 since the boundary face integrals have to be shifted to the right-hand
       // side
@@ -716,7 +724,10 @@ OperatorBase<dim, Number, n_components>::evaluate_add(VectorType &       dst,
                         &This::boundary_face_loop_inhom_operator,
                         this,
                         dst,
-                        src);
+                        src,
+                        false /* zero_dst_vector */,
+                        dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none,
+                        dealii::MatrixFree<dim, Number>::DataAccessOnFaces::none);
     }
     else
     {

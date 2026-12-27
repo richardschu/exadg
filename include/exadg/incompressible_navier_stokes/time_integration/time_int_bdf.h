@@ -89,7 +89,7 @@ public:
   get_pressures_and_times_np(std::vector<VectorType const *> & pressures,
                              std::vector<double> &             times) const;
 
-  void
+  virtual void
   ale_update();
 
   /*
