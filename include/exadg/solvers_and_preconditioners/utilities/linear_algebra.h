@@ -24,6 +24,7 @@
 
 // C/C++
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -104,28 +105,38 @@ compute_QR_decomposition(std::vector<VectorType> & Q,
                          Number const              eps     = 1.e-2,
                          Number const              eps_max = 0.0)
 {
-  Number max_norm = 0.0;
-  if(eps_max > 0.0)
-    for(unsigned int i = 0; i < Q.size(); ++i)
-      max_norm = std::max(max_norm, Number(Q[i].l2_norm()));
+  std::vector<Number> norms_initial(Q.size());
+  for(unsigned int i = 0; i < Q.size(); ++i)
+    norms_initial[i] = Number(Q[i].l2_norm());
 
-  std::vector<bool> dropped(Q.size(), false);
+  Number const max_norm =
+    Q.empty() ? Number(0.0) : *std::max_element(norms_initial.begin(), norms_initial.end());
+
+  std::vector<bool>         dropped(Q.size(), false);
+  std::vector<unsigned int> kept;
 
   for(unsigned int i = 0; i < Q.size(); ++i)
   {
-    Number const norm_initial = Number(Q[i].l2_norm());
-
-    // orthogonalize
-    for(unsigned int j = 0; j < i; ++j)
+    // Orthogonalize against the columns kept. Each update of the vector also computes the inner
+    // product needed next, i.e., the memory is only traversed once per column. The last update
+    // computes the norm.
+    Number r_ii = norms_initial[i];
+    if(not(kept.empty()))
     {
-      Number r_ji = Q[j] * Q[i];
-      R.set(r_ji, j, i);
-      Q[i].add(-r_ji, Q[j]);
+      Number r_ji = Q[kept[0]] * Q[i];
+      for(unsigned int k = 0; k < kept.size(); ++k)
+      {
+        bool const         is_last = k + 1 == kept.size();
+        VectorType const & next    = is_last ? Q[i] : Q[kept[k + 1]];
+
+        R.set(r_ji, kept[k], i);
+        r_ji = Q[i].add_and_dot(-r_ji, Q[kept[k]], next);
+      }
+      r_ii = std::sqrt(r_ji);
     }
 
     // normalize or drop if linear dependent or negligible, `<=` also drops zero columns
-    Number r_ii = Number(Q[i].l2_norm());
-    if(r_ii <= eps * norm_initial or r_ii <= eps_max * max_norm)
+    if(r_ii <= eps * norms_initial[i] or r_ii <= eps_max * max_norm)
     {
       Q[i] = 0.0;
       for(unsigned int j = 0; j < i; ++j)
@@ -137,6 +148,7 @@ compute_QR_decomposition(std::vector<VectorType> & Q,
     {
       R.set(r_ii, i, i);
       Q[i] *= 1. / r_ii;
+      kept.push_back(i);
     }
   }
 
