@@ -28,6 +28,8 @@
 // deal.II
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/timer.h>
+#include <deal.II/lac/la_parallel_block_vector.h>
+#include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/lac/precondition.h>
 #include <deal.II/lac/solver_cg.h>
 #include <deal.II/lac/solver_gmres.h>
@@ -80,6 +82,27 @@ private:
   unsigned int const print_every_n_iterations;
   std::string const  solver_name;
   bool const         print;
+};
+
+/*
+ * Vector in single precision with the same layout.
+ */
+template<typename VectorType>
+struct SinglePrecisionVector
+{
+  typedef VectorType type;
+};
+
+template<typename MemorySpace>
+struct SinglePrecisionVector<dealii::LinearAlgebra::distributed::Vector<double, MemorySpace>>
+{
+  typedef dealii::LinearAlgebra::distributed::Vector<float, MemorySpace> type;
+};
+
+template<typename MemorySpace>
+struct SinglePrecisionVector<dealii::LinearAlgebra::distributed::BlockVector<double, MemorySpace>>
+{
+  typedef dealii::LinearAlgebra::distributed::BlockVector<float, MemorySpace> type;
 };
 
 /*
@@ -366,6 +389,12 @@ protected:
            VectorType &               dst,
            VectorType const &         rhs) const
   {
+    AssertThrow(solver_data.mixed_precision != MixedPrecision::IterativeRefinement or
+                  (std::is_same_v<typename VectorType::value_type, float>),
+                dealii::ExcMessage("MixedPrecision::IterativeRefinement is not available for this "
+                                   "system of equations since it needs an operator in single "
+                                   "precision."));
+
     // Iterative solvers might be brittle for matching `src` and `dst` depending on the FE space
     // chosen.
     bool const start_from_zero = dealii::PointerComparison::equal(&dst, &rhs);
@@ -408,30 +437,62 @@ protected:
       }
     }
 
-    dealii::SolverSelector<VectorTypeSolver> solver(solver_name, solver_control);
-
-    // Additional settings depending on requested solver type.
-    if(solver_name == "gmres")
+    typedef typename SinglePrecisionVector<VectorTypeSolver>::type VectorTypeSingle;
+    if(solver_data.mixed_precision == MixedPrecision::KrylovBasis)
     {
-      typename dealii::SolverGMRES<VectorTypeSolver>::AdditionalData additional_data;
-      additional_data.max_n_tmp_vectors     = solver_data.max_krylov_size;
-      additional_data.right_preconditioning = true;
+      AssertThrow(solver_name == "gmres" or solver_name == "fgmres",
+                  dealii::ExcMessage("MixedPrecision::KrylovBasis requires GMRES or FGMRES."));
 
-      solver.set_data(additional_data);
+      run_gmres<VectorTypeSingle>(solver_control, operator_, dst, rhs, preconditioner_);
     }
-    else if(solver_name == "fgmres")
+    else if(solver_name == "gmres" or solver_name == "fgmres")
     {
-      typename dealii::SolverFGMRES<VectorTypeSolver>::AdditionalData additional_data;
-      additional_data.max_basis_size = solver_data.max_krylov_size;
-      // FGMRES always uses right preconditioning
-
-      solver.set_data(additional_data);
+      run_gmres<VectorTypeSolver>(solver_control, operator_, dst, rhs, preconditioner_);
     }
-
-    solver.solve(operator_, dst, rhs, preconditioner_);
+    else
+    {
+      dealii::SolverSelector<VectorTypeSolver> solver(solver_name, solver_control);
+      solver.solve(operator_, dst, rhs, preconditioner_);
+    }
   }
 
 private:
+  /*
+   * GMRES or FGMRES that store the orthonormal basis in vectors of type `VectorTypeBasis`.
+   */
+  template<typename VectorTypeBasis,
+           typename OperatorType,
+           typename VectorTypeSolver,
+           typename PreconditionerType>
+  void
+  run_gmres(PrintingReductionControl & solver_control,
+            OperatorType const &       operator_,
+            VectorTypeSolver &         dst,
+            VectorTypeSolver const &   rhs,
+            PreconditionerType const & preconditioner_) const
+  {
+    if(solver_name == "gmres")
+    {
+      typedef dealii::SolverGMRES<VectorTypeSolver, VectorTypeBasis> SolverType;
+
+      typename SolverType::AdditionalData additional_data;
+      additional_data.max_n_tmp_vectors     = solver_data.max_krylov_size;
+      additional_data.right_preconditioning = true;
+
+      SolverType(solver_control, additional_data).solve(operator_, dst, rhs, preconditioner_);
+    }
+    else
+    {
+      typedef dealii::SolverFGMRES<VectorTypeSolver, VectorTypeBasis> SolverType;
+
+      typename SolverType::AdditionalData additional_data;
+      additional_data.max_basis_size = solver_data.max_krylov_size;
+      // FGMRES always uses right preconditioning
+
+      SolverType(solver_control, additional_data).solve(operator_, dst, rhs, preconditioner_);
+    }
+  }
+
   void
   record_for_preconditioner_update(VectorType const & vector,
                                    unsigned int const n_iterations,

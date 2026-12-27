@@ -37,6 +37,7 @@
 #include <exadg/operators/constraints.h>
 #include <exadg/poisson/device/laplace_operator.h>
 #include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
+#include <exadg/solvers_and_preconditioners/number_types.h>
 #include <exadg/solvers_and_preconditioners/portable/geometric_transfer.h>
 
 namespace ExaDG
@@ -47,13 +48,13 @@ namespace DeviceImplementation
 {
 /**
  * Geometric multigrid V-cycle with global coarsening of the mesh on the device. The polynomial
- * degree is the same on all levels. All levels use single precision.
+ * degree is the same on all levels. All levels use the number type in number_types.h.
  */
 template<int dim, int degree, int n_components>
 class MultigridPreconditioner
 {
 private:
-  typedef float                                              Number;
+  typedef PreconditionerNumber                               Number;
   typedef VectorDevice<Number>                               VectorType;
   typedef LaplaceOperator<dim, degree, n_components, Number> LevelOperator;
 

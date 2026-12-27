@@ -67,7 +67,7 @@ class MGCoarseGridBase;
 
 namespace ExaDG
 {
-template<int dim, typename Number, typename MultigridNumber_ = float>
+template<int dim, typename Number, typename MultigridNumber_ = MultigridNumberType<Number>>
 class MultigridPreconditionerBase : public PreconditionerBase<Number>
 {
 public:

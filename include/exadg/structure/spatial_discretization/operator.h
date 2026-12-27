@@ -194,8 +194,6 @@ template<int dim, typename Number>
 class Operator : public dealii::EnableObserverPointer, public Interface::Operator<Number>
 {
 private:
-  typedef float MultigridNumber;
-
   typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
 
 public:
@@ -871,8 +869,8 @@ private:
   VectorType initial_displacement_vector;
 
   std::shared_ptr<SolutionTransfer<dim, VectorType>> solution_transfer;
-  bool amr_has_initial_displacement_vector       = false;
-  bool amr_has_robin_spring_rest_displacement    = false;
+  bool                                               amr_has_initial_displacement_vector    = false;
+  bool                                               amr_has_robin_spring_rest_displacement = false;
 
   /*
    * Basic operators.

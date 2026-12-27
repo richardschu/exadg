@@ -1392,12 +1392,12 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_
   multigrid_algorithm->set_record_level_timings(data.smoother_data.vertex_patch.print_timings);
 }
 
-template class MultigridPreconditionerBase<2, float>;
-template class MultigridPreconditionerBase<2, double>;
+template class MultigridPreconditionerBase<2, float, float>;
+template class MultigridPreconditionerBase<2, double, float>;
 template class MultigridPreconditionerBase<2, double, double>;
 
-template class MultigridPreconditionerBase<3, float>;
-template class MultigridPreconditionerBase<3, double>;
+template class MultigridPreconditionerBase<3, float, float>;
+template class MultigridPreconditionerBase<3, double, float>;
 template class MultigridPreconditionerBase<3, double, double>;
 
 } // namespace ExaDG
