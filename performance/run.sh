@@ -30,7 +30,9 @@ if [ "$1" = build ]; then
   BUILD=$(cd "$2" && pwd)
   mkdir -p "$BUILD/performance" && cd "$BUILD/performance" && rm -rf source || exit 1
   COMPILER=$(sed -n 's/^CMAKE_CXX_COMPILER:[A-Z]*=//p' "$BUILD/CMakeCache.txt")
-  cmake -D CMAKE_BUILD_TYPE=Release -D CMAKE_CXX_COMPILER="$COMPILER" -D EXADG_BUILD="$BUILD" "$HERE" > cmake.log &&
+  FLAGS=$(sed -n 's/^CMAKE_CXX_FLAGS:[A-Z]*=//p' "$BUILD/CMakeCache.txt")
+  cmake -D CMAKE_BUILD_TYPE=Release -D CMAKE_CXX_COMPILER="$COMPILER" -D CMAKE_CXX_FLAGS="$FLAGS" \
+    -D EXADG_BUILD="$BUILD" "$HERE" > cmake.log &&
     make -j3
   exit
 fi
