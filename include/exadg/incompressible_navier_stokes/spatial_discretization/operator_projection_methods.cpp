@@ -82,6 +82,22 @@ void
 OperatorProjectionMethods<dim, Number>::setup_derived()
 {
   initialize_laplace_operator();
+
+  if(this->param.use_divergence_correction())
+  {
+    InverseMassOperatorData<Number> inverse_mass_data;
+    inverse_mass_data.dof_index  = this->get_dof_index_pressure();
+    inverse_mass_data.quad_index = this->get_quad_index_pressure();
+    inverse_mass_data.parameters = this->param.inverse_mass_operator;
+    inverse_mass_divergence_correction.initialize(this->get_matrix_free(), inverse_mass_data);
+
+    MassOperatorData<dim, Number> mass_data;
+    mass_data.dof_index  = this->get_dof_index_pressure();
+    mass_data.quad_index = this->get_quad_index_pressure();
+    mass_operator_divergence_correction.initialize(this->get_matrix_free(),
+                                                   this->get_constraint_p(),
+                                                   mass_data);
+  }
 }
 
 template<int dim, typename Number>
@@ -93,6 +109,9 @@ OperatorProjectionMethods<dim, Number>::update_after_grid_motion(bool const upda
   // update SIPG penalty parameter of Laplace operator which depends on the deformation
   // of elements
   laplace_operator.update_penalty_parameter();
+
+  if(this->param.use_divergence_correction())
+    inverse_mass_divergence_correction.update();
 
   if(laplace_operator_device != nullptr)
     laplace_operator_device->set_update_needed();
@@ -1118,8 +1137,11 @@ OperatorProjectionMethods<dim, Number>::do_solve_pressure_with_implicit_ports(
   unsigned int n_iter = this->do_solve_pressure(dst, src, update_preconditioner);
   if(this->reduced_order_port_operators.has_implicit_coupling())
   {
+    SolverData const & solver_data = this->param.solver_data_pressure_poisson;
+    double const       tolerance =
+      std::max(solver_data.abs_tol, 0.1 * solver_data.rel_tol * src.l2_norm());
     n_iter += this->reduced_order_port_operators.apply_exact_ppe_woodbury_correction(
-      dst, this->laplace_operator, preconditioner_pressure_poisson.get());
+      dst, this->laplace_operator, preconditioner_pressure_poisson.get(), tolerance);
     this->reduced_order_port_operators.update_network_trial_from_ppe_solution(dst);
   }
   return n_iter;
@@ -1168,9 +1190,56 @@ OperatorProjectionMethods<dim, Number>::apply_harmonic_port_pressure_shift(
 {
   if(this->reduced_order_port_operators.has_implicit_coupling())
   {
+    SolverData const & solver_data = this->param.solver_data_pressure_poisson;
     this->reduced_order_port_operators.apply_harmonic_port_pressure_shift(
-      pressure, delta_gp, this->laplace_operator, preconditioner_pressure_poisson.get());
+      pressure,
+      delta_gp,
+      this->laplace_operator,
+      preconditioner_pressure_poisson.get(),
+      solver_data.abs_tol,
+      0.1 * solver_data.rel_tol);
   }
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::update_divergence_correction(
+  VectorType &       divergence_correction,
+  VectorType const & velocity,
+  double const       time,
+  double const       gamma0_over_dt) const
+{
+  VectorType divergence;
+  this->initialize_vector_pressure(divergence);
+  divergence = 0.0;
+  this->evaluate_velocity_divergence_term(divergence, velocity, time);
+
+  this->reduced_order_port_operators.update_flow_rate_divergence(
+    divergence, this->laplace_operator, preconditioner_pressure_poisson.get());
+
+  VectorType divergence_nodal;
+  this->initialize_vector_pressure(divergence_nodal);
+  inverse_mass_divergence_correction.apply(divergence_nodal, divergence);
+
+  // The factor is between 0 and 1. The order of accuracy does not depend on it. A factor
+  // of 1 reduces the critical time step size.
+  double const factor = 0.5;
+  divergence_correction.add(static_cast<Number>(factor * gamma0_over_dt), divergence_nodal);
+
+  if(this->is_pressure_level_undefined())
+    dealii::VectorTools::subtract_mean_value(divergence_correction);
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::rhs_ppe_divergence_correction_add(
+  VectorType &       dst,
+  VectorType const & divergence_correction) const
+{
+  VectorType temp;
+  this->initialize_vector_pressure(temp);
+  mass_operator_divergence_correction.vmult(temp, divergence_correction);
+  dst.add(static_cast<Number>(-1.0), temp);
 }
 
 template<int dim, typename Number>

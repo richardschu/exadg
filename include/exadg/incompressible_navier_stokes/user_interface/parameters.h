@@ -68,6 +68,10 @@ public:
   bool
   implicit_nonlinear_convective_problem() const;
 
+  // see correct_divergence_error
+  bool
+  use_divergence_correction() const;
+
   bool
   nonlinear_viscous_problem() const;
 
@@ -747,6 +751,21 @@ public:
 
   // order of extrapolation of viscous term and convective term in pressure Neumann BC
   unsigned int order_extrapolation_pressure_nbc;
+
+  // The viscous step changes the flow rates at outlets with implicitly coupled
+  // reduced-order models after the pressure step has used them. If true, the pressure
+  // step takes into account the change of the previous time step. The difference between
+  // the pressure at these outlets and the pressure of the reduced-order model is then of
+  // second order instead of first order in time.
+  bool extrapolate_flow_rate_change_of_viscous_step;
+
+  // The divergence of the velocity at the end of a time step is of first order in time
+  // for the dual splitting and the consistent splitting scheme (with Leray projection),
+  // see OperatorProjectionMethods::update_divergence_correction(). If true, a correction
+  // of the pressure step makes it of second order. The same holds for the flow rates and
+  // pressures at outlets with reduced-order models, which then fulfill the mass balance
+  // exactly.
+  bool correct_divergence_error;
 
   // description: see enum declaration
   // The formulation of the convective term in the boundary conditions for the dual

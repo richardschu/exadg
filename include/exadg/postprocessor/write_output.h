@@ -232,8 +232,9 @@ write_points_in_dummy_triangulation(std::vector<dealii::Point<dim>> const & poin
 }
 
 // Reads the `(time, filename)` entries of an existing `.pvd` record written by
-// `update_pvd_record()` whose pvtu files `<file>_<counter>.pvtu` have a counter
-// smaller than `output_counter`. Returns no entries if there is no such file.
+// `update_pvd_record()` whose files `<file>_<counter>.pvtu` or
+// `<file>_<counter>.vtu` have a counter smaller than `output_counter`. Returns no entries if there
+// is no such file.
 inline std::vector<std::pair<double, std::string>>
 read_pvd_record(std::string const & pvd_filename,
                 std::string const & file,
@@ -259,20 +260,21 @@ read_pvd_record(std::string const & pvd_filename,
     std::size_t const file_value = file_begin + file_key.size();
     std::string const time_string =
       line.substr(time_value, line.find('"', time_value) - time_value);
-    std::string const pvtu_filename =
+    std::string const vtu_filename =
       line.substr(file_value, line.find('"', file_value) - file_value);
 
-    // Extract the counter from `<file>_<counter>.pvtu`.
+    // Extract the counter from `<file>_<counter>.pvtu` or `<file>_<counter>.vtu`.
     std::string const prefix = file + "_";
-    std::string const suffix = ".pvtu";
-    if(pvtu_filename.size() <= prefix.size() + suffix.size() or
-       pvtu_filename.compare(0, prefix.size(), prefix) != 0 or
-       pvtu_filename.compare(pvtu_filename.size() - suffix.size(), suffix.size(), suffix) != 0)
+    std::string const suffix =
+      vtu_filename.substr(std::min(vtu_filename.rfind('.'), vtu_filename.size()));
+    if((suffix != ".pvtu" and suffix != ".vtu") or
+       vtu_filename.size() <= prefix.size() + suffix.size() or
+       vtu_filename.compare(0, prefix.size(), prefix) != 0)
     {
       continue;
     }
     std::string const counter_string =
-      pvtu_filename.substr(prefix.size(), pvtu_filename.size() - prefix.size() - suffix.size());
+      vtu_filename.substr(prefix.size(), vtu_filename.size() - prefix.size() - suffix.size());
     if(counter_string.find_first_not_of("0123456789") != std::string::npos)
     {
       continue;
@@ -280,7 +282,7 @@ read_pvd_record(std::string const & pvd_filename,
 
     if(std::stoul(counter_string) < output_counter)
     {
-      times_and_names.emplace_back(std::stod(time_string), pvtu_filename);
+      times_and_names.emplace_back(std::stod(time_string), vtu_filename);
     }
   }
 

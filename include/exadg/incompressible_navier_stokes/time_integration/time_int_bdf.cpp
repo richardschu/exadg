@@ -185,6 +185,7 @@ TimeIntBDF<dim, Number>::update_reduced_order_network_trial_velocity(
 
   std::vector<double> Q_trial;
   port_ops.compute_flow_rates(velocity_trial_np, Q_trial);
+  port_ops.subtract_flow_rate_divergence(Q_trial);
   port_ops.get_network()->update_trial_flow_rates(Q_trial);
 }
 
@@ -202,6 +203,7 @@ TimeIntBDF<dim, Number>::commit_reduced_order_network_step(VectorType const & ve
 
   std::vector<double> Q_final;
   port_ops.compute_flow_rates(velocity_final_np, Q_final);
+  port_ops.subtract_flow_rate_divergence(Q_final);
   network->commit_time_step(Q_final, this->get_next_time(), this->bdf);
 }
 

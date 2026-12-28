@@ -230,6 +230,9 @@ private:
 
   VectorType pressure_np;
 
+  // see OperatorProjectionMethods::update_divergence_correction()
+  VectorType divergence_correction;
+
   // velocities and pressures older than `velocity` and `pressure`, stored for
   // `InitialGuessType::Projection` only
   std::vector<VectorType> vector_projection_velocity;

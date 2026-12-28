@@ -1525,7 +1525,7 @@ Driver<dim, Number>::solve() const
         double const       rho_f   = application->fluid->get_parameters().density;
         unsigned int const m_ports = port_ops.n_ports();
         auto const &       R_eff   = port_ops.get_network()->get_effective_impedance_matrix();
-        auto const &       g_hist  = port_ops.get_network()->get_history_pressure_vector();
+        auto const         g_hist  = port_ops.get_history_pressures();
         auto const &       g_trial = port_ops.get_network()->get_trial_pressure_vector();
 
         double step_bc_def    = 0.0;

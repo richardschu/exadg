@@ -140,6 +140,10 @@ PostProcessor<dim, Number>::setup(Operator const & pde_operator, bool const rest
                              pp_data.line_plot_data,
                              restarted_simulation);
 
+  network = navier_stokes_operator->get_boundary_descriptor()->get_reduced_order_network();
+  if(network != nullptr)
+    network->setup_output(restarted_simulation);
+
   windkessel_boundaries =
     navier_stokes_operator->get_boundary_descriptor()->pressure->collect_windkessel_boundaries();
   windkessel_flow_rates.clear();
@@ -406,11 +410,26 @@ PostProcessor<dim, Number>::do_postprocessing(VectorType const &     velocity,
     line_plot_calculator.evaluate(velocity, pressure);
 
   /*
+   *  Reduced-order models at the outlets
+   */
+  if(network != nullptr and network->needs_output(time, time_step_number))
+  {
+    auto const & port_operators = navier_stokes_operator->get_reduced_order_port_operators();
+
+    std::vector<double> flow_rates, mean_pressures, areas;
+    port_operators.compute_flow_rates(velocity, flow_rates);
+    port_operators.compute_port_mean_pressures_and_areas(pressure, mean_pressures, areas);
+    network->write_output(time, flow_rates, mean_pressures, areas);
+  }
+
+  /*
    *  Update / integrate Windkessel 0D outlet models
    */
   if(not windkessel_boundaries.empty())
   {
     windkessel_flow_rate_calculator->calculate_flow_rates(velocity, time, windkessel_flow_rates);
+    navier_stokes_operator->get_reduced_order_port_operators().subtract_flow_rate_divergence(
+      windkessel_flow_rates);
 
     for(auto & wk : windkessel_boundaries)
     {
@@ -477,12 +496,32 @@ template<int dim, typename Number>
 std::string
 PostProcessor<dim, Number>::get_restart_state() const
 {
-  if(windkessel_boundaries.empty())
+  bool const write_network = network != nullptr and network->has_restart_state();
+
+  std::vector<double> const & flow_rate_change =
+    navier_stokes_operator->get_reduced_order_port_operators().get_flow_rate_change();
+
+  if(windkessel_boundaries.empty() and not write_network)
     return std::string();
 
-  JsonMetadata state("State of the Windkessel boundaries.");
-  write_windkessel_restart_state(state);
-  log_windkessel_restart_state("written", "PostProcessor");
+  JsonMetadata state("State of the reduced-order models at the outlets.");
+  if(not windkessel_boundaries.empty())
+  {
+    write_windkessel_restart_state(state);
+    log_windkessel_restart_state("written", "PostProcessor");
+  }
+  if(write_network)
+  {
+    JsonMetadata state_network;
+    network->write_restart_state(state_network);
+    state.put("network", state_network);
+  }
+  if(not flow_rate_change.empty())
+    state.put("outlet_flow_rate_change", flow_rate_change);
+  std::vector<double> const & flow_rate_divergence =
+    navier_stokes_operator->get_reduced_order_port_operators().get_flow_rate_divergence();
+  if(not flow_rate_divergence.empty())
+    state.put("outlet_flow_rate_divergence", flow_rate_divergence);
   return state.to_string();
 }
 
@@ -490,11 +529,27 @@ template<int dim, typename Number>
 void
 PostProcessor<dim, Number>::set_restart_state(std::string const & state)
 {
-  if(windkessel_boundaries.empty() or state.empty())
+  bool const read_network = network != nullptr and network->has_restart_state();
+
+  AssertThrow(not read_network or not state.empty(),
+              dealii::ExcMessage("The restart files do not contain the state of the network."));
+  if(state.empty())
     return;
 
-  read_windkessel_restart_state(JsonMetadata::from_string(state));
-  log_windkessel_restart_state("read", "PostProcessor");
+  JsonMetadata const metadata = JsonMetadata::from_string(state);
+  if(not windkessel_boundaries.empty())
+  {
+    read_windkessel_restart_state(metadata);
+    log_windkessel_restart_state("read", "PostProcessor");
+  }
+  if(read_network)
+    network->read_restart_state(metadata.get_child("network"));
+  if(metadata.has("outlet_flow_rate_change"))
+    navier_stokes_operator->get_reduced_order_port_operators().set_flow_rate_change(
+      metadata.get_double_vector("outlet_flow_rate_change"));
+  if(metadata.has("outlet_flow_rate_divergence"))
+    navier_stokes_operator->get_reduced_order_port_operators().set_flow_rate_divergence(
+      metadata.get_double_vector("outlet_flow_rate_divergence"));
 }
 
 template<int dim, typename Number>

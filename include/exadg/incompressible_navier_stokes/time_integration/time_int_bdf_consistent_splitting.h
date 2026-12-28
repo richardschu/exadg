@@ -222,6 +222,9 @@ private:
 
   VectorType pressure_np;
 
+  // see OperatorProjectionMethods::update_divergence_correction()
+  VectorType divergence_correction;
+
   std::vector<VectorType> velocity_divergence;
 
   std::vector<VectorType> vec_convective_term_div;

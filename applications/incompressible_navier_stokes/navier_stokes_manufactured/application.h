@@ -654,6 +654,7 @@ public:
       prm.add_parameter("TreatmentOfConvectiveTerm",           treatment_of_convective_term,                      "Treatment of the convective term.");
       prm.add_parameter("TreatmentOfVariableViscosity",        treatment_of_variable_viscosity,                   "Treatment of the variable viscosity.");
       prm.add_parameter("ApplyLerayProjection",                apply_leray_projection,                            "Consistent splitting: apply the Leray projection.", dealii::Patterns::Bool());
+      prm.add_parameter("CorrectDivergenceError",              correct_divergence_error,                          "Dual and consistent splitting: correct the divergence error.", dealii::Patterns::Bool());
       prm.add_parameter("RotationalFormulation",               rotational_formulation,                            "Pressure-correction: use rotational formulation.",  dealii::Patterns::Bool());
       prm.add_parameter("UseDivergencePenaltyHDIV",            use_divergence_penalty_hdiv,                       "HDIV splitting: enable divergence penalty step.",   dealii::Patterns::Bool());
       prm.add_parameter("DivergencePenaltyFactor",             divergence_penalty_factor,                         "Factor of the divergence penalty parameter.",      dealii::Patterns::Double(0.0));
@@ -869,6 +870,7 @@ private:
     // CONSISTENT SPLITTING SCHEME
     this->param.order_extrapolation_pressure_rhs = this->param.order_extrapolation_pressure_nbc;
     this->param.apply_leray_projection           = apply_leray_projection;
+    this->param.correct_divergence_error         = correct_divergence_error;
 
     // momentum step of the consistent splitting scheme as the viscous step
     if(this->param.temporal_discretization == TemporalDiscretization::BDFDualSplitting or
@@ -1248,6 +1250,7 @@ private:
   SchurComplementPreconditioner preconditioner_pressure_block = SchurComplementPreconditioner::None;
 
   bool            apply_leray_projection                            = true;
+  bool            correct_divergence_error                          = false;
   bool            rotational_formulation                            = true;
   bool            use_divergence_penalty_hdiv                       = false;
   double          divergence_penalty_factor                         = 1.0;

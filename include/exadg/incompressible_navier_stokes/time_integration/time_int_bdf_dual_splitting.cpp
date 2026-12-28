@@ -114,6 +114,9 @@ TimeIntBDFDualSplitting<dim, Number>::get_vectors_serialization(
   {
     vectors_pressure.push_back(&vector_projection_pressure[i]);
   }
+
+  if(this->param.use_divergence_correction())
+    vectors_pressure.push_back(&divergence_correction);
 }
 
 template<int dim, typename Number>
@@ -136,6 +139,9 @@ TimeIntBDFDualSplitting<dim, Number>::set_vectors_deserialization(
   {
     vector_projection_pressure[i] = vectors_pressure[i];
   }
+
+  if(this->param.use_divergence_correction())
+    divergence_correction = vectors_pressure[vector_projection_pressure.size()];
 }
 
 template<int dim, typename Number>
@@ -170,6 +176,9 @@ TimeIntBDFDualSplitting<dim, Number>::collect_amr_vectors(
     vectors_velocity.push_back(&velocity_projection_last_iter);
   if(velocity_viscous_last_iter.size() > 0)
     vectors_velocity.push_back(&velocity_viscous_last_iter);
+
+  if(this->param.use_divergence_correction())
+    vectors_pressure.push_back(&divergence_correction);
 
   vectors_pressure.push_back(&pressure_np);
   for(auto & p : pressure)
@@ -224,6 +233,8 @@ TimeIntBDFDualSplitting<dim, Number>::allocate_vectors()
   for(unsigned int i = 0; i < pressure.size(); ++i)
     pde_operator->initialize_vector_pressure(pressure[i]);
   pde_operator->initialize_vector_pressure(pressure_np);
+  if(this->param.use_divergence_correction())
+    pde_operator->initialize_vector_pressure(divergence_correction);
 
   // zero vectors are dropped by the projection until they are filled
   for(unsigned int i = 0; i < vector_projection_velocity.size(); ++i)
@@ -786,6 +797,10 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure_explicit_terms(
     pde_operator->apply_velocity_divergence_term(rhs, velocity_intermediate);
     rhs *= -this->bdf.get_gamma0() / this->get_time_step_size();
   }
+
+  // correction of the divergence error of the previous time steps
+  if(this->param.use_divergence_correction())
+    pde_operator->rhs_ppe_divergence_correction_add(rhs, divergence_correction);
 
   // inhomogeneous parts of boundary face integrals of velocity divergence operator
   if(this->param.divu_integrated_by_parts == true and this->param.divu_use_boundary_data == true)
@@ -1422,6 +1437,12 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::prepare_vectors_for_next_timestep()
 {
+  if(this->param.use_divergence_correction())
+    pde_operator->update_divergence_correction(divergence_correction,
+                                               velocity_np,
+                                               this->get_next_time(),
+                                               this->bdf.get_gamma0() / this->get_time_step_size());
+  pde_operator->get_reduced_order_port_operators().update_flow_rate_change(velocity_np);
   this->commit_reduced_order_network_step(velocity_np);
 
   Base::prepare_vectors_for_next_timestep();

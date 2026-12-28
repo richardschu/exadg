@@ -31,8 +31,11 @@
 #include <deal.II/lac/full_matrix.h>
 
 // ExaDG
+#include <exadg/incompressible_navier_stokes/reduced_order_models/network_graph.h>
 #include <exadg/time_integration/bdf_constants.h>
 #include <exadg/time_integration/extrapolation_constants.h>
+#include <exadg/time_integration/json_metadata.h>
+#include <exadg/utilities/numbers.h>
 
 namespace ExaDG
 {
@@ -101,6 +104,70 @@ public:
   n_ports() const
   {
     return static_cast<unsigned int>(get_port_boundary_ids().size());
+  }
+
+  /*
+   * Called with the outlets of the 3D domain that belong to the ports. Allows to
+   * compare their area and position with the data of the network. The area is zero
+   * if the 3D domain has no boundary with this ID.
+   */
+  virtual void
+  check_outlets(std::vector<NetworkOutlet> const & outlets, unsigned int const dim)
+  {
+    (void)outlets;
+    (void)dim;
+  }
+
+  /*
+   * State for a restart, written and read by the postprocessor. Windkessel
+   * boundaries are written by the postprocessor itself.
+   */
+  virtual bool
+  has_restart_state() const
+  {
+    return false;
+  }
+
+  virtual void
+  write_restart_state(JsonMetadata & state) const
+  {
+    (void)state;
+  }
+
+  virtual void
+  read_restart_state(JsonMetadata const & state)
+  {
+    (void)state;
+  }
+
+  /*
+   * Output, called by the postprocessor. The values of the 3D domain at the ports are
+   * the flow rates, the mean kinematic pressures, and the areas.
+   */
+  virtual void
+  setup_output(bool const restarted_simulation)
+  {
+    (void)restarted_simulation;
+  }
+
+  virtual bool
+  needs_output(double const time, types::time_step const time_step_number) const
+  {
+    (void)time;
+    (void)time_step_number;
+    return false;
+  }
+
+  virtual void
+  write_output(double const                time,
+               std::vector<double> const & flow_rates_3d,
+               std::vector<double> const & mean_pressures_3d,
+               std::vector<double> const & areas_3d)
+  {
+    (void)time;
+    (void)flow_rates_3d;
+    (void)mean_pressures_3d;
+    (void)areas_3d;
   }
 
   /*

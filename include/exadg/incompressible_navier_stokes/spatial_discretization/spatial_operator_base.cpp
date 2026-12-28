@@ -728,6 +728,9 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
                                           inverse_mass_velocity,
                                           boundary_descriptor->get_reduced_order_network(),
                                           mpi_comm);
+  reduced_order_port_operators.set_extrapolate_flow_rate_change(
+    param.temporal_discretization == TemporalDiscretization::BDFDualSplitting and
+    param.extrapolate_flow_rate_change_of_viscous_step);
   momentum_operator.set_reduced_order_port_operators(&reduced_order_port_operators);
 
   // The momentum operator contains the homogeneous part of the grad-div term.

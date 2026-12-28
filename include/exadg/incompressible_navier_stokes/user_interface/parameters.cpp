@@ -202,6 +202,8 @@ Parameters::Parameters()
 
     // formulations
     order_extrapolation_pressure_nbc((order_time_integrator <= 2) ? order_time_integrator : 2),
+    extrapolate_flow_rate_change_of_viscous_step(true),
+    correct_divergence_error(false),
     formulation_convective_term_bc(FormulationConvectiveTerm::ConvectiveFormulation),
 
     // CONSISTENT SPLITTING SCHEME
@@ -904,6 +906,15 @@ Parameters::non_explicit_convective_problem() const
 }
 
 bool
+Parameters::use_divergence_correction() const
+{
+  return correct_divergence_error and
+         (temporal_discretization == TemporalDiscretization::BDFDualSplitting or
+          (temporal_discretization == TemporalDiscretization::BDFConsistentSplitting and
+           apply_leray_projection));
+}
+
+bool
 Parameters::implicit_nonlinear_convective_problem() const
 {
   if(convective_problem())
@@ -1600,6 +1611,12 @@ Parameters::print_parameters_dual_splitting(dealii::ConditionalOStream const & p
 
   // formulations
   print_parameter(pcout, "Order of extrapolation pressure NBC", order_extrapolation_pressure_nbc);
+  if(not extrapolate_flow_rate_change_of_viscous_step)
+    print_parameter(pcout,
+                    "Extrapolate change of outlet flow rate",
+                    extrapolate_flow_rate_change_of_viscous_step);
+  if(correct_divergence_error)
+    print_parameter(pcout, "Correct divergence error", correct_divergence_error);
 
   if(this->convective_problem())
   {
@@ -1634,6 +1651,9 @@ Parameters::print_parameters_consistent_splitting(dealii::ConditionalOStream con
     return;
 
   pcout << std::endl << "Consistent splitting scheme:" << std::endl;
+
+  if(correct_divergence_error)
+    print_parameter(pcout, "Correct divergence error", correct_divergence_error);
 
   // Leray projection
   if(apply_leray_projection)

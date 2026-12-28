@@ -102,12 +102,13 @@ TimeIntBDFConsistentSplitting<dim, Number>::get_vectors_serialization(
   std::vector<VectorType const *> & vectors_velocity,
   std::vector<VectorType const *> & vectors_pressure) const
 {
-  (void)vectors_pressure;
-
   for(unsigned int i = 0; i < velocity_dbc.size(); i++)
   {
     vectors_velocity.push_back(&velocity_dbc[i]);
   }
+
+  if(this->param.use_divergence_correction())
+    vectors_pressure.push_back(&divergence_correction);
 }
 
 template<int dim, typename Number>
@@ -116,12 +117,13 @@ TimeIntBDFConsistentSplitting<dim, Number>::set_vectors_deserialization(
   std::vector<VectorType> const & vectors_velocity,
   std::vector<VectorType> const & vectors_pressure)
 {
-  (void)vectors_pressure;
-
   for(unsigned int i = 0; i < velocity_dbc.size(); i++)
   {
     velocity_dbc[i] = vectors_velocity[i];
   }
+
+  if(this->param.use_divergence_correction())
+    divergence_correction = vectors_pressure[0];
 }
 
 template<int dim, typename Number>
@@ -137,6 +139,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::allocate_vectors()
 
   // pressure
   pde_operator->initialize_vector_pressure(pressure_np);
+  if(this->param.use_divergence_correction())
+    pde_operator->initialize_vector_pressure(divergence_correction);
   for(unsigned int i = 0; i < pressure.size(); ++i)
     pde_operator->initialize_vector_pressure(pressure[i]);
 
@@ -265,6 +269,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::collect_amr_vectors(
     vectors_velocity.push_back(&velocity_penalty_last_iter);
   if(monolithic_r_proj_base.size() > 0)
     vectors_velocity.push_back(&monolithic_r_proj_base);
+
+  if(this->param.use_divergence_correction())
+    vectors_pressure.push_back(&divergence_correction);
 
   vectors_pressure.push_back(&pressure_np);
   for(auto & p : pressure)
@@ -721,6 +728,10 @@ TimeIntBDFConsistentSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
     for(unsigned int i = 0; i < velocity_divergence.size(); ++i)
       rhs.add(-this->bdf.get_alpha(i) / this->get_time_step_size(), velocity_divergence[i]);
 
+  // correction of the divergence error of the previous time steps
+  if(this->param.use_divergence_correction())
+    pde_operator->rhs_ppe_divergence_correction_add(rhs, divergence_correction);
+
   /*
    *  IV. handle consistent boundary condition
    */
@@ -825,6 +836,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
       if(active)
       {
         port_ops.get_network()->set_evaluation_stage(PortPressureEvaluationStage::ImplicitRhs);
+        port_ops.get_network()->set_override_port_pressures(port_ops.get_history_pressures());
         port_ops.set_momentum_coupling_active(true);
       }
     }
@@ -834,6 +846,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
       if(active)
       {
         port_ops.set_momentum_coupling_active(false);
+        port_ops.get_network()->clear_override_port_pressures();
         port_ops.get_network()->set_evaluation_stage(
           PortPressureEvaluationStage::PredictorOrCurrent);
       }
@@ -1239,6 +1252,11 @@ template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::prepare_vectors_for_next_timestep()
 {
+  if(this->param.use_divergence_correction())
+    pde_operator->update_divergence_correction(divergence_correction,
+                                               velocity_np,
+                                               this->get_next_time(),
+                                               this->bdf.get_gamma0() / this->get_time_step_size());
   this->commit_reduced_order_network_step(velocity_np);
 
   Base::prepare_vectors_for_next_timestep();

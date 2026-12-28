@@ -1,0 +1,133 @@
+Correct files:
+  node (0 0 0) type 1 boundary ID 2 pressure 0
+  node (0.086 0 0) type 0 boundary ID -1 pressure 0
+  node (0.16 0.042 0) type 0 boundary ID -1 pressure 0
+  node (0.16 -0.042 0) type 0 boundary ID -1 pressure 0
+  node (0.17 0.048 0) type 0 boundary ID -1 pressure 0
+  node (0.17 -0.048 0) type 0 boundary ID -1 pressure 0
+  node (0.18 0.054 0) type 2 boundary ID -1 pressure 0
+  node (0.18 -0.054 0) type 2 boundary ID -1 pressure 0
+  element 0 - 1 type 1 radius 0.0086 0.0086 length 0.086 wall 0.001032 500000 9460 DG 3 4 R 140124 L 0 C 0 0
+  element 1 - 2 type 1 radius 0.006 0.006 length 0.085 wall 0.00072 700000 9460 DG 3 4 R 584551 L 0 C 0 0
+  element 1 - 3 type 1 radius 0.006 0.006 length 0.085 wall 0.00072 700000 9460 DG 3 4 R 584551 L 0 C 0 0
+  element 2 - 4 type 0 radius 0.006 0.006 length 0 wall 0 0 0 DG 0 0 R 6.8123e+07 L 0 C 0 3.6664e-10
+  element 4 - 6 type 0 radius 0.006 0.006 length 0 wall 0 0 0 DG 0 0 R 3.1013e+09 L 0 C 0 0
+  element 3 - 5 type 0 radius 0.006 0.006 length 0 wall 0 0 0 DG 0 0 R 6.8123e+07 L 0 C 0 3.6664e-10
+  element 5 - 7 type 0 radius 0.006 0.006 length 0 wall 0 0 0 DG 0 0 R 3.1013e+09 L 0 C 0 0
+Warning, network: element 1 (0D, nodes 1 - 2): rigid, since neither wall data nor compliances are given.
+  node (0 0 0) type 1 boundary ID 4 pressure 0
+  node (0.1 0 0) type 0 boundary ID -1 pressure 0
+  node (0.2 0 0) type 2 boundary ID -1 pressure 500
+  element 0 - 1 type 0 radius 0.01 0.005 length 0.1 wall 0.001 400000 0 DG 0 0 R 415925 L 0 C 2.76117e-10 2.76117e-10
+  element 1 - 2 type 0 radius 0.01 0.01 length 0.1 wall 0 0 0 DG 0 0 R 89126.8 L 0 C 0 0
+
+Values computed from the geometry:
+  resistance: ok
+  inductance: ok
+  compliance: ok
+
+Wrong files:
+Network file test.vtk: this is not a VTK file in the legacy format (.vtk), the first line has to be '# vtk DataFile Version 3.0'.
+Network file test.vtk: only ASCII files can be read. In ParaView, select the file type 'Ascii'.
+Network file test.vtk: the line 'DATASET UNSTRUCTURED_GRID' is expected after 'ASCII'.
+Network file test.vtk: found 'CELLS' where a coordinate of a point is expected.
+Network file test.vtk: the cell list is longer than given in the line CELLS.
+Network file test.vtk: the cell list has 21 entries, but 22 are given in the line CELLS.
+The network has 1 error(s): 1) test.vtk: cell 5 uses node 9, but the last node is 7.
+The network has 1 error(s): 1) test.vtk: cell 2 is not a line with two nodes (cell type 3).
+Network file test.vtk: CELL_DATA has 8 values, but there are 7.
+Network file test.vtk: found 'n_elements' where a value of the array 'degree' is expected.
+Network file test.vtk: found 'n_elements' where the number of components of '0' is expected.
+Network file test.vtk: the array 'radius' has 1 x 6 values instead of 1 x 7.
+Network file test.vtk: found '7e5Pa' where a value of the array 'youngs_modulus' is expected.
+The network has 1 error(s): 1) test.vtk: element_type of cell 2 is 2 instead of 0 (0D) or 1 (1D).
+The network has 1 error(s): 1) test.vtk: value 2 of the array 'n_elements' is 4.5, a non-negative integer is expected.
+The network has 1 error(s): 1) test.vtk: node_type of point 6 is 3 instead of 0 (interior), 1 (port), or 2 (prescribed pressure).
+The network has 1 error(s): 1) test.vtk: port_boundary_id of point 2 is -2, a boundary ID or -1 is expected.
+The network has 1 error(s): 1) test.vtk: value 0 of the array 'radius' is not finite.
+The network has 2 error(s): 1) test.vtk: the array 'radius' is missing in CELL_DATA. 2) test.vtk: the array 'radus' in CELL_DATA is not known.
+The network has 2 error(s): 1) test.vtk: the array 'youngs_modulus' is missing in CELL_DATA. 2) test.vtk: the array 'young' in CELL_DATA is not known.
+Network file test.vtk: the array 'length' is given twice.
+Network file test.vtk: the file ends where a value of the array 'pressure' is expected.
+The network has 3 error(s): 1) test.vtk: cell 5 uses node 9, but the last node is 7. 2) test.vtk: the array 'node_type' is missing in POINT_DATA. 3) test.vtk: the array 'nodetype' in POINT_DATA is not known.
+
+Networks:
+unchanged
+  ok
+empty
+  error: the network is empty.
+invalid node
+  error: element 2 (1D, nodes 1 - 20) uses a node that does not exist.
+radius
+  error: element 2 (1D, nodes 1 - 3): the radius has to be positive.
+length negative
+  error: element 2 (1D, nodes 1 - 3): the length is negative. Use -1 for the distance of the nodes.
+length zero
+  error: element 2 (1D, nodes 1 - 3): the length is zero.
+no wall data
+  error: element 0 (1D, nodes 0 - 1): wall_thickness and youngs_modulus are missing.
+no thickness
+  error: element 0 (1D, nodes 0 - 1): only one of wall_thickness and youngs_modulus is given.
+negative modulus
+  error: element 0 (1D, nodes 0 - 1): wall_thickness and youngs_modulus must not be negative.
+discretization
+  error: element 0 (1D, nodes 0 - 1): the degree has to be between 1 and 10.
+  error: element 0 (1D, nodes 0 - 1): n_elements has to be at least 1.
+modulus in kPa
+  warning: element 0 (1D, nodes 0 - 1): the wave speed is 0.194257 m/s, usual values are 1 to 30 m/s. Check the units.
+negative resistance
+  error: element 3 (0D, nodes 2 - 4): resistance is negative. Use -1 to compute it from the geometry.
+resistance of zero length
+  error: element 3 (0D, nodes 2 - 4): the length is zero, but it is needed to compute the resistance or the inductance.
+no resistance
+  error: element 3 (0D, nodes 2 - 4): resistance and inductance are both zero.
+rigid
+  warning: element 3 (0D, nodes 2 - 4): rigid, since neither wall data nor compliances are given.
+start is end
+  error: element 4 (0D, nodes 4 - 4): start and end node are identical.
+  error: node 6 is not used by any element.
+same nodes twice
+  error: element 7 (1D, nodes 2 - 1) connects the same nodes as element 1.
+  warning: the network has 1 loop(s), closed by element(s) 7.
+unused node
+  error: node 8 is not used by any element.
+port without boundary ID
+  error: node 0 is a port without port_boundary_id.
+boundary ID without port
+  error: node 1 has a port_boundary_id, but is not a port (node_type 1).
+port with wrong direction
+  error: element 0 (1D, nodes 1 - 0) has to start at the port, swap the two nodes.
+two elements at a port, 0D - 1D connection only at the port
+  error: node 0 is a port with 2 elements instead of one.
+  warning: the network has 1 loop(s), closed by element(s) 7.
+end with wrong direction
+  error: element 4 (0D, nodes 6 - 4) has to end at the node with a prescribed pressure, swap the two nodes.
+1D element at the end
+  error: element 4 (1D, nodes 4 - 6) ends at node 6 with a prescribed pressure, a 0D element is needed in between.
+  error: the 1D elements 4 are connected to a port through 0D elements only, 3D - 0D - 1D is not supported.
+dead end
+  error: node 6 is a dead end. It has to be a port or needs a prescribed pressure.
+no prescribed pressure
+  error: the elements 0, 1, 2, 3, 4, 5, 6, 7 are not connected to a node with a prescribed pressure.
+  warning: the network has 1 loop(s), closed by element(s) 7.
+no port
+  error: the elements 7, 8 are not connected to a port.
+0D element between port and 1D elements
+  error: the 1D elements 1, 2 are connected to a port through 0D elements only, 3D - 0D - 1D is not supported.
+inductance at the port, implicit coupling
+  warning: element 0 (0D, nodes 0 - 1): rigid, since neither wall data nor compliances are given.
+inductance at the port, explicit coupling
+  error: element 0 (0D, nodes 0 - 1): explicit coupling is unstable for an inductance directly at a port. Use implicit coupling, a compliance_start, or inductance = 0.
+  warning: element 0 (0D, nodes 0 - 1): rigid, since neither wall data nor compliances are given.
+loop
+  warning: the network has 1 loop(s), closed by element(s) 7.
+two ports of one network
+  warning: the nodes 0, 8 are ports of the same network, i.e. several outlets are coupled.
+same boundary ID twice, common end of two independent networks
+  error: node 8 has the same port_boundary_id 2 as node 0.
+
+Comparison with the 3D domain:
+  ok
+  error: node 0 (port_boundary_id 2): the 3D domain has no outlet with a prescribed pressure and this boundary ID.
+  warning: node 0 (port_boundary_id 2): the area of the network is 0.000232352 m^2, the area of the 3D outlet is 0.000255587 m^2.
+  warning: node 0 (port_boundary_id 2): the distance to the center of the 3D outlet is 0.01 m.

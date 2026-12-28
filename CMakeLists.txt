@@ -189,6 +189,11 @@ SET(TARGET_SRC
      # incompressible Navier-Stokes equations
      include/exadg/incompressible_navier_stokes/user_interface/parameters.cpp
      include/exadg/incompressible_navier_stokes/user_interface/windkessel_model.cpp
+     include/exadg/incompressible_navier_stokes/reduced_order_models/network_graph.cpp
+     include/exadg/incompressible_navier_stokes/reduced_order_models/network_operator.cpp
+     include/exadg/incompressible_navier_stokes/reduced_order_models/network_output_generator.cpp
+     include/exadg/incompressible_navier_stokes/reduced_order_models/vascular_network.cpp
+     include/exadg/incompressible_navier_stokes/reduced_order_models/vessel_1d.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/operators/convective_operator.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/operators/viscous_operator.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/operators/gradient_operator.cpp

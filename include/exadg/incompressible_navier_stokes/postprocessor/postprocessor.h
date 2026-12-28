@@ -149,6 +149,8 @@ private:
 
   dealii::ObserverPointer<NavierStokesOperator const> navier_stokes_operator;
 
+  std::shared_ptr<ReducedOrderNetworkInterface> network;
+
   // Fields for derived quantities
   SolutionField<dim, Number> vorticity;
   SolutionField<dim, Number> divergence;

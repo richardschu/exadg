@@ -25,6 +25,8 @@
 // ExaDG
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_momentum.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
+#include <exadg/operators/inverse_mass_operator.h>
+#include <exadg/operators/mass_operator.h>
 #include <exadg/solvers_and_preconditioners/nonlinear_solvers/newton_solver.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/block_jacobi_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/preconditioners/inverse_mass_preconditioner.h>
@@ -217,6 +219,28 @@ public:
   apply_harmonic_port_pressure_shift(VectorType &                pressure,
                                      std::vector<double> const & delta_gp) const;
 
+  /*
+   * Correction of the divergence error of the splitting schemes. The steps after the
+   * pressure step and the discrete Laplace operator, which is not identical to the
+   * divergence of the discrete gradient, cause a divergence of the final velocity
+   * proportional to the time step size. This function is called at the end of a time
+   * step and adds a part of the divergence of the final velocity to the correction. With
+   * the correction on the right-hand side of the next pressure Poisson equation, the
+   * divergence is of second order in time. The correction is a function in the pressure
+   * space and is divided by dt/gamma0, such that the time step size may change. The
+   * flow rates used for the reduced-order models are updated as well, see
+   * ReducedOrderPortOperators::update_flow_rate_divergence().
+   */
+  void
+  update_divergence_correction(VectorType &       divergence_correction,
+                               VectorType const & velocity,
+                               double const       time,
+                               double const       gamma0_over_dt) const;
+
+  void
+  rhs_ppe_divergence_correction_add(VectorType &       dst,
+                                    VectorType const & divergence_correction) const;
+
   void
   set_jfnk_probe_mode(bool const            active,
                       double const          probe_rel_tol,
@@ -408,6 +432,10 @@ private:
 
   void
   setup_solver_pressure_poisson();
+
+  // see update_divergence_correction()
+  InverseMassOperator<dim, 1, Number> inverse_mass_divergence_correction;
+  MassOperator<dim, 1, Number>        mass_operator_divergence_correction;
 
   mutable bool               probe_mode_active = false;
   mutable SolverData         saved_ppe_solver_data;

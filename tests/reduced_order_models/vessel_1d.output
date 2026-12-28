@@ -1,0 +1,27 @@
+Nonlinear wave, order of convergence degree + 1
+  degree 1: yes
+  degree 2: yes
+  degree 3: yes
+Large network
+Warning, network: the network has 2 loop(s), closed by element(s) 4, 6.
+  state of rest: yes
+Warning, network: the network has 2 loop(s), closed by element(s) 4, 6.
+  volume balance: yes
+  balance at the nodes: yes
+  Jacobian: yes
+Warning, network: the network has 2 loop(s), closed by element(s) 4, 6.
+  volume balance: yes
+  balance at the nodes: yes
+  explicit and implicit scheme agree: yes
+Junctions
+  vessel split into two: yes
+  reflection at a bifurcation: yes
+  reflection at a resistance: yes
+  no reflection: yes
+Varying radius and wall thickness
+  state of rest: yes
+  constant flow rate: yes
+  order of convergence, degree 2: yes
+  order of convergence, degree 3: yes
+Friction
+  input impedance: yes
