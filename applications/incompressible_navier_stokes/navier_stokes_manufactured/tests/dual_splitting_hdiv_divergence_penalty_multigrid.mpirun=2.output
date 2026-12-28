@@ -107,7 +107,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
-  Correct divergence error:                  false
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -282,10 +282,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 1.0000e-02:
-  Relative error (L2-norm): 4.91403e-05
+  Relative error (L2-norm): 4.91554e-05
 
 Calculate error for pressure at time t = 1.0000e-02:
-  Relative error (L2-norm): 6.73833e-05
+  Relative error (L2-norm): 6.40474e-05
 Vertex patch solver (12 dofs): 140 applications
 Vertex patch solver (40 dofs): 140 applications
 Vertex patch solver (144 dofs): 140 applications

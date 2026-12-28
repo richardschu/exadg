@@ -221,7 +221,7 @@ enum class DegreePressure
  *  Correction of the divergence error of the dual splitting scheme and the consistent
  *  splitting scheme (with Leray projection), see Parameters::divergence_error_correction.
  *
- *  Automatic: On for L2-conforming elements with a lower degree of the pressure, otherwise Off
+ *  Automatic: On if the degree of the pressure is lower than the one of the velocity, otherwise Off
  */
 enum class DivergenceErrorCorrection
 {

@@ -132,12 +132,14 @@ private:
     this->param.viscosity  = viscosity;
 
     // TEMPORAL DISCRETIZATION
-    this->param.solver_type                     = SolverType::Unsteady;
-    this->param.temporal_discretization         = temporal_discretization;
-    this->param.treatment_of_convective_term    = TreatmentOfConvectiveTerm::Explicit;
-    this->param.calculation_of_time_step_size   = TimeStepCalculation::CFL;
-    this->param.max_velocity                    = 1.0;
-    this->param.cfl                             = 0.4;
+    this->param.solver_type                   = SolverType::Unsteady;
+    this->param.temporal_discretization       = temporal_discretization;
+    this->param.treatment_of_convective_term  = TreatmentOfConvectiveTerm::Explicit;
+    this->param.calculation_of_time_step_size = TimeStepCalculation::CFL;
+    this->param.max_velocity                  = 1.0;
+    // BDF3 with consistent splitting is unstable for larger CFL numbers
+    this->param.cfl =
+      temporal_discretization == TemporalDiscretization::BDFConsistentSplitting ? 0.3 : 0.4;
     this->param.adaptive_time_stepping          = false;
     this->param.cfl_exponent_fe_degree_velocity = 1.5;
     // this->param.time_step_size                  = 1.0e-7;

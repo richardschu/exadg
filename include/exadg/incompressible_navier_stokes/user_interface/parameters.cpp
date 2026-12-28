@@ -926,8 +926,7 @@ Parameters::use_divergence_correction() const
     return false;
 
   return divergence_error_correction == DivergenceErrorCorrection::On or
-         (spatial_discretization == SpatialDiscretization::L2 and
-          degree_p == DegreePressure::MixedOrder);
+         degree_p == DegreePressure::MixedOrder;
 }
 
 bool

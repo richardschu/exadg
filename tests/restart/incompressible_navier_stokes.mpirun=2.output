@@ -1774,7 +1774,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
-  Correct divergence error:                  false
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -1901,14 +1901,15 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 1.25000e-02:
-    vector global l2 norm: 1.77689829e+01      
-    vector global l2 norm: 1.77690515e+01      
-    vector global l2 norm: 1.08204562e+00      
-    vector global l2 norm: 1.08205393e+00      
+    vector global l2 norm: 1.77689825e+01      
+    vector global l2 norm: 1.77690510e+01      
+    vector global l2 norm: 1.08204560e+00      
+    vector global l2 norm: 1.08205392e+00      
     vector global l2 norm: 0.00000000e+00      
     vector global l2 norm: 0.00000000e+00      
-    vector global l2 norm: 7.98306112e+00      
-    vector global l2 norm: 7.98309191e+00      
+    vector global l2 norm: 7.98306211e+00      
+    vector global l2 norm: 7.98309343e+00      
+    vector global l2 norm: 4.76794159e+00      
 
  ... done!
 ________________________________________________________________________________
@@ -1939,7 +1940,7 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.5000e-02:
-  Relative error (L2-norm): 1.95306e-03
+  Relative error (L2-norm): 1.95307e-03
 
 Calculate error for pressure at time t = 2.5000e-02:
   Relative error (L2-norm): 1.91089e-03
@@ -2150,16 +2151,15 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-
-The restart files do not contain the correction of the divergence error. It starts from zero.
-    vector global l2 norm: 1.77689829e+01      
-    vector global l2 norm: 1.77690515e+01      
-    vector global l2 norm: 1.08204562e+00      
-    vector global l2 norm: 1.08205393e+00      
+    vector global l2 norm: 1.77689825e+01      
+    vector global l2 norm: 1.77690510e+01      
+    vector global l2 norm: 1.08204560e+00      
+    vector global l2 norm: 1.08205392e+00      
     vector global l2 norm: 0.00000000e+00      
     vector global l2 norm: 0.00000000e+00      
-    vector global l2 norm: 7.98306112e+00      
-    vector global l2 norm: 7.98309191e+00      
+    vector global l2 norm: 7.98306211e+00      
+    vector global l2 norm: 7.98309343e+00      
+    vector global l2 norm: 4.76794159e+00      
 
  ... done!
 ________________________________________________________________________________
@@ -2195,10 +2195,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.5000e-02:
-  Relative error (L2-norm): 1.56323e-03
+  Relative error (L2-norm): 1.56325e-03
 
 Calculate error for pressure at time t = 2.5000e-02:
-  Relative error (L2-norm): 1.82759e-03
+  Relative error (L2-norm): 1.82678e-03
 
 
 
@@ -2606,7 +2606,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
-  Correct divergence error:                  false
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -2738,7 +2738,7 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.5000e-02:
-  Relative error (L2-norm): 1.20179e-02
+  Relative error (L2-norm): 1.20180e-02
 
 Calculate error for pressure at time t = 2.5000e-02:
-  Relative error (L2-norm): 1.73009e-02
+  Relative error (L2-norm): 1.73007e-02

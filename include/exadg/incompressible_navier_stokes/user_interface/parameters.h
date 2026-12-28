@@ -765,8 +765,8 @@ public:
   // pressure step makes it of second order. The same holds for the flow rates and
   // pressures at outlets with reduced-order models, which then fulfill the mass balance
   // exactly. The largest stable time step of consistent splitting becomes slightly smaller.
-  // It is Off by default for HDIV elements, whose pressure error becomes larger. Equal-order
-  // polynomials are not possible.
+  // Equal-order polynomials are not possible, since the divergence error stabilizes the
+  // pressure in this case.
   DivergenceErrorCorrection divergence_error_correction;
 
   // description: see enum declaration
