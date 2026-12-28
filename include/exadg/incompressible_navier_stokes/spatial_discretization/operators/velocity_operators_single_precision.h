@@ -73,6 +73,12 @@ public:
   void
   update_viscosity(VectorTypeDouble const & velocity);
 
+  /**
+   * Penalty parameters of the momentum operator.
+   */
+  void
+  update_penalty_parameters(VectorTypeDouble const & velocity);
+
   void
   update_projection_operator(VectorTypeDouble const & velocity, double const time_step_size);
 

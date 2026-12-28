@@ -72,6 +72,17 @@ public:
   bool
   use_divergence_correction() const;
 
+  // see apply_penalty_terms_in_postprocessing_step
+  bool
+  penalty_terms_in_momentum_equation() const;
+
+  bool
+  penalty_terms_in_separate_step() const;
+
+  // see incremental_penalty_step
+  bool
+  use_incremental_penalty_step() const;
+
   bool
   nonlinear_viscous_problem() const;
 
@@ -427,13 +438,24 @@ public:
   // penalty factor of continuity penalty term
   double continuity_penalty_factor;
 
-  // Divergence and continuity penalty terms are applied in a postprocessing step
-  // if set to true.
-  // Otherwise, penalty terms are added to the monolithic systems of equations in case of
-  // the monolithic solver, or to the projection step in case of the dual splitting scheme.
-  // For the pressure-correction scheme, this parameter is irrelevant since the projection
-  // step is the last step of the splitting scheme anyway.
+  // If false, the divergence and continuity penalty terms are part of the momentum equation,
+  // i.e., of the momentum step of the pressure-correction scheme and the consistent splitting
+  // scheme, of the viscous step of the dual splitting scheme, and of the monolithic system of
+  // equations of the coupled solver. There is no additional system of equations to be solved.
+  //
+  // If true, the penalty terms are applied in a separate step after the momentum equation has
+  // been solved (pressure-correction scheme: as part of the projection step). A separate step is
+  // always used if there is no system of equations to be solved in the momentum step, e.g., for
+  // the Euler equations with an explicit convective term.
   bool apply_penalty_terms_in_postprocessing_step;
+
+  // Only relevant for penalty terms in a separate step, which changes the velocity by a term
+  // proportional to the time step size after the momentum equation has been solved and thereby
+  // reduces the order of accuracy in time to one. If true, the momentum equation contains the
+  // penalty terms of the previous velocity, and the separate step only corrects them, which is
+  // of second order. The penalty terms are then multiplied by the time step size divided by
+  // gamma_0 of the BDF scheme, i.e., by the same factor as in the momentum equation.
+  bool incremental_penalty_step;
 
   // specify which components of the velocity field to penalize, i.e., normal
   // components only or all components

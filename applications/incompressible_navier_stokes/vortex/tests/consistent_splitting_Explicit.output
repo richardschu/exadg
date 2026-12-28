@@ -80,6 +80,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -128,15 +129,6 @@ Consistent splitting scheme:
   Relative solver tolerance:                 1.0000e-03
   Relative tolerance reference:              InitialResidual
   Maximum size of Krylov space:              30
-
-  Projection step:
-  Solver:                                    CG
-  Maximum number of iterations:              1000
-  Absolute solver tolerance:                 1.0000e-12
-  Relative solver tolerance:                 1.0000e-06
-  Relative tolerance reference:              InitialResidual
-  Preconditioner projection step:            InverseMassMatrix
-  Update preconditioner projection step:     false
 
   Momentum step:
   Linear solver:
@@ -196,7 +188,7 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 1.0000e+00:
-  Relative error (L2-norm): 9.89691e-07
+  Relative error (L2-norm): 9.89635e-07
 
 Calculate error for pressure at time t = 1.0000e+00:
-  Relative error (L2-norm): 5.98767e-06
+  Relative error (L2-norm): 5.98533e-06

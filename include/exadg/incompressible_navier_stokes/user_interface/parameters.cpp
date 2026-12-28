@@ -133,7 +133,8 @@ Parameters::Parameters()
     divergence_penalty_factor(1.),
     use_continuity_penalty(true),
     continuity_penalty_factor(1.),
-    apply_penalty_terms_in_postprocessing_step(true),
+    apply_penalty_terms_in_postprocessing_step(false),
+    incremental_penalty_step(true),
     continuity_penalty_components(ContinuityPenaltyComponents::Normal),
     continuity_penalty_use_boundary_data(false),
     type_penalty_parameter(TypePenaltyParameter::ConvectiveTerm),
@@ -472,18 +473,6 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
   {
     AssertThrow(continuity_penalty_components != ContinuityPenaltyComponents::Undefined,
                 dealii::ExcMessage("Parameter must be defined"));
-
-    if(continuity_penalty_use_boundary_data == true)
-    {
-      if(temporal_discretization == TemporalDiscretization::BDFDualSplitting)
-      {
-        AssertThrow(
-          apply_penalty_terms_in_postprocessing_step == true,
-          dealii::ExcMessage(
-            "Penalty terms have to be applied in postprocessing step if boundary data is used. "
-            "Otherwise, the boundary condition will be inconsistent and temporal accuracy is limited to low order."));
-      }
-    }
   }
 
   if(use_divergence_penalty == true or use_continuity_penalty == true)
@@ -817,11 +806,9 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
     {
       check_multigrid_device(multigrid_data_velocity_block, "PreconditionerDeviceMomentum");
       AssertThrow(not(grad_div_augmentation_in_velocity_preconditioner()) and
-                    not(grad_div_in_velocity_preconditioner()) and
-                    not(include_penalty_terms_in_velocity_preconditioner and
-                        not(apply_penalty_terms_in_postprocessing_step)),
-                  dealii::ExcMessage("Grad-div and penalty terms in the preconditioner of the "
-                                     "velocity block are not implemented on the GPU. Use "
+                    not(grad_div_in_velocity_preconditioner()),
+                  dealii::ExcMessage("The grad-div term in the preconditioner of the velocity "
+                                     "block is not implemented on the GPU. Use "
                                      "PreconditionerDeviceMomentum = CPU."));
     }
 
@@ -911,6 +898,30 @@ Parameters::non_explicit_convective_problem() const
   }
 
   return false;
+}
+
+bool
+Parameters::penalty_terms_in_momentum_equation() const
+{
+  return (use_divergence_penalty or use_continuity_penalty) and
+         not apply_penalty_terms_in_postprocessing_step and
+         (is_coupled_solver() or viscous_problem() or non_explicit_convective_problem());
+}
+
+bool
+Parameters::penalty_terms_in_separate_step() const
+{
+  return (use_divergence_penalty or use_continuity_penalty) and
+         not penalty_terms_in_momentum_equation();
+}
+
+bool
+Parameters::use_incremental_penalty_step() const
+{
+  // The viscous step of the dual splitting scheme is skipped if there is no system of equations.
+  return incremental_penalty_step and penalty_terms_in_separate_step() and
+         (temporal_discretization != TemporalDiscretization::BDFDualSplitting or
+          viscous_problem() or non_explicit_convective_problem());
 }
 
 bool
@@ -1101,8 +1112,7 @@ Parameters::involves_h_multigrid() const
     }
 
     // if an additional penalty step has to be solved
-    if(apply_penalty_terms_in_postprocessing_step and
-       (use_divergence_penalty or use_continuity_penalty))
+    if(penalty_terms_in_separate_step())
     {
       if(involves_h_multigrid_penalty_step())
       {
@@ -1121,7 +1131,7 @@ Parameters::involves_h_multigrid() const
     }
 
     // penalty step is the same for both discretization schemes
-    if(use_divergence_penalty or use_continuity_penalty)
+    if(penalty_terms_in_separate_step())
     {
       if(involves_h_multigrid_penalty_step())
       {
@@ -1444,15 +1454,13 @@ Parameters::print_parameters_spatial_discretization(dealii::ConditionalOStream c
 
   print_parameter(pcout, "Use continuity penalty term", use_continuity_penalty);
 
-  if(temporal_discretization == TemporalDiscretization::BDFCoupledSolution or
-     temporal_discretization == TemporalDiscretization::BDFDualSplitting)
+  if(use_divergence_penalty == true or use_continuity_penalty == true)
   {
-    if(use_divergence_penalty == true or use_continuity_penalty == true)
-    {
-      print_parameter(pcout,
-                      "Apply penalty terms in postprocessing step",
-                      apply_penalty_terms_in_postprocessing_step);
-    }
+    print_parameter(pcout,
+                    "Apply penalty terms in postprocessing step",
+                    penalty_terms_in_separate_step());
+    if(penalty_terms_in_separate_step())
+      print_parameter(pcout, "Incremental penalty step", use_incremental_penalty_step());
   }
 
   if(use_continuity_penalty == true)
@@ -1684,7 +1692,7 @@ Parameters::print_parameters_consistent_splitting(dealii::ConditionalOStream con
   print_parameters_pressure_poisson(pcout);
 
   // projection step
-  if(apply_penalty_terms_in_postprocessing_step)
+  if(penalty_terms_in_separate_step())
   {
     pcout << std::endl << "  Projection step:" << std::endl;
     print_parameters_projection_step(pcout);
@@ -1910,13 +1918,10 @@ Parameters::print_parameters_coupled_solver(dealii::ConditionalOStream const & p
   }
 
   // projection_step
-  if(use_divergence_penalty == true or use_continuity_penalty == true)
+  if(penalty_terms_in_separate_step())
   {
-    if(apply_penalty_terms_in_postprocessing_step == true)
-    {
-      pcout << std::endl << "Postprocessing of velocity (penalty terms):" << std::endl;
-      print_parameters_projection_step(pcout);
-    }
+    pcout << std::endl << "Postprocessing of velocity (penalty terms):" << std::endl;
+    print_parameters_projection_step(pcout);
   }
 }
 

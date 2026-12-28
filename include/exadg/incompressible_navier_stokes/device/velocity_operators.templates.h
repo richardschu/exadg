@@ -154,8 +154,8 @@ struct VelocityKernel
 };
 
 /**
- * Mass operator, viscous term, and optionally the implicit convective term, see MomentumOperator
- * and Operators::ViscousKernel for the CPU.
+ * Mass operator, viscous term, divergence and continuity penalty terms, and optionally the implicit
+ * convective term, see MomentumOperator and Operators::ViscousKernel for the CPU.
  */
 template<int dim, typename Number, bool divergence_formulation, bool has_convective_term>
 struct MomentumKernel : public VelocityKernel<dim, Number>
@@ -199,6 +199,15 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
           gradient_flux[c][d] =
             nu * (divergence_formulation ? gradient[c][d] + gradient[d][c] : gradient[c][d]);
 
+      if(has_divergence_penalty)
+      {
+        Number divergence = 0.0;
+        for(unsigned int d = 0; d < dim; ++d)
+          divergence += gradient[d][d];
+        for(unsigned int d = 0; d < dim; ++d)
+          gradient_flux[d][d] += divergence_penalty(point.cell) * divergence;
+      }
+
       convective_term.add_cell_fluxes(
         value_flux, gradient_flux, value, gradient, point.cell, point.q);
 
@@ -208,14 +217,35 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     else if constexpr(divergence_formulation)
     {
       auto const symmetric_gradient = integrator.get_symmetric_gradient(q);
+      auto       flux               = (Number(2.0) * nu) * symmetric_gradient;
+      if(has_divergence_penalty)
+      {
+        Number const divergence_flux =
+          divergence_penalty(Portable::get_quadrature_point(integrator, q).cell) *
+          trace(symmetric_gradient);
+        for(unsigned int d = 0; d < dim; ++d)
+          flux[d][d] += divergence_flux;
+      }
+
       integrator.submit_value(scaling_factor_mass * value, q);
-      integrator.submit_symmetric_gradient((Number(2.0) * nu) * symmetric_gradient, q);
+      integrator.submit_symmetric_gradient(flux, q);
     }
     else
     {
       auto const gradient = integrator.get_gradient(q);
+      auto       flux     = nu * gradient;
+      if(has_divergence_penalty)
+      {
+        Number divergence = 0.0;
+        for(unsigned int d = 0; d < dim; ++d)
+          divergence += gradient[d][d];
+        Number const tau = divergence_penalty(Portable::get_quadrature_point(integrator, q).cell);
+        for(unsigned int d = 0; d < dim; ++d)
+          flux[d][d] += tau * divergence;
+      }
+
       integrator.submit_value(scaling_factor_mass * value, q);
-      integrator.submit_gradient(nu * gradient, q);
+      integrator.submit_gradient(flux, q);
     }
   }
 
@@ -229,13 +259,14 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     vector const value_p = point_p.get_value();
     vector const jump    = value_m - value_p;
 
-    vector const value_flux =
-      calculate_value_flux(point_m,
-                           Number(0.5) * (get_normal_gradient(point_m, normal) +
-                                          get_normal_gradient(point_p, normal)),
-                           jump,
-                           normal,
-                           nu);
+    vector value_flux = calculate_value_flux(point_m,
+                                             Number(0.5) * (get_normal_gradient(point_m, normal) +
+                                                            get_normal_gradient(point_p, normal)),
+                                             jump,
+                                             normal,
+                                             nu);
+    if(has_continuity_penalty)
+      value_flux -= calculate_continuity_penalty_flux(point_m, jump, normal);
 
     submit_gradient_flux(point_m, jump, normal, nu);
     submit_gradient_flux(point_p, jump, normal, nu);
@@ -278,7 +309,9 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
       Number(0.5) * (normal_gradient_m +
                      Base::get_exterior_normal_gradient(boundary_type, normal_gradient_m, normal));
 
-    vector const value_flux = calculate_value_flux(point_m, normal_gradient, jump, normal, nu);
+    vector value_flux = calculate_value_flux(point_m, normal_gradient, jump, normal, nu);
+    if(has_continuity_penalty and continuity_penalty_on_boundaries)
+      value_flux -= calculate_continuity_penalty_flux(point_m, jump, normal);
 
     submit_gradient_flux(point_m, jump, normal, nu);
     if constexpr(has_convective_term)
@@ -311,11 +344,9 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     MomentumOperatorData<dim> const & data = momentum_operator.get_data();
 
     AssertThrow(data.convective_problem == has_convective_term, dealii::ExcInternalError());
-    AssertThrow(not(data.grad_div_problem or data.divergence_penalty_problem or
-                    data.continuity_penalty_problem),
-                dealii::ExcMessage("The momentum operator on the device is only implemented for "
-                                   "the mass operator, the viscous term, and the convective "
-                                   "term."));
+    AssertThrow(not(data.grad_div_problem),
+                dealii::ExcMessage("The momentum operator on the device is not implemented for "
+                                   "the grad-div term."));
 
     dealii::MatrixFree<dim, NumberHost> const & matrix_free = momentum_operator.get_matrix_free();
 
@@ -325,6 +356,24 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
 
     if constexpr(has_convective_term)
       convective_term.update_cells(momentum_operator, matrix_free_device, group);
+
+    auto const divergence_penalty_kernel = momentum_operator.get_divergence_penalty_kernel();
+
+    has_divergence_penalty = divergence_penalty_kernel != nullptr;
+    if(has_divergence_penalty)
+    {
+      auto const tau_cell = Portable::create_shared_view(group,
+                                                         divergence_penalty,
+                                                         "divergence_penalty",
+                                                         matrix_free_device.n_cells());
+      Portable::for_each_cell(
+        matrix_free,
+        matrix_free_device,
+        [&](unsigned int const batch, unsigned int const v, unsigned int const cell) {
+          tau_cell(cell) = divergence_penalty_kernel->get_penalty_parameter(batch)[v];
+        });
+      tau_cell.copy_to_device(divergence_penalty);
+    }
 
     viscosity             = data.viscous_problem ? data.viscous_kernel_data.viscosity : 0.0;
     viscosity_is_variable = data.viscous_problem and data.viscous_kernel_data.viscosity_is_variable;
@@ -378,6 +427,34 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
 
     if constexpr(has_convective_term)
       convective_term.update_faces(momentum_operator, face_operator);
+
+    auto const continuity_penalty_kernel = momentum_operator.get_continuity_penalty_kernel();
+
+    has_continuity_penalty = continuity_penalty_kernel != nullptr;
+    if(has_continuity_penalty)
+    {
+      normal_component_only = continuity_penalty_kernel->get_data().which_components ==
+                              ContinuityPenaltyComponents::Normal;
+      continuity_penalty_on_boundaries = data.continuity_penalty_use_boundary_data;
+
+      auto const tau_face = Portable::create_shared_view(face_operator.get_group(),
+                                                         continuity_penalty,
+                                                         "continuity_penalty",
+                                                         face_operator.n_faces());
+      Base::for_each_face_batch(matrix_free,
+                                momentum_operator.get_dof_index(),
+                                momentum_operator.get_quad_index(),
+                                *continuity_penalty_kernel,
+                                [&](unsigned int const batch, auto const &) {
+                                  auto const tau_batch =
+                                    continuity_penalty_kernel->get_penalty_parameter();
+                                  for(unsigned int v = 0;
+                                      v < matrix_free.n_active_entries_per_face_batch(batch);
+                                      ++v)
+                                    tau_face(face_operator.get_face_index(batch, v)) = tau_batch[v];
+                                });
+      tau_face.copy_to_device(continuity_penalty);
+    }
 
     auto const tau = Portable::create_shared_view(face_operator.get_group(),
                                                   penalty_parameter,
@@ -506,6 +583,19 @@ private:
     return nu * average_normal_gradient - (nu * penalty_parameter(point_m.get_face())) * penalty;
   }
 
+  template<typename Point>
+  DEAL_II_HOST_DEVICE vector
+  calculate_continuity_penalty_flux(Point const &  point_m,
+                                    vector const & jump,
+                                    vector const & normal) const
+  {
+    Number const tau = continuity_penalty(point_m.get_face());
+    if(normal_component_only)
+      return (tau * (jump * normal)) * normal;
+    else
+      return tau * jump;
+  }
+
   Number scaling_factor_mass    = 0.0;
   Number viscosity              = 0.0;
   bool   viscosity_is_variable  = false;
@@ -513,6 +603,14 @@ private:
   bool   penalty_is_symmetrized = true;
 
   Kokkos::View<Number *, MemorySpace> penalty_parameter;
+
+  // penalty terms
+  bool has_divergence_penalty           = false;
+  bool has_continuity_penalty           = false;
+  bool normal_component_only            = true;
+  bool continuity_penalty_on_boundaries = false;
+
+  Kokkos::View<Number *, MemorySpace> divergence_penalty, continuity_penalty;
 
   // variable viscosity: cell or face, quadrature point
   Kokkos::View<Number **, MemorySpace> viscosity_cell, viscosity_face;

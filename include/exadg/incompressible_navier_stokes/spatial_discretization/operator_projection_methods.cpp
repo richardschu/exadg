@@ -136,7 +136,7 @@ OperatorProjectionMethods<dim, Number>::setup_preconditioners_and_solvers()
     laplace_operator_device = Poisson::create_laplace_operator_device(laplace_operator);
 
     // The coupling terms of implicit reduced-order models are only implemented on the CPU.
-    if(not(this->reduced_order_port_operators.has_implicit_coupling()))
+    if(not(this->momentum_equation_contains_outlet_models()))
     {
       momentum_operator_device =
         create_momentum_operator_device(this->momentum_operator,
@@ -443,9 +443,7 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
                 dealii::ExcNotImplemented());
   }
 
-  if(this->param.temporal_discretization == TemporalDiscretization::BDFConsistentSplitting and
-     this->reduced_order_port_operators.has_implicit_coupling() and
-     momentum_preconditioner != nullptr)
+  if(this->momentum_equation_contains_outlet_models() and momentum_preconditioner != nullptr)
   {
     std::function<double()> scale_getter = nullptr;
     if(this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
@@ -568,6 +566,31 @@ OperatorProjectionMethods<dim, Number>::rhs_add_viscous_term(VectorType & dst,
 {
   this->viscous_operator.set_time(time);
   this->viscous_operator.rhs_add(dst);
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::update_penalty_terms_momentum_step(
+  VectorType const & velocity)
+{
+  if(this->param.use_divergence_penalty)
+    this->div_penalty_operator.update(velocity);
+  if(this->param.use_continuity_penalty)
+    this->conti_penalty_operator.update(velocity);
+
+  this->momentum_operator.update_penalty_parameters(velocity);
+
+  if constexpr(std::is_same_v<Number, double>)
+    if(this->velocity_operators_single != nullptr)
+      this->velocity_operators_single->update_penalty_parameters(velocity);
+
+  std::shared_ptr<PreconditionerBase<Number>> preconditioner = momentum_preconditioner;
+  if(auto const woodbury =
+       std::dynamic_pointer_cast<WoodburyMomentumPreconditioner<dim, Number>>(preconditioner))
+    preconditioner = woodbury->get_inner_preconditioner();
+  if(auto const multigrid =
+       std::dynamic_pointer_cast<MultigridPreconditioner<dim, Number>>(preconditioner))
+    multigrid->set_penalty_velocity(velocity);
 }
 
 template<int dim, typename Number>
@@ -817,6 +840,10 @@ OperatorProjectionMethods<dim, Number>::evaluate_nonlinear_residual(
   this->viscous_operator.set_time(time);
   this->viscous_operator.evaluate_add(dst, src);
 
+  // penalty terms, the boundary data are part of rhs_vector
+  if(this->param.penalty_terms_in_momentum_equation())
+    this->apply_penalty_terms_add(dst, src);
+
   if(this->reduced_order_port_operators.is_momentum_coupling_active())
     this->reduced_order_port_operators.apply_momentum_add(dst, src);
 
@@ -876,6 +903,10 @@ OperatorProjectionMethods<dim, Number>::evaluate_linearized_residual(
   // viscous term
   this->viscous_operator.set_time(time);
   this->viscous_operator.evaluate_add(dst, src);
+
+  // penalty terms, the boundary data are part of rhs_vector
+  if(this->param.penalty_terms_in_momentum_equation())
+    this->apply_penalty_terms_add(dst, src);
 
   if(this->reduced_order_port_operators.is_momentum_coupling_active())
     this->reduced_order_port_operators.apply_momentum_add(dst, src);

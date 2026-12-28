@@ -656,6 +656,8 @@ public:
       prm.add_parameter("ApplyLerayProjection",                apply_leray_projection,                            "Consistent splitting: apply the Leray projection.", dealii::Patterns::Bool());
       prm.add_parameter("DivergenceErrorCorrection",           divergence_error_correction,                       "Dual and consistent splitting: correct the divergence error.", Patterns::Enum<DivergenceErrorCorrection>());
       prm.add_parameter("RotationalFormulation",               rotational_formulation,                            "Pressure-correction: use rotational formulation.",  dealii::Patterns::Bool());
+      prm.add_parameter("IncrementalPenaltyStep",              incremental_penalty_step,                          "Incremental separate step for the penalty terms.",  dealii::Patterns::Bool());
+      prm.add_parameter("PenaltyTermsInSeparateStep",          penalty_terms_in_separate_step,                    "Penalty terms in a separate step instead of the momentum equation.", dealii::Patterns::Bool());
       prm.add_parameter("UseDivergencePenaltyHDIV",            use_divergence_penalty_hdiv,                       "HDIV splitting: enable divergence penalty step.",   dealii::Patterns::Bool());
       prm.add_parameter("DivergencePenaltyFactor",             divergence_penalty_factor,                         "Factor of the divergence penalty parameter.",      dealii::Patterns::Double(0.0));
       prm.add_parameter("MultigridProjection",                 multigrid_projection,                              "Multigrid preconditioner for the projection step.", dealii::Patterns::Bool());
@@ -764,7 +766,8 @@ private:
     this->param.divergence_penalty_factor = divergence_penalty_factor;
     this->param.use_continuity_penalty               = spatial_discretization == SpatialDiscretization::L2;
     this->param.continuity_penalty_use_boundary_data       = true;
-    this->param.apply_penalty_terms_in_postprocessing_step = true;
+    this->param.apply_penalty_terms_in_postprocessing_step = penalty_terms_in_separate_step;
+    this->param.incremental_penalty_step                   = incremental_penalty_step;
 
     // TURBULENCE
     this->param.turbulence_model_data.is_active =
@@ -1253,6 +1256,8 @@ private:
   DivergenceErrorCorrection       divergence_error_correction   = DivergenceErrorCorrection::Automatic;
   bool            rotational_formulation                            = true;
   bool            use_divergence_penalty_hdiv                       = false;
+  bool            penalty_terms_in_separate_step                    = false;
+  bool            incremental_penalty_step                          = true;
   double          divergence_penalty_factor                         = 1.0;
   bool            multigrid_projection                              = false;
   unsigned int    update_preconditioner_projection_every_time_steps = 1;

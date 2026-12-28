@@ -159,6 +159,10 @@ struct Configuration
   bool                        use_divergence_penalty = true;
   bool                        use_continuity_penalty = true;
   ContinuityPenaltyComponents continuity_components  = ContinuityPenaltyComponents::Normal;
+  // otherwise part of the momentum equation
+  bool separate_penalty_step = false;
+  // multigrid preconditioner of the coupled solver
+  bool penalty_terms_in_preconditioner = false;
 
   PreconditionerPressurePoisson preconditioner_pressure = PreconditionerPressurePoisson::Multigrid;
   PreconditionerProjection preconditioner_projection = PreconditionerProjection::InverseMassMatrix;
@@ -263,12 +267,13 @@ private:
     param.IP_formulation_viscous       = InteriorPenaltyFormulation::SIPG;
     param.penalty_term_div_formulation = config.penalty_formulation;
 
-    param.use_divergence_penalty                     = config.use_divergence_penalty;
-    param.use_continuity_penalty                     = config.use_continuity_penalty;
-    param.continuity_penalty_components              = config.continuity_components;
-    param.continuity_penalty_use_boundary_data       = true;
-    param.type_penalty_parameter                     = TypePenaltyParameter::ConvectiveTerm;
-    param.apply_penalty_terms_in_postprocessing_step = true;
+    param.use_divergence_penalty                           = config.use_divergence_penalty;
+    param.use_continuity_penalty                           = config.use_continuity_penalty;
+    param.continuity_penalty_components                    = config.continuity_components;
+    param.continuity_penalty_use_boundary_data             = true;
+    param.type_penalty_parameter                           = TypePenaltyParameter::ConvectiveTerm;
+    param.apply_penalty_terms_in_postprocessing_step       = config.separate_penalty_step;
+    param.include_penalty_terms_in_velocity_preconditioner = config.penalty_terms_in_preconditioner;
 
     if(config.variable_viscosity)
     {
@@ -675,6 +680,7 @@ public:
     }
     if(momentum.get_data().convective_problem)
       pde_operator->momentum_operator.set_solution_linearization(velocity);
+    momentum.update_penalty_parameters(velocity);
     compare("momentum operator", momentum, *momentum_device);
 
     if(application->get_parameters().spatial_discretization == SpatialDiscretization::HDIV)

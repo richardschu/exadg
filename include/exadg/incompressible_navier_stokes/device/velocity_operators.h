@@ -48,7 +48,7 @@ namespace IncNS
  *
  * The momentum operator is also implemented for the continuous elements on the levels of multigrid.
  *
- * Not implemented for the momentum operator: grad-div term and penalty terms.
+ * Not implemented for the momentum operator: grad-div term.
  */
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>

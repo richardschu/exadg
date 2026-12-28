@@ -183,6 +183,14 @@ private:
   void
   momentum_step();
 
+  // penalty parameters and penalty terms of the momentum equation, see
+  // Parameters::apply_penalty_terms_in_postprocessing_step
+  void
+  prepare_penalty_terms_momentum_step();
+
+  void
+  rhs_add_penalty_terms(VectorType & rhs) const;
+
   // With `residual_evaluation`, the inhomogeneous parts of the linearly
   // implicit convective term and of the viscous term are omitted, since they
   // are part of `evaluate_linearized_residual()`.
@@ -237,6 +245,9 @@ private:
   VectorType pressure_last_iter;
   VectorType velocity_momentum_last_iter;
   VectorType velocity_penalty_last_iter;
+
+  // see Parameters::incremental_penalty_step
+  VectorType penalty_terms_previous_velocity;
   VectorType monolithic_ppe_nbc_base;
   VectorType monolithic_r_proj_base;
 

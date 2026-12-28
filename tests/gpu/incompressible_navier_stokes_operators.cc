@@ -48,6 +48,7 @@ run()
     config.degree = degree;
     test_operators<dim>("Laplace formulation", config, pcout);
     config.formulation_viscous_term = FormulationViscousTerm::DivergenceFormulation;
+    config.separate_penalty_step    = true;
     test_operators<dim>("divergence formulation", config, pcout);
   }
   {
@@ -134,8 +135,10 @@ run_general_cells(ElementType const element_type)
     config.variable_viscosity       = false;
     test_operators<dim>("Laplace formulation", config, pcout);
     config.formulation_viscous_term = FormulationViscousTerm::DivergenceFormulation;
+    config.separate_penalty_step    = true;
     test_operators<dim>("divergence formulation", config, pcout);
-    config.variable_viscosity = true;
+    config.separate_penalty_step = false;
+    config.variable_viscosity    = true;
     test_operators<dim>("variable viscosity", config, pcout);
   }
 

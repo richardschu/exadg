@@ -134,7 +134,7 @@ do_set_parameters(Parameters & param, bool const is_precursor = false)
   param.use_continuity_penalty                     = true;
   param.continuity_penalty_factor                  = param.divergence_penalty_factor;
   param.continuity_penalty_components              = ContinuityPenaltyComponents::Normal;
-  param.apply_penalty_terms_in_postprocessing_step = true;
+  param.apply_penalty_terms_in_postprocessing_step = false;
   param.continuity_penalty_use_boundary_data       = true;
 
   // TURBULENCE

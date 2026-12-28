@@ -106,7 +106,7 @@ private:
     this->param.divergence_penalty_factor                  = 1.0e0;
     this->param.use_continuity_penalty                     = true;
     this->param.continuity_penalty_factor                  = this->param.divergence_penalty_factor;
-    this->param.apply_penalty_terms_in_postprocessing_step = true;
+    this->param.apply_penalty_terms_in_postprocessing_step = false;
 
     // TURBULENCE
     this->param.turbulence_model_data.is_active        = false;

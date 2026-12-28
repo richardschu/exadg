@@ -128,6 +128,10 @@ private:
   void
   penalty_step();
 
+  // see Parameters::incremental_penalty_step
+  void
+  rhs_add_penalty_terms(VectorType & rhs) const;
+
   void
   prepare_vectors_for_next_timestep() final;
 
@@ -151,6 +155,9 @@ private:
   // required for strongly-coupled partitioned FSI
   BlockVectorType solution_last_iter;
   VectorType      velocity_penalty_last_iter;
+
+  // see Parameters::incremental_penalty_step
+  VectorType penalty_terms_previous_velocity;
 
   // iteration counts
   std::pair<

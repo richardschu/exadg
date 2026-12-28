@@ -413,7 +413,7 @@ private:
 
     // penalty terms in the system of equations for steady problems, i.e., also
     // in the residual of the steady problem
-    this->param.apply_penalty_terms_in_postprocessing_step = problem_type != ProblemType::Steady;
+    this->param.apply_penalty_terms_in_postprocessing_step = false;
 
     // PROJECTION METHODS
 

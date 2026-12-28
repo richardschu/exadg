@@ -716,6 +716,15 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   data.preconditioner_block_diagonal = Elementwise::Preconditioner::InverseMassMatrix;
   data.solver_data_block_diagonal    = param.solver_data_block_diagonal;
 
+  if(param.penalty_terms_in_momentum_equation() and not param.is_coupled_solver())
+  {
+    data.divergence_penalty_problem           = param.use_divergence_penalty;
+    data.continuity_penalty_problem           = param.use_continuity_penalty;
+    data.continuity_penalty_use_boundary_data = param.continuity_penalty_use_boundary_data;
+    data.divergence_penalty_kernel_data       = get_divergence_penalty_kernel_data();
+    data.continuity_penalty_kernel_data       = get_continuity_penalty_kernel_data();
+  }
+
   momentum_operator.initialize(*matrix_free, constraint_u, data, viscous_kernel, convective_kernel);
 
   reduced_order_port_operators.initialize(*matrix_free,
@@ -750,17 +759,11 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   if(param.use_divergence_penalty)
   {
     // Kernel
-    Operators::DivergencePenaltyKernelData div_penalty_data;
-    div_penalty_data.type_penalty_parameter = param.type_penalty_parameter;
-    div_penalty_data.viscosity              = param.viscosity;
-    div_penalty_data.degree                 = param.degree_u;
-    div_penalty_data.penalty_factor         = param.divergence_penalty_factor;
-
     div_penalty_kernel = std::make_shared<Operators::DivergencePenaltyKernel<dim, Number>>();
     div_penalty_kernel->reinit(*matrix_free,
                                get_dof_index_velocity(),
                                get_quad_index_velocity_standard(),
-                               div_penalty_data);
+                               get_divergence_penalty_kernel_data());
 
     // Operator
     DivergencePenaltyData operator_data;
@@ -773,19 +776,11 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   if(param.use_continuity_penalty)
   {
     // Kernel
-    Operators::ContinuityPenaltyKernelData kernel_data;
-
-    kernel_data.type_penalty_parameter = param.type_penalty_parameter;
-    kernel_data.which_components       = param.continuity_penalty_components;
-    kernel_data.viscosity              = param.viscosity;
-    kernel_data.degree                 = param.degree_u;
-    kernel_data.penalty_factor         = param.continuity_penalty_factor;
-
     conti_penalty_kernel = std::make_shared<Operators::ContinuityPenaltyKernel<dim, Number>>();
     conti_penalty_kernel->reinit(*matrix_free,
                                  get_dof_index_velocity(),
                                  get_quad_index_velocity_standard(),
-                                 kernel_data);
+                                 get_continuity_penalty_kernel_data());
 
     // Operator
     ContinuityPenaltyData<dim> operator_data;
@@ -797,7 +792,7 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
     conti_penalty_operator.initialize(*matrix_free, operator_data, conti_penalty_kernel);
   }
 
-  if(param.use_divergence_penalty or param.use_continuity_penalty)
+  if(param.penalty_terms_in_separate_step())
   {
     if(param.temporal_discretization == TemporalDiscretization::BDFDualSplitting or
        param.temporal_discretization == TemporalDiscretization::BDFConsistentSplitting or
@@ -2456,7 +2451,7 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
   }
 
   // skip setup of projection solver
-  if(param.use_divergence_penalty == false and param.use_continuity_penalty == false)
+  if(not param.penalty_terms_in_separate_step())
     return;
 
   if(param.device == Device::GPU and param.spatial_discretization == SpatialDiscretization::L2)
@@ -2689,6 +2684,33 @@ SpatialOperatorBase<dim, Number>::setup_projection_solver()
 }
 
 template<int dim, typename Number>
+Operators::DivergencePenaltyKernelData
+SpatialOperatorBase<dim, Number>::get_divergence_penalty_kernel_data() const
+{
+  Operators::DivergencePenaltyKernelData data;
+  data.type_penalty_parameter = param.type_penalty_parameter;
+  data.viscosity              = param.viscosity;
+  data.degree                 = param.degree_u;
+  data.penalty_factor         = param.divergence_penalty_factor;
+
+  return data;
+}
+
+template<int dim, typename Number>
+Operators::ContinuityPenaltyKernelData
+SpatialOperatorBase<dim, Number>::get_continuity_penalty_kernel_data() const
+{
+  Operators::ContinuityPenaltyKernelData data;
+  data.type_penalty_parameter = param.type_penalty_parameter;
+  data.which_components       = param.continuity_penalty_components;
+  data.viscosity              = param.viscosity;
+  data.degree                 = param.degree_u;
+  data.penalty_factor         = param.continuity_penalty_factor;
+
+  return data;
+}
+
+template<int dim, typename Number>
 void
 SpatialOperatorBase<dim, Number>::initialize_velocity_operators_single()
 {
@@ -2709,7 +2731,7 @@ SpatialOperatorBase<dim, Number>::initialize_velocity_operators_single()
        momentum_data.convective_kernel_data.consistent_with_nonlinear_operator) and
       not(momentum_data.bc->dirichlet_cached_bc.empty());
     bool const momentum_is_implemented =
-      not(cached_data_needed or reduced_order_port_operators.has_implicit_coupling());
+      not(cached_data_needed or momentum_equation_contains_outlet_models());
 
     AssertThrow(momentum_is_implemented or param.is_coupled_solver() or
                   param.solver_data_momentum.mixed_precision != MixedPrecision::IterativeRefinement,
@@ -2827,6 +2849,34 @@ SpatialOperatorBase<dim, Number>::update_projection_operator(VectorType const & 
 
   if(projection_operator_device != nullptr)
     projection_operator_device->set_update_needed(false /* geometry_has_changed */);
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::apply_penalty_terms(VectorType &       dst,
+                                                      VectorType const & src) const
+{
+  dst = 0.0;
+  apply_penalty_terms_add(dst, src);
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::apply_penalty_terms_add(VectorType &       dst,
+                                                          VectorType const & src) const
+{
+  if(param.use_divergence_penalty)
+    div_penalty_operator.apply_add(dst, src);
+  if(param.use_continuity_penalty)
+    conti_penalty_operator.apply_add(dst, src);
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::rhs_add_penalty_terms(VectorType & dst, double const time) const
+{
+  if(param.use_continuity_penalty and param.continuity_penalty_use_boundary_data)
+    conti_penalty_operator.rhs_add(dst, time);
 }
 
 template<int dim, typename Number>

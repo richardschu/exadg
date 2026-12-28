@@ -412,6 +412,9 @@ MomentumOperator<dim, Number>::update_penalty_parameters(VectorType const & velo
     div_penalty_kernel->calculate_penalty_parameter(velocity);
   if(conti_penalty_kernel)
     conti_penalty_kernel->calculate_penalty_parameter(velocity);
+
+  if(operator_device != nullptr)
+    operator_device->set_update_needed(false /* geometry_has_changed */);
 }
 
 template<int dim, typename Number>

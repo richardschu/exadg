@@ -1,8 +1,6 @@
 2D:
   Laplace formulation, degree 2, momentum operator, single precision: OK
   Laplace formulation, degree 2, momentum operator: OK
-  Laplace formulation, degree 2, projection operator, single precision: OK
-  Laplace formulation, degree 2, projection operator: OK
   Laplace formulation, degree 2, inverse mass: OK
   Laplace formulation, degree 2, inverse mass, single precision: OK
   divergence formulation, degree 2, momentum operator, single precision: OK
@@ -13,8 +11,6 @@
   divergence formulation, degree 2, inverse mass, single precision: OK
   Laplace formulation, degree 3, momentum operator, single precision: OK
   Laplace formulation, degree 3, momentum operator: OK
-  Laplace formulation, degree 3, projection operator, single precision: OK
-  Laplace formulation, degree 3, projection operator: OK
   Laplace formulation, degree 3, inverse mass: OK
   Laplace formulation, degree 3, inverse mass, single precision: OK
   divergence formulation, degree 3, momentum operator, single precision: OK
@@ -25,8 +21,6 @@
   divergence formulation, degree 3, inverse mass, single precision: OK
   Laplace formulation, degree 4, momentum operator, single precision: OK
   Laplace formulation, degree 4, momentum operator: OK
-  Laplace formulation, degree 4, projection operator, single precision: OK
-  Laplace formulation, degree 4, projection operator: OK
   Laplace formulation, degree 4, inverse mass: OK
   Laplace formulation, degree 4, inverse mass, single precision: OK
   divergence formulation, degree 4, momentum operator, single precision: OK
@@ -37,8 +31,6 @@
   divergence formulation, degree 4, inverse mass, single precision: OK
   Laplace formulation, degree 5, momentum operator, single precision: OK
   Laplace formulation, degree 5, momentum operator: OK
-  Laplace formulation, degree 5, projection operator, single precision: OK
-  Laplace formulation, degree 5, projection operator: OK
   Laplace formulation, degree 5, inverse mass: OK
   Laplace formulation, degree 5, inverse mass, single precision: OK
   divergence formulation, degree 5, momentum operator, single precision: OK
@@ -49,8 +41,6 @@
   divergence formulation, degree 5, inverse mass, single precision: OK
   Laplace formulation, degree 6, momentum operator, single precision: OK
   Laplace formulation, degree 6, momentum operator: OK
-  Laplace formulation, degree 6, projection operator, single precision: OK
-  Laplace formulation, degree 6, projection operator: OK
   Laplace formulation, degree 6, inverse mass: OK
   Laplace formulation, degree 6, inverse mass, single precision: OK
   divergence formulation, degree 6, momentum operator, single precision: OK
@@ -60,217 +50,146 @@
   divergence formulation, degree 6, inverse mass: OK
   divergence formulation, degree 6, inverse mass, single precision: OK
   variable viscosity, degree 3, float, momentum operator: OK
-  variable viscosity, degree 3, float, projection operator: OK
   variable viscosity, degree 3, float, inverse mass: OK
   variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
-  variable viscosity, degree 3, projection operator, single precision: OK
-  variable viscosity, degree 3, projection operator: OK
   variable viscosity, degree 3, inverse mass: OK
   variable viscosity, degree 3, inverse mass, single precision: OK
   not symmetrized, all components, degree 3, momentum operator, single precision: OK
   not symmetrized, all components, degree 3, momentum operator: OK
-  not symmetrized, all components, degree 3, projection operator, single precision: OK
-  not symmetrized, all components, degree 3, projection operator: OK
   not symmetrized, all components, degree 3, inverse mass: OK
   not symmetrized, all components, degree 3, inverse mass, single precision: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, momentum operator: OK
-  Laplace formulation, variable viscosity, divergence penalty, degree 3, projection operator, single precision: OK
-  Laplace formulation, variable viscosity, divergence penalty, degree 3, projection operator: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, inverse mass: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, inverse mass, single precision: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, momentum operator: OK
-  Laplace formulation, variable viscosity, continuity penalty, degree 3, projection operator, single precision: OK
-  Laplace formulation, variable viscosity, continuity penalty, degree 3, projection operator: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, inverse mass: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator: OK
-  implicit convective term, divergence formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 2, projection operator: OK
   implicit convective term, divergence formulation, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 3, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 3, momentum operator: OK
-  implicit convective term, divergence formulation, degree 3, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 3, projection operator: OK
   implicit convective term, divergence formulation, degree 3, inverse mass: OK
   implicit convective term, divergence formulation, degree 3, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 4, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 4, momentum operator: OK
-  implicit convective term, divergence formulation, degree 4, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 4, projection operator: OK
   implicit convective term, divergence formulation, degree 4, inverse mass: OK
   implicit convective term, divergence formulation, degree 4, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 5, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 5, momentum operator: OK
-  implicit convective term, divergence formulation, degree 5, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 5, projection operator: OK
   implicit convective term, divergence formulation, degree 5, inverse mass: OK
   implicit convective term, divergence formulation, degree 5, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 6, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 6, momentum operator: OK
-  implicit convective term, divergence formulation, degree 6, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 6, projection operator: OK
   implicit convective term, divergence formulation, degree 6, inverse mass: OK
   implicit convective term, divergence formulation, degree 6, inverse mass, single precision: OK
   implicit convective term, divergence formulation, over-integration, degree 3, momentum operator, single precision: OK
   implicit convective term, divergence formulation, over-integration, degree 3, momentum operator: OK
-  implicit convective term, divergence formulation, over-integration, degree 3, projection operator, single precision: OK
-  implicit convective term, divergence formulation, over-integration, degree 3, projection operator: OK
   implicit convective term, divergence formulation, over-integration, degree 3, inverse mass: OK
   implicit convective term, divergence formulation, over-integration, degree 3, inverse mass, single precision: OK
   implicit convective term, divergence formulation, over-integration, degree 3, float, momentum operator: OK
-  implicit convective term, divergence formulation, over-integration, degree 3, float, projection operator: OK
   implicit convective term, divergence formulation, over-integration, degree 3, float, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 3, momentum operator, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 3, momentum operator: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 3, projection operator, single precision: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 3, projection operator: OK
   implicit convective term, divergence formulation, variable viscosity, degree 3, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, degree 2, momentum operator: OK
-  linearly implicit convective term, divergence formulation, degree 2, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, degree 2, projection operator: OK
   linearly implicit convective term, divergence formulation, degree 2, inverse mass: OK
   linearly implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, degree 3, momentum operator: OK
-  linearly implicit convective term, divergence formulation, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, degree 3, projection operator: OK
   linearly implicit convective term, divergence formulation, degree 3, inverse mass: OK
   linearly implicit convective term, divergence formulation, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, degree 4, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, degree 4, momentum operator: OK
-  linearly implicit convective term, divergence formulation, degree 4, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, degree 4, projection operator: OK
   linearly implicit convective term, divergence formulation, degree 4, inverse mass: OK
   linearly implicit convective term, divergence formulation, degree 4, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, degree 5, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, degree 5, momentum operator: OK
-  linearly implicit convective term, divergence formulation, degree 5, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, degree 5, projection operator: OK
   linearly implicit convective term, divergence formulation, degree 5, inverse mass: OK
   linearly implicit convective term, divergence formulation, degree 5, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, degree 6, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, degree 6, momentum operator: OK
-  linearly implicit convective term, divergence formulation, degree 6, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, degree 6, projection operator: OK
   linearly implicit convective term, divergence formulation, degree 6, inverse mass: OK
   linearly implicit convective term, divergence formulation, degree 6, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, momentum operator: OK
-  linearly implicit convective term, divergence formulation, over-integration, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, over-integration, degree 3, projection operator: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, inverse mass: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, float, momentum operator: OK
-  linearly implicit convective term, divergence formulation, over-integration, degree 3, float, projection operator: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, float, inverse mass: OK
   linearly implicit convective term, divergence formulation, variable viscosity, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, variable viscosity, degree 3, momentum operator: OK
-  linearly implicit convective term, divergence formulation, variable viscosity, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, variable viscosity, degree 3, projection operator: OK
   linearly implicit convective term, divergence formulation, variable viscosity, degree 3, inverse mass: OK
   linearly implicit convective term, divergence formulation, variable viscosity, degree 3, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator: OK
-  implicit convective term, convective formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 2, projection operator: OK
   implicit convective term, convective formulation, degree 2, inverse mass: OK
   implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 3, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 3, momentum operator: OK
-  implicit convective term, convective formulation, degree 3, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 3, projection operator: OK
   implicit convective term, convective formulation, degree 3, inverse mass: OK
   implicit convective term, convective formulation, degree 3, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 4, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 4, momentum operator: OK
-  implicit convective term, convective formulation, degree 4, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 4, projection operator: OK
   implicit convective term, convective formulation, degree 4, inverse mass: OK
   implicit convective term, convective formulation, degree 4, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 5, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 5, momentum operator: OK
-  implicit convective term, convective formulation, degree 5, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 5, projection operator: OK
   implicit convective term, convective formulation, degree 5, inverse mass: OK
   implicit convective term, convective formulation, degree 5, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 6, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 6, momentum operator: OK
-  implicit convective term, convective formulation, degree 6, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 6, projection operator: OK
   implicit convective term, convective formulation, degree 6, inverse mass: OK
   implicit convective term, convective formulation, degree 6, inverse mass, single precision: OK
   implicit convective term, convective formulation, over-integration, degree 3, momentum operator, single precision: OK
   implicit convective term, convective formulation, over-integration, degree 3, momentum operator: OK
-  implicit convective term, convective formulation, over-integration, degree 3, projection operator, single precision: OK
-  implicit convective term, convective formulation, over-integration, degree 3, projection operator: OK
   implicit convective term, convective formulation, over-integration, degree 3, inverse mass: OK
   implicit convective term, convective formulation, over-integration, degree 3, inverse mass, single precision: OK
   implicit convective term, convective formulation, over-integration, degree 3, float, momentum operator: OK
-  implicit convective term, convective formulation, over-integration, degree 3, float, projection operator: OK
   implicit convective term, convective formulation, over-integration, degree 3, float, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 3, momentum operator, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 3, momentum operator: OK
-  implicit convective term, convective formulation, variable viscosity, degree 3, projection operator, single precision: OK
-  implicit convective term, convective formulation, variable viscosity, degree 3, projection operator: OK
   implicit convective term, convective formulation, variable viscosity, degree 3, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, degree 2, momentum operator: OK
-  linearly implicit convective term, convective formulation, degree 2, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, degree 2, projection operator: OK
   linearly implicit convective term, convective formulation, degree 2, inverse mass: OK
   linearly implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, degree 3, momentum operator: OK
-  linearly implicit convective term, convective formulation, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, degree 3, projection operator: OK
   linearly implicit convective term, convective formulation, degree 3, inverse mass: OK
   linearly implicit convective term, convective formulation, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, degree 4, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, degree 4, momentum operator: OK
-  linearly implicit convective term, convective formulation, degree 4, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, degree 4, projection operator: OK
   linearly implicit convective term, convective formulation, degree 4, inverse mass: OK
   linearly implicit convective term, convective formulation, degree 4, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, degree 5, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, degree 5, momentum operator: OK
-  linearly implicit convective term, convective formulation, degree 5, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, degree 5, projection operator: OK
   linearly implicit convective term, convective formulation, degree 5, inverse mass: OK
   linearly implicit convective term, convective formulation, degree 5, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, degree 6, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, degree 6, momentum operator: OK
-  linearly implicit convective term, convective formulation, degree 6, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, degree 6, projection operator: OK
   linearly implicit convective term, convective formulation, degree 6, inverse mass: OK
   linearly implicit convective term, convective formulation, degree 6, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, momentum operator: OK
-  linearly implicit convective term, convective formulation, over-integration, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, over-integration, degree 3, projection operator: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, inverse mass: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, float, momentum operator: OK
-  linearly implicit convective term, convective formulation, over-integration, degree 3, float, projection operator: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, float, inverse mass: OK
   linearly implicit convective term, convective formulation, variable viscosity, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, variable viscosity, degree 3, momentum operator: OK
-  linearly implicit convective term, convective formulation, variable viscosity, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, variable viscosity, degree 3, projection operator: OK
   linearly implicit convective term, convective formulation, variable viscosity, degree 3, inverse mass: OK
   linearly implicit convective term, convective formulation, variable viscosity, degree 3, inverse mass, single precision: OK
 3D:
   Laplace formulation, degree 2, momentum operator, single precision: OK
   Laplace formulation, degree 2, momentum operator: OK
-  Laplace formulation, degree 2, projection operator, single precision: OK
-  Laplace formulation, degree 2, projection operator: OK
   Laplace formulation, degree 2, inverse mass: OK
   Laplace formulation, degree 2, inverse mass, single precision: OK
   divergence formulation, degree 2, momentum operator, single precision: OK
@@ -281,8 +200,6 @@
   divergence formulation, degree 2, inverse mass, single precision: OK
   Laplace formulation, degree 3, momentum operator, single precision: OK
   Laplace formulation, degree 3, momentum operator: OK
-  Laplace formulation, degree 3, projection operator, single precision: OK
-  Laplace formulation, degree 3, projection operator: OK
   Laplace formulation, degree 3, inverse mass: OK
   Laplace formulation, degree 3, inverse mass, single precision: OK
   divergence formulation, degree 3, momentum operator, single precision: OK
@@ -293,8 +210,6 @@
   divergence formulation, degree 3, inverse mass, single precision: OK
   Laplace formulation, degree 4, momentum operator, single precision: OK
   Laplace formulation, degree 4, momentum operator: OK
-  Laplace formulation, degree 4, projection operator, single precision: OK
-  Laplace formulation, degree 4, projection operator: OK
   Laplace formulation, degree 4, inverse mass: OK
   Laplace formulation, degree 4, inverse mass, single precision: OK
   divergence formulation, degree 4, momentum operator, single precision: OK
@@ -304,145 +219,98 @@
   divergence formulation, degree 4, inverse mass: OK
   divergence formulation, degree 4, inverse mass, single precision: OK
   variable viscosity, degree 3, float, momentum operator: OK
-  variable viscosity, degree 3, float, projection operator: OK
   variable viscosity, degree 3, float, inverse mass: OK
   variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
-  variable viscosity, degree 3, projection operator, single precision: OK
-  variable viscosity, degree 3, projection operator: OK
   variable viscosity, degree 3, inverse mass: OK
   variable viscosity, degree 3, inverse mass, single precision: OK
   not symmetrized, all components, degree 3, momentum operator, single precision: OK
   not symmetrized, all components, degree 3, momentum operator: OK
-  not symmetrized, all components, degree 3, projection operator, single precision: OK
-  not symmetrized, all components, degree 3, projection operator: OK
   not symmetrized, all components, degree 3, inverse mass: OK
   not symmetrized, all components, degree 3, inverse mass, single precision: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, momentum operator: OK
-  Laplace formulation, variable viscosity, divergence penalty, degree 3, projection operator, single precision: OK
-  Laplace formulation, variable viscosity, divergence penalty, degree 3, projection operator: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, inverse mass: OK
   Laplace formulation, variable viscosity, divergence penalty, degree 3, inverse mass, single precision: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, momentum operator: OK
-  Laplace formulation, variable viscosity, continuity penalty, degree 3, projection operator, single precision: OK
-  Laplace formulation, variable viscosity, continuity penalty, degree 3, projection operator: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, inverse mass: OK
   Laplace formulation, variable viscosity, continuity penalty, degree 3, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator: OK
-  implicit convective term, divergence formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 2, projection operator: OK
   implicit convective term, divergence formulation, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 3, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 3, momentum operator: OK
-  implicit convective term, divergence formulation, degree 3, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 3, projection operator: OK
   implicit convective term, divergence formulation, degree 3, inverse mass: OK
   implicit convective term, divergence formulation, degree 3, inverse mass, single precision: OK
   implicit convective term, divergence formulation, over-integration, degree 3, momentum operator, single precision: OK
   implicit convective term, divergence formulation, over-integration, degree 3, momentum operator: OK
-  implicit convective term, divergence formulation, over-integration, degree 3, projection operator, single precision: OK
-  implicit convective term, divergence formulation, over-integration, degree 3, projection operator: OK
   implicit convective term, divergence formulation, over-integration, degree 3, inverse mass: OK
   implicit convective term, divergence formulation, over-integration, degree 3, inverse mass, single precision: OK
   implicit convective term, divergence formulation, over-integration, degree 3, float, momentum operator: OK
-  implicit convective term, divergence formulation, over-integration, degree 3, float, projection operator: OK
   implicit convective term, divergence formulation, over-integration, degree 3, float, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 3, momentum operator, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 3, momentum operator: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 3, projection operator, single precision: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 3, projection operator: OK
   implicit convective term, divergence formulation, variable viscosity, degree 3, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, degree 2, momentum operator: OK
-  linearly implicit convective term, divergence formulation, degree 2, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, degree 2, projection operator: OK
   linearly implicit convective term, divergence formulation, degree 2, inverse mass: OK
   linearly implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, degree 3, momentum operator: OK
-  linearly implicit convective term, divergence formulation, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, degree 3, projection operator: OK
   linearly implicit convective term, divergence formulation, degree 3, inverse mass: OK
   linearly implicit convective term, divergence formulation, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, momentum operator: OK
-  linearly implicit convective term, divergence formulation, over-integration, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, over-integration, degree 3, projection operator: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, inverse mass: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, float, momentum operator: OK
-  linearly implicit convective term, divergence formulation, over-integration, degree 3, float, projection operator: OK
   linearly implicit convective term, divergence formulation, over-integration, degree 3, float, inverse mass: OK
   linearly implicit convective term, divergence formulation, variable viscosity, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, divergence formulation, variable viscosity, degree 3, momentum operator: OK
-  linearly implicit convective term, divergence formulation, variable viscosity, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, divergence formulation, variable viscosity, degree 3, projection operator: OK
   linearly implicit convective term, divergence formulation, variable viscosity, degree 3, inverse mass: OK
   linearly implicit convective term, divergence formulation, variable viscosity, degree 3, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator: OK
-  implicit convective term, convective formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 2, projection operator: OK
   implicit convective term, convective formulation, degree 2, inverse mass: OK
   implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 3, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 3, momentum operator: OK
-  implicit convective term, convective formulation, degree 3, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 3, projection operator: OK
   implicit convective term, convective formulation, degree 3, inverse mass: OK
   implicit convective term, convective formulation, degree 3, inverse mass, single precision: OK
   implicit convective term, convective formulation, over-integration, degree 3, momentum operator, single precision: OK
   implicit convective term, convective formulation, over-integration, degree 3, momentum operator: OK
-  implicit convective term, convective formulation, over-integration, degree 3, projection operator, single precision: OK
-  implicit convective term, convective formulation, over-integration, degree 3, projection operator: OK
   implicit convective term, convective formulation, over-integration, degree 3, inverse mass: OK
   implicit convective term, convective formulation, over-integration, degree 3, inverse mass, single precision: OK
   implicit convective term, convective formulation, over-integration, degree 3, float, momentum operator: OK
-  implicit convective term, convective formulation, over-integration, degree 3, float, projection operator: OK
   implicit convective term, convective formulation, over-integration, degree 3, float, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 3, momentum operator, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 3, momentum operator: OK
-  implicit convective term, convective formulation, variable viscosity, degree 3, projection operator, single precision: OK
-  implicit convective term, convective formulation, variable viscosity, degree 3, projection operator: OK
   implicit convective term, convective formulation, variable viscosity, degree 3, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, degree 2, momentum operator: OK
-  linearly implicit convective term, convective formulation, degree 2, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, degree 2, projection operator: OK
   linearly implicit convective term, convective formulation, degree 2, inverse mass: OK
   linearly implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, degree 3, momentum operator: OK
-  linearly implicit convective term, convective formulation, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, degree 3, projection operator: OK
   linearly implicit convective term, convective formulation, degree 3, inverse mass: OK
   linearly implicit convective term, convective formulation, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, momentum operator: OK
-  linearly implicit convective term, convective formulation, over-integration, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, over-integration, degree 3, projection operator: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, inverse mass: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, inverse mass, single precision: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, float, momentum operator: OK
-  linearly implicit convective term, convective formulation, over-integration, degree 3, float, projection operator: OK
   linearly implicit convective term, convective formulation, over-integration, degree 3, float, inverse mass: OK
   linearly implicit convective term, convective formulation, variable viscosity, degree 3, momentum operator, single precision: OK
   linearly implicit convective term, convective formulation, variable viscosity, degree 3, momentum operator: OK
-  linearly implicit convective term, convective formulation, variable viscosity, degree 3, projection operator, single precision: OK
-  linearly implicit convective term, convective formulation, variable viscosity, degree 3, projection operator: OK
   linearly implicit convective term, convective formulation, variable viscosity, degree 3, inverse mass: OK
   linearly implicit convective term, convective formulation, variable viscosity, degree 3, inverse mass, single precision: OK
 2D, simplices:
   Laplace formulation, degree 2, momentum operator, single precision: OK
   Laplace formulation, degree 2, momentum operator: OK
-  Laplace formulation, degree 2, projection operator, single precision: OK
-  Laplace formulation, degree 2, projection operator: OK
   Laplace formulation, degree 2, inverse mass: OK
   Laplace formulation, degree 2, inverse mass, single precision: OK
   divergence formulation, degree 2, momentum operator, single precision: OK
@@ -453,14 +321,10 @@
   divergence formulation, degree 2, inverse mass, single precision: OK
   variable viscosity, degree 2, momentum operator, single precision: OK
   variable viscosity, degree 2, momentum operator: OK
-  variable viscosity, degree 2, projection operator, single precision: OK
-  variable viscosity, degree 2, projection operator: OK
   variable viscosity, degree 2, inverse mass: OK
   variable viscosity, degree 2, inverse mass, single precision: OK
   Laplace formulation, degree 3, momentum operator, single precision: OK
   Laplace formulation, degree 3, momentum operator: OK
-  Laplace formulation, degree 3, projection operator, single precision: OK
-  Laplace formulation, degree 3, projection operator: OK
   Laplace formulation, degree 3, inverse mass: OK
   Laplace formulation, degree 3, inverse mass, single precision: OK
   divergence formulation, degree 3, momentum operator, single precision: OK
@@ -471,60 +335,41 @@
   divergence formulation, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
-  variable viscosity, degree 3, projection operator, single precision: OK
-  variable viscosity, degree 3, projection operator: OK
   variable viscosity, degree 3, inverse mass: OK
   variable viscosity, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 2, float, momentum operator: OK
-  variable viscosity, degree 2, float, projection operator: OK
   variable viscosity, degree 2, float, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator: OK
-  Laplace formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  Laplace formulation, variable viscosity, degree 2, projection operator: OK
   Laplace formulation, variable viscosity, degree 2, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   not symmetrized, all components, degree 2, momentum operator, single precision: OK
   not symmetrized, all components, degree 2, momentum operator: OK
-  not symmetrized, all components, degree 2, projection operator, single precision: OK
-  not symmetrized, all components, degree 2, projection operator: OK
   not symmetrized, all components, degree 2, inverse mass: OK
   not symmetrized, all components, degree 2, inverse mass, single precision: OK
   continuity penalty, degree 2, momentum operator, single precision: OK
   continuity penalty, degree 2, momentum operator: OK
-  continuity penalty, degree 2, projection operator, single precision: OK
-  continuity penalty, degree 2, projection operator: OK
   continuity penalty, degree 2, inverse mass: OK
   continuity penalty, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator: OK
-  implicit convective term, divergence formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 2, projection operator: OK
   implicit convective term, divergence formulation, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 2, projection operator: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator: OK
-  implicit convective term, convective formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 2, projection operator: OK
   implicit convective term, convective formulation, degree 2, inverse mass: OK
   implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator: OK
-  implicit convective term, convective formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  implicit convective term, convective formulation, variable viscosity, degree 2, projection operator: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass, single precision: OK
 3D, simplices:
   Laplace formulation, degree 2, momentum operator, single precision: OK
   Laplace formulation, degree 2, momentum operator: OK
-  Laplace formulation, degree 2, projection operator, single precision: OK
-  Laplace formulation, degree 2, projection operator: OK
   Laplace formulation, degree 2, inverse mass: OK
   Laplace formulation, degree 2, inverse mass, single precision: OK
   divergence formulation, degree 2, momentum operator, single precision: OK
@@ -535,14 +380,10 @@
   divergence formulation, degree 2, inverse mass, single precision: OK
   variable viscosity, degree 2, momentum operator, single precision: OK
   variable viscosity, degree 2, momentum operator: OK
-  variable viscosity, degree 2, projection operator, single precision: OK
-  variable viscosity, degree 2, projection operator: OK
   variable viscosity, degree 2, inverse mass: OK
   variable viscosity, degree 2, inverse mass, single precision: OK
   Laplace formulation, degree 3, momentum operator, single precision: OK
   Laplace formulation, degree 3, momentum operator: OK
-  Laplace formulation, degree 3, projection operator, single precision: OK
-  Laplace formulation, degree 3, projection operator: OK
   Laplace formulation, degree 3, inverse mass: OK
   Laplace formulation, degree 3, inverse mass, single precision: OK
   divergence formulation, degree 3, momentum operator, single precision: OK
@@ -553,60 +394,41 @@
   divergence formulation, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
-  variable viscosity, degree 3, projection operator, single precision: OK
-  variable viscosity, degree 3, projection operator: OK
   variable viscosity, degree 3, inverse mass: OK
   variable viscosity, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 2, float, momentum operator: OK
-  variable viscosity, degree 2, float, projection operator: OK
   variable viscosity, degree 2, float, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator: OK
-  Laplace formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  Laplace formulation, variable viscosity, degree 2, projection operator: OK
   Laplace formulation, variable viscosity, degree 2, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   not symmetrized, all components, degree 2, momentum operator, single precision: OK
   not symmetrized, all components, degree 2, momentum operator: OK
-  not symmetrized, all components, degree 2, projection operator, single precision: OK
-  not symmetrized, all components, degree 2, projection operator: OK
   not symmetrized, all components, degree 2, inverse mass: OK
   not symmetrized, all components, degree 2, inverse mass, single precision: OK
   continuity penalty, degree 2, momentum operator, single precision: OK
   continuity penalty, degree 2, momentum operator: OK
-  continuity penalty, degree 2, projection operator, single precision: OK
-  continuity penalty, degree 2, projection operator: OK
   continuity penalty, degree 2, inverse mass: OK
   continuity penalty, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator: OK
-  implicit convective term, divergence formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 2, projection operator: OK
   implicit convective term, divergence formulation, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 2, projection operator: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator: OK
-  implicit convective term, convective formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 2, projection operator: OK
   implicit convective term, convective formulation, degree 2, inverse mass: OK
   implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator: OK
-  implicit convective term, convective formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  implicit convective term, convective formulation, variable viscosity, degree 2, projection operator: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass, single precision: OK
 2D, mixed mesh:
   Laplace formulation, degree 2, momentum operator, single precision: OK
   Laplace formulation, degree 2, momentum operator: OK
-  Laplace formulation, degree 2, projection operator, single precision: OK
-  Laplace formulation, degree 2, projection operator: OK
   Laplace formulation, degree 2, inverse mass: OK
   Laplace formulation, degree 2, inverse mass, single precision: OK
   divergence formulation, degree 2, momentum operator, single precision: OK
@@ -617,14 +439,10 @@
   divergence formulation, degree 2, inverse mass, single precision: OK
   variable viscosity, degree 2, momentum operator, single precision: OK
   variable viscosity, degree 2, momentum operator: OK
-  variable viscosity, degree 2, projection operator, single precision: OK
-  variable viscosity, degree 2, projection operator: OK
   variable viscosity, degree 2, inverse mass: OK
   variable viscosity, degree 2, inverse mass, single precision: OK
   Laplace formulation, degree 3, momentum operator, single precision: OK
   Laplace formulation, degree 3, momentum operator: OK
-  Laplace formulation, degree 3, projection operator, single precision: OK
-  Laplace formulation, degree 3, projection operator: OK
   Laplace formulation, degree 3, inverse mass: OK
   Laplace formulation, degree 3, inverse mass, single precision: OK
   divergence formulation, degree 3, momentum operator, single precision: OK
@@ -635,60 +453,41 @@
   divergence formulation, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
-  variable viscosity, degree 3, projection operator, single precision: OK
-  variable viscosity, degree 3, projection operator: OK
   variable viscosity, degree 3, inverse mass: OK
   variable viscosity, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 2, float, momentum operator: OK
-  variable viscosity, degree 2, float, projection operator: OK
   variable viscosity, degree 2, float, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator: OK
-  Laplace formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  Laplace formulation, variable viscosity, degree 2, projection operator: OK
   Laplace formulation, variable viscosity, degree 2, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   not symmetrized, all components, degree 2, momentum operator, single precision: OK
   not symmetrized, all components, degree 2, momentum operator: OK
-  not symmetrized, all components, degree 2, projection operator, single precision: OK
-  not symmetrized, all components, degree 2, projection operator: OK
   not symmetrized, all components, degree 2, inverse mass: OK
   not symmetrized, all components, degree 2, inverse mass, single precision: OK
   continuity penalty, degree 2, momentum operator, single precision: OK
   continuity penalty, degree 2, momentum operator: OK
-  continuity penalty, degree 2, projection operator, single precision: OK
-  continuity penalty, degree 2, projection operator: OK
   continuity penalty, degree 2, inverse mass: OK
   continuity penalty, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator: OK
-  implicit convective term, divergence formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 2, projection operator: OK
   implicit convective term, divergence formulation, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 2, projection operator: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator: OK
-  implicit convective term, convective formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 2, projection operator: OK
   implicit convective term, convective formulation, degree 2, inverse mass: OK
   implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator: OK
-  implicit convective term, convective formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  implicit convective term, convective formulation, variable viscosity, degree 2, projection operator: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass, single precision: OK
 3D, mixed mesh:
   Laplace formulation, degree 2, momentum operator, single precision: OK
   Laplace formulation, degree 2, momentum operator: OK
-  Laplace formulation, degree 2, projection operator, single precision: OK
-  Laplace formulation, degree 2, projection operator: OK
   Laplace formulation, degree 2, inverse mass: OK
   Laplace formulation, degree 2, inverse mass, single precision: OK
   divergence formulation, degree 2, momentum operator, single precision: OK
@@ -699,14 +498,10 @@
   divergence formulation, degree 2, inverse mass, single precision: OK
   variable viscosity, degree 2, momentum operator, single precision: OK
   variable viscosity, degree 2, momentum operator: OK
-  variable viscosity, degree 2, projection operator, single precision: OK
-  variable viscosity, degree 2, projection operator: OK
   variable viscosity, degree 2, inverse mass: OK
   variable viscosity, degree 2, inverse mass, single precision: OK
   Laplace formulation, degree 3, momentum operator, single precision: OK
   Laplace formulation, degree 3, momentum operator: OK
-  Laplace formulation, degree 3, projection operator, single precision: OK
-  Laplace formulation, degree 3, projection operator: OK
   Laplace formulation, degree 3, inverse mass: OK
   Laplace formulation, degree 3, inverse mass, single precision: OK
   divergence formulation, degree 3, momentum operator, single precision: OK
@@ -717,52 +512,35 @@
   divergence formulation, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
-  variable viscosity, degree 3, projection operator, single precision: OK
-  variable viscosity, degree 3, projection operator: OK
   variable viscosity, degree 3, inverse mass: OK
   variable viscosity, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 2, float, momentum operator: OK
-  variable viscosity, degree 2, float, projection operator: OK
   variable viscosity, degree 2, float, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator: OK
-  Laplace formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  Laplace formulation, variable viscosity, degree 2, projection operator: OK
   Laplace formulation, variable viscosity, degree 2, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   not symmetrized, all components, degree 2, momentum operator, single precision: OK
   not symmetrized, all components, degree 2, momentum operator: OK
-  not symmetrized, all components, degree 2, projection operator, single precision: OK
-  not symmetrized, all components, degree 2, projection operator: OK
   not symmetrized, all components, degree 2, inverse mass: OK
   not symmetrized, all components, degree 2, inverse mass, single precision: OK
   continuity penalty, degree 2, momentum operator, single precision: OK
   continuity penalty, degree 2, momentum operator: OK
-  continuity penalty, degree 2, projection operator, single precision: OK
-  continuity penalty, degree 2, projection operator: OK
   continuity penalty, degree 2, inverse mass: OK
   continuity penalty, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator: OK
-  implicit convective term, divergence formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, divergence formulation, degree 2, projection operator: OK
   implicit convective term, divergence formulation, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  implicit convective term, divergence formulation, variable viscosity, degree 2, projection operator: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator: OK
-  implicit convective term, convective formulation, degree 2, projection operator, single precision: OK
-  implicit convective term, convective formulation, degree 2, projection operator: OK
   implicit convective term, convective formulation, degree 2, inverse mass: OK
   implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator: OK
-  implicit convective term, convective formulation, variable viscosity, degree 2, projection operator, single precision: OK
-  implicit convective term, convective formulation, variable viscosity, degree 2, projection operator: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass, single precision: OK

@@ -81,7 +81,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -157,16 +157,6 @@ Linear solver:
   Relative tolerance reference:              InitialResidual
   Maximum size of Krylov space:              30
   Exact inversion of Laplace operator:       false
-
-Postprocessing of velocity (penalty terms):
-  Solver:                                    CG
-  Maximum number of iterations:              1000
-  Absolute solver tolerance:                 1.0000e-12
-  Relative solver tolerance:                 1.0000e-08
-  Relative tolerance reference:              InitialResidual
-  Preconditioner projection step:            InverseMassMatrix
-  Update preconditioner projection step:     true
-  Update preconditioner every time steps:    1
 
 Generating grid for 2-dimensional problem:
 
@@ -259,7 +249,7 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 1.0000e-01:
-  Relative error (L2-norm): 1.83350e-06
+  Relative error (L2-norm): 1.84561e-06
 
 Calculate error for pressure at time t = 1.0000e-01:
-  Relative error (L2-norm): 4.26348e-05
+  Relative error (L2-norm): 4.26333e-05

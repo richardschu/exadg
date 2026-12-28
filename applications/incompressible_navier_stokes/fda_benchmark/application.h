@@ -162,7 +162,7 @@ do_set_parameters(Parameters & param, bool const is_precursor = false)
   param.divergence_penalty_factor                  = 1.0e0;
   param.use_continuity_penalty                     = true;
   param.continuity_penalty_factor                  = param.divergence_penalty_factor;
-  param.apply_penalty_terms_in_postprocessing_step = true;
+  param.apply_penalty_terms_in_postprocessing_step = false;
 
   // TURBULENCE
   param.turbulence_model_data.is_active        = false;

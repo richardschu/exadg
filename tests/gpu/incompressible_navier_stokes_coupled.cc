@@ -48,6 +48,10 @@ test_coupled_solver(dealii::ConditionalOStream & pcout)
   config.preconditioner_momentum = MomentumPreconditioner::Multigrid;
   test_solve<dim>(name, config, pcout);
 
+  config.penalty_terms_in_preconditioner = true;
+  test_solve<dim>(name + ", penalty terms in the preconditioner", config, pcout);
+  config.penalty_terms_in_preconditioner = false;
+
   config.iterative_pressure_block = true;
   test_solve<dim>(name + ", iterative solution of the pressure block", config, pcout);
   config.moving_mesh = true;

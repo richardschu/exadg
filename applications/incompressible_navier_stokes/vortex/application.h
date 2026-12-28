@@ -322,10 +322,7 @@ private:
     this->param.continuity_penalty_factor            = this->param.divergence_penalty_factor;
     this->param.continuity_penalty_components        = ContinuityPenaltyComponents::Normal;
     this->param.continuity_penalty_use_boundary_data = true;
-    if(this->param.temporal_discretization == TemporalDiscretization::BDFCoupledSolution)
-      this->param.apply_penalty_terms_in_postprocessing_step = false;
-    else
-      this->param.apply_penalty_terms_in_postprocessing_step = true;
+    this->param.apply_penalty_terms_in_postprocessing_step = false;
 
     // NUMERICAL PARAMETERS
     this->param.implement_block_diagonal_preconditioner_matrix_free = false;

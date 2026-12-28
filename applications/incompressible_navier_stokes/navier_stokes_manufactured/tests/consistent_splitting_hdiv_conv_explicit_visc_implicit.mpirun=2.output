@@ -131,8 +131,6 @@ Consistent splitting scheme:
   Relative tolerance reference:              InitialResidual
   Maximum size of Krylov space:              30
 
-  Projection step:
-
   Momentum step:
   Newton solver:
   Maximum number of iterations:              100

@@ -479,7 +479,7 @@ private:
     p.use_continuity_penalty                     = is_split;
     p.continuity_penalty_components              = ContinuityPenaltyComponents::Normal;
     p.continuity_penalty_use_boundary_data       = true;
-    p.apply_penalty_terms_in_postprocessing_step = true;
+    p.apply_penalty_terms_in_postprocessing_step = false;
 
     if(opt.element_type == ElementType::Simplex)
     {

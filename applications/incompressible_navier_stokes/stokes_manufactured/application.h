@@ -174,7 +174,7 @@ private:
     this->param.use_divergence_penalty                     = true;
     this->param.use_continuity_penalty                     = true;
     this->param.continuity_penalty_use_boundary_data       = true;
-    this->param.apply_penalty_terms_in_postprocessing_step = true;
+    this->param.apply_penalty_terms_in_postprocessing_step = false;
 
     // PROJECTION METHODS
 

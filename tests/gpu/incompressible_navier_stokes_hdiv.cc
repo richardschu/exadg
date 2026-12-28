@@ -52,8 +52,10 @@ run()
   test_operators<dim>("H(div)", config, pcout);
   config.formulation_viscous_term = FormulationViscousTerm::DivergenceFormulation;
   config.variable_viscosity       = true;
+  config.use_divergence_penalty   = true;
   test_operators<dim>("H(div), variable viscosity", config, pcout);
   test_operators<dim, float>("H(div), variable viscosity", config, pcout);
+  config.use_divergence_penalty   = false;
   config.formulation_viscous_term = FormulationViscousTerm::LaplaceFormulation;
   config.variable_viscosity       = false;
 

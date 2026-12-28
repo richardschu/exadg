@@ -198,6 +198,12 @@ public:
   print_solver_info() const final;
 
 protected:
+  /*
+   * Factor of the penalty terms in a separate step, see Parameters::incremental_penalty_step.
+   */
+  double
+  get_time_step_size_penalty_step() const;
+
   void
   allocate_vectors() override;
 

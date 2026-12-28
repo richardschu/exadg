@@ -232,6 +232,20 @@ public:
     return boundary_descriptor_laplace;
   }
 
+  /*
+   * Returns whether implicitly coupled reduced-order models at the outlets are part of the
+   * momentum equation. Otherwise, only the pressure step contains the models, and the momentum
+   * equation uses the resulting pressures.
+   */
+  bool
+  momentum_equation_contains_outlet_models() const
+  {
+    return reduced_order_port_operators.has_implicit_coupling() and
+           (param.is_coupled_solver() or
+            (param.temporal_discretization == TemporalDiscretization::BDFConsistentSplitting and
+             not param.use_divergence_correction()));
+  }
+
   ReducedOrderPortOperators<dim, Number> &
   get_reduced_order_port_operators()
   {
@@ -522,6 +536,23 @@ public:
 
   void
   rhs_add_projection_operator(VectorType & dst, double const time) const;
+
+  /*
+   * Homogeneous part of the divergence and continuity penalty terms for the current penalty
+   * parameters, see update_projection_operator().
+   */
+  void
+  apply_penalty_terms(VectorType & dst, VectorType const & src) const;
+
+  void
+  apply_penalty_terms_add(VectorType & dst, VectorType const & src) const;
+
+  /*
+   * Boundary data of the continuity penalty term on the right-hand side of the momentum
+   * equation, see Parameters::continuity_penalty_use_boundary_data.
+   */
+  void
+  rhs_add_penalty_terms(VectorType & dst, double const time) const;
 
   unsigned int
   solve_projection(VectorType &       dst,
@@ -851,6 +882,12 @@ private:
    */
   void
   initialize_velocity_operators_single();
+
+  Operators::DivergencePenaltyKernelData
+  get_divergence_penalty_kernel_data() const;
+
+  Operators::ContinuityPenaltyKernelData
+  get_continuity_penalty_kernel_data() const;
 
   /*
    * Initialization functions called during setup phase.

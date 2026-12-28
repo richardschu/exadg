@@ -213,7 +213,7 @@ private:
     this->param.continuity_penalty_factor                  = this->param.divergence_penalty_factor;
     this->param.continuity_penalty_components              = ContinuityPenaltyComponents::Normal;
     this->param.continuity_penalty_use_boundary_data       = true;
-    this->param.apply_penalty_terms_in_postprocessing_step = true;
+    this->param.apply_penalty_terms_in_postprocessing_step = false;
 
     // viscous term
     this->param.IP_formulation_viscous = InteriorPenaltyFormulation::SIPG;

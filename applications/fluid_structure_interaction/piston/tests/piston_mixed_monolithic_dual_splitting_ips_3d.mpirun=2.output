@@ -82,7 +82,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -369,10 +369,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for fluid velocity at time t = 5.0000e-02:
-  Absolute error (L2-norm): 4.58388e-06
+  Absolute error (L2-norm): 4.58450e-06
 
 Calculate error for fluid pressure at time t = 5.0000e-02:
-  Absolute error (L2-norm): 2.67842e-05
+  Absolute error (L2-norm): 2.68135e-05
 
 Calculate error for structure displacement at time t = 5.0000e-02:
-  Absolute error (L2-norm): 2.27988e-07
+  Absolute error (L2-norm): 2.27897e-07

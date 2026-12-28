@@ -1,5 +1,6 @@
 2D:
   dual splitting: OK
+  dual splitting, separate penalty step: OK
   dual splitting, preconditioners on the CPU: OK
   dual splitting, two preconditioners on the CPU: OK
   dual splitting, momentum multigrid: OK
@@ -14,6 +15,7 @@
   dual splitting, no pressure boundary: OK
   dual splitting, divergence penalty only: OK
   dual splitting, moving mesh: OK
+  dual splitting, moving mesh, separate penalty step: OK
   dual splitting, moving mesh, momentum multigrid: OK
   dual splitting, implicit convective term: OK
   dual splitting, implicit convective term and viscosity: OK
@@ -27,6 +29,7 @@
   dual splitting, mixed mesh, variable viscosity, momentum multigrid: OK
   dual splitting, mixed mesh: OK
   pressure correction: OK
+  pressure correction, separate penalty step: OK
   pressure correction, preconditioners on the CPU: OK
   pressure correction, momentum multigrid: OK
   pressure correction, algebraic multigrid as coarse grid solver, no pressure boundary: OK
@@ -36,6 +39,7 @@
   pressure correction, no pressure boundary: OK
   pressure correction, divergence penalty only: OK
   pressure correction, moving mesh: OK
+  pressure correction, moving mesh, separate penalty step: OK
   pressure correction, moving mesh, momentum multigrid: OK
   pressure correction, implicit convective term: OK
   pressure correction, implicit convective term and viscosity: OK
@@ -49,6 +53,7 @@
   pressure correction, mixed mesh: OK
 3D:
   dual splitting: OK
+  dual splitting, separate penalty step: OK
   dual splitting, preconditioners on the CPU: OK
   dual splitting, two preconditioners on the CPU: OK
   dual splitting, momentum multigrid: OK
@@ -63,6 +68,7 @@
   dual splitting, no pressure boundary: OK
   dual splitting, divergence penalty only: OK
   dual splitting, moving mesh: OK
+  dual splitting, moving mesh, separate penalty step: OK
   dual splitting, moving mesh, momentum multigrid: OK
   dual splitting, implicit convective term: OK
   dual splitting, implicit convective term and viscosity: OK
@@ -76,6 +82,7 @@
   dual splitting, mixed mesh, variable viscosity, momentum multigrid: OK
   dual splitting, mixed mesh: OK
   pressure correction: OK
+  pressure correction, separate penalty step: OK
   pressure correction, preconditioners on the CPU: OK
   pressure correction, momentum multigrid: OK
   pressure correction, algebraic multigrid as coarse grid solver, no pressure boundary: OK
@@ -85,6 +92,7 @@
   pressure correction, no pressure boundary: OK
   pressure correction, divergence penalty only: OK
   pressure correction, moving mesh: OK
+  pressure correction, moving mesh, separate penalty step: OK
   pressure correction, moving mesh, momentum multigrid: OK
   pressure correction, implicit convective term: OK
   pressure correction, implicit convective term and viscosity: OK

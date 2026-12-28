@@ -82,7 +82,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -244,14 +244,14 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Polymer contraction diagnostics (t = 5.000000e-02):
-  Flow rate inlet  (Q_in):      -7.778436e-01
-  Flow rate outlet (Q_out):     2.531320e-02
-  Relative mass error:          9.674572e-01
-  Mean inlet pressure (dp):     5.258697e+03
-  Velocity ||u||_L2:            4.162031e-01
-  Broken ||div u||_L2:          2.953468e-01
-  Discrete ||B u - b||_2:       5.236840e-02
-  Max shear rate (gdot_max):    2.779463e+00
-  Realized viscosity min:       9.759612e+01
-  Realized viscosity max:       8.922653e+02
-  Realized viscosity contrast:  9.142426e+00
+  Flow rate inlet  (Q_in):      -7.835782e-01
+  Flow rate outlet (Q_out):     2.748271e-02
+  Relative mass error:          9.649267e-01
+  Mean inlet pressure (dp):     5.475051e+03
+  Velocity ||u||_L2:            4.251273e-01
+  Broken ||div u||_L2:          3.462993e-01
+  Discrete ||B u - b||_2:       5.165601e-02
+  Max shear rate (gdot_max):    3.013346e+00
+  Realized viscosity min:       9.224143e+01
+  Realized viscosity max:       8.522027e+02
+  Realized viscosity contrast:  9.238827e+00

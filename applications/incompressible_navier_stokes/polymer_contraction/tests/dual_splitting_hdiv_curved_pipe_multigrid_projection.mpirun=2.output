@@ -85,7 +85,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               false
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Type of penalty parameter:                 ConvectiveTerm
   Include penalty terms in velocity preconditioner:true
 
@@ -232,17 +232,16 @@ ________________________________________________________________________________
 
 Polymer contraction diagnostics (t = 1.500000e-02):
   Flow rate inlet  (Q_in):      -9.928578e-02
-  Flow rate outlet (Q_out):     1.202497e-01
-  Relative mass error:          2.111471e-01
-  Mean inlet pressure (dp):     8.648550e+01
-  Velocity ||u||_L2:            2.454151e-01
-  Broken ||div u||_L2:          3.870248e-01
-  Discrete ||B u - b||_2:       2.339743e-02
-  Max shear rate (gdot_max):    2.086067e+00
+  Flow rate outlet (Q_out):     1.202591e-01
+  Relative mass error:          2.112418e-01
+  Mean inlet pressure (dp):     8.648033e+01
+  Velocity ||u||_L2:            2.454336e-01
+  Broken ||div u||_L2:          3.946630e-01
+  Discrete ||B u - b||_2:       2.373147e-02
+  Max shear rate (gdot_max):    2.087045e+00
   Realized viscosity min:       2.000000e-03
   Realized viscosity max:       2.000000e-03
   Realized viscosity contrast:  1.000000e+00
-Additive Schwarz preconditioner (2316 dofs): 200 applications
+Additive Schwarz preconditioner (2316 dofs): 220 applications
 Additive Schwarz preconditioner (2316 dofs): 414 applications
-Vertex patch solver (2316 dofs): 28 applications
 Additive Schwarz preconditioner (2316 dofs): 382 applications

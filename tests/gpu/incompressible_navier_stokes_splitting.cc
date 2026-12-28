@@ -54,6 +54,8 @@ run()
     config.temporal_discretization = scheme;
     test_solve<dim>(name, config, pcout);
 
+    config.separate_penalty_step = true;
+    test_solve<dim>(name + ", separate penalty step", config, pcout);
     config.preconditioners_on_cpu = {""};
     test_solve<dim>(name + ", preconditioners on the CPU", config, pcout);
     // settings that are not related to the splitting scheme
@@ -63,6 +65,7 @@ run()
     if(test_all)
       test_solve<dim>(name + ", two preconditioners on the CPU", config, pcout);
     config.preconditioners_on_cpu = {};
+    config.separate_penalty_step  = false;
 
     config.preconditioner_momentum = MomentumPreconditioner::Multigrid;
     test_solve<dim>(name + ", momentum multigrid", config, pcout);
@@ -86,6 +89,7 @@ run()
     config.only_dirichlet    = false;
     config.amg_coarse_solver = false;
 
+    config.separate_penalty_step      = true;
     config.mixed_precision_projection = MixedPrecision::None;
     config.mixed_precision_momentum   = MixedPrecision::None;
     if(test_all)
@@ -97,6 +101,7 @@ run()
     config.preconditioner_projection = PreconditionerProjection::PointJacobi;
     config.preconditioner_momentum   = MomentumPreconditioner::PointJacobi;
     test_solve<dim>(name + ", point Jacobi", config, pcout);
+    config.separate_penalty_step = false;
 
     config.preconditioner_pressure   = PreconditionerPressurePoisson::Multigrid;
     config.preconditioner_projection = PreconditionerProjection::InverseMassMatrix;
@@ -114,11 +119,16 @@ run()
     config.only_dirichlet = false;
 
     config.use_continuity_penalty = false;
+    config.separate_penalty_step  = true;
     test_solve<dim>(name + ", divergence penalty only", config, pcout);
+    config.separate_penalty_step  = false;
     config.use_continuity_penalty = true;
 
     config.moving_mesh = true;
     test_solve<dim>(name + ", moving mesh", config, pcout);
+    config.separate_penalty_step = true;
+    test_solve<dim>(name + ", moving mesh, separate penalty step", config, pcout);
+    config.separate_penalty_step   = false;
     config.preconditioner_momentum = MomentumPreconditioner::Multigrid;
     test_solve<dim>(name + ", moving mesh, momentum multigrid", config, pcout);
     config.preconditioner_momentum = MomentumPreconditioner::InverseMassMatrix;

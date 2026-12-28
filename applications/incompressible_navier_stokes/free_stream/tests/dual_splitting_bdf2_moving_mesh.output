@@ -84,7 +84,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -215,61 +215,61 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 1.0002e+00:
-  Relative error (L2-norm): 2.20860e-15
+  Relative error (L2-norm): 2.33310e-15
 
 Calculate error for pressure at time t = 1.0002e+00:
-  Relative error (L2-norm): 7.43382e-14
+  Relative error (L2-norm): 4.05085e-14
 
 Calculate error for velocity at time t = 2.0015e+00:
-  Relative error (L2-norm): 2.41145e-15
+  Relative error (L2-norm): 2.24069e-15
 
 Calculate error for pressure at time t = 2.0015e+00:
-  Relative error (L2-norm): 1.75513e-13
+  Relative error (L2-norm): 7.02438e-14
 
 Calculate error for velocity at time t = 3.0028e+00:
-  Relative error (L2-norm): 2.45504e-15
+  Relative error (L2-norm): 2.29551e-15
 
 Calculate error for pressure at time t = 3.0028e+00:
-  Relative error (L2-norm): 4.83462e-14
+  Relative error (L2-norm): 1.40937e-13
 
 Calculate error for velocity at time t = 4.0042e+00:
-  Relative error (L2-norm): 2.21189e-15
+  Relative error (L2-norm): 2.27861e-15
 
 Calculate error for pressure at time t = 4.0042e+00:
-  Relative error (L2-norm): 7.90541e-14
+  Relative error (L2-norm): 1.06036e-13
 
 Calculate error for velocity at time t = 5.0055e+00:
-  Relative error (L2-norm): 2.14743e-15
+  Relative error (L2-norm): 2.43142e-15
 
 Calculate error for pressure at time t = 5.0055e+00:
-  Relative error (L2-norm): 1.04278e-13
+  Relative error (L2-norm): 3.59131e-14
 
 Calculate error for velocity at time t = 6.0011e+00:
-  Relative error (L2-norm): 2.32238e-15
+  Relative error (L2-norm): 2.08267e-15
 
 Calculate error for pressure at time t = 6.0011e+00:
-  Relative error (L2-norm): 5.19775e-14
+  Relative error (L2-norm): 7.91235e-14
 
 Calculate error for velocity at time t = 7.0024e+00:
-  Relative error (L2-norm): 2.64118e-15
+  Relative error (L2-norm): 2.44365e-15
 
 Calculate error for pressure at time t = 7.0024e+00:
-  Relative error (L2-norm): 1.05298e-13
+  Relative error (L2-norm): 1.92436e-13
 
 Calculate error for velocity at time t = 8.0037e+00:
-  Relative error (L2-norm): 2.24361e-15
+  Relative error (L2-norm): 2.15728e-15
 
 Calculate error for pressure at time t = 8.0037e+00:
-  Relative error (L2-norm): 1.58820e-13
+  Relative error (L2-norm): 4.83426e-14
 
 Calculate error for velocity at time t = 9.0051e+00:
-  Relative error (L2-norm): 2.46574e-15
+  Relative error (L2-norm): 2.46414e-15
 
 Calculate error for pressure at time t = 9.0051e+00:
-  Relative error (L2-norm): 1.28165e-13
+  Relative error (L2-norm): 6.19179e-14
 
 Calculate error for velocity at time t = 1.0001e+01:
-  Relative error (L2-norm): 2.55011e-15
+  Relative error (L2-norm): 2.22523e-15
 
 Calculate error for pressure at time t = 1.0001e+01:
-  Relative error (L2-norm): 1.83223e-13
+  Relative error (L2-norm): 6.36833e-14

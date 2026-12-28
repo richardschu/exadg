@@ -176,8 +176,7 @@ OperatorCoupled<dim, Number>::setup_preconditioners_and_solvers()
 {
   Base::setup_preconditioners_and_solvers();
 
-  if(this->param.apply_penalty_terms_in_postprocessing_step)
-    Base::setup_projection_solver();
+  Base::setup_projection_solver();
 
   setup_block_preconditioner();
   setup_solver_coupled();

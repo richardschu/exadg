@@ -194,6 +194,14 @@ private:
   void
   viscous_step();
 
+  // penalty parameters and penalty terms of the momentum equation, see
+  // Parameters::apply_penalty_terms_in_postprocessing_step
+  void
+  prepare_penalty_terms_momentum_step();
+
+  void
+  rhs_add_penalty_terms(VectorType & rhs) const;
+
   void
   rhs_viscous(VectorType &       rhs,
               VectorType const & velocity_mass_operator,
@@ -258,7 +266,10 @@ private:
   mutable VectorType rhs_pressure_explicit;
   mutable bool       rhs_pressure_explicit_is_valid = false;
   VectorType         velocity_projection_last_iter;
-  VectorType         velocity_viscous_last_iter;
+
+  // see Parameters::incremental_penalty_step
+  VectorType penalty_terms_previous_velocity;
+  VectorType velocity_viscous_last_iter;
 
   // iteration counts
   std::pair<unsigned int /* calls */, unsigned long long /* iteration counts */>

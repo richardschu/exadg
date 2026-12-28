@@ -82,7 +82,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -159,15 +159,6 @@ Linear solver:
       Number of cycles:                      1
       Smoother type:                         ILU
   Exact inversion of Laplace operator:       false
-
-Postprocessing of velocity (penalty terms):
-  Solver:                                    CG
-  Maximum number of iterations:              1000
-  Absolute solver tolerance:                 1.0000e-12
-  Relative solver tolerance:                 1.0000e-10
-  Relative tolerance reference:              InitialResidual
-  Preconditioner projection step:            InverseMassMatrix
-  Update preconditioner projection step:     false
 
 Generating grid for 3-dimensional problem:
 
@@ -309,10 +300,10 @@ ________________________________________________________________________________
 Starting time loop ...
 
 Calculate error for velocity at time t = 5.0000e-01:
-  Absolute error (L2-norm): 2.28530e-04
+  Absolute error (L2-norm): 2.28532e-04
 
 Calculate error for pressure at time t = 5.0000e-01:
-  Absolute error (L2-norm): 4.80770e-04
+  Absolute error (L2-norm): 4.80771e-04
 
 Calculate error for temperature at time t = 5.0000e-01:
   Absolute error (L2-norm): 4.99845e-04

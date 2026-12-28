@@ -458,7 +458,7 @@ private:
     param.continuity_penalty_factor                  = param.divergence_penalty_factor;
     param.continuity_penalty_components              = ContinuityPenaltyComponents::Normal;
     param.continuity_penalty_use_boundary_data       = true;
-    param.apply_penalty_terms_in_postprocessing_step = true;
+    param.apply_penalty_terms_in_postprocessing_step = false;
 
     // The matrix-free inverse mass operator on non-hypercube elements requires affine cells, which
     // is violated by the deformed mapping of the ALE formulation.

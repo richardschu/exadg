@@ -33,6 +33,15 @@ namespace ExaDG
 namespace IncNS
 {
 template<int dim, typename Number>
+double
+TimeIntBDF<dim, Number>::get_time_step_size_penalty_step() const
+{
+  return param.use_incremental_penalty_step() ?
+           this->get_time_step_size() / this->bdf.get_gamma0() :
+           this->get_time_step_size();
+}
+
+template<int dim, typename Number>
 TimeIntBDF<dim, Number>::TimeIntBDF(
   std::shared_ptr<SpatialOperatorBase<dim, Number>> operator_in,
   std::shared_ptr<HelpersALE<dim, Number> const>    helpers_ale_in,

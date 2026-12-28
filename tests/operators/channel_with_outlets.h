@@ -99,6 +99,7 @@ private:
  * set_outlets() prescribes the pressure at the outlets, after_solve() is called at
  * the end of each time step before the time integrator updates the models at the
  * outlets. A restarted simulation continues at the time stored in the restart files.
+ * set_parameters() can change the parameters, velocity_end is the velocity at the end.
  */
 inline void
 run_channel(MPI_Comm const                                              mpi_comm,
@@ -112,12 +113,14 @@ run_channel(MPI_Comm const                                              mpi_comm
             unsigned int const                                          bdf_order = 2,
             IncNS::FormulationPressureGradientTerm const                grad_form =
               IncNS::FormulationPressureGradientTerm::Weak,
-            RestartData const * const restart_data                                 = nullptr,
-            bool const                restarted_simulation                         = false,
-            bool const                extrapolate_flow_rate_change_of_viscous_step = false,
-            bool const                correct_divergence_error                     = true,
-            Device const              device                                       = Device::CPU,
-            unsigned int const        n_refinements                                = 0)
+            RestartData const * const restart_data                                    = nullptr,
+            bool const                restarted_simulation                            = false,
+            bool const                extrapolate_flow_rate_change_of_viscous_step    = false,
+            bool const                correct_divergence_error                        = true,
+            Device const              device                                          = Device::CPU,
+            unsigned int const        n_refinements                                   = 0,
+            std::function<void(IncNS::Parameters &)> const &           set_parameters = nullptr,
+            dealii::LinearAlgebra::distributed::Vector<double> * const velocity_end   = nullptr)
 {
   using Number       = double;
   int constexpr dim  = 2;
@@ -205,6 +208,9 @@ run_channel(MPI_Comm const                                              mpi_comm
   if(restart_data != nullptr)
     param.restart_data = *restart_data;
   param.restarted_simulation = restarted_simulation;
+
+  if(set_parameters)
+    set_parameters(param);
 
   dealii::ConditionalOStream silent_pcout(silence.sink, false);
   param.check(silent_pcout);
@@ -304,6 +310,12 @@ run_channel(MPI_Comm const                                              mpi_comm
     time_integrator->advance_one_timestep_solve();
     after_solve();
     time_integrator->advance_one_timestep_post_solve();
+  }
+
+  if(velocity_end != nullptr)
+  {
+    velocity_end->reinit(time_integrator->get_velocity());
+    velocity_end->copy_locally_owned_data_from(time_integrator->get_velocity());
   }
 }
 } // namespace ExaDG

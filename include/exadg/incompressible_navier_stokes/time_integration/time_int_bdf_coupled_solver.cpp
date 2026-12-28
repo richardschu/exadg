@@ -304,6 +304,17 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
     }
   }
 
+  // Penalty terms of the previous velocity, see Parameters::incremental_penalty_step
+  if(this->param.use_incremental_penalty_step())
+  {
+    VectorType const & velocity_penalty_parameter =
+      this->first_coupling_iteration ? velocity_extrapolated : velocity_penalty_last_iter;
+    pde_operator->update_projection_operator(velocity_penalty_parameter,
+                                             this->get_time_step_size_penalty_step());
+    penalty_terms_previous_velocity.reinit(solution[0].block(0), true /* omit_zeroing_entries */);
+    pde_operator->apply_penalty_terms(penalty_terms_previous_velocity, solution[0].block(0));
+  }
+
   // Update divergence and continuity penalty operator in case
   // that these terms are added to the monolithic system of equations.
   if(this->param.apply_penalty_terms_in_postprocessing_step == false)
@@ -402,6 +413,8 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
       for(unsigned int i = 0; i < this->vec_convective_term.size(); ++i)
         rhs.add(-this->extra.get_beta(i), this->vec_convective_term[i]);
     }
+
+    rhs_add_penalty_terms(rhs);
 
     // HDIV: Dirichlet data in the identity rows of the normal velocity DoFs
     pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
@@ -611,6 +624,17 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
 
 template<int dim, typename Number>
 void
+TimeIntBDFCoupled<dim, Number>::rhs_add_penalty_terms(VectorType & rhs) const
+{
+  if(this->param.use_incremental_penalty_step())
+  {
+    rhs.add(-1.0, penalty_terms_previous_velocity);
+    pde_operator->rhs_add_penalty_terms(rhs, this->get_next_time());
+  }
+}
+
+template<int dim, typename Number>
+void
 TimeIntBDFCoupled<dim, Number>::evaluate_right_hand_side(BlockVectorType & rhs,
                                                          bool const        residual_evaluation,
                                                          BlockVectorType const & solution_np,
@@ -646,6 +670,8 @@ TimeIntBDFCoupled<dim, Number>::evaluate_right_hand_side(BlockVectorType & rhs,
 
   // apply mass operator to sum_alphai_ui and add to rhs vector
   pde_operator->apply_mass_operator_add(rhs.block(0), sum_alphai_ui);
+
+  rhs_add_penalty_terms(rhs.block(0));
 
   // HDIV: Dirichlet data in the identity rows of the normal velocity DoFs
   pde_operator->set_velocity_dirichlet_normal_values(rhs.block(0), this->get_next_time());
@@ -698,6 +724,11 @@ TimeIntBDFCoupled<dim, Number>::penalty_step()
   rhs.reinit(solution_np.block(0), true /* omit_zeroing_entries */);
   pde_operator->apply_mass_operator(rhs, solution_np.block(0));
 
+  // The momentum equation contains the penalty terms of the previous velocity and the boundary
+  // data already.
+  if(this->param.use_incremental_penalty_step())
+    rhs.add(this->get_time_step_size_penalty_step(), penalty_terms_previous_velocity);
+
   // extrapolate velocity to time t_n+1 and use this velocity field to
   // calculate the penalty parameter for the divergence and continuity penalty term
   VectorType velocity_extrapolated;
@@ -715,11 +746,13 @@ TimeIntBDFCoupled<dim, Number>::penalty_step()
   }
 
   // update projection operator
-  pde_operator->update_projection_operator(velocity_extrapolated, this->get_time_step_size());
+  pde_operator->update_projection_operator(velocity_extrapolated,
+                                           this->get_time_step_size_penalty_step());
 
   // right-hand side term: add inhomogeneous contributions of continuity penalty operator to
   // rhs-vector if desired
-  if(this->param.use_continuity_penalty and this->param.continuity_penalty_use_boundary_data)
+  if(this->param.use_continuity_penalty and this->param.continuity_penalty_use_boundary_data and
+     not this->param.use_incremental_penalty_step())
     pde_operator->rhs_add_projection_operator(rhs, this->get_next_time());
 
   bool const update_preconditioner =
@@ -976,7 +1009,7 @@ TimeIntBDFCoupled<dim, Number>::print_iterations() const
       (double)std::get<1>(iterations.second) / std::max(1., (double)iterations.first);
   }
 
-  if(this->param.apply_penalty_terms_in_postprocessing_step)
+  if(this->param.penalty_terms_in_separate_step())
   {
     names.push_back("Penalty terms");
     iterations_avg.push_back(iterations_penalty.second /

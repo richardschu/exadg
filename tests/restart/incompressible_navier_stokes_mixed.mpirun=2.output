@@ -93,7 +93,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -246,15 +246,15 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 2.75000e-02:
-    vector global l2 norm: 8.30234723e+00      
-    vector global l2 norm: 8.30288830e+00      
-    vector global l2 norm: 6.20147323e-02      
-    vector global l2 norm: 6.20227054e-02      
+    vector global l2 norm: 8.30235037e+00      
+    vector global l2 norm: 8.30289183e+00      
+    vector global l2 norm: 6.20152598e-02      
+    vector global l2 norm: 6.20232607e-02      
     vector global l2 norm: 4.51874403e+00      
     vector global l2 norm: 4.51904065e+00      
-    vector global l2 norm: 6.41025678e+00      
-    vector global l2 norm: 6.41068482e+00      
-    vector global l2 norm: 3.92748402e+01      
+    vector global l2 norm: 6.41027724e+00      
+    vector global l2 norm: 6.41070480e+00      
+    vector global l2 norm: 3.91351095e+01      
 
  ... done!
 ________________________________________________________________________________
@@ -285,10 +285,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-02:
-  Relative error (L2-norm): 3.85760e-04
+  Relative error (L2-norm): 4.03982e-04
 
 Calculate error for pressure at time t = 5.0000e-02:
-  Relative error (L2-norm): 1.12957e-02
+  Relative error (L2-norm): 1.12962e-02
 
 
 
@@ -376,7 +376,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -490,15 +490,15 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 8.30234723e+00      
-    vector global l2 norm: 8.30288830e+00      
-    vector global l2 norm: 6.20147323e-02      
-    vector global l2 norm: 6.20227054e-02      
+    vector global l2 norm: 8.30235037e+00      
+    vector global l2 norm: 8.30289183e+00      
+    vector global l2 norm: 6.20152598e-02      
+    vector global l2 norm: 6.20232607e-02      
     vector global l2 norm: 4.51874403e+00      
     vector global l2 norm: 4.51904065e+00      
-    vector global l2 norm: 6.41025678e+00      
-    vector global l2 norm: 6.41068482e+00      
-    vector global l2 norm: 3.92748402e+01      
+    vector global l2 norm: 6.41027724e+00      
+    vector global l2 norm: 6.41070480e+00      
+    vector global l2 norm: 3.91351095e+01      
 
  ... done!
 ________________________________________________________________________________
@@ -534,10 +534,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-02:
-  Relative error (L2-norm): 3.85760e-04
+  Relative error (L2-norm): 4.03982e-04
 
 Calculate error for pressure at time t = 5.0000e-02:
-  Relative error (L2-norm): 1.12957e-02
+  Relative error (L2-norm): 1.12962e-02
 
 
 
@@ -633,7 +633,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -704,16 +704,6 @@ Linear solver:
   Maximum size of Krylov space:              30
   Exact inversion of Laplace operator:       false
 
-Postprocessing of velocity (penalty terms):
-  Solver:                                    CG
-  Maximum number of iterations:              1000
-  Absolute solver tolerance:                 1.0000e-12
-  Relative solver tolerance:                 1.0000e-08
-  Relative tolerance reference:              InitialResidual
-  Preconditioner projection step:            InverseMassMatrix
-  Update preconditioner projection step:     true
-  Update preconditioner every time steps:    1
-
 Generating grid for 2-dimensional problem:
 
   Max. number of refinements:                1
@@ -782,12 +772,12 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 1.00000e-01:
-    vector global l2 norm: 8.26403722e+00      
-    vector global l2 norm: 8.26608385e+00      
-    vector global l2 norm: 6.14441997e-02      
-    vector global l2 norm: 6.14746358e-02      
-    vector global l2 norm: 6.38063860e+00      
-    vector global l2 norm: 6.38221951e+00      
+    vector global l2 norm: 8.26403619e+00      
+    vector global l2 norm: 8.26608280e+00      
+    vector global l2 norm: 6.14443669e-02      
+    vector global l2 norm: 6.14748034e-02      
+    vector global l2 norm: 6.38064869e+00      
+    vector global l2 norm: 6.38222961e+00      
 
  ... done!
 ________________________________________________________________________________
@@ -818,10 +808,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.0000e-01:
-  Relative error (L2-norm): 4.09457e-04
+  Relative error (L2-norm): 4.26198e-04
 
 Calculate error for pressure at time t = 2.0000e-01:
-  Relative error (L2-norm): 1.13011e-02
+  Relative error (L2-norm): 1.13002e-02
 
 
 
@@ -909,7 +899,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -980,16 +970,6 @@ Linear solver:
   Maximum size of Krylov space:              30
   Exact inversion of Laplace operator:       false
 
-Postprocessing of velocity (penalty terms):
-  Solver:                                    CG
-  Maximum number of iterations:              1000
-  Absolute solver tolerance:                 1.0000e-12
-  Relative solver tolerance:                 1.0000e-08
-  Relative tolerance reference:              InitialResidual
-  Preconditioner projection step:            InverseMassMatrix
-  Update preconditioner projection step:     true
-  Update preconditioner every time steps:    1
-
 Generating grid for 2-dimensional problem:
 
   Max. number of refinements:                2
@@ -1019,12 +999,12 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 8.26403722e+00      
-    vector global l2 norm: 8.26608385e+00      
-    vector global l2 norm: 6.14441997e-02      
-    vector global l2 norm: 6.14746358e-02      
-    vector global l2 norm: 6.38063860e+00      
-    vector global l2 norm: 6.38221951e+00      
+    vector global l2 norm: 8.26403619e+00      
+    vector global l2 norm: 8.26608280e+00      
+    vector global l2 norm: 6.14443669e-02      
+    vector global l2 norm: 6.14748034e-02      
+    vector global l2 norm: 6.38064869e+00      
+    vector global l2 norm: 6.38222961e+00      
 
  ... done!
 ________________________________________________________________________________
@@ -1060,10 +1040,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.0000e-01:
-  Relative error (L2-norm): 7.10318e-05
+  Relative error (L2-norm): 7.41850e-05
 
 Calculate error for pressure at time t = 2.0000e-01:
-  Relative error (L2-norm): 2.83363e-03
+  Relative error (L2-norm): 2.83317e-03
 
 
 
@@ -1161,6 +1141,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -1208,16 +1189,6 @@ Consistent splitting scheme:
   Relative solver tolerance:                 1.0000e-03
   Relative tolerance reference:              InitialResidual
   Maximum size of Krylov space:              30
-
-  Projection step:
-  Solver:                                    CG
-  Maximum number of iterations:              1000
-  Absolute solver tolerance:                 1.0000e-12
-  Relative solver tolerance:                 1.0000e-08
-  Relative tolerance reference:              InitialResidual
-  Preconditioner projection step:            InverseMassMatrix
-  Update preconditioner projection step:     true
-  Update preconditioner every time steps:    1
 
   Momentum step:
   Linear solver:
@@ -1315,13 +1286,13 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 2.75000e-02:
-    vector global l2 norm: 8.20869450e+00      
-    vector global l2 norm: 8.21716834e+00      
+    vector global l2 norm: 8.20869461e+00      
+    vector global l2 norm: 8.21716855e+00      
     vector global l2 norm: 1.06536238e+01      
     vector global l2 norm: 1.06541508e+01      
-    vector global l2 norm: 6.44066259e+00      
-    vector global l2 norm: 6.43858195e+00      
-    vector global l2 norm: 3.96694119e+01      
+    vector global l2 norm: 6.44065208e+00      
+    vector global l2 norm: 6.43857021e+00      
+    vector global l2 norm: 4.15941291e+01      
     vector global l2 norm: 1.06536238e+01      
 
  ... done!
@@ -1353,10 +1324,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-02:
-  Relative error (L2-norm): 6.80601e-04
+  Relative error (L2-norm): 6.89689e-04
 
 Calculate error for pressure at time t = 5.0000e-02:
-  Relative error (L2-norm): 1.31663e-02
+  Relative error (L2-norm): 1.31774e-02
 
 
 
@@ -1446,6 +1417,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -1493,16 +1465,6 @@ Consistent splitting scheme:
   Relative solver tolerance:                 1.0000e-03
   Relative tolerance reference:              InitialResidual
   Maximum size of Krylov space:              30
-
-  Projection step:
-  Solver:                                    CG
-  Maximum number of iterations:              1000
-  Absolute solver tolerance:                 1.0000e-12
-  Relative solver tolerance:                 1.0000e-08
-  Relative tolerance reference:              InitialResidual
-  Preconditioner projection step:            InverseMassMatrix
-  Update preconditioner projection step:     true
-  Update preconditioner every time steps:    1
 
   Momentum step:
   Linear solver:
@@ -1561,13 +1523,13 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 8.20869450e+00      
-    vector global l2 norm: 8.21716834e+00      
+    vector global l2 norm: 8.20869461e+00      
+    vector global l2 norm: 8.21716855e+00      
     vector global l2 norm: 1.06536238e+01      
     vector global l2 norm: 1.06541508e+01      
-    vector global l2 norm: 6.44066259e+00      
-    vector global l2 norm: 6.43858195e+00      
-    vector global l2 norm: 3.96694119e+01      
+    vector global l2 norm: 6.44065208e+00      
+    vector global l2 norm: 6.43857021e+00      
+    vector global l2 norm: 4.15941291e+01      
     vector global l2 norm: 1.06536238e+01      
 
  ... done!
@@ -1604,10 +1566,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-02:
-  Relative error (L2-norm): 6.80601e-04
+  Relative error (L2-norm): 6.89689e-04
 
 Calculate error for pressure at time t = 5.0000e-02:
-  Relative error (L2-norm): 1.31663e-02
+  Relative error (L2-norm): 1.31774e-02
 
 
 
@@ -1703,6 +1665,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -1857,12 +1820,12 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 1.00000e-01:
-    vector global l2 norm: 3.01322570e+01      
-    vector global l2 norm: 3.01397155e+01      
-    vector global l2 norm: 7.01380688e-02      
-    vector global l2 norm: 7.01727962e-02      
-    vector global l2 norm: 1.07653165e+01      
-    vector global l2 norm: 1.07679950e+01      
+    vector global l2 norm: 3.01319143e+01      
+    vector global l2 norm: 3.01393736e+01      
+    vector global l2 norm: 7.01462450e-02      
+    vector global l2 norm: 7.01809710e-02      
+    vector global l2 norm: 1.07654393e+01      
+    vector global l2 norm: 1.07681182e+01      
     vector global l2 norm: 0.00000000e+00      
 
  ... done!
@@ -1894,10 +1857,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.0000e-01:
-  Relative error (L2-norm): 1.43911e-03
+  Relative error (L2-norm): 1.47022e-03
 
 Calculate error for pressure at time t = 2.0000e-01:
-  Relative error (L2-norm): 3.45757e-02
+  Relative error (L2-norm): 3.44649e-02
 
 
 
@@ -1985,6 +1948,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -2100,12 +2064,12 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 3.01322570e+01      
-    vector global l2 norm: 3.01397155e+01      
-    vector global l2 norm: 7.01380688e-02      
-    vector global l2 norm: 7.01727962e-02      
-    vector global l2 norm: 1.07653165e+01      
-    vector global l2 norm: 1.07679950e+01      
+    vector global l2 norm: 3.01319143e+01      
+    vector global l2 norm: 3.01393736e+01      
+    vector global l2 norm: 7.01462450e-02      
+    vector global l2 norm: 7.01809710e-02      
+    vector global l2 norm: 1.07654393e+01      
+    vector global l2 norm: 1.07681182e+01      
     vector global l2 norm: 0.00000000e+00      
 
  ... done!
@@ -2142,7 +2106,7 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.0000e-01:
-  Relative error (L2-norm): 3.25512e-04
+  Relative error (L2-norm): 3.29749e-04
 
 Calculate error for pressure at time t = 2.0000e-01:
-  Relative error (L2-norm): 8.29346e-03
+  Relative error (L2-norm): 8.28150e-03

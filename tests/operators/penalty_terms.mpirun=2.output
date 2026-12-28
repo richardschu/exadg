@@ -1,0 +1,16 @@
+coupled solver
+  incremental step: [PASS]
+  momentum step:    [PASS]
+  same velocity:    [PASS]
+pressure correction, implicit convective term
+  incremental step: [PASS]
+  momentum step:    [PASS]
+  same velocity:    [PASS]
+dual splitting
+  incremental step: [PASS]
+  momentum step:    [PASS]
+  same velocity:    [PASS]
+consistent splitting
+  incremental step: [PASS]
+  momentum step:    [PASS]
+  same velocity:    [PASS]

@@ -82,7 +82,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
-  Apply penalty terms in postprocessing step:true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         false
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -200,7 +200,7 @@ Calculate error for velocity at time t = 1.0056e+01:
   Absolute error (L2-norm): 1.68135e-01
 
 Calculate error for pressure at time t = 1.0056e+01:
-  Absolute error (L2-norm): 1.27694e-09
+  Absolute error (L2-norm): 8.28916e-10
 
 ________________________________________________________________________________
 
@@ -211,7 +211,7 @@ Calculate error for velocity at time t = 2.0119e+01:
   Absolute error (L2-norm): 1.36693e-02
 
 Calculate error for pressure at time t = 2.0119e+01:
-  Absolute error (L2-norm): 9.62783e-11
+  Absolute error (L2-norm): 1.37546e-10
 
 ________________________________________________________________________________
 
@@ -222,7 +222,7 @@ Calculate error for velocity at time t = 3.0043e+01:
   Absolute error (L2-norm): 1.15089e-03
 
 Calculate error for pressure at time t = 3.0043e+01:
-  Absolute error (L2-norm): 6.71377e-12
+  Absolute error (L2-norm): 1.54219e-11
 
 ________________________________________________________________________________
 
@@ -233,7 +233,7 @@ Calculate error for velocity at time t = 4.0085e+01:
   Absolute error (L2-norm): 9.40746e-05
 
 Calculate error for pressure at time t = 4.0085e+01:
-  Absolute error (L2-norm): 3.23335e-13
+  Absolute error (L2-norm): 2.51869e-13
 
 ________________________________________________________________________________
 
@@ -244,7 +244,7 @@ Calculate error for velocity at time t = 5.0126e+01:
   Absolute error (L2-norm): 7.69248e-06
 
 Calculate error for pressure at time t = 5.0126e+01:
-  Absolute error (L2-norm): 2.49181e-14
+  Absolute error (L2-norm): 4.34502e-14
 
 ________________________________________________________________________________
 
@@ -255,7 +255,7 @@ Calculate error for velocity at time t = 6.0025e+01:
   Absolute error (L2-norm): 6.51593e-07
 
 Calculate error for pressure at time t = 6.0025e+01:
-  Absolute error (L2-norm): 9.39845e-15
+  Absolute error (L2-norm): 2.23734e-15
 
 ________________________________________________________________________________
 
@@ -266,7 +266,7 @@ Calculate error for velocity at time t = 7.0066e+01:
   Absolute error (L2-norm): 5.32807e-08
 
 Calculate error for pressure at time t = 7.0066e+01:
-  Absolute error (L2-norm): 1.16940e-15
+  Absolute error (L2-norm): 1.75221e-15
 
 ________________________________________________________________________________
 
@@ -277,7 +277,7 @@ Calculate error for velocity at time t = 8.0107e+01:
   Absolute error (L2-norm): 4.35676e-09
 
 Calculate error for pressure at time t = 8.0107e+01:
-  Absolute error (L2-norm): 1.71704e-15
+  Absolute error (L2-norm): 9.81669e-16
 
 ________________________________________________________________________________
 
@@ -285,10 +285,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 9.0006e+01:
-  Absolute error (L2-norm): 3.69035e-10
+  Absolute error (L2-norm): 3.69030e-10
 
 Calculate error for pressure at time t = 9.0006e+01:
-  Absolute error (L2-norm): 3.98259e-15
+  Absolute error (L2-norm): 3.88148e-15
 
 ________________________________________________________________________________
 
@@ -296,7 +296,7 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 1.0005e+02:
-  Absolute error (L2-norm): 3.01676e-11
+  Absolute error (L2-norm): 3.01672e-11
 
 Calculate error for pressure at time t = 1.0005e+02:
-  Absolute error (L2-norm): 5.22383e-15
+  Absolute error (L2-norm): 1.54992e-15

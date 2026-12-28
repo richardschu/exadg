@@ -84,6 +84,7 @@ Spatial discretization:
   Use divergence penalty term:               true
   Penalty factor divergence:                 1.0000e+00
   Use continuity penalty term:               true
+  Apply penalty terms in postprocessing step:false
   Use boundary data:                         true
   Penalty factor continuity:                 1.0000e+00
   Continuity penalty term components:        Normal
@@ -132,15 +133,6 @@ Consistent splitting scheme:
   Relative solver tolerance:                 1.0000e-03
   Relative tolerance reference:              InitialResidual
   Maximum size of Krylov space:              30
-
-  Projection step:
-  Solver:                                    CG
-  Maximum number of iterations:              1000
-  Absolute solver tolerance:                 1.0000e-14
-  Relative solver tolerance:                 1.0000e-14
-  Relative tolerance reference:              InitialResidual
-  Preconditioner projection step:            InverseMassMatrix
-  Update preconditioner projection step:     false
 
   Momentum step:
   Linear solver:
@@ -216,61 +208,61 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 1.0002e+00:
-  Relative error (L2-norm): 1.14134e-15
+  Relative error (L2-norm): 1.04327e-15
 
 Calculate error for pressure at time t = 1.0002e+00:
-  Relative error (L2-norm): 6.69416e-14
+  Relative error (L2-norm): 1.16024e-13
 
 Calculate error for velocity at time t = 2.0015e+00:
-  Relative error (L2-norm): 1.19317e-15
+  Relative error (L2-norm): 1.11973e-15
 
 Calculate error for pressure at time t = 2.0015e+00:
-  Relative error (L2-norm): 8.15909e-14
+  Relative error (L2-norm): 6.22552e-14
 
 Calculate error for velocity at time t = 3.0028e+00:
-  Relative error (L2-norm): 9.78758e-16
+  Relative error (L2-norm): 1.00341e-15
 
 Calculate error for pressure at time t = 3.0028e+00:
-  Relative error (L2-norm): 7.45642e-14
+  Relative error (L2-norm): 1.20541e-13
 
 Calculate error for velocity at time t = 4.0042e+00:
-  Relative error (L2-norm): 1.08147e-15
+  Relative error (L2-norm): 1.01421e-15
 
 Calculate error for pressure at time t = 4.0042e+00:
-  Relative error (L2-norm): 2.16094e-13
+  Relative error (L2-norm): 1.71484e-13
 
 Calculate error for velocity at time t = 5.0055e+00:
-  Relative error (L2-norm): 1.02716e-15
+  Relative error (L2-norm): 8.83553e-16
 
 Calculate error for pressure at time t = 5.0055e+00:
-  Relative error (L2-norm): 7.04793e-14
+  Relative error (L2-norm): 6.84546e-14
 
 Calculate error for velocity at time t = 6.0011e+00:
-  Relative error (L2-norm): 1.10697e-15
+  Relative error (L2-norm): 1.07220e-15
 
 Calculate error for pressure at time t = 6.0011e+00:
-  Relative error (L2-norm): 1.66701e-13
+  Relative error (L2-norm): 6.83555e-14
 
 Calculate error for velocity at time t = 7.0024e+00:
-  Relative error (L2-norm): 1.01804e-15
+  Relative error (L2-norm): 1.01483e-15
 
 Calculate error for pressure at time t = 7.0024e+00:
-  Relative error (L2-norm): 1.42397e-13
+  Relative error (L2-norm): 8.92889e-14
 
 Calculate error for velocity at time t = 8.0037e+00:
-  Relative error (L2-norm): 1.33121e-15
+  Relative error (L2-norm): 9.59487e-16
 
 Calculate error for pressure at time t = 8.0037e+00:
-  Relative error (L2-norm): 6.30541e-14
+  Relative error (L2-norm): 6.25840e-14
 
 Calculate error for velocity at time t = 9.0051e+00:
-  Relative error (L2-norm): 1.26320e-15
+  Relative error (L2-norm): 9.75410e-16
 
 Calculate error for pressure at time t = 9.0051e+00:
-  Relative error (L2-norm): 2.07469e-13
+  Relative error (L2-norm): 1.77645e-13
 
 Calculate error for velocity at time t = 1.0001e+01:
-  Relative error (L2-norm): 1.10747e-15
+  Relative error (L2-norm): 1.12336e-15
 
 Calculate error for pressure at time t = 1.0001e+01:
-  Relative error (L2-norm): 1.49916e-13
+  Relative error (L2-norm): 1.29932e-13

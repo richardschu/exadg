@@ -191,6 +191,21 @@ public:
   void
   update_penalty_parameters(VectorType const & velocity) const;
 
+  /*
+   * Kernels of the penalty terms, nullptr if the operator does not contain these terms.
+   */
+  std::shared_ptr<Operators::DivergencePenaltyKernel<dim, Number> const>
+  get_divergence_penalty_kernel() const
+  {
+    return div_penalty_kernel;
+  }
+
+  std::shared_ptr<Operators::ContinuityPenaltyKernel<dim, Number> const>
+  get_continuity_penalty_kernel() const
+  {
+    return conti_penalty_kernel;
+  }
+
   void
   set_reduced_order_port_operators(
     ReducedOrderPortOperators<dim, Number> const * port_operators_in);

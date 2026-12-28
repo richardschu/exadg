@@ -502,7 +502,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
   {
     momentum_step();
 
-    if(this->param.apply_penalty_terms_in_postprocessing_step)
+    if(this->param.penalty_terms_in_separate_step())
       penalty_step();
 
     this->update_reduced_order_network_trial_velocity(velocity_np);
@@ -818,6 +818,46 @@ TimeIntBDFConsistentSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
 
 template<int dim, typename Number>
 void
+TimeIntBDFConsistentSplitting<dim, Number>::prepare_penalty_terms_momentum_step()
+{
+  if(not(this->param.use_divergence_penalty or this->param.use_continuity_penalty) or
+     not(this->param.penalty_terms_in_momentum_equation() or
+         this->param.use_incremental_penalty_step()))
+    return;
+
+  // extrapolate velocity to time t_n+1 and use this velocity field to calculate the penalty
+  // parameters
+  VectorType velocity_extrapolated;
+  velocity_extrapolated.reinit(velocity[0], true /* omit_zeroing_entries */);
+  velocity_extrapolated.equ(this->extra.get_beta(0), velocity[0]);
+  for(unsigned int i = 1; i < velocity.size(); ++i)
+    velocity_extrapolated.add(this->extra.get_beta(i), velocity[i]);
+  if(this->param.penalty_terms_in_momentum_equation())
+  {
+    pde_operator->update_penalty_terms_momentum_step(velocity_extrapolated);
+  }
+  else
+  {
+    pde_operator->update_projection_operator(velocity_extrapolated,
+                                             this->get_time_step_size_penalty_step());
+    penalty_terms_previous_velocity.reinit(velocity[0], true /* omit_zeroing_entries */);
+    pde_operator->apply_penalty_terms(penalty_terms_previous_velocity, velocity[0]);
+  }
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::rhs_add_penalty_terms(VectorType & rhs) const
+{
+  if(this->param.use_incremental_penalty_step())
+    rhs.add(-1.0, penalty_terms_previous_velocity);
+
+  if(this->param.penalty_terms_in_momentum_equation() or this->param.use_incremental_penalty_step())
+    pde_operator->rhs_add_penalty_terms(rhs, this->get_next_time());
+}
+
+template<int dim, typename Number>
+void
 TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
 {
   ProfilerScope const scope("Momentum step");
@@ -881,6 +921,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
                                              this->get_next_time());
     }
   }
+
+  prepare_penalty_terms_momentum_step();
 
   // in case we need to iteratively solve a linear or nonlinear system of equations
   if(this->param.viscous_problem() or this->param.non_explicit_convective_problem())
@@ -1189,6 +1231,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::rhs_momentum(VectorType &       rhs,
     pde_operator->rhs_add_viscous_term(rhs, this->get_next_time());
   }
 
+  rhs_add_penalty_terms(rhs);
+
   // HDIV: values of the normal velocity on Dirichlet boundaries, see
   // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
   pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
@@ -1210,6 +1254,12 @@ TimeIntBDFConsistentSplitting<dim, Number>::penalty_step()
     rhs.reinit(velocity_np, true /* omit_zeroing_entries */);
     pde_operator->apply_mass_operator(rhs, velocity_np);
 
+    // The momentum equation contains the penalty terms of the previous velocity and the
+    // boundary data already.
+    double const time_step_size_penalty = this->get_time_step_size_penalty_step();
+    if(this->param.use_incremental_penalty_step())
+      rhs.add(time_step_size_penalty, penalty_terms_previous_velocity);
+
     // HDIV: values of the normal velocity on Dirichlet boundaries, see
     // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
     pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
@@ -1222,11 +1272,12 @@ TimeIntBDFConsistentSplitting<dim, Number>::penalty_step()
     for(unsigned int i = 1; i < velocity.size(); ++i)
       velocity_extrapolated.add(this->extra.get_beta(i), velocity[i]);
 
-    pde_operator->update_projection_operator(velocity_extrapolated, this->get_time_step_size());
+    pde_operator->update_projection_operator(velocity_extrapolated, time_step_size_penalty);
 
     // right-hand side term: add inhomogeneous contributions of continuity penalty operator to
     // rhs-vector if desired
-    if(this->param.use_continuity_penalty and this->param.continuity_penalty_use_boundary_data)
+    if(this->param.use_continuity_penalty and this->param.continuity_penalty_use_boundary_data and
+       not this->param.use_incremental_penalty_step())
       pde_operator->rhs_add_projection_operator(rhs, this->get_next_time());
 
     // solve linear system of equations
@@ -1438,7 +1489,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::print_iterations() const
     iterations_avg.push_back(iterations_mass.second / std::max(1., (double)iterations_mass.first));
   }
 
-  if(this->param.apply_penalty_terms_in_postprocessing_step)
+  if(this->param.penalty_terms_in_separate_step())
   {
     names.push_back("Penalty step");
     iterations_avg.push_back((double)iterations_penalty.second /

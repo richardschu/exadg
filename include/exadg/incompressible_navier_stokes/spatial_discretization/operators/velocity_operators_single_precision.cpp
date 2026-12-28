@@ -165,6 +165,18 @@ VelocityOperatorsSinglePrecision<dim>::update_viscosity(VectorTypeDouble const &
 
 template<int dim>
 void
+VelocityOperatorsSinglePrecision<dim>::update_penalty_parameters(VectorTypeDouble const & velocity)
+{
+  if(momentum_operator != nullptr)
+  {
+    VectorType velocity_single;
+    convert(velocity_single, velocity);
+    momentum_operator->update_penalty_parameters(velocity_single);
+  }
+}
+
+template<int dim>
+void
 VelocityOperatorsSinglePrecision<dim>::update_projection_operator(VectorTypeDouble const & velocity,
                                                                   double const time_step_size)
 {

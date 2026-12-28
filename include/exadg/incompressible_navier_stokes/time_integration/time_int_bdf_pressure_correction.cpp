@@ -472,12 +472,62 @@ TimeIntBDFPressureCorrection<dim, Number>::do_timestep_solve()
 
 template<int dim, typename Number>
 void
+TimeIntBDFPressureCorrection<dim, Number>::prepare_penalty_terms_momentum_step()
+{
+  if(not(this->param.use_divergence_penalty or this->param.use_continuity_penalty) or
+     not(this->param.penalty_terms_in_momentum_equation() or
+         this->param.use_incremental_penalty_step()))
+    return;
+
+  // extrapolate velocity to time t_n+1 and use this velocity field to calculate the penalty
+  // parameters
+  VectorType velocity_extrapolated;
+  velocity_extrapolated.reinit(velocity[0], true /* omit_zeroing_entries */);
+  // The separate step uses the velocity of the last coupling iteration.
+  if(this->first_coupling_iteration or this->param.penalty_terms_in_momentum_equation())
+  {
+    velocity_extrapolated.equ(this->extra.get_beta(0), velocity[0]);
+    for(unsigned int i = 1; i < velocity.size(); ++i)
+      velocity_extrapolated.add(this->extra.get_beta(i), velocity[i]);
+  }
+  else
+  {
+    velocity_extrapolated = velocity_projection_last_iter;
+  }
+  if(this->param.penalty_terms_in_momentum_equation())
+  {
+    pde_operator->update_penalty_terms_momentum_step(velocity_extrapolated);
+  }
+  else
+  {
+    pde_operator->update_projection_operator(velocity_extrapolated,
+                                             this->get_time_step_size_penalty_step());
+    penalty_terms_previous_velocity.reinit(velocity[0], true /* omit_zeroing_entries */);
+    pde_operator->apply_penalty_terms(penalty_terms_previous_velocity, velocity[0]);
+  }
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFPressureCorrection<dim, Number>::rhs_add_penalty_terms(VectorType & rhs) const
+{
+  if(this->param.use_incremental_penalty_step())
+    rhs.add(-1.0, penalty_terms_previous_velocity);
+
+  if(this->param.penalty_terms_in_momentum_equation() or this->param.use_incremental_penalty_step())
+    pde_operator->rhs_add_penalty_terms(rhs, this->get_next_time());
+}
+
+template<int dim, typename Number>
+void
 TimeIntBDFPressureCorrection<dim, Number>::momentum_step()
 {
   ProfilerScope const scope("Momentum step");
 
   dealii::Timer timer;
   timer.restart();
+
+  prepare_penalty_terms_momentum_step();
 
   // in case we need to iteratively solve a linear or nonlinear system of equations
   if(this->param.viscous_problem() or this->param.non_explicit_convective_problem())
@@ -839,6 +889,8 @@ TimeIntBDFPressureCorrection<dim, Number>::rhs_momentum(VectorType &       rhs,
     pde_operator->rhs_add_viscous_term(rhs, this->get_next_time());
   }
 
+  rhs_add_penalty_terms(rhs);
+
   // HDIV: values of the normal velocity on Dirichlet boundaries, see
   // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
   pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
@@ -876,8 +928,7 @@ TimeIntBDFPressureCorrection<dim, Number>::pressure_step(VectorType & pressure_i
       }
     };
 
-    bool const use_penalized_proj =
-      (this->param.use_divergence_penalty == true or this->param.use_continuity_penalty == true);
+    bool const use_penalized_proj = this->param.penalty_terms_in_separate_step();
     if(use_penalized_proj)
     {
       VectorType velocity_extrapolated;
@@ -891,7 +942,8 @@ TimeIntBDFPressureCorrection<dim, Number>::pressure_step(VectorType & pressure_i
       {
         velocity_extrapolated = velocity_projection_last_iter;
       }
-      pde_operator->update_projection_operator(velocity_extrapolated, this->get_time_step_size());
+      pde_operator->update_projection_operator(velocity_extrapolated,
+                                               this->get_time_step_size_penalty_step());
     }
 
     std::vector<double> const zeros(port_ops.n_ports(), 0.0);
@@ -910,7 +962,8 @@ TimeIntBDFPressureCorrection<dim, Number>::pressure_step(VectorType & pressure_i
         r_proj_base += delta_m;
       }
       if(use_penalized_proj and this->param.use_continuity_penalty and
-         this->param.continuity_penalty_use_boundary_data)
+         this->param.continuity_penalty_use_boundary_data and
+         not this->param.use_incremental_penalty_step())
       {
         pde_operator->rhs_add_projection_operator(r_proj_base, this->get_next_time());
       }
@@ -1176,6 +1229,11 @@ TimeIntBDFPressureCorrection<dim, Number>::rhs_projection(
     }
   }
 
+  // The momentum equation contains the penalty terms of the previous velocity and the boundary
+  // data already.
+  if(this->param.use_incremental_penalty_step())
+    rhs.add(this->get_time_step_size_penalty_step(), penalty_terms_previous_velocity);
+
   // HDIV: values of the normal velocity on Dirichlet boundaries, see
   // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
   pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
@@ -1198,7 +1256,7 @@ TimeIntBDFPressureCorrection<dim, Number>::projection_step(VectorType const & pr
   // and serves as a good initial guess for the case with penalty terms
   pde_operator->apply_inverse_mass_operator_dirichlet_normal(velocity_np, rhs);
 
-  if(this->param.use_divergence_penalty == true or this->param.use_continuity_penalty == true)
+  if(this->param.penalty_terms_in_separate_step())
   {
     // extrapolate velocity to time t_{n+1} and use this velocity field to
     // calculate the penalty parameter for the divergence and continuity penalty terms
@@ -1214,12 +1272,14 @@ TimeIntBDFPressureCorrection<dim, Number>::projection_step(VectorType const & pr
       velocity_extrapolated = velocity_projection_last_iter;
     }
 
-    pde_operator->update_projection_operator(velocity_extrapolated, this->get_time_step_size());
+    pde_operator->update_projection_operator(velocity_extrapolated,
+                                             this->get_time_step_size_penalty_step());
 
     // add inhomogeneous contributions of continuity penalty term after computing
     // the initial guess for the linear system of equations to make sure that the initial
     // guess is as accurate as possible
-    if(this->param.use_continuity_penalty and this->param.continuity_penalty_use_boundary_data)
+    if(this->param.use_continuity_penalty and this->param.continuity_penalty_use_boundary_data and
+       not this->param.use_incremental_penalty_step())
       pde_operator->rhs_add_projection_operator(rhs, this->get_next_time());
 
     // solve linear system of equations
@@ -1536,12 +1596,11 @@ TimeIntBDFPressureCorrection<dim, Number>::evaluate_monolithic_pressure_poisson_
       }
     };
 
-    bool const use_penalized_proj =
-      (this->param.use_divergence_penalty == true or this->param.use_continuity_penalty == true);
+    bool const use_penalized_proj = this->param.penalty_terms_in_separate_step();
     if(use_penalized_proj)
     {
       pde_operator->update_projection_operator(velocity_projection_last_iter,
-                                               this->get_time_step_size());
+                                               this->get_time_step_size_penalty_step());
     }
 
     double const              dt_over_g0 = this->get_time_step_size() / this->bdf.get_gamma0();
@@ -1558,7 +1617,8 @@ TimeIntBDFPressureCorrection<dim, Number>::evaluate_monolithic_pressure_poisson_
       pde_operator->apply_mass_operator(delta_m, diff_u);
       r_proj_base += delta_m;
       if(use_penalized_proj and this->param.use_continuity_penalty and
-         this->param.continuity_penalty_use_boundary_data)
+         this->param.continuity_penalty_use_boundary_data and
+         not this->param.use_incremental_penalty_step())
       {
         pde_operator->rhs_add_projection_operator(r_proj_base, this->get_next_time());
       }
