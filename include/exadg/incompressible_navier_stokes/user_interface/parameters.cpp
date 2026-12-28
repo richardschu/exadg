@@ -704,6 +704,14 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                 dealii::ExcMessage("Not implemented."));
   }
 
+  // DIVERGENCE CORRECTION
+  if(use_divergence_correction())
+  {
+    AssertThrow(degree_p != DegreePressure::EqualOrder,
+                dealii::ExcMessage("The divergence error stabilizes the pressure for equal-order "
+                                   "polynomials. Set correct_divergence_error = false."));
+  }
+
   // CONSISTENT SPLITTING SCHEME
   if(temporal_discretization == TemporalDiscretization::BDFConsistentSplitting)
   {

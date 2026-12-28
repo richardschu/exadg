@@ -125,6 +125,15 @@ protected:
   }
 
   /*
+   * Network of reduced-order models at the outlets, nullptr if there is none.
+   */
+  std::shared_ptr<ReducedOrderNetworkInterface const>
+  get_network() const
+  {
+    return network;
+  }
+
+  /*
    * Write/read the restart state of all Windkessel boundaries into/from `state`.
    */
   void

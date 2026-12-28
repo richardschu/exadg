@@ -764,7 +764,9 @@ public:
   // see OperatorProjectionMethods::update_divergence_correction(). If true, a correction
   // of the pressure step makes it of second order. The same holds for the flow rates and
   // pressures at outlets with reduced-order models, which then fulfill the mass balance
-  // exactly.
+  // exactly. Recommended for dual splitting with L2-conforming elements. The largest stable
+  // time step of consistent splitting becomes smaller, and the pressure error of HDIV
+  // elements larger. Equal-order polynomials are not possible.
   bool correct_divergence_error;
 
   // description: see enum declaration

@@ -1217,17 +1217,22 @@ OperatorProjectionMethods<dim, Number>::update_divergence_correction(
   this->reduced_order_port_operators.update_flow_rate_divergence(
     divergence, this->laplace_operator, preconditioner_pressure_poisson.get());
 
+  // Remove the constant from the integrated divergence and not from its nodal values, whose
+  // mean value is not the one of the function. The latter is unstable for high degrees.
+  if(this->is_pressure_level_undefined())
+    dealii::VectorTools::subtract_mean_value(divergence);
+
   VectorType divergence_nodal;
   this->initialize_vector_pressure(divergence_nodal);
   inverse_mass_divergence_correction.apply(divergence_nodal, divergence);
 
-  // The factor is between 0 and 1. The order of accuracy does not depend on it. A factor
-  // of 1 reduces the critical time step size.
-  double const factor = 0.5;
+  // The factor is between 0 and 1. The order of accuracy does not depend on it. Small
+  // factors need more time steps to become effective, large factors reduce the critical time
+  // step size, for consistent splitting more than for dual splitting.
+  double const factor =
+    this->param.temporal_discretization == TemporalDiscretization::BDFConsistentSplitting ? 0.25 :
+                                                                                            0.5;
   divergence_correction.add(static_cast<Number>(factor * gamma0_over_dt), divergence_nodal);
-
-  if(this->is_pressure_level_undefined())
-    dealii::VectorTools::subtract_mean_value(divergence_correction);
 }
 
 template<int dim, typename Number>

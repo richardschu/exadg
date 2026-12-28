@@ -1,0 +1,50 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "6",
+        "DegreeMax": "6",
+        "RefineSpaceMin": "1",
+        "RefineSpaceMax": "1"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "TriangulationType": "Distributed",
+        "SpatialDiscretization": "L2",
+        "MoveGrid": "true",
+        "ReadRestart": "false",
+        "WriteRestart": "false",
+        "IncludeConvectiveTerm": "true",
+        "BoundaryCondition": "PureDirichlet",
+        "StartTime": "0.0",
+        "EndTime": "1e-1",
+        "TimeStepSize": "1e-3",
+        "OrderTimeIntegrator": "2",
+        "CorrectDivergenceError": "true",
+        "IntervalStart": "0.0",
+        "IntervalEnd": "1.0",
+        "Density": "1.0",
+        "KinematicViscosity": "1e-6",
+        "UseGeneralizedNewtonianModel": "true",
+        "FormulationViscousTerm" : "DivergenceFormulation",
+        "TemporalDiscretization" : "BDFDualSplitting",
+        "TreatmentOfConvectiveTerm" : "Explicit",
+        "TreatmentOfVariableViscosity" : "Implicit",
+        "GeneralizedNewtonianViscosityMargin": "49e-6",
+        "GeneralizedNewtonianKappa": "1.0",
+        "GeneralizedNewtonianLambda": "1.0",
+        "GeneralizedNewtonianA": "2.0",
+        "GeneralizedNewtonianN": "0.5"
+    },
+    "Output": {
+        "OutputDirectory": "output_test_navier_stokes_manufactured/",
+        "OutputName": "dual_splitting_divergence_correction_moving_mesh",
+        "WriteOutput": "false"
+    }
+}
