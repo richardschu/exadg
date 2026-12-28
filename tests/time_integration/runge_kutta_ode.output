@@ -1,0 +1,30 @@
+Order of convergence:
+ExplicitEuler1  explicit, stages: 1, order conditions: 1, stiffly accurate: no, order 1 reached (linear, nonlinear): yes, yes
+Heun2           explicit, stages: 2, order conditions: 2, stiffly accurate: no, order 2 reached (linear, nonlinear): yes, yes
+SSPRK3          explicit, stages: 3, order conditions: 3, stiffly accurate: no, order 3 reached (linear, nonlinear): yes, yes
+ClassicalRK4    explicit, stages: 4, order conditions: 4, stiffly accurate: no, order 4 reached (linear, nonlinear): yes, yes
+ImplicitEuler1  diagonally implicit, stages: 1, order conditions: 1, stiffly accurate: yes, order 1 reached (linear, nonlinear): yes, yes
+Trapezoidal2    diagonally implicit, stages: 2, order conditions: 2, stiffly accurate: yes, order 2 reached (linear, nonlinear): yes, yes
+SDIRK2          diagonally implicit, stages: 2, order conditions: 2, stiffly accurate: yes, order 2 reached (linear, nonlinear): yes, yes
+SDIRK3          diagonally implicit, stages: 3, order conditions: 3, stiffly accurate: yes, order 3 reached (linear, nonlinear): yes, yes
+RadauIIA3       fully implicit, stages: 2, order conditions: 3, stiffly accurate: yes, order 3 reached (linear, nonlinear): yes, yes
+RadauIIA5       fully implicit, stages: 3, order conditions: 4, stiffly accurate: yes, order 5 reached (linear, nonlinear): yes, yes
+Ralston3        explicit, stages: 3, order conditions: 3, stiffly accurate: no, order 3 reached (linear, nonlinear): yes, yes
+
+Wrong tableaus:
+sum of b: rejected
+c: rejected
+size of A: rejected
+explicit class, implicit tableau: rejected
+
+Stiff ODE, lambda = 1000, time step size 0.1:
+explicit: sub-steps 100, error < 1e-4: yes
+diagonally implicit: sub-steps 1, error < 1e-4: yes
+diagonally implicit: sub-steps 1, error < 1e-4: yes
+fully implicit: sub-steps 1, error < 1e-4: yes
+too many sub-steps: rejected
+unstable explicit scheme: rejected
+
+Repetition of a time step:
+explicit: identical: yes
+diagonally implicit: identical: yes
