@@ -1,0 +1,10 @@
+implicit coupling, coupled: same flow rates and pressures at the outlets
+implicit coupling, pressure correction: same flow rates and pressures at the outlets
+implicit coupling, dual splitting: same flow rates and pressures at the outlets
+implicit coupling, dual splitting, divergence corrected: same flow rates and pressures at the outlets
+implicit coupling, consistent splitting, divergence corrected: same flow rates and pressures at the outlets
+explicit coupling, coupled: same flow rates and pressures at the outlets
+explicit coupling, pressure correction: same flow rates and pressures at the outlets
+explicit coupling, dual splitting: same flow rates and pressures at the outlets
+explicit coupling, dual splitting, divergence corrected: same flow rates and pressures at the outlets
+explicit coupling, consistent splitting, divergence corrected: same flow rates and pressures at the outlets

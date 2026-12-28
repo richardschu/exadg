@@ -452,7 +452,7 @@ PostProcessor<dim, Number>::do_postprocessing(VectorType const &     velocity,
 
 template<int dim, typename Number>
 void
-PostProcessor<dim, Number>::write_windkessel_restart_state(JsonMetadata & state) const
+PostProcessor<dim, Number>::write_outlet_restart_state(JsonMetadata & state) const
 {
   state.put("n_windkessel_boundaries", static_cast<unsigned int>(windkessel_boundaries.size()));
   for(unsigned int i = 0; i < windkessel_boundaries.size(); ++i)
@@ -461,18 +461,47 @@ PostProcessor<dim, Number>::write_windkessel_restart_state(JsonMetadata & state)
     windkessel_boundaries[i]->write_restart_state(state_i);
     state.put("windkessel_" + std::to_string(i), state_i);
   }
+
+  if(network != nullptr and network->has_restart_state())
+  {
+    JsonMetadata state_network;
+    network->write_restart_state(state_network);
+    state.put("network", state_network);
+  }
+
+  auto const & port_operators = navier_stokes_operator->get_reduced_order_port_operators();
+  if(not port_operators.get_flow_rate_change().empty())
+    state.put("outlet_flow_rate_change", port_operators.get_flow_rate_change());
+  if(not port_operators.get_flow_rate_divergence().empty())
+    state.put("outlet_flow_rate_divergence", port_operators.get_flow_rate_divergence());
 }
 
 template<int dim, typename Number>
 void
-PostProcessor<dim, Number>::read_windkessel_restart_state(JsonMetadata const & state)
+PostProcessor<dim, Number>::read_outlet_restart_state(JsonMetadata const & state)
 {
-  unsigned int const n_wk = state.get_integer<unsigned int>("n_windkessel_boundaries");
-  AssertThrow(n_wk == windkessel_boundaries.size(),
-              dealii::ExcMessage("The number of Windkessel boundaries changed at restart."));
-  for(unsigned int i = 0; i < windkessel_boundaries.size(); ++i)
-    windkessel_boundaries[i]->read_restart_state(
-      state.get_child("windkessel_" + std::to_string(i)));
+  if(not windkessel_boundaries.empty() or state.has("n_windkessel_boundaries"))
+  {
+    unsigned int const n_wk = state.get_integer<unsigned int>("n_windkessel_boundaries");
+    AssertThrow(n_wk == windkessel_boundaries.size(),
+                dealii::ExcMessage("The number of Windkessel boundaries changed at restart."));
+    for(unsigned int i = 0; i < windkessel_boundaries.size(); ++i)
+      windkessel_boundaries[i]->read_restart_state(
+        state.get_child("windkessel_" + std::to_string(i)));
+  }
+
+  if(network != nullptr and network->has_restart_state())
+  {
+    AssertThrow(state.has("network"),
+                dealii::ExcMessage("The restart files do not contain the state of the network."));
+    network->read_restart_state(state.get_child("network"));
+  }
+
+  auto const & port_operators = navier_stokes_operator->get_reduced_order_port_operators();
+  if(state.has("outlet_flow_rate_change"))
+    port_operators.set_flow_rate_change(state.get_double_vector("outlet_flow_rate_change"));
+  if(state.has("outlet_flow_rate_divergence"))
+    port_operators.set_flow_rate_divergence(state.get_double_vector("outlet_flow_rate_divergence"));
 }
 
 template<int dim, typename Number>
@@ -496,32 +525,12 @@ template<int dim, typename Number>
 std::string
 PostProcessor<dim, Number>::get_restart_state() const
 {
-  bool const write_network = network != nullptr and network->has_restart_state();
-
-  std::vector<double> const & flow_rate_change =
-    navier_stokes_operator->get_reduced_order_port_operators().get_flow_rate_change();
-
-  if(windkessel_boundaries.empty() and not write_network)
+  if(windkessel_boundaries.empty() and (network == nullptr or not network->has_restart_state()))
     return std::string();
 
   JsonMetadata state("State of the reduced-order models at the outlets.");
-  if(not windkessel_boundaries.empty())
-  {
-    write_windkessel_restart_state(state);
-    log_windkessel_restart_state("written", "PostProcessor");
-  }
-  if(write_network)
-  {
-    JsonMetadata state_network;
-    network->write_restart_state(state_network);
-    state.put("network", state_network);
-  }
-  if(not flow_rate_change.empty())
-    state.put("outlet_flow_rate_change", flow_rate_change);
-  std::vector<double> const & flow_rate_divergence =
-    navier_stokes_operator->get_reduced_order_port_operators().get_flow_rate_divergence();
-  if(not flow_rate_divergence.empty())
-    state.put("outlet_flow_rate_divergence", flow_rate_divergence);
+  write_outlet_restart_state(state);
+  log_windkessel_restart_state("written", "PostProcessor");
   return state.to_string();
 }
 
@@ -529,27 +538,13 @@ template<int dim, typename Number>
 void
 PostProcessor<dim, Number>::set_restart_state(std::string const & state)
 {
-  bool const read_network = network != nullptr and network->has_restart_state();
-
-  AssertThrow(not read_network or not state.empty(),
+  AssertThrow(network == nullptr or not network->has_restart_state() or not state.empty(),
               dealii::ExcMessage("The restart files do not contain the state of the network."));
   if(state.empty())
     return;
 
-  JsonMetadata const metadata = JsonMetadata::from_string(state);
-  if(not windkessel_boundaries.empty())
-  {
-    read_windkessel_restart_state(metadata);
-    log_windkessel_restart_state("read", "PostProcessor");
-  }
-  if(read_network)
-    network->read_restart_state(metadata.get_child("network"));
-  if(metadata.has("outlet_flow_rate_change"))
-    navier_stokes_operator->get_reduced_order_port_operators().set_flow_rate_change(
-      metadata.get_double_vector("outlet_flow_rate_change"));
-  if(metadata.has("outlet_flow_rate_divergence"))
-    navier_stokes_operator->get_reduced_order_port_operators().set_flow_rate_divergence(
-      metadata.get_double_vector("outlet_flow_rate_divergence"));
+  read_outlet_restart_state(JsonMetadata::from_string(state));
+  log_windkessel_restart_state("read", "PostProcessor");
 }
 
 template<int dim, typename Number>

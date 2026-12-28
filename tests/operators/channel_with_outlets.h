@@ -115,7 +115,8 @@ run_channel(MPI_Comm const                                              mpi_comm
             RestartData const * const restart_data                                 = nullptr,
             bool const                restarted_simulation                         = false,
             bool const                extrapolate_flow_rate_change_of_viscous_step = false,
-            bool const                correct_divergence_error                     = false)
+            bool const                correct_divergence_error                     = false,
+            Device const              device                                       = Device::CPU)
 {
   using Number       = double;
   int constexpr dim  = 2;
@@ -187,6 +188,15 @@ run_channel(MPI_Comm const                                              mpi_comm
   param.preconditioner_projection = IncNS::PreconditionerProjection::InverseMassMatrix;
   param.use_divergence_penalty    = false;
   param.use_continuity_penalty    = false;
+
+  param.device = device;
+  if(device == Device::GPU)
+  {
+    // also test the small levels on the GPU
+    param.grid.create_coarse_triangulations                   = true;
+    param.multigrid_data_pressure_poisson.min_unknowns_device = 0;
+    param.multigrid_data_pressure_block.min_unknowns_device   = 0;
+  }
 
   if(restart_data != nullptr)
     param.restart_data = *restart_data;

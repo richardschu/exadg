@@ -134,13 +134,13 @@ protected:
   }
 
   /*
-   * Write/read the restart state of all Windkessel boundaries into/from `state`.
+   * Write/read the restart state of all reduced-order models at the outlets into/from `state`.
    */
   void
-  write_windkessel_restart_state(JsonMetadata & state) const;
+  write_outlet_restart_state(JsonMetadata & state) const;
 
   void
-  read_windkessel_restart_state(JsonMetadata const & state);
+  read_outlet_restart_state(JsonMetadata const & state);
 
   void
   log_windkessel_restart_state(std::string const & action, std::string const & caller_name) const;
