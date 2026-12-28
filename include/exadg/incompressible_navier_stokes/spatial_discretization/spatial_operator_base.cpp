@@ -2856,8 +2856,31 @@ void
 SpatialOperatorBase<dim, Number>::apply_penalty_terms(VectorType &       dst,
                                                       VectorType const & src) const
 {
-  dst = 0.0;
-  apply_penalty_terms_add(dst, src);
+  // The operator on the device contains the mass operator and the penalty terms multiplied by the
+  // time step size.
+  if(projection_operator_device != nullptr)
+  {
+    auto const & partitioner = projection_operator_device->get_group_partitioner();
+
+    Portable::VectorDevice<Number> src_device, dst_device;
+    projection_operator_device->initialize_dof_vector(src_device);
+    projection_operator_device->initialize_dof_vector(dst_device);
+    partitioner.copy_to_device(src_device, src);
+    projection_operator_device->update_if_needed();
+    projection_operator_device->vmult(dst_device, src_device);
+    partitioner.copy_to_host(dst, dst_device);
+
+    VectorType mass;
+    mass.reinit(dst, true /* omit_zeroing_entries */);
+    mass_operator.apply(mass, src);
+    dst -= mass;
+    dst *= static_cast<Number>(1.0 / projection_operator->get_time_step_size());
+  }
+  else
+  {
+    dst = 0.0;
+    apply_penalty_terms_add(dst, src);
+  }
 }
 
 template<int dim, typename Number>

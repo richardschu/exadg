@@ -14,3 +14,7 @@ consistent splitting
   incremental step: [PASS]
   momentum step:    [PASS]
   same velocity:    [PASS]
+implicitly coupled outlets, difference of the flow rates
+  pressure correction : [PASS]
+  dual splitting      : [PASS]
+  consistent splitting: [PASS]

@@ -609,6 +609,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::pressure_step()
                                                this->get_next_time());
     }
 
+    prepare_penalty_terms_momentum_step();
+
     VectorType r_proj_base(velocity_np);
     r_proj_base = 0.0;
     if(this->param.right_hand_side)
@@ -640,6 +642,23 @@ TimeIntBDFConsistentSplitting<dim, Number>::pressure_step()
                                                    0.0 /* scaling_factor_mass */);
       r_proj_base -= visc_u_extra;
     }
+
+    // Penalty terms, which change the flow rates at the outlets: the momentum operator applied
+    // above contains the homogeneous part if the terms are part of the momentum equation.
+    if(this->param.use_incremental_penalty_step())
+    {
+      VectorType velocity_extra(velocity[0]);
+      velocity_extra.equ(this->extra.get_beta(0), velocity[0]);
+      for(unsigned int i = 1; i < velocity.size(); ++i)
+        velocity_extra.add(this->extra.get_beta(i), velocity[i]);
+      VectorType penalty_terms(velocity_np);
+      pde_operator->apply_penalty_terms(penalty_terms, velocity_extra);
+      r_proj_base -= penalty_terms;
+    }
+    if(this->param.penalty_terms_in_momentum_equation() or
+       this->param.use_incremental_penalty_step())
+      pde_operator->rhs_add_penalty_terms(r_proj_base, this->get_next_time());
+
     r_proj_base *= dt_over_g0;
     pde_operator->set_velocity_dirichlet_normal_values(r_proj_base, this->get_next_time());
     if(this->store_solution)

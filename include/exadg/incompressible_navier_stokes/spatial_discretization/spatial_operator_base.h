@@ -540,6 +540,7 @@ public:
   /*
    * Homogeneous part of the divergence and continuity penalty terms for the current penalty
    * parameters, see update_projection_operator().
+   * apply_penalty_terms() uses the device if the separate penalty step is solved on the device.
    */
   void
   apply_penalty_terms(VectorType & dst, VectorType const & src) const;

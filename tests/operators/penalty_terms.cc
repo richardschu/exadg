@@ -23,7 +23,8 @@
  * Order of accuracy in time with divergence and continuity penalty terms as part of the momentum
  * equation and in an incremental separate step, see
  * Parameters::apply_penalty_terms_in_postprocessing_step. Unsteady flow through a 2D channel with
- * two outlets.
+ * two outlets. With implicitly coupled Windkessel models, both schemes have to yield the same flow
+ * rates at the outlets.
  */
 
 // C/C++
@@ -32,6 +33,8 @@
 #include <vector>
 
 // ExaDG
+#include <exadg/incompressible_navier_stokes/user_interface/windkessel_model.h>
+
 #include "channel_with_outlets.h"
 
 using namespace ExaDG;
@@ -149,6 +152,76 @@ main(int argc, char ** argv)
             << (relative_difference < 1.e-4 ?
                   "[PASS]" :
                   "[FAIL] difference " + std::to_string(relative_difference))
+            << std::endl;
+    }
+
+    pcout << "implicitly coupled outlets, difference of the flow rates" << std::endl;
+    for(auto const & [name, temporal_discretization] :
+        std::vector<std::pair<std::string, TemporalDiscretization>>{
+          {"pressure correction ", TemporalDiscretization::BDFPressureCorrection},
+          {"dual splitting      ", TemporalDiscretization::BDFDualSplitting},
+          {"consistent splitting", TemporalDiscretization::BDFConsistentSplitting}})
+    {
+      std::vector<std::vector<double>> flow_rates;
+      for(bool const momentum_step : {false, true})
+      {
+        std::vector<std::shared_ptr<WindkesselBoundary>> outlets;
+        for(unsigned int const id : {2, 3})
+        {
+          // the outlets differ in the compliance, so that the flow is not symmetric
+          WindkesselParameters parameters;
+          parameters.id            = id;
+          parameters.id_ref        = id;
+          parameters.density       = 1.0;
+          parameters.Rp            = 6.0;
+          parameters.Rd            = 12.0;
+          parameters.C             = id == 2 ? 0.005 : 0.015;
+          parameters.pd            = 0.0;
+          parameters.p0            = 6.0;
+          parameters.t_ramp        = 0.0;
+          parameters.coupling_mode = WindkesselCouplingMode::Implicit;
+          outlets.push_back(std::make_shared<WindkesselBoundary>(parameters));
+        }
+
+        std::vector<double> series;
+        run_channel(
+          comm,
+          temporal_discretization,
+          1.0 /* density */,
+          2 /* n_outlets */,
+          [&](BoundaryDescriptor<2> & boundary_descriptor) {
+            for(auto const & outlet : outlets)
+              boundary_descriptor.pressure->insert_windkessel_bc(outlet);
+          },
+          [&]() { series.push_back(outlets[0]->get_flow_rate()); },
+          0.005,
+          100,
+          2 /* bdf_order */,
+          FormulationPressureGradientTerm::Weak,
+          nullptr,
+          false,
+          true,
+          true,
+          Device::CPU,
+          1 /* n_refinements */,
+          [&](Parameters & param) {
+            param.viscosity                                  = 1.e-3;
+            param.use_divergence_penalty                     = true;
+            param.use_continuity_penalty                     = true;
+            param.continuity_penalty_components              = ContinuityPenaltyComponents::Normal;
+            param.continuity_penalty_use_boundary_data       = true;
+            param.type_penalty_parameter                     = TypePenaltyParameter::ConvectiveTerm;
+            param.apply_penalty_terms_in_postprocessing_step = not momentum_step;
+          });
+        flow_rates.push_back(series);
+      }
+
+      double difference = 0.0;
+      for(unsigned int i = 0; i < flow_rates[0].size(); ++i)
+        difference = std::max(difference, std::abs(flow_rates[0][i] - flow_rates[1][i]));
+      pcout << "  " << name << ": "
+            << (difference < 1.e-5 ? "[PASS]" :
+                                     "[FAIL] " + std::to_string(1.e6 * difference) + "e-6")
             << std::endl;
     }
   }
