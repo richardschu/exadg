@@ -108,6 +108,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       1
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -243,14 +244,14 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Polymer contraction diagnostics (t = 5.000000e-02):
-  Flow rate inlet  (Q_in):      -7.775639e-01
-  Flow rate outlet (Q_out):     2.045117e-02
-  Relative mass error:          9.736984e-01
-  Mean inlet pressure (dp):     4.689341e+03
-  Velocity ||u||_L2:            4.009000e-01
-  Broken ||div u||_L2:          2.961875e-01
-  Discrete ||B u - b||_2:       5.351041e-02
-  Max shear rate (gdot_max):    2.248677e+00
-  Realized viscosity min:       1.131596e+02
-  Realized viscosity max:       9.253070e+02
-  Realized viscosity contrast:  8.177011e+00
+  Flow rate inlet  (Q_in):      -7.778436e-01
+  Flow rate outlet (Q_out):     2.531320e-02
+  Relative mass error:          9.674572e-01
+  Mean inlet pressure (dp):     5.258697e+03
+  Velocity ||u||_L2:            4.162031e-01
+  Broken ||div u||_L2:          2.953468e-01
+  Discrete ||B u - b||_2:       5.236840e-02
+  Max shear rate (gdot_max):    2.779463e+00
+  Realized viscosity min:       9.759612e+01
+  Realized viscosity max:       8.922653e+02
+  Realized viscosity contrast:  9.142426e+00

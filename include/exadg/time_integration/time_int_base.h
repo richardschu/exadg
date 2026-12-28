@@ -274,10 +274,10 @@ protected:
    * specific to the time integrator: the number of time steps done so far and the postprocessor's
    * restart state. The header is available on all processes when reading.
    */
-  void
+  virtual void
   write_restart_header_extension(JsonMetadata & header) const;
 
-  void
+  virtual void
   read_restart_header_extension(JsonMetadata const & header);
 
   /*

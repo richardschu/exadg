@@ -104,6 +104,7 @@ Numerical parameters:
   Quadrature rule linearization:             Standard
 
 Consistent splitting scheme:
+  Correct divergence error:                  false
   Apply Leray projection in the PPE
   Order of extrapolation ...
    ...convective terms in pressure rhs:      2

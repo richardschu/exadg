@@ -68,7 +68,7 @@ public:
   bool
   implicit_nonlinear_convective_problem() const;
 
-  // see correct_divergence_error
+  // see divergence_error_correction
   bool
   use_divergence_correction() const;
 
@@ -761,13 +761,13 @@ public:
 
   // The divergence of the velocity at the end of a time step is of first order in time
   // for the dual splitting and the consistent splitting scheme (with Leray projection),
-  // see OperatorProjectionMethods::update_divergence_correction(). If true, a correction
-  // of the pressure step makes it of second order. The same holds for the flow rates and
+  // see OperatorProjectionMethods::update_divergence_correction(). The correction of the
+  // pressure step makes it of second order. The same holds for the flow rates and
   // pressures at outlets with reduced-order models, which then fulfill the mass balance
-  // exactly. Recommended for dual splitting with L2-conforming elements. The largest stable
-  // time step of consistent splitting becomes smaller, and the pressure error of HDIV
-  // elements larger. Equal-order polynomials are not possible.
-  bool correct_divergence_error;
+  // exactly. The largest stable time step of consistent splitting becomes slightly smaller.
+  // It is Off by default for HDIV elements, whose pressure error becomes larger. Equal-order
+  // polynomials are not possible.
+  DivergenceErrorCorrection divergence_error_correction;
 
   // description: see enum declaration
   // The formulation of the convective term in the boundary conditions for the dual

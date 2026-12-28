@@ -189,15 +189,20 @@ main(int argc, char * argv[])
       for(auto const & [name, td] : solvers)
       {
         RunResult const res = run_channel_windkessel(mpi_comm, td, wk_param, dt, n_steps);
-        // BDFCoupledSolution, BDFConsistentSplitting, and BDFPressureCorrection enforce the
-        // discrete 3D-0D law directly on u^{n+1} (< 1e-10); BDFDualSplitting enforces it on
-        // the projected velocity before viscous_step() (O(sqrt(nu * dt)/H) difference to u^{n+1}).
-        double const law_tol =
-          (td == IncNS::TemporalDiscretization::BDFDualSplitting) ? 8.e-2 : 1.e-10;
+        // BDFCoupledSolution and BDFPressureCorrection enforce the discrete 3D-0D law directly
+        // on u^{n+1} (< 1e-10). BDFConsistentSplitting enforces it in the
+        // pressure step with the divergence error of the previous time step, the difference
+        // decreases at least with second order.
+        // BDFDualSplitting enforces the law on the projected velocity before viscous_step()
+        // (O(sqrt(nu * dt)/H) difference to u^{n+1}). The Windkessel models of both splitting
+        // schemes use flow rates that fulfill the mass balance exactly.
+        double const law_tol = (td == IncNS::TemporalDiscretization::BDFDualSplitting) ? 8.e-2 :
+                               (td == IncNS::TemporalDiscretization::BDFConsistentSplitting) ?
+                                                                                         5.e-3 :
+                                                                                         1.e-10;
         double const q_tol =
-          (td == IncNS::TemporalDiscretization::BDFCoupledSolution) ? 1.e-10 : 3.e-2;
-        double const p_tol =
-          (td == IncNS::TemporalDiscretization::BDFCoupledSolution) ? 1.e-10 : 3.e-2;
+          (td == IncNS::TemporalDiscretization::BDFPressureCorrection) ? 3.e-2 : 1.e-10;
+        double const p_tol = q_tol;
         double const q_err = std::abs(res.Q_end - q_exact);
         double const p_err = std::abs(res.gp_end - gp_exact) / std::max(1.0, std::abs(gp_exact));
         pcout << "  [" << mode_str << "] " << name
@@ -298,13 +303,13 @@ main(int argc, char * argv[])
 
       for(auto const & [name, td] : solvers)
       {
-        RunResult const res = run_channel_windkessel(mpi_comm, td, wk_stiff, dt, n_steps);
-        double const    law_tol =
-          (td == IncNS::TemporalDiscretization::BDFDualSplitting) ? 5.e-2 : 1.e-9;
-        double const p_tol   = (td == IncNS::TemporalDiscretization::BDFCoupledSolution) ? 1.e-7 :
-                               (td == IncNS::TemporalDiscretization::BDFConsistentSplitting) ?
-                                                                                           1.5e-1 :
-                                                                                           5.e-3;
+        RunResult const res     = run_channel_windkessel(mpi_comm, td, wk_stiff, dt, n_steps);
+        double const    law_tol = (td == IncNS::TemporalDiscretization::BDFDualSplitting or
+                                td == IncNS::TemporalDiscretization::BDFConsistentSplitting) ?
+                                    5.e-2 :
+                                    1.e-9;
+        double const    p_tol =
+          (td == IncNS::TemporalDiscretization::BDFPressureCorrection) ? 5.e-3 : 1.e-7;
         double const rel_err = std::abs(res.gp_end - gp_exact) / std::max(1.0, std::abs(gp_exact));
         pcout << "  [Stiff R_p=1e4, C=1e-4] " << name << ": stable & 3D-0D exact = "
               << (std::isfinite(res.gp_end) and res.rel_consistency_error < law_tol and

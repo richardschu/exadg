@@ -100,6 +100,7 @@ Numerical parameters:
   Quadrature rule linearization:             Overintegration32k
 
 Consistent splitting scheme:
+  Correct divergence error:                  true
   Apply Leray projection in the PPE
   Order of extrapolation ...
    ...convective terms in pressure rhs:      2
@@ -259,10 +260,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-02:
-  Relative error (L2-norm): 7.19851e-04
+  Relative error (L2-norm): 6.80601e-04
 
 Calculate error for pressure at time t = 5.0000e-02:
-  Relative error (L2-norm): 1.31856e-02
+  Relative error (L2-norm): 1.31663e-02
 
 
 
@@ -365,6 +366,7 @@ Numerical parameters:
   Quadrature rule linearization:             Overintegration32k
 
 Consistent splitting scheme:
+  Correct divergence error:                  true
   Apply Leray projection in the PPE
   Order of extrapolation ...
    ...convective terms in pressure rhs:      2
@@ -524,7 +526,7 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-02:
-  Relative error (L2-norm): 1.08042e-04
+  Relative error (L2-norm): 9.25665e-05
 
 Calculate error for pressure at time t = 5.0000e-02:
-  Relative error (L2-norm): 3.29220e-03
+  Relative error (L2-norm): 3.27483e-03

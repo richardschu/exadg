@@ -825,19 +825,29 @@ TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
   dealii::Timer timer;
   timer.restart();
 
+  // Implicit coupling to reduced-order models at the outlets: the models are part of the
+  // momentum equation. With the correction of the divergence error, the pressures at the
+  // outlets are the ones of the pressure step, which fulfills the equations of the models
+  // already. The models use flow rates without the part caused by the divergence of the
+  // velocity, which is only known for the previous time step here. Models with a large
+  // resistance as part of the momentum equation would then be unstable.
   struct ScopedMomentumPortGuard
   {
     ReducedOrderPortOperators<dim, Number> & port_ops;
     bool                                     active;
 
-    explicit ScopedMomentumPortGuard(ReducedOrderPortOperators<dim, Number> & ops)
+    ScopedMomentumPortGuard(ReducedOrderPortOperators<dim, Number> & ops,
+                            bool const                               use_pressures_of_pressure_step)
       : port_ops(ops), active(ops.has_implicit_coupling())
     {
       if(active)
       {
+        std::vector<double> const pressures =
+          use_pressures_of_pressure_step ? port_ops.get_network()->get_trial_pressure_vector() :
+                                           port_ops.get_history_pressures();
         port_ops.get_network()->set_evaluation_stage(PortPressureEvaluationStage::ImplicitRhs);
-        port_ops.get_network()->set_override_port_pressures(port_ops.get_history_pressures());
-        port_ops.set_momentum_coupling_active(true);
+        port_ops.get_network()->set_override_port_pressures(pressures);
+        port_ops.set_momentum_coupling_active(not use_pressures_of_pressure_step);
       }
     }
 
@@ -853,7 +863,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
     }
   };
 
-  ScopedMomentumPortGuard port_guard(pde_operator->get_reduced_order_port_operators());
+  ScopedMomentumPortGuard port_guard(pde_operator->get_reduced_order_port_operators(),
+                                     this->param.use_divergence_correction());
 
   // On a moving mesh, the explicit convective term of the previous time steps
   // is evaluated on the current mesh, see do_timestep_solve() for the Eulerian

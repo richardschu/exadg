@@ -9,3 +9,8 @@ coupled, 1D, same as network alone: yes, explicit coupling converges: yes, two o
 pressure correction, 1D, same as network alone: yes, explicit coupling converges: yes, two outlets: flow rate: yes, second order: yes, restart: yes, time series after restart: yes, all files in ParaView record: yes
 consistent splitting, divergence corrected, 1D, same as network alone: yes, explicit coupling converges: yes, two outlets: flow rate: yes, second order: yes, restart: yes, time series after restart: yes, all files in ParaView record: yes
 dual splitting, divergence corrected, 1D, same as network alone: yes, explicit coupling converges: yes, two outlets: flow rate: yes, second order: yes, restart: yes, time series after restart: yes, all files in ParaView record: yes
+Large resistances, refined mesh, BDF scheme for the network, flow rates:
+  coupled, same as coupled solver: yes
+  pressure correction, same as coupled solver: yes
+  consistent splitting, same as coupled solver: yes
+  dual splitting, same as coupled solver: yes

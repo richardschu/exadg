@@ -115,8 +115,9 @@ run_channel(MPI_Comm const                                              mpi_comm
             RestartData const * const restart_data                                 = nullptr,
             bool const                restarted_simulation                         = false,
             bool const                extrapolate_flow_rate_change_of_viscous_step = false,
-            bool const                correct_divergence_error                     = false,
-            Device const              device                                       = Device::CPU)
+            bool const                correct_divergence_error                     = true,
+            Device const              device                                       = Device::CPU,
+            unsigned int const        n_refinements                                = 0)
 {
   using Number       = double;
   int constexpr dim  = 2;
@@ -143,7 +144,9 @@ run_channel(MPI_Comm const                                              mpi_comm
   param.order_extrapolation_pressure_rhs             = bdf_order;
   param.order_pressure_extrapolation                 = 1;
   param.extrapolate_flow_rate_change_of_viscous_step = extrapolate_flow_rate_change_of_viscous_step;
-  param.correct_divergence_error                     = correct_divergence_error;
+  param.divergence_error_correction                  = correct_divergence_error ?
+                                                         IncNS::DivergenceErrorCorrection::On :
+                                                         IncNS::DivergenceErrorCorrection::Off;
 
   param.start_time                    = 0.0;
   param.end_time                      = n_steps * dt;
@@ -155,6 +158,7 @@ run_channel(MPI_Comm const                                              mpi_comm
   param.density                       = density;
   param.viscosity                     = 0.1;
 
+  param.grid.n_refine_global        = n_refinements;
   param.grid.triangulation_type     = TriangulationType::Distributed;
   param.grid.element_type           = ElementType::Hypercube;
   param.mapping_degree              = 1;

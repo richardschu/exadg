@@ -203,7 +203,7 @@ Parameters::Parameters()
     // formulations
     order_extrapolation_pressure_nbc((order_time_integrator <= 2) ? order_time_integrator : 2),
     extrapolate_flow_rate_change_of_viscous_step(true),
-    correct_divergence_error(false),
+    divergence_error_correction(DivergenceErrorCorrection::Automatic),
     formulation_convective_term_bc(FormulationConvectiveTerm::ConvectiveFormulation),
 
     // CONSISTENT SPLITTING SCHEME
@@ -709,7 +709,7 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
   {
     AssertThrow(degree_p != DegreePressure::EqualOrder,
                 dealii::ExcMessage("The divergence error stabilizes the pressure for equal-order "
-                                   "polynomials. Set correct_divergence_error = false."));
+                                   "polynomials. Set divergence_error_correction = Off."));
   }
 
   // CONSISTENT SPLITTING SCHEME
@@ -916,10 +916,18 @@ Parameters::non_explicit_convective_problem() const
 bool
 Parameters::use_divergence_correction() const
 {
-  return correct_divergence_error and
-         (temporal_discretization == TemporalDiscretization::BDFDualSplitting or
-          (temporal_discretization == TemporalDiscretization::BDFConsistentSplitting and
-           apply_leray_projection));
+  if(divergence_error_correction == DivergenceErrorCorrection::Off)
+    return false;
+
+  // the correction is only implemented for these schemes
+  if(temporal_discretization != TemporalDiscretization::BDFDualSplitting and
+     not(temporal_discretization == TemporalDiscretization::BDFConsistentSplitting and
+         apply_leray_projection))
+    return false;
+
+  return divergence_error_correction == DivergenceErrorCorrection::On or
+         (spatial_discretization == SpatialDiscretization::L2 and
+          degree_p == DegreePressure::MixedOrder);
 }
 
 bool
@@ -1623,8 +1631,7 @@ Parameters::print_parameters_dual_splitting(dealii::ConditionalOStream const & p
     print_parameter(pcout,
                     "Extrapolate change of outlet flow rate",
                     extrapolate_flow_rate_change_of_viscous_step);
-  if(correct_divergence_error)
-    print_parameter(pcout, "Correct divergence error", correct_divergence_error);
+  print_parameter(pcout, "Correct divergence error", use_divergence_correction());
 
   if(this->convective_problem())
   {
@@ -1660,8 +1667,7 @@ Parameters::print_parameters_consistent_splitting(dealii::ConditionalOStream con
 
   pcout << std::endl << "Consistent splitting scheme:" << std::endl;
 
-  if(correct_divergence_error)
-    print_parameter(pcout, "Correct divergence error", correct_divergence_error);
+  print_parameter(pcout, "Correct divergence error", use_divergence_correction());
 
   // Leray projection
   if(apply_leray_projection)

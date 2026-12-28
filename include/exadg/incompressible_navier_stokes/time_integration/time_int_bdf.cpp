@@ -802,9 +802,20 @@ TimeIntBDF<dim, Number>::read_restart_vectors()
   {
     vectors_velocity_ptr.push_back(&vectors_velocity_add[i]);
   }
-  for(unsigned int i = 0; i < vectors_pressure_add_ptr.size(); ++i)
+  // The correction of the divergence error is the last of these vectors. The restart files
+  // might not contain it, or it might not be needed.
+  unsigned int n_vectors_pressure_add = vectors_pressure_add.size();
+  if(param.use_divergence_correction() and not divergence_correction_in_restart_files)
+    --n_vectors_pressure_add;
+  for(unsigned int i = 0; i < n_vectors_pressure_add; ++i)
   {
     vectors_pressure_ptr.push_back(&vectors_pressure_add[i]);
+  }
+  VectorType unused_divergence_correction;
+  if(divergence_correction_in_restart_files and not param.use_divergence_correction())
+  {
+    operator_base->initialize_vector_pressure(unused_divergence_correction);
+    vectors_pressure_ptr.push_back(&unused_divergence_correction);
   }
 
   for(VectorType * vector : additional_restart_vectors_velocity)
@@ -866,6 +877,31 @@ TimeIntBDF<dim, Number>::read_restart_vectors()
   }
 
   this->update_after_deserialization();
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::write_restart_header_extension(JsonMetadata & header) const
+{
+  Base::write_restart_header_extension(header);
+
+  header.put("divergence_error_correction", param.use_divergence_correction());
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::read_restart_header_extension(JsonMetadata const & header)
+{
+  Base::read_restart_header_extension(header);
+
+  // Files without this entry were written without the correction
+  divergence_correction_in_restart_files =
+    header.has("divergence_error_correction") and header.get_bool("divergence_error_correction");
+
+  if(param.use_divergence_correction() and not divergence_correction_in_restart_files)
+    this->pcout << std::endl
+                << "The restart files do not contain the correction of the divergence error. "
+                << "It starts from zero." << std::endl;
 }
 
 template<int dim, typename Number>

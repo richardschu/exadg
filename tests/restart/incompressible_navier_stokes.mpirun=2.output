@@ -120,6 +120,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -253,14 +254,15 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 1.25000e-02:
-    vector global l2 norm: 1.41406477e+01      
-    vector global l2 norm: 1.41407272e+01      
+    vector global l2 norm: 1.41406367e+01      
+    vector global l2 norm: 1.41407167e+01      
     vector global l2 norm: 5.24600897e+01      
     vector global l2 norm: 5.24588480e+01      
     vector global l2 norm: 6.30943507e+00      
     vector global l2 norm: 6.31017200e+00      
-    vector global l2 norm: 7.99432402e+00      
-    vector global l2 norm: 7.99442294e+00      
+    vector global l2 norm: 7.99434949e+00      
+    vector global l2 norm: 7.99444519e+00      
+    vector global l2 norm: 1.92631403e+01      
     vector global l2 norm: 5.24600897e+01      
 
  ... done!
@@ -292,10 +294,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.5000e-02:
-  Relative error (L2-norm): 5.28209e-04
+  Relative error (L2-norm): 5.34050e-04
 
 Calculate error for pressure at time t = 2.5000e-02:
-  Relative error (L2-norm): 4.26803e-03
+  Relative error (L2-norm): 4.32965e-03
 
 
 
@@ -410,6 +412,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -504,14 +507,15 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 1.41406477e+01      
-    vector global l2 norm: 1.41407272e+01      
+    vector global l2 norm: 1.41406367e+01      
+    vector global l2 norm: 1.41407167e+01      
     vector global l2 norm: 5.24600897e+01      
     vector global l2 norm: 5.24588480e+01      
     vector global l2 norm: 6.30943507e+00      
     vector global l2 norm: 6.31017200e+00      
-    vector global l2 norm: 7.99432402e+00      
-    vector global l2 norm: 7.99442294e+00      
+    vector global l2 norm: 7.99434949e+00      
+    vector global l2 norm: 7.99444519e+00      
+    vector global l2 norm: 1.92631403e+01      
     vector global l2 norm: 5.24600897e+01      
 
  ... done!
@@ -548,10 +552,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.5000e-02:
-  Relative error (L2-norm): 5.98523e-04
+  Relative error (L2-norm): 5.73188e-04
 
 Calculate error for pressure at time t = 2.5000e-02:
-  Relative error (L2-norm): 3.12271e-03
+  Relative error (L2-norm): 2.28354e-03
 
 
 
@@ -1357,7 +1361,7 @@ ________________________________________________________________________________
     vector global l2 norm: 1.41407146e+01      
     vector global l2 norm: 5.24600897e+01      
     vector global l2 norm: 5.24588480e+01      
-    vector global l2 norm: 7.99439818e+00      
+    vector global l2 norm: 7.99439819e+00      
     vector global l2 norm: 7.99449392e+00      
     vector global l2 norm: 0.00000000e+00      
     vector global l2 norm: 5.24600897e+01      
@@ -1609,7 +1613,7 @@ ________________________________________________________________________________
     vector global l2 norm: 1.41407146e+01      
     vector global l2 norm: 5.24600897e+01      
     vector global l2 norm: 5.24588480e+01      
-    vector global l2 norm: 7.99439818e+00      
+    vector global l2 norm: 7.99439819e+00      
     vector global l2 norm: 7.99449392e+00      
     vector global l2 norm: 0.00000000e+00      
     vector global l2 norm: 5.24600897e+01      
@@ -1770,6 +1774,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
+  Correct divergence error:                  false
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -1896,7 +1901,7 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 1.25000e-02:
-    vector global l2 norm: 1.77689828e+01      
+    vector global l2 norm: 1.77689829e+01      
     vector global l2 norm: 1.77690515e+01      
     vector global l2 norm: 1.08204562e+00      
     vector global l2 norm: 1.08205393e+00      
@@ -2050,6 +2055,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -2144,7 +2150,9 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 1.77689828e+01      
+
+The restart files do not contain the correction of the divergence error. It starts from zero.
+    vector global l2 norm: 1.77689829e+01      
     vector global l2 norm: 1.77690515e+01      
     vector global l2 norm: 1.08204562e+00      
     vector global l2 norm: 1.08205393e+00      
@@ -2187,10 +2195,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.5000e-02:
-  Relative error (L2-norm): 1.56328e-03
+  Relative error (L2-norm): 1.56323e-03
 
 Calculate error for pressure at time t = 2.5000e-02:
-  Relative error (L2-norm): 1.83835e-03
+  Relative error (L2-norm): 1.82759e-03
 
 
 
@@ -2311,6 +2319,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -2444,14 +2453,15 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 1.25000e-02:
-    vector global l2 norm: 1.41410276e+01      
-    vector global l2 norm: 1.41410831e+01      
-    vector global l2 norm: 1.49885886e+00      
-    vector global l2 norm: 1.49887046e+00      
+    vector global l2 norm: 1.41410282e+01      
+    vector global l2 norm: 1.41410837e+01      
+    vector global l2 norm: 1.49885884e+00      
+    vector global l2 norm: 1.49887044e+00      
     vector global l2 norm: 0.00000000e+00      
     vector global l2 norm: 0.00000000e+00      
-    vector global l2 norm: 7.99630523e+00      
-    vector global l2 norm: 7.99639156e+00      
+    vector global l2 norm: 7.99625481e+00      
+    vector global l2 norm: 7.99634019e+00      
+    vector global l2 norm: 4.95378375e+00      
 
  ... done!
 ________________________________________________________________________________
@@ -2482,10 +2492,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 2.5000e-02:
-  Relative error (L2-norm): 2.48315e-04
+  Relative error (L2-norm): 2.47739e-04
 
 Calculate error for pressure at time t = 2.5000e-02:
-  Relative error (L2-norm): 1.92231e-03
+  Relative error (L2-norm): 1.91931e-03
 
 
 
@@ -2596,6 +2606,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
+  Correct divergence error:                  false
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -2683,14 +2694,15 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 1.41410276e+01      
-    vector global l2 norm: 1.41410831e+01      
-    vector global l2 norm: 1.49885886e+00      
-    vector global l2 norm: 1.49887046e+00      
+    vector global l2 norm: 1.41410282e+01      
+    vector global l2 norm: 1.41410837e+01      
+    vector global l2 norm: 1.49885884e+00      
+    vector global l2 norm: 1.49887044e+00      
     vector global l2 norm: 0.00000000e+00      
     vector global l2 norm: 0.00000000e+00      
-    vector global l2 norm: 7.99630523e+00      
-    vector global l2 norm: 7.99639156e+00      
+    vector global l2 norm: 7.99625481e+00      
+    vector global l2 norm: 7.99634019e+00      
+    vector global l2 norm: 4.95378375e+00      
 
  ... done!
 ________________________________________________________________________________

@@ -218,6 +218,15 @@ protected:
   set_vectors_deserialization(std::vector<VectorType> const & vectors_velocity,
                               std::vector<VectorType> const & vectors_pressure);
 
+  /*
+   * The restart vectors depend on whether the divergence error is corrected.
+   */
+  void
+  write_restart_header_extension(JsonMetadata & header) const final;
+
+  void
+  read_restart_header_extension(JsonMetadata const & header) final;
+
   std::string
   get_postprocessor_restart_state() const final;
 
@@ -456,6 +465,9 @@ private:
   VectorType              grid_velocity;
   std::vector<VectorType> vec_grid_coordinates;
   VectorType              grid_coordinates_np;
+
+  // see read_restart_header_extension()
+  bool divergence_correction_in_restart_files = false;
 
   std::vector<VectorType *> additional_restart_vectors_velocity;
   std::vector<VectorType *> additional_amr_vectors_velocity;

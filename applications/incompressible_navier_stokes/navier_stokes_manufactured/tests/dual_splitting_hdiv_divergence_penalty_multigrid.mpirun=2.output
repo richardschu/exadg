@@ -107,6 +107,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
+  Correct divergence error:                  false
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):

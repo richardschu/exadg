@@ -26,6 +26,7 @@
 //  - two outlets that are connected by the network: the flow rates add up to the
 //    one of the inlet, and the 3D domain and the network use the same pressures
 //  - restart: same results and same time series as without restart
+//  - implicit coupling to networks with a large resistance is stable
 // Dual splitting is also tested with the correction for the flow rate change of the
 // viscous step, which reduces the difference between the pressures of the 3D domain
 // and the network from first to second order in time.
@@ -61,6 +62,10 @@ struct Setup
   bool                   correction; // for the flow rate change of the viscous step
   bool                   divergence; // correction of the divergence error
   bool                   vessels;    // 1D elements at the ports
+
+  double                 resistance       = R1;
+  unsigned int           n_refinements    = 0;
+  NetworkTimeIntegration time_integration = NetworkTimeIntegration::RungeKutta;
 };
 
 struct Result
@@ -78,7 +83,7 @@ struct Result
  * and one resistance R2 to the end. Alternatively, 1D elements replace the resistances R1.
  */
 NetworkGraph
-create_graph(unsigned int const n_ports, bool const vessels)
+create_graph(unsigned int const n_ports, bool const vessels, double const resistance = R1)
 {
   NetworkGraph network;
   auto const   add_element = [&](unsigned int start, unsigned int end, double R, double C_end) {
@@ -112,7 +117,7 @@ create_graph(unsigned int const n_ports, bool const vessels)
     network.nodes[p].type             = NetworkNodeType::Port;
     network.nodes[p].port_boundary_id = 2 + p;
     network.nodes[p].position = dealii::Point<3>(2.0, n_ports == 1 ? 0.0 : 0.25 - 0.5 * p, 0.0);
-    add_element(p, n_ports, (1.0 + p) * R1, C / n_ports);
+    add_element(p, n_ports, (1.0 + p) * resistance, C / n_ports);
   }
   network.nodes[n_ports].pressure     = p_initial;
   network.nodes[n_ports + 1].type     = NetworkNodeType::PrescribedPressure;
@@ -141,9 +146,10 @@ run_network(MPI_Comm const &             mpi_comm,
             bool const                   restarted_simulation = false)
 {
   VascularNetworkData data;
-  data.fluid.density = density;
-  data.coupling_mode = mode;
-  data.tableau       = ButcherTableau(scheme);
+  data.fluid.density    = density;
+  data.coupling_mode    = mode;
+  data.tableau          = ButcherTableau(scheme);
+  data.time_integration = setup.time_integration;
 
   // Output in the simulations that test the restart
   if(restart_data != nullptr)
@@ -159,7 +165,9 @@ run_network(MPI_Comm const &             mpi_comm,
   {
     ScopedCoutSilence silence;
     network =
-      std::make_shared<VascularNetwork>(create_graph(n_ports, setup.vessels), data, mpi_comm);
+      std::make_shared<VascularNetwork>(create_graph(n_ports, setup.vessels, setup.resistance),
+                                        data,
+                                        mpi_comm);
   }
 
   double rms_defect = 0.0;
@@ -179,7 +187,9 @@ run_network(MPI_Comm const &             mpi_comm,
     restart_data,
     restarted_simulation,
     setup.correction,
-    setup.divergence);
+    setup.divergence,
+    Device::CPU,
+    setup.n_refinements);
 
   double const rms_defect_end = network->get_rms_committed_port_law_defect_pa();
   return {network->get_port_flow_rates(),
@@ -464,6 +474,41 @@ main(int argc, char ** argv)
       while(std::getline(file, line))
         n_files += line.find("<DataSet") != std::string::npos;
       check("all files in ParaView record", n_files == 11 ? 0.0 : 1.0, 0.5);
+      pcout << std::endl;
+    }
+
+    // The resistances are far above the stability limit of explicit coupling
+    // (dt * resistance * 2.5 / density < 4/3)
+    pcout << "Large resistances, refined mesh, BDF scheme for the network, flow rates:"
+          << std::endl;
+    std::vector<double> flow_rates_coupled;
+    for(Setup setup : std::vector<Setup>{
+          {"coupled", TemporalDiscretization::BDFCoupledSolution, false, false, false},
+          {"pressure correction",
+           TemporalDiscretization::BDFPressureCorrection,
+           false,
+           false,
+           false},
+          {"consistent splitting",
+           TemporalDiscretization::BDFConsistentSplitting,
+           false,
+           true,
+           false},
+          {"dual splitting", TemporalDiscretization::BDFDualSplitting, true, true, false}})
+    {
+      setup.resistance       = 1000.0;
+      setup.n_refinements    = 1;
+      setup.time_integration = NetworkTimeIntegration::BDF;
+      std::vector<double> const flow_rates =
+        run_network(comm, setup, implicit, RungeKuttaScheme::SDIRK2, 2, 0.02, 40).flow_rates;
+      if(flow_rates_coupled.empty())
+        flow_rates_coupled = flow_rates;
+
+      double difference = 0.0;
+      for(unsigned int p = 0; p < 2; ++p)
+        difference = std::max(difference, std::abs(flow_rates[p] / flow_rates_coupled[p] - 1.0));
+      pcout << "  " << setup.name;
+      check("same as coupled solver", difference, 1.e-2);
       pcout << std::endl;
     }
   }

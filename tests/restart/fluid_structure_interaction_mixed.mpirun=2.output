@@ -565,9 +565,9 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 8.75000000e-02:
-    vector global l2 norm: 5.71714838e-03      
+    vector global l2 norm: 5.71714837e-03      
     vector global l2 norm: 6.37664519e-02      
-    vector global l2 norm: 4.69429933e-02      
+    vector global l2 norm: 4.69429931e-02      
 
  ... done!
 ________________________________________________________________________________
@@ -952,9 +952,9 @@ Setup elasticity time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 5.71714838e-03      
+    vector global l2 norm: 5.71714837e-03      
     vector global l2 norm: 6.37664519e-02      
-    vector global l2 norm: 4.69429933e-02      
+    vector global l2 norm: 4.69429931e-02      
 
  ... done!
 ________________________________________________________________________________
@@ -1129,6 +1129,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -1418,14 +1419,15 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 4.50000e-02:
-    vector global l2 norm: 3.42835845e-01      
-    vector global l2 norm: 3.43556357e-01      
+    vector global l2 norm: 3.42839083e-01      
+    vector global l2 norm: 3.43559409e-01      
     vector global l2 norm: 2.03386410e+01      
     vector global l2 norm: 2.03385448e+01      
-    vector global l2 norm: 1.86625633e-01      
-    vector global l2 norm: 1.87018605e-01      
-    vector global l2 norm: 1.22831617e+02      
-    vector global l2 norm: 1.09260104e+02      
+    vector global l2 norm: 1.86625611e-01      
+    vector global l2 norm: 1.87018585e-01      
+    vector global l2 norm: 1.22831615e+02      
+    vector global l2 norm: 1.09260103e+02      
+    vector global l2 norm: 2.16332269e-01      
 
  ... done!
 ________________________________________________________________________________
@@ -1433,10 +1435,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 4.50000000e-02:
-    vector global l2 norm: 5.74077253e-03      
-    vector global l2 norm: 1.26740599e-01      
-    vector global l2 norm: 4.99547533e-02      
-    vector global l2 norm: 1.77080419e+00      
+    vector global l2 norm: 5.74077180e-03      
+    vector global l2 norm: 1.26740567e-01      
+    vector global l2 norm: 4.99553819e-02      
+    vector global l2 norm: 1.77080386e+00      
 
  ... done!
 ________________________________________________________________________________
@@ -1447,13 +1449,13 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for fluid velocity at time t = 5.0000e-02:
-  Absolute error (L2-norm): 8.94863e-07
+  Absolute error (L2-norm): 8.46717e-07
 
 Calculate error for fluid pressure at time t = 5.0000e-02:
-  Absolute error (L2-norm): 6.43334e-06
+  Absolute error (L2-norm): 7.37517e-06
 
 Calculate error for structure displacement at time t = 5.0000e-02:
-  Absolute error (L2-norm): 1.15184e-07
+  Absolute error (L2-norm): 1.15213e-07
 
 
 
@@ -1561,6 +1563,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -1705,14 +1708,15 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 3.42835845e-01      
-    vector global l2 norm: 3.43556357e-01      
+    vector global l2 norm: 3.42839083e-01      
+    vector global l2 norm: 3.43559409e-01      
     vector global l2 norm: 2.03386410e+01      
     vector global l2 norm: 2.03385448e+01      
-    vector global l2 norm: 1.86625633e-01      
-    vector global l2 norm: 1.87018605e-01      
-    vector global l2 norm: 1.22831617e+02      
-    vector global l2 norm: 1.09260104e+02      
+    vector global l2 norm: 1.86625611e-01      
+    vector global l2 norm: 1.87018585e-01      
+    vector global l2 norm: 1.22831615e+02      
+    vector global l2 norm: 1.09260103e+02      
+    vector global l2 norm: 2.16332269e-01      
 
  ... done!
 ________________________________________________________________________________
@@ -1810,10 +1814,10 @@ Setup elasticity time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 5.74077253e-03      
-    vector global l2 norm: 1.26740599e-01      
-    vector global l2 norm: 4.99547533e-02      
-    vector global l2 norm: 1.77080419e+00      
+    vector global l2 norm: 5.74077180e-03      
+    vector global l2 norm: 1.26740567e-01      
+    vector global l2 norm: 4.99553819e-02      
+    vector global l2 norm: 1.77080386e+00      
 
  ... done!
 ________________________________________________________________________________
@@ -1839,10 +1843,10 @@ ________________________________________________________________________________
 Starting time loop ...
 
 Calculate error for fluid velocity at time t = 5.0000e-02:
-  Absolute error (L2-norm): 8.94863e-07
+  Absolute error (L2-norm): 8.46717e-07
 
 Calculate error for fluid pressure at time t = 5.0000e-02:
-  Absolute error (L2-norm): 6.43334e-06
+  Absolute error (L2-norm): 7.37517e-06
 
 Calculate error for structure displacement at time t = 5.0000e-02:
-  Absolute error (L2-norm): 1.15184e-07
+  Absolute error (L2-norm): 1.15213e-07

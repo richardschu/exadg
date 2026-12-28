@@ -100,6 +100,7 @@ Numerical parameters:
 
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       2
+  Correct divergence error:                  true
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):
@@ -373,10 +374,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for fluid velocity at time t = 1.0000e-01:
-  Absolute error (L2-norm): 8.53052e-06
+  Absolute error (L2-norm): 8.87221e-06
 
 Calculate error for fluid pressure at time t = 1.0000e-01:
-  Absolute error (L2-norm): 5.86442e-05
+  Absolute error (L2-norm): 6.01711e-05
 
 Calculate error for structure displacement at time t = 1.0000e-01:
-  Absolute error (L2-norm): 2.30638e-07
+  Absolute error (L2-norm): 2.30789e-07
