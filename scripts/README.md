@@ -140,7 +140,9 @@ All Krylov solvers can be used on the GPU: CG, GMRES, FGMRES, and BiCGStab.
 
 The CMake option `EXADG_WITH_GPU` is `ON` by default if deal.II is compiled for a GPU, and `OFF`
 otherwise. The tests in `tests/gpu` only exist if it is `ON` (`ctest -R "^gpu/"`). They compare the
-operators and the solutions with the ones of the CPU.
+operators and the solutions with the ones of the CPU. Apart from them, `ctest` in `build_gpu` only runs a
+small selection of the tests on the CPU, all of them run in `build`. The CMake option `PICKUP_ALL_TESTS=ON`
+selects all tests in `build_gpu` as well.
 
 The device is selected in the section `General` of the input file:
 

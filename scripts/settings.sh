@@ -82,12 +82,15 @@ select_version()
       DEAL=$LIBS/dealii
       CXX_COMPILER=g++
       MPICXX_COMPILER=mpicxx
+      # g++ hardly inlines functions with -Og, the tests take a multiple of the time
+      CXX_FLAGS_DEBUG=-O1
       ;;
     gpu)
       TRILINOS=$LIBS/trilinos-$TRILINOS_VERSION-gpu
       DEAL=$LIBS/dealii-gpu
       CXX_COMPILER=$LIBS/gpu/clang++-cuda
       MPICXX_COMPILER=$LIBS/gpu/mpicxx-cuda
+      CXX_FLAGS_DEBUG=-Og # the same as -O1 for Clang
       export CUDA_ROOT
       export PATH="$CUDA_ROOT/bin:$PATH"
       ;;

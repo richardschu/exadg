@@ -1,9 +1,0 @@
-  coupled fluid solver: OK
-  coupled fluid solver, mesh motion by elasticity: OK
-  coupled fluid solver, structure on the CPU: OK
-  coupled fluid solver, only mesh motion on the GPU: OK
-  dual splitting, implicit pressure-structure coupling: OK
-  monolithic, coupled fluid solver: OK
-  monolithic, dual splitting: OK
-  mixed meshes, coupled fluid solver: OK
-  3D, monolithic, coupled fluid solver: OK

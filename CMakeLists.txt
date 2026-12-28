@@ -387,6 +387,18 @@ IF(${EXADG_WITH_GPU})
 ENDIF()
 MESSAGE(STATUS "EXADG_WITH_GPU: ${EXADG_WITH_GPU}")
 
+# Tests of the GPU version: tests/gpu, the other tests that run on the GPU, and a small
+# selection of tests on the CPU, since the GPU version uses another compiler. The restart
+# tests run the solvers of all modules. All other tests are covered by the CPU version.
+OPTION(PICKUP_ALL_TESTS "Pick up all tests on the CPU also in the GPU version." OFF)
+IF(${EXADG_WITH_GPU} AND NOT ${PICKUP_ALL_TESTS} AND "${TEST_PICKUP_REGEX}" STREQUAL "")
+  STRING(CONCAT TEST_PICKUP_REGEX
+    "^gpu/|^restart/"
+    "|^operators/(portable_cell_operator|fused_operations|mixed_mesh_operators)$"
+    "|^solvers_and_preconditioners/(poisson_device_solver|krylov_solver_mixed_precision)$"
+    "|^solvers_and_preconditioners/vertex_patch_multigrid_smoothers$")
+ENDIF()
+
 # Precompiled headers: the deal.II headers that ExaDG includes frequently are
 # parsed once instead of in every source file. The executables reuse them, see
 # EXADG_PICKUP_EXE(), which requires the same compile flags. Hence, the
