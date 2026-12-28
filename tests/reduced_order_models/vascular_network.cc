@@ -24,7 +24,7 @@
 //  - RCR model: same pressures as the Windkessel model, and exact volume balance for
 //    the trapezoidal rule
 //  - RLCR and RCR model: second-order convergence to the exact solution for implicit and
-//    explicit coupling, with implicit and explicit Runge-Kutta schemes
+//    explicit coupling, with implicit and explicit Runge-Kutta schemes and with BDF2
 //  - two ports that are connected by the network: R_eff is symmetric, and the
 //    linearization is the solution of the network
 //  - conservation of mass at nodes without compliance
@@ -111,12 +111,14 @@ std::shared_ptr<VascularNetwork>
 create_network(NetworkGraph const &         graph,
                WindkesselCouplingMode const mode,
                RungeKuttaScheme const       scheme,
-               unsigned int const           bdf_order)
+               unsigned int const           bdf_order,
+               NetworkTimeIntegration const time_integration = NetworkTimeIntegration::RungeKutta)
 {
   VascularNetworkData data;
-  data.fluid.density = density;
-  data.coupling_mode = mode;
-  data.tableau       = ButcherTableau(scheme);
+  data.fluid.density    = density;
+  data.coupling_mode    = mode;
+  data.tableau          = ButcherTableau(scheme);
+  data.time_integration = time_integration;
 
   auto network = std::make_shared<VascularNetwork>(graph, data, MPI_COMM_WORLD);
   network->initialize_from_initial_flow_rates(
@@ -224,8 +226,13 @@ void
 test_convergence()
 {
   std::cout << "Error of the pressure at the port (implicit: RLCR, explicit: RCR):" << std::endl;
-  for(auto const scheme : {RungeKuttaScheme::ClassicalRK4, RungeKuttaScheme::SDIRK2})
+  for(std::string const name : {"RK4", "SDIRK2", "BDF2"})
   {
+    RungeKuttaScheme const scheme =
+      name == "RK4" ? RungeKuttaScheme::ClassicalRK4 : RungeKuttaScheme::SDIRK2;
+    NetworkTimeIntegration const time_integration =
+      name == "BDF2" ? NetworkTimeIntegration::BDF : NetworkTimeIntegration::RungeKutta;
+
     for(auto const mode : {WindkesselCouplingMode::Implicit, WindkesselCouplingMode::Explicit})
     {
       // explicit coupling is unstable for an inductance at a port
@@ -234,7 +241,8 @@ test_convergence()
       std::vector<double> errors;
       for(unsigned int const n_steps : {20, 40, 80})
       {
-        auto const network = create_network(create_rlcr(inductance), mode, scheme, 2);
+        auto const network =
+          create_network(create_rlcr(inductance), mode, scheme, 2, time_integration);
 
         double error = 0.0;
         run(*network, 1.0, n_steps, 2, [&](double const time) {
@@ -245,7 +253,7 @@ test_convergence()
         });
         errors.push_back(error);
       }
-      std::cout << "  " << (scheme == RungeKuttaScheme::SDIRK2 ? "SDIRK2" : "RK4") << ", "
+      std::cout << "  " << name << ", "
                 << (mode == WindkesselCouplingMode::Implicit ? "implicit" : "explicit")
                 << " coupling: order";
       for(unsigned int i = 1; i < errors.size(); ++i)
@@ -301,11 +309,12 @@ test_two_ports(std::string const & name, NetworkGraph const & graph)
 }
 
 void
-test_restart()
+test_restart(NetworkTimeIntegration const time_integration)
 {
   auto const graph  = create_two_ports(R1, 0.1, C, 0.05);
   auto const create = [&]() {
-    return create_network(graph, WindkesselCouplingMode::Implicit, RungeKuttaScheme::SDIRK2, 2);
+    return create_network(
+      graph, WindkesselCouplingMode::Implicit, RungeKuttaScheme::SDIRK2, 2, time_integration);
   };
   double const               dt = 0.05;
   BDFTimeIntegratorConstants bdf(2, false);
@@ -333,7 +342,8 @@ test_restart()
     advance(*restarted, step);
   }
 
-  std::cout << "Restart, identical results: "
+  std::cout << "Restart, " << (time_integration == NetworkTimeIntegration::BDF ? "BDF2" : "SDIRK2")
+            << ", identical results: "
             << (network->get_node_pressures() == restarted->get_node_pressures() and
                     network->get_element_flow_rates() == restarted->get_element_flow_rates() ?
                   "yes" :
@@ -375,7 +385,8 @@ main(int argc, char ** argv)
     test_two_ports("R, L in all elements", create_two_ports(R1, 0.1, 0.0, 0.05));
     test_two_ports("only L at the ports", create_two_ports(0.0, 0.1, 0.0, 0.05));
 
-    test_restart();
+    test_restart(NetworkTimeIntegration::RungeKutta);
+    test_restart(NetworkTimeIntegration::BDF);
     test_tableau_warnings();
   }
   catch(std::exception const & exc)

@@ -43,6 +43,15 @@ namespace ExaDG
 {
 namespace IncNS
 {
+enum class NetworkTimeIntegration
+{
+  // Runge-Kutta scheme given by a Butcher tableau, explicit or implicit
+  RungeKutta,
+  // BDF scheme with the order, the constants, and the time steps of the 3D domain,
+  // up to second order
+  BDF
+};
+
 struct VascularNetworkData
 {
   // VTK file, see read_network_vtk()
@@ -54,7 +63,7 @@ struct VascularNetworkData
 
   // The flow rates Q of the outlets of the 3D domain are extrapolated from previous
   // time steps (Explicit), or the ones of the new time step (Implicit). This choice
-  // is independent of the Runge-Kutta scheme.
+  // is independent of the time integration of the network.
   WindkesselCouplingMode coupling_mode = WindkesselCouplingMode::Implicit;
 
   // Continuous quantity at an outlet of the 3D domain that is connected to a 1D element:
@@ -62,7 +71,10 @@ struct VascularNetworkData
   // element and of the outlet.
   bool use_total_pressure_at_ports = false;
 
-  // Runge-Kutta scheme of the network, explicit or implicit
+  NetworkTimeIntegration time_integration = NetworkTimeIntegration::RungeKutta;
+
+  // Runge-Kutta scheme of the network. The BDF scheme uses only the parameters of
+  // Newton's method.
   ButcherTableau tableau = ButcherTableau(RungeKuttaScheme::SDIRK2);
   RungeKuttaData runge_kutta;
 
@@ -73,10 +85,10 @@ struct VascularNetworkData
  * Network of reduced-order models that is connected to one or several outlets of
  * the 3D domain.
  *
- * In each time step, the network is advanced from t_n to t_{n+1} with flow rates
- * that are linear in time between Q^n and Q^{n+1}, which yields the pressures
- * P(Q^{n+1}) at the ports. Explicit coupling uses the extrapolated flow rates,
- * implicit coupling the linearization
+ * In each time step, the network is advanced from t_n to t_{n+1}, which yields the
+ * pressures P(Q^{n+1}) at the ports. The flow rates are linear in time between Q^n and
+ * Q^{n+1} for Runge-Kutta schemes. The BDF scheme needs only Q^{n+1}. Explicit coupling uses the
+ * extrapolated flow rates, implicit coupling the linearization
  *
  *   P(Q) = R_eff Q + P_hist ,  R_eff = dP/dQ ,
  *
@@ -302,6 +314,12 @@ private:
     std::vector<double> port_pressures; // kinematic
   };
 
+  bool
+  uses_bdf() const
+  {
+    return data.time_integration == NetworkTimeIntegration::BDF;
+  }
+
   /*
    * State at the end of the time step for given flow rates at this time.
    */
@@ -309,6 +327,15 @@ private:
   solve_time_step(std::vector<double> const &        flow_rates_np,
                   double const                       next_time,
                   BDFTimeIntegratorConstants const & bdf);
+
+  /*
+   * Solves gamma0 y^{n+1} - sum_i alpha_i y^{n-i} = dt f(t_{n+1}, y^{n+1}).
+   */
+  void
+  advance_bdf(VectorType &                       y,
+              std::vector<double> const &        flow_rates_np,
+              double const                       next_time,
+              BDFTimeIntegratorConstants const & bdf);
 
   void
   compute_output(State &                     state,
@@ -340,10 +367,12 @@ private:
   std::shared_ptr<NetworkOperator> network_operator;
   std::shared_ptr<RungeKuttaBase>  runge_kutta;
 
-  // state at the end of the last time step, flow_rate_history[i] = Q^{n-i}
+  // state at the end of the last time step, flow_rate_history[i] = Q^{n-i},
+  // solution_history[i] = y^{n-1-i} (only for the BDF scheme)
   double                           time = 0.0;
   State                            committed;
   std::vector<std::vector<double>> flow_rate_history;
+  std::vector<VectorType>          solution_history;
 
   // areas of the outlets of the 3D domain
   std::vector<double> outlet_areas;

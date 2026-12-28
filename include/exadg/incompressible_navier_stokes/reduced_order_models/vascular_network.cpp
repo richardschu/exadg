@@ -50,7 +50,10 @@ VascularNetwork::VascularNetwork(NetworkGraph const &        network_in,
   report(check_tableau());
 
   network_operator = std::make_shared<NetworkOperator>(network, data.fluid);
-  runge_kutta      = create_runge_kutta(data.tableau, data.runge_kutta);
+  // A step of the BDF scheme is a step of the implicit Euler scheme, see advance_bdf()
+  runge_kutta =
+    create_runge_kutta(uses_bdf() ? ButcherTableau(RungeKuttaScheme::ImplicitEuler1) : data.tableau,
+                       data.runge_kutta);
 
   unsigned int const n_ports = network_operator->n_ports();
   R_eff.reinit(n_ports, n_ports);
@@ -75,7 +78,7 @@ VascularNetwork::check_tableau() const
 {
   NetworkCheckResult     result;
   ButcherTableau const & tableau = data.tableau;
-  if(not tableau.is_explicit())
+  if(uses_bdf() or not tableau.is_explicit())
     return result;
 
   // The new flow rates enter the network only through the stages. A stage at the
@@ -149,6 +152,8 @@ VascularNetwork::initialize_from_initial_flow_rates(std::vector<double> const & 
 
   network_operator->compute_initial_solution(committed.y, initial_flow_rates);
   compute_output(committed, initial_flow_rates, std::vector<double>(n_ports(), 0.0));
+  if(uses_bdf())
+    solution_history.assign(std::max(1u, max_bdf_order) - 1, committed.y);
 
   pressure_predicted = committed.port_pressures;
   pressure_trial     = committed.port_pressures;
@@ -173,7 +178,7 @@ VascularNetwork::prepare_time_step(double const                       current_ti
       flow_rates[p] += extra.get_beta(i) * flow_rate_history[i][p];
 
   // the same number of sub-steps for all solutions of this time step
-  if(network_operator->size() > 0)
+  if(network_operator->size() > 0 and not uses_bdf())
     n_sub_steps =
       runge_kutta->compute_n_sub_steps(*network_operator, committed.y, current_time, next_time);
 
@@ -269,6 +274,12 @@ VascularNetwork::commit_time_step(std::vector<double> const &        flow_rates_
     network_operator->compute_stored_volume(committed.node_pressures, committed.y);
   double const dt = next_time - time;
 
+  if(not solution_history.empty())
+  {
+    std::rotate(solution_history.begin(), solution_history.end() - 1, solution_history.end());
+    solution_history[0] = committed.y;
+  }
+
   committed = state;
   time      = next_time;
 
@@ -290,6 +301,13 @@ VascularNetwork::write_restart_state(JsonMetadata & state) const
   state.put("n_flow_rate_history", static_cast<unsigned int>(flow_rate_history.size()));
   for(unsigned int i = 0; i < flow_rate_history.size(); ++i)
     state.put("flow_rate_history_" + std::to_string(i), flow_rate_history[i]);
+  if(uses_bdf())
+  {
+    state.put("n_solution_history", static_cast<unsigned int>(solution_history.size()));
+    for(unsigned int i = 0; i < solution_history.size(); ++i)
+      state.put("solution_history_" + std::to_string(i),
+                std::vector<double>(solution_history[i].begin(), solution_history[i].end()));
+  }
   state.put("port_pressures", committed.port_pressures);
   state.put("node_pressures", committed.node_pressures);
   state.put("element_flow_rates", committed.element_flow_rates);
@@ -316,6 +334,17 @@ VascularNetwork::read_restart_state(JsonMetadata const & state)
   flow_rate_history.resize(state.get_integer<unsigned int>("n_flow_rate_history"));
   for(unsigned int i = 0; i < flow_rate_history.size(); ++i)
     flow_rate_history[i] = read_vector("flow_rate_history_" + std::to_string(i), n_ports());
+
+  if(uses_bdf())
+  {
+    solution_history.assign(state.get_integer<unsigned int>("n_solution_history"), committed.y);
+    for(unsigned int i = 0; i < solution_history.size(); ++i)
+    {
+      std::vector<double> const values_i =
+        read_vector("solution_history_" + std::to_string(i), network_operator->size());
+      std::copy(values_i.begin(), values_i.end(), solution_history[i].begin());
+    }
+  }
 
   committed.port_pressures         = read_vector("port_pressures", n_ports());
   committed.node_pressures         = read_vector("node_pressures", network.nodes.size());
@@ -357,9 +386,18 @@ VascularNetwork::solve_time_step(std::vector<double> const &        flow_rates_n
 
   State state;
   state.y = committed.y;
-  network_operator->set_port_flow_rates(time, flow_rate_history[0], next_time, flow_rates_np);
   if(network_operator->size() > 0)
-    runge_kutta->advance(*network_operator, state.y, time, next_time, n_sub_steps);
+  {
+    if(uses_bdf())
+    {
+      advance_bdf(state.y, flow_rates_np, next_time, bdf);
+    }
+    else
+    {
+      network_operator->set_port_flow_rates(time, flow_rate_history[0], next_time, flow_rates_np);
+      runge_kutta->advance(*network_operator, state.y, time, next_time, n_sub_steps);
+    }
+  }
 
   // An inductance at a port needs the time derivative of the flow rate at the end
   // of the time step
@@ -376,6 +414,38 @@ VascularNetwork::solve_time_step(std::vector<double> const &        flow_rates_n
 
   compute_output(state, flow_rates_np, derivatives);
   return state;
+}
+
+void
+VascularNetwork::advance_bdf(VectorType &                       y,
+                             std::vector<double> const &        flow_rates_np,
+                             double const                       next_time,
+                             BDFTimeIntegratorConstants const & bdf)
+{
+  AssertThrow(bdf.get_order() <= solution_history.size() + 1 and bdf.get_order() <= 2,
+              dealii::ExcMessage("The BDF scheme of the network is available up to order 2."));
+
+  // The BDF scheme is a step of the implicit Euler scheme of size dt / gamma0 that starts
+  // from a combination of the previous solutions. The same combination of the previous flow
+  // rates yields the time derivative of the flow rates according to the BDF scheme, which
+  // is needed for inductances at the ports.
+  double const        factor = bdf.get_alpha(0) / bdf.get_gamma0();
+  std::vector<double> flow_rates_start(n_ports());
+  y *= factor;
+  for(unsigned int p = 0; p < n_ports(); ++p)
+    flow_rates_start[p] = factor * flow_rate_history[0][p];
+
+  for(unsigned int i = 1; i < bdf.get_order(); ++i)
+  {
+    double const factor_i = bdf.get_alpha(i) / bdf.get_gamma0();
+    y.add(factor_i, solution_history[i - 1]);
+    for(unsigned int p = 0; p < n_ports(); ++p)
+      flow_rates_start[p] += factor_i * flow_rate_history[i][p];
+  }
+
+  double const start_time = next_time - (next_time - time) / bdf.get_gamma0();
+  network_operator->set_port_flow_rates(start_time, flow_rates_start, next_time, flow_rates_np);
+  runge_kutta->advance(*network_operator, y, start_time, next_time, 1);
 }
 
 void

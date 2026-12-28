@@ -6,6 +6,8 @@ Error of the pressure at the port (implicit: RLCR, explicit: RCR):
   RK4, explicit coupling: order 2 2, error < 0.05: yes
   SDIRK2, implicit coupling: order 2 2, error < 0.05: yes
   SDIRK2, explicit coupling: order 2 2, error < 0.05: yes
+  BDF2, implicit coupling: order 2 2, error < 0.05: yes
+  BDF2, explicit coupling: order 2 2, error < 0.05: yes
 Two connected ports:
 Warning, network: the nodes 0, 1 are ports of the same network, i.e. several outlets are coupled.
   R, C: R_eff symmetric: yes, ports coupled: yes, linearization exact: yes, flow rates at the ports: correct
@@ -21,7 +23,10 @@ Warning, network: the nodes 0, 1 are ports of the same network, i.e. several out
   only L at the ports: R_eff symmetric: yes, ports coupled: yes, linearization exact: yes, flow rates at the ports: correct, mass balance: yes
 Warning, network: the nodes 0, 1 are ports of the same network, i.e. several outlets are coupled.
 Warning, network: the nodes 0, 1 are ports of the same network, i.e. several outlets are coupled.
-Restart, identical results: yes
+Restart, SDIRK2, identical results: yes
+Warning, network: the nodes 0, 1 are ports of the same network, i.e. several outlets are coupled.
+Warning, network: the nodes 0, 1 are ports of the same network, i.e. several outlets are coupled.
+Restart, BDF2, identical results: yes
 Warnings for Euler and an RLCR model:
 Warning, network: implicit coupling is not unconditionally stable for this explicit Runge-Kutta scheme, since it has no stage at the end of the time step. Use e.g. SSPRK3, ClassicalRK4, or an implicit scheme.
 Warning, network: this explicit Runge-Kutta scheme amplifies oscillations with little damping, which are possible in a network with inductances or 1D elements. Use e.g. SSPRK3, ClassicalRK4, or an implicit scheme.
