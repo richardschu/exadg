@@ -736,7 +736,8 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   if(field_functions->immersed_obstacle != nullptr and unsteady_problem_has_to_be_solved())
   {
     immersed_obstacle_coefficient =
-      std::make_shared<ImmersedObstacleCoefficient<dim>>(field_functions->immersed_obstacle);
+      std::make_shared<ImmersedObstacleCoefficient<dim>>(field_functions->immersed_obstacle,
+                                                         get_dof_handler_u().get_fe_collection());
 
     typename ImmersedObstacleInverseMass<dim, Number>::Data inverse_mass_data;
     inverse_mass_data.dof_index  = get_dof_index_velocity();

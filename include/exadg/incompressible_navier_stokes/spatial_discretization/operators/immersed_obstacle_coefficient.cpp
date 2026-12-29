@@ -21,7 +21,9 @@
 
 // deal.II
 #include <deal.II/base/mpi_remote_point_evaluation.h>
+#include <deal.II/fe/fe_dgq.h>
 #include <deal.II/fe/fe_nothing.h>
+#include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_values.h>
 #include <deal.II/lac/la_parallel_vector.h>
 
@@ -34,9 +36,40 @@ namespace IncNS
 {
 template<int dim>
 ImmersedObstacleCoefficient<dim>::ImmersedObstacleCoefficient(
-  std::shared_ptr<ImmersedObstacle<dim> const> obstacle)
+  std::shared_ptr<ImmersedObstacle<dim> const> obstacle,
+  dealii::hp::FECollection<dim> const &        fe_velocity)
   : obstacle(obstacle)
 {
+  for(unsigned int i = 0; i < fe_velocity.size(); ++i)
+  {
+    auto const reference_cell = fe_velocity[i].reference_cell();
+
+    ScalarElement element;
+    if(fe_velocity[i].base_element(0).n_components() == 1)
+      element.fe = fe_velocity[i].base_element(0).clone();
+    else if(reference_cell.is_hyper_cube())
+      element.fe = std::make_shared<dealii::FE_DGQ<dim>>(fe_velocity[i].degree);
+    else
+      element.fe = std::make_shared<dealii::FE_SimplexDGP<dim>>(fe_velocity[i].degree);
+
+    unsigned int const n_dofs     = element.fe->n_dofs_per_cell();
+    auto const         quadrature = reference_cell.get_gauss_type_quadrature(
+      element.fe->degree + 1);
+    double volume = 0.0;
+    element.mass_matrix.reinit(n_dofs, n_dofs);
+    for(unsigned int q = 0; q < quadrature.size(); ++q)
+    {
+      volume += quadrature.weight(q);
+      for(unsigned int j = 0; j < n_dofs; ++j)
+        for(unsigned int k = 0; k < n_dofs; ++k)
+          element.mass_matrix(j, k) += element.fe->shape_value(j, quadrature.point(q)) *
+                                       element.fe->shape_value(k, quadrature.point(q)) *
+                                       quadrature.weight(q);
+    }
+    element.mass_matrix /= volume;
+
+    scalar_elements[reference_cell.n_vertices()] = element;
+  }
 }
 
 template<int dim>
@@ -165,9 +198,9 @@ ImmersedObstacleCoefficient<dim>::evaluate_seed_points(
   dealii::Utilities::MPI::RemotePointEvaluation<dim> remote_point_evaluation;
   remote_point_evaluation.reinit(points.positions, triangulation, mapping);
 
-  // volume and volume times beta
+  // volume, volume times beta, coefficient of the penalty term
   std::vector<unsigned int> const &      point_ptrs = remote_point_evaluation.get_point_ptrs();
-  std::vector<dealii::Tensor<1, 2>>      input(points.positions.size());
+  std::vector<dealii::Tensor<1, 3>>      input(points.positions.size());
   for(unsigned int p = 0; p < points.positions.size(); ++p)
   {
     unsigned int const n_cells = point_ptrs[p + 1] - point_ptrs[p];
@@ -177,6 +210,7 @@ ImmersedObstacleCoefficient<dim>::evaluate_seed_points(
       double const sigma  = points.coefficients[p] / points.volumes[p];
       input[p][0]         = volume;
       input[p][1]         = volume * alpha / (alpha + sigma);
+      input[p][2]         = points.coefficients[p] / n_cells;
     }
   }
 
@@ -184,8 +218,8 @@ ImmersedObstacleCoefficient<dim>::evaluate_seed_points(
     triangulation.global_active_cell_index_partitioner().lock());
   beta = 1.0;
 
-  remote_point_evaluation.template process_and_evaluate<dealii::Tensor<1, 2>>(
-    input, [&](dealii::ArrayView<dealii::Tensor<1, 2> const> const & data, auto const & cell_data) {
+  remote_point_evaluation.template process_and_evaluate<dealii::Tensor<1, 3>>(
+    input, [&](dealii::ArrayView<dealii::Tensor<1, 3> const> const & data, auto const & cell_data) {
       for(unsigned int const i : cell_data.cell_indices())
       {
         auto const cell = cell_data.get_active_cell_iterator(i);
@@ -200,9 +234,38 @@ ImmersedObstacleCoefficient<dim>::evaluate_seed_points(
         for(unsigned int const q : fe_values.quadrature_point_indices())
           volume_cell += fe_values.JxW(q);
 
-        dealii::Tensor<1, 2> sum;
-        for(auto const & value : cell_data.get_data_view(i, data))
+        auto const           values = cell_data.get_data_view(i, data);
+        dealii::Tensor<1, 3> sum;
+        for(auto const & value : values)
           sum += value;
+
+        ScalarElement const & element = scalar_elements.at(cell->n_vertices());
+        unsigned int const    n_dofs  = element.fe->n_dofs_per_cell();
+        if(values.size() < 2 * n_dofs)
+        {
+          auto const unit_points = cell_data.get_unit_points(i);
+
+          dealii::FullMatrix<double> inverse(element.mass_matrix);
+          inverse *= volume_cell;
+          std::vector<double> shape_values(n_dofs);
+          for(unsigned int p = 0; p < values.size(); ++p)
+          {
+            for(unsigned int j = 0; j < n_dofs; ++j)
+              shape_values[j] = element.fe->shape_value(j, unit_points[p]);
+            for(unsigned int j = 0; j < n_dofs; ++j)
+              for(unsigned int k = 0; k < n_dofs; ++k)
+                inverse(j, k) += values[p][2] / alpha * shape_values[j] * shape_values[k];
+          }
+          inverse.gauss_jordan();
+
+          double trace = 0.0;
+          for(unsigned int j = 0; j < n_dofs; ++j)
+            for(unsigned int k = 0; k < n_dofs; ++k)
+              trace += inverse(j, k) * element.mass_matrix(k, j) * volume_cell;
+
+          beta(cell->global_active_cell_index()) = trace / n_dofs;
+          continue;
+        }
 
         // The volumes of the points only approximate the volume of the obstacle in the cell.
         double const fraction = std::min(1.0, sum[0] / volume_cell);

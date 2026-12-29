@@ -26,6 +26,10 @@
 #include <map>
 #include <memory>
 
+// deal.II
+#include <deal.II/hp/fe_collection.h>
+#include <deal.II/lac/full_matrix.h>
+
 // ExaDG
 #include <exadg/incompressible_navier_stokes/user_interface/immersed_obstacle.h>
 #include <exadg/operators/cell_coefficient.h>
@@ -46,12 +50,18 @@ namespace IncNS
  *
  * It is averaged over the cells. The arithmetic average is the coefficient of the Galerkin operator
  * for the functions of a coarser mesh.
+ *
+ * A cell with few seed points does not block all modes of the velocity. With the mass matrix M and
+ * the matrix R of the penalty term in the cell, the coefficient is then the mean value of the
+ * eigenvalues of (M + 1/alpha R)^{-1} M, i.e., one for modes that vanish in all points. A smaller
+ * coefficient would make projection methods unstable.
  */
 template<int dim>
 class ImmersedObstacleCoefficient : public CellCoefficient<dim>
 {
 public:
-  ImmersedObstacleCoefficient(std::shared_ptr<ImmersedObstacle<dim> const> obstacle);
+  ImmersedObstacleCoefficient(std::shared_ptr<ImmersedObstacle<dim> const> obstacle,
+                              dealii::hp::FECollection<dim> const &        fe_velocity);
 
   /*
    * Set time and alpha. Returns true if the coefficient has changed.
@@ -84,6 +94,15 @@ private:
                        dealii::Mapping<dim> const &       mapping) const;
 
   std::shared_ptr<ImmersedObstacle<dim> const> obstacle;
+
+  // Scalar element of a component of the velocity and its mass matrix divided by the volume of the
+  // cell for each type of cell, identified by the number of vertices.
+  struct ScalarElement
+  {
+    std::shared_ptr<dealii::FiniteElement<dim>> fe;
+    dealii::FullMatrix<double>                  mass_matrix;
+  };
+  std::map<unsigned int, ScalarElement> scalar_elements;
 
   double time  = 0.0;
   double alpha = 0.0;
