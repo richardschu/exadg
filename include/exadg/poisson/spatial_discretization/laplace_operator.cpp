@@ -85,6 +85,36 @@ LaplaceOperator<dim, Number, n_components>::update_coefficient()
 }
 
 template<int dim, typename Number, int n_components>
+void
+LaplaceOperator<dim, Number, n_components>::vmult(VectorType & dst, VectorType const & src) const
+{
+  Base::vmult(dst, src);
+
+  if(additional_operator)
+    additional_operator(dst, src);
+}
+
+template<int dim, typename Number, int n_components>
+void
+LaplaceOperator<dim, Number, n_components>::vmult(
+  VectorType &                                                        dst,
+  VectorType const &                                                  src,
+  std::function<void(const unsigned int, const unsigned int)> const & before,
+  std::function<void(const unsigned int, const unsigned int)> const & after) const
+{
+  if(additional_operator)
+  {
+    before(0, src.locally_owned_size());
+    vmult(dst, src);
+    after(0, dst.locally_owned_size());
+  }
+  else
+  {
+    Base::vmult(dst, src, before, after);
+  }
+}
+
+template<int dim, typename Number, int n_components>
 dealii::AlignedVector<dealii::VectorizedArray<Number>>
 LaplaceOperator<dim, Number, n_components>::get_penalty_parameter_of_faces() const
 {
@@ -264,8 +294,8 @@ LaplaceOperator<dim, Number, n_components>::do_face_integral(IntegratorFace & in
     value value_flux =
       kernel.calculate_value_flux(normal_gradient_m, normal_gradient_p, value_m, value_p);
 
-    integrator_m.submit_normal_derivative(gradient_flux, q);
-    integrator_p.submit_normal_derivative(gradient_flux, q);
+    integrator_m.submit_normal_derivative(kernel.get_coefficient_m() * gradient_flux, q);
+    integrator_p.submit_normal_derivative(kernel.get_coefficient_p() * gradient_flux, q);
 
     integrator_m.submit_value(-value_flux, q);
     integrator_p.submit_value(value_flux, q); // + sign since n⁺ = -n⁻
@@ -295,7 +325,7 @@ LaplaceOperator<dim, Number, n_components>::do_face_int_integral(
     value value_flux =
       kernel.calculate_value_flux(normal_gradient_m, normal_gradient_p, value_m, value_p);
 
-    integrator_m.submit_normal_derivative(gradient_flux, q);
+    integrator_m.submit_normal_derivative(kernel.get_coefficient_m() * gradient_flux, q);
     integrator_m.submit_value(-value_flux, q);
   }
 }
@@ -321,9 +351,10 @@ LaplaceOperator<dim, Number, n_components>::do_face_ext_integral(
     value normal_gradient_m = value();
 
     value value_flux =
-      kernel.calculate_value_flux(normal_gradient_p, normal_gradient_m, value_p, value_m);
+      kernel.calculate_value_flux(normal_gradient_m, normal_gradient_p, value_p, value_m);
 
-    integrator_p.submit_normal_derivative(-gradient_flux, q); // opposite sign since n⁺ = -n⁻
+    // opposite sign since n⁺ = -n⁻
+    integrator_p.submit_normal_derivative(-(kernel.get_coefficient_p() * gradient_flux), q);
     integrator_p.submit_value(-value_flux, q);
   }
 }
@@ -369,7 +400,7 @@ LaplaceOperator<dim, Number, n_components>::do_boundary_integral(
     value value_flux =
       kernel.calculate_value_flux(normal_gradient_m, normal_gradient_p, value_m, value_p);
 
-    integrator_m.submit_normal_derivative(gradient_flux, q);
+    integrator_m.submit_normal_derivative(kernel.get_coefficient_m() * gradient_flux, q);
     integrator_m.submit_value(-value_flux, q);
   }
 }
@@ -491,7 +522,7 @@ LaplaceOperator<dim, Number, n_components>::do_boundary_integral_dirichlet_bc_fr
     value value_flux =
       kernel.calculate_value_flux(normal_gradient_m, normal_gradient_p, value_m, value_p);
 
-    integrator_m.submit_normal_derivative(gradient_flux, q);
+    integrator_m.submit_normal_derivative(kernel.get_coefficient_m() * gradient_flux, q);
     integrator_m.submit_value(-value_flux, q);
   }
 }

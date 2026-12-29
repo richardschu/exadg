@@ -2192,6 +2192,14 @@ SpatialOperatorBase<dim, Number>::update_immersed_obstacle(double const time,
   if(inverse_mass_immersed_obstacle != nullptr)
   {
     inverse_mass_immersed_obstacle->set_scaling_factor_mass(scaling_factor_mass);
+    if(immersed_obstacle_coefficient_has_changed)
+    {
+      dealii::AlignedVector<dealii::VectorizedArray<Number>> coefficients;
+      compute_coefficients_of_cell_batches(coefficients,
+                                           *immersed_obstacle_coefficient,
+                                           *matrix_free);
+      inverse_mass_immersed_obstacle->set_coefficients(coefficients);
+    }
     inverse_mass_immersed_obstacle->update();
   }
 }
@@ -2237,6 +2245,27 @@ SpatialOperatorBase<dim, Number>::apply_immersed_obstacle_to_intermediate_veloci
   if(has_velocity_dirichlet_normal_rows())
     copy_identity_rows(rhs, velocity, dirichlet_normal_dofs_u);
   inverse_mass_immersed_obstacle->apply(velocity, rhs);
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::apply_immersed_obstacle_pressure_operator_add(
+  VectorType &       dst,
+  VectorType const & src) const
+{
+  if(inverse_mass_immersed_obstacle == nullptr or
+     not(inverse_mass_immersed_obstacle->has_difference()))
+    return;
+
+  VectorType gradient, velocity, divergence;
+  initialize_vector_velocity(gradient);
+  initialize_vector_velocity(velocity);
+  divergence.reinit(dst, true /* omit_zeroing_entries */);
+
+  gradient_operator.apply(gradient, src);
+  inverse_mass_immersed_obstacle->apply_difference(velocity, gradient);
+  divergence_operator.apply(divergence, velocity);
+  dst.add(-1.0, divergence);
 }
 
 template<int dim, typename Number>

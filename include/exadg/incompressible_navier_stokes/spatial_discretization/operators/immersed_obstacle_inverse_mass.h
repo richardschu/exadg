@@ -84,6 +84,14 @@ public:
   }
 
   /*
+   * Coefficients beta of the pressure Poisson operator for all cell batches, see
+   * ImmersedObstacleCoefficient. They are needed for apply_difference() and have to be set before
+   * update() is called.
+   */
+  void
+  set_coefficients(dealii::AlignedVector<dealii::VectorizedArray<Number>> const & coefficients);
+
+  /*
    * Update after a change of the obstacle, the mesh, or the scaling factor of the time derivative
    * term. Nothing is computed if there is no change.
    */
@@ -99,6 +107,20 @@ public:
   // The same with the number of iterations of the global solver as return value.
   unsigned int
   apply(VectorType & dst, VectorType const & src) const;
+
+  /*
+   * Returns whether apply_difference() is not zero. The matrices differ in cells that are partly
+   * covered by the obstacle.
+   */
+  bool
+  has_difference() const
+  {
+    return difference_is_nonzero;
+  }
+
+  // dst = ((M + 1/alpha R)^{-1} - beta M^{-1}) src for L2-conforming spaces
+  void
+  apply_difference(VectorType & dst, VectorType const & src) const;
 
 private:
   typedef dealii::VectorizedArray<Number> scalar;
@@ -132,6 +154,16 @@ private:
   void
   compute_cell_matrices();
 
+  /*
+   * Multiply by the matrices of the covered cells that begin at `offsets_matrices`. The invalid
+   * offset stands for the zero matrix.
+   */
+  void
+  apply_cell_matrices(VectorType &                          dst,
+                      VectorType const &                    src,
+                      std::vector<std::size_t> const &      offsets_matrices,
+                      dealii::AlignedVector<scalar> const & matrices) const;
+
   void
   compute_inverse_diagonal();
 
@@ -152,6 +184,13 @@ private:
   // Inverse matrices of the batches with obstacle for one component of the velocity.
   std::vector<std::size_t>      offsets;
   dealii::AlignedVector<scalar> matrices;
+
+  dealii::AlignedVector<scalar> coefficients;
+
+  // the same for the difference of the inverse matrices, only for partly covered cells
+  bool                          difference_is_nonzero = false;
+  std::vector<std::size_t>      offsets_difference;
+  dealii::AlignedVector<scalar> matrices_difference;
 
   mutable dealii::AlignedVector<scalar> dof_values;
 

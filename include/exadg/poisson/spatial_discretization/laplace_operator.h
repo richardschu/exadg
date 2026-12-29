@@ -22,10 +22,10 @@
 #ifndef EXADG_POISSON_SPATIAL_DISCRETIZATION_LAPLACE_OPERATOR_H_
 #define EXADG_POISSON_SPATIAL_DISCRETIZATION_LAPLACE_OPERATOR_H_
 
-// ExaDG
 // C/C++
 #include <functional>
 
+// ExaDG
 #include <exadg/grid/grid_data.h>
 #include <exadg/operators/cell_coefficient.h>
 #include <exadg/operators/finite_element.h>
@@ -63,7 +63,8 @@ public:
   LaplaceKernel()
     : degree(1),
       tau(dealii::make_vectorized_array<Number>(0.0)),
-      coefficient(dealii::make_vectorized_array<Number>(1.0)),
+      coefficient_m(dealii::make_vectorized_array<Number>(1.0)),
+      coefficient_p(dealii::make_vectorized_array<Number>(1.0)),
       coefficient_penalty(dealii::make_vectorized_array<Number>(1.0))
   {
   }
@@ -116,7 +117,7 @@ public:
   reinit_cell(CellIntegrator<dim, n_components, Number> & integrator) const
   {
     if(array_coefficient.size() > 0)
-      coefficient = integrator.read_cell_data(array_coefficient);
+      coefficient_m = integrator.read_cell_data(array_coefficient);
   }
 
   template<typename T>
@@ -124,7 +125,7 @@ public:
     T
     calculate_volume_flux(T const & gradient) const
   {
-    return coefficient * gradient;
+    return coefficient_m * gradient;
   }
 
   IntegratorFlags
@@ -191,7 +192,8 @@ public:
     tau = integrator_m.read_cell_data(array_penalty_parameter) * penalty_factor;
 
     if(array_coefficient.size() > 0)
-      coefficient_penalty = coefficient = integrator_m.read_cell_data(array_coefficient);
+      coefficient_penalty = coefficient_m = coefficient_p =
+        integrator_m.read_cell_data(array_coefficient);
   }
 
   void
@@ -213,7 +215,8 @@ public:
       tau = integrator_m.read_cell_data(array_penalty_parameter) * penalty_factor;
 
       if(array_coefficient.size() > 0)
-        coefficient_penalty = coefficient = integrator_m.read_cell_data(array_coefficient);
+        coefficient_penalty = coefficient_m = coefficient_p =
+          integrator_m.read_cell_data(array_coefficient);
     }
   }
 
@@ -225,12 +228,25 @@ public:
     return tau;
   }
 
+  // The flux has to be multiplied by the coefficient of the cell in which it is submitted.
   template<typename T>
   inline DEAL_II_ALWAYS_INLINE //
     T
     calculate_gradient_flux(T const & value_m, T const & value_p) const
   {
-    return -0.5 * coefficient * (value_m - value_p);
+    return -0.5 * (value_m - value_p);
+  }
+
+  scalar
+  get_coefficient_m() const
+  {
+    return coefficient_m;
+  }
+
+  scalar
+  get_coefficient_p() const
+  {
+    return coefficient_p;
   }
 
   template<typename T>
@@ -241,35 +257,25 @@ public:
                          T const & value_m,
                          T const & value_p) const
   {
-    return 0.5 * coefficient * (normal_gradient_m + normal_gradient_p) -
+    return 0.5 * (coefficient_m * normal_gradient_m + coefficient_p * normal_gradient_p) -
            coefficient_penalty * tau * (value_m - value_p);
   }
 
 private:
   /*
-   * Symmetric weighted interior penalty method for discontinuous coefficients, see Ern et al. (2009).
-   * The weights w_m = c_p/(c_m + c_p), w_p = c_m/(c_m + c_p) of the averages yield the factor
-   * 2 c_m c_p/(c_m + c_p) for the consistency terms. The penalty term uses the arithmetic mean
-   * instead of this factor: projection methods are unstable if the jumps are controlled less than by
-   * the product of the divergence and gradient operators with central fluxes, in which both cells
-   * contribute with their own coefficient.
+   * Each cell contributes to the averages with its own coefficient as in the product of the
+   * divergence and gradient operators with central fluxes, D M^{-1} G. The penalty term uses the
+   * arithmetic mean. Smaller values, e.g., the harmonic mean, do not control the jumps between cells
+   * with different coefficients, for which projection methods become unstable.
    */
   void
   set_coefficient_face(IntegratorFace & integrator_m, IntegratorFace & integrator_p) const
   {
     if(array_coefficient.size() > 0)
     {
-      scalar const coefficient_m = integrator_m.read_cell_data(array_coefficient);
-      scalar const coefficient_p = integrator_p.read_cell_data(array_coefficient);
-
-      scalar sum = coefficient_m + coefficient_p;
-      // lanes without face
-      for(unsigned int v = 0; v < scalar::size(); ++v)
-        if(sum[v] == Number(0.0))
-          sum[v] = Number(1.0);
-
-      coefficient         = Number(2.0) * coefficient_m * coefficient_p / sum;
-      coefficient_penalty = Number(0.5) * sum;
+      coefficient_m       = integrator_m.read_cell_data(array_coefficient);
+      coefficient_p       = integrator_p.read_cell_data(array_coefficient);
+      coefficient_penalty = Number(0.5) * (coefficient_m + coefficient_p);
     }
   }
 
@@ -285,7 +291,8 @@ private:
 
   dealii::AlignedVector<scalar> array_coefficient;
 
-  mutable scalar coefficient;
+  mutable scalar coefficient_m;
+  mutable scalar coefficient_p;
   mutable scalar coefficient_penalty;
 };
 
@@ -355,6 +362,26 @@ public:
 
   void
   update_coefficient();
+
+  /*
+   * Function dst += A src with a symmetric, positive semi-definite operator A that is added to this
+   * operator. It is part of vmult(), but not of the diagonal and other functions used for
+   * preconditioning.
+   */
+  void
+  set_additional_operator(std::function<void(VectorType &, VectorType const &)> const & function)
+  {
+    additional_operator = function;
+  }
+
+  void
+  vmult(VectorType & dst, VectorType const & src) const;
+
+  void
+  vmult(VectorType &                                                        dst,
+        VectorType const &                                                  src,
+        std::function<void(const unsigned int, const unsigned int)> const & before,
+        std::function<void(const unsigned int, const unsigned int)> const & after) const;
 
   // only relevant for discontinuous Galerkin discretization (DG):
   // Returns the penalty parameter of all batches of interior and boundary faces.
@@ -463,6 +490,8 @@ private:
   LaplaceOperatorData<rank, dim> operator_data;
 
   Operators::LaplaceKernel<dim, Number, n_components> kernel;
+
+  std::function<void(VectorType &, VectorType const &)> additional_operator;
 };
 
 } // namespace Poisson

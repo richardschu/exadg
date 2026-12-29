@@ -19,6 +19,8 @@
  *  ______________________________________________________________________
  */
 
+// C/C++
+#include <limits>
 
 // ExaDG
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/immersed_obstacle_inverse_mass.h>
@@ -66,6 +68,14 @@ ImmersedObstacleInverseMass<dim, Number>::set_scaling_factor_mass(double const f
 
 template<int dim, typename Number>
 void
+ImmersedObstacleInverseMass<dim, Number>::set_coefficients(
+  dealii::AlignedVector<dealii::VectorizedArray<Number>> const & coefficients_in)
+{
+  coefficients = coefficients_in;
+}
+
+template<int dim, typename Number>
+void
 ImmersedObstacleInverseMass<dim, Number>::update()
 {
   // The scaling factor is unknown before the first time step.
@@ -90,6 +100,8 @@ ImmersedObstacleInverseMass<dim, Number>::compute_cell_matrices()
 {
   offsets.clear();
   matrices.clear();
+  offsets_difference.clear();
+  matrices_difference.clear();
 
   // values of the shape functions in the quadrature points, the same in all cells of a batch
   auto const get_shape_values = [](IntegratorCell & integrator) {
@@ -127,7 +139,9 @@ ImmersedObstacleInverseMass<dim, Number>::compute_cell_matrices()
     offsets.push_back(matrices.size());
     matrices.resize(matrices.size() + n_dofs * n_dofs);
 
-    dealii::FullMatrix<double> matrix(n_dofs, n_dofs);
+    dealii::FullMatrix<double>    matrix(n_dofs, n_dofs), inverse_mass(n_dofs, n_dofs);
+    dealii::AlignedVector<scalar> difference(n_dofs * n_dofs);
+    bool                          is_partly_covered = false;
     for(unsigned int v = 0; v < scalar::size(); ++v)
     {
       if(v < matrix_free.n_active_entries_per_cell_batch(cell))
@@ -141,9 +155,26 @@ ImmersedObstacleInverseMass<dim, Number>::compute_cell_matrices()
         for(unsigned int q = 0; q < tmp.m(); ++q)
           for(unsigned int i = 0; i < n_dofs; ++i)
             tmp(q, i) *= integrator_mass.get().JxW(q)[v];
-        shape_mass.Tmmult(matrix, tmp, true /* adding */);
+        shape_mass.Tmmult(inverse_mass, tmp);
+        matrix.add(1.0, inverse_mass);
 
         matrix.gauss_jordan();
+
+        if(coefficients.size() > 0)
+        {
+          inverse_mass.gauss_jordan();
+          double const tolerance = 1.e-6 * inverse_mass.linfty_norm();
+
+          inverse_mass *= -coefficients[cell][v];
+          inverse_mass.add(1.0, matrix);
+          if(inverse_mass.linfty_norm() > tolerance)
+          {
+            is_partly_covered = true;
+            for(unsigned int i = 0; i < n_dofs; ++i)
+              for(unsigned int j = 0; j < n_dofs; ++j)
+                difference[i * n_dofs + j][v] = inverse_mass(i, j);
+          }
+        }
       }
       else
       {
@@ -154,7 +185,17 @@ ImmersedObstacleInverseMass<dim, Number>::compute_cell_matrices()
         for(unsigned int j = 0; j < n_dofs; ++j)
           matrices[offsets.back() + i * n_dofs + j][v] = matrix(i, j);
     }
+
+    offsets_difference.push_back(is_partly_covered ? matrices_difference.size() :
+                                                     std::numeric_limits<std::size_t>::max());
+    if(is_partly_covered)
+      for(auto const & entry : difference)
+        matrices_difference.push_back(entry);
   }
+
+  difference_is_nonzero =
+    dealii::Utilities::MPI::max(static_cast<unsigned int>(matrices_difference.size() > 0),
+                                matrix_free.get_dof_handler().get_mpi_communicator()) > 0;
 }
 
 template<int dim, typename Number>
@@ -206,6 +247,28 @@ ImmersedObstacleInverseMass<dim, Number>::apply(VectorType & dst, VectorType con
 
   inverse_mass_operator.apply(dst, src);
 
+  apply_cell_matrices(dst, src, offsets, matrices);
+
+  return 0;
+}
+
+template<int dim, typename Number>
+void
+ImmersedObstacleInverseMass<dim, Number>::apply_difference(VectorType &       dst,
+                                                           VectorType const & src) const
+{
+  dst = 0.0;
+  apply_cell_matrices(dst, src, offsets_difference, matrices_difference);
+}
+
+template<int dim, typename Number>
+void
+ImmersedObstacleInverseMass<dim, Number>::apply_cell_matrices(
+  VectorType &                          dst,
+  VectorType const &                    src,
+  std::vector<std::size_t> const &      offsets_matrices,
+  dealii::AlignedVector<scalar> const & matrices) const
+{
   CellIntegratorMixed<dim, dim, Number> integrator_mixed(matrix_free,
                                                          data.dof_index,
                                                          data.quad_index);
@@ -213,6 +276,10 @@ ImmersedObstacleInverseMass<dim, Number>::apply(VectorType & dst, VectorType con
   for(unsigned int const cell : kernel->get_covered_batches())
   {
     if(cell >= matrix_free.n_cell_batches())
+      continue;
+
+    std::size_t const offset = offsets_matrices[index++];
+    if(offset == std::numeric_limits<std::size_t>::max())
       continue;
 
     integrator_mixed.reinit(cell);
@@ -224,7 +291,7 @@ ImmersedObstacleInverseMass<dim, Number>::apply(VectorType & dst, VectorType con
     for(unsigned int i = 0; i < integrator.dofs_per_cell; ++i)
       dof_values[i] = integrator.begin_dof_values()[i];
 
-    scalar const * matrix = matrices.data() + offsets[index++];
+    scalar const * matrix = matrices.data() + offset;
     for(unsigned int d = 0; d < dim; ++d)
       for(unsigned int i = 0; i < n_dofs; ++i)
       {
@@ -236,8 +303,6 @@ ImmersedObstacleInverseMass<dim, Number>::apply(VectorType & dst, VectorType con
 
     integrator.set_dof_values(dst);
   }
-
-  return 0;
 }
 
 template<int dim, typename Number>
