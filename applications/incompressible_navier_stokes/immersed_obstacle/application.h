@@ -237,6 +237,7 @@ public:
       prm.add_parameter("OrderExtrapolationPressure", order_extrapolation_pressure, "Order of extrapolation in the pressure equation of the splitting schemes.");
 
       prm.add_parameter("WriteSolution",            write_solution,            "Write the solution at the end of the simulation.");
+      prm.add_parameter("PrintPressureDrop",        print_pressure_drop,       "Print the pressure drop in each time step.");
       prm.add_parameter("WriteRestart",             write_restart,             "Write restart files.");
       prm.add_parameter("ReadRestart",              read_restart,              "Start from restart files.");
       prm.add_parameter("RestartInterval",          restart_interval,          "Simulated time between two restart files.");
@@ -575,12 +576,13 @@ private:
     }
 
     ImmersedObstacleApplication::MyPostProcessorData<dim> my_pp_data;
-    my_pp_data.pp_data        = pp_data;
-    my_pp_data.geometry       = geometry;
-    my_pp_data.directory      = this->output_parameters.directory;
-    my_pp_data.name           = name;
-    my_pp_data.end_time       = end_time;
-    my_pp_data.write_solution = write_solution;
+    my_pp_data.pp_data             = pp_data;
+    my_pp_data.geometry            = geometry;
+    my_pp_data.directory           = this->output_parameters.directory;
+    my_pp_data.name                = name;
+    my_pp_data.end_time            = end_time;
+    my_pp_data.write_solution      = write_solution;
+    my_pp_data.print_pressure_drop = print_pressure_drop;
 
     return std::make_shared<ImmersedObstacleApplication::MyPostProcessor<dim, Number>>(
       my_pp_data, this->mpi_comm);
@@ -648,10 +650,11 @@ private:
   unsigned int              order_extrapolation_pressure = 1;
   DivergenceErrorCorrection divergence_error_correction  = DivergenceErrorCorrection::Automatic;
 
-  bool   write_solution   = true;
-  bool   write_restart    = false;
-  bool   read_restart     = false;
-  double restart_interval = 1.e6;
+  bool   write_solution      = true;
+  bool   print_pressure_drop = false;
+  bool   write_restart       = false;
+  bool   read_restart        = false;
+  double restart_interval    = 1.e6;
 };
 
 } // namespace IncNS

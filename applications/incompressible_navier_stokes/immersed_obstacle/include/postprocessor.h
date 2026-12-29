@@ -50,6 +50,7 @@ struct MyPostProcessorData
   std::string            name;
   double                 end_time;
   bool                   write_solution;
+  bool                   print_pressure_drop;
 };
 
 /*
@@ -184,8 +185,14 @@ private:
     dealii::Tensor<1, dim> const force =
       pde_operator->calculate_force_on_immersed_obstacle(velocity);
 
+    double const pressure_drop = sum[2] / sum[0] - sum[5] / sum[3];
+
     if(dealii::Utilities::MPI::this_mpi_process(this->mpi_comm) == 0)
     {
+      if(data.print_pressure_drop)
+        std::cout << "Time " << std::scientific << std::setprecision(4) << time
+                  << ", pressure drop " << pressure_drop << std::endl;
+
       std::ofstream file(data.directory + data.name + ".csv",
                          append ? std::ios::app : std::ios::trunc);
       if(not append)
@@ -201,7 +208,7 @@ private:
 
       double const volume_block = std::max(sum[6 + dim], 1.e-300);
       file << std::scientific << std::setprecision(12) << time << "," << -sum[1] << "," << sum[4]
-           << "," << sum[2] / sum[0] - sum[5] / sum[3] << "," << max_velocity_block;
+           << "," << pressure_drop << "," << max_velocity_block;
       for(unsigned int d = 0; d < dim; ++d)
         file << "," << sum[6 + d] / volume_block;
       for(unsigned int d = 0; d < dim; ++d)
