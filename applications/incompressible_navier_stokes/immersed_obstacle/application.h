@@ -276,7 +276,7 @@ private:
     this->param.temporal_discretization         = temporal_discretization;
     this->param.treatment_of_convective_term    = treatment_convective_term;
     this->param.order_time_integrator           = order_time_integrator;
-    this->param.start_with_low_order            = true;
+    this->param.start_with_low_order            = not read_restart;
     this->param.time_step_size                  = time_step_size;
     this->param.max_velocity                    = 3.0 * mean_velocity;
     this->param.cfl                             = cfl;
@@ -295,7 +295,9 @@ private:
     this->param.restart_data.interval_wall_time           = 1.e6;
     this->param.restart_data.interval_time_steps          = 1e8;
     this->param.restart_data.directory                    = this->output_parameters.directory;
+    this->param.restart_data.directory_coarse_triangulation = this->output_parameters.directory;
     this->param.restart_data.filename = this->output_parameters.filename + "_restart";
+    this->param.restart_data.discretization_identical = true;
 
     // SPATIAL DISCRETIZATION
     this->param.grid.element_type                 = element_type;
