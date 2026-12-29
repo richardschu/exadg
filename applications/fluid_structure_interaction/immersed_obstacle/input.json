@@ -1,0 +1,43 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "false"
+    },
+    "SpatialResolutionFluid": {
+        "Degree": "3",
+        "RefineSpace": "0"
+    },
+    "SpatialResolutionStructure": {
+        "Degree": "3",
+        "RefineSpace": "0"
+    },
+    "Application": {
+        "ObstacleType": "Mask",
+        "EndTime": "0.3",
+        "TimeStepSize": "5e-3"
+    },
+    "Fluid": {
+        "TemporalDiscretization": "BDFCoupledSolution",
+        "TreatmentOfConvectiveTerm": "Explicit",
+        "OrderTimeIntegrator": "2",
+        "MeshMovementType": "Poisson"
+    },
+    "Structure": {
+        "GenAlphaType": "GenAlpha",
+        "SpectralRadius": "0.0"
+    },
+    "FSI": {
+        "CouplingScheme": "Partitioned",
+        "AccelerationMethod": "IQN_ILS",
+        "AbsTol": "1.e-10",
+        "RelTol": "1.e-6",
+        "OmegaInit": "0.1",
+        "PartitionedMaxIter": "100"
+    },
+    "Output": {
+        "OutputDirectory": "output/immersed_obstacle/",
+        "OutputName": "solution",
+        "WriteOutput": "false"
+    }
+}
