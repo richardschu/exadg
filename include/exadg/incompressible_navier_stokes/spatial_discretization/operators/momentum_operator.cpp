@@ -208,7 +208,12 @@ void
 MomentumOperator<dim, Number>::update_immersed_obstacle(double const time) const
 {
   if(immersed_obstacle_kernel != nullptr)
+  {
+    unsigned int const version = immersed_obstacle_kernel->get_version();
     immersed_obstacle_kernel->set_time(time);
+    if(operator_device != nullptr and version != immersed_obstacle_kernel->get_version())
+      operator_device->set_update_needed(false /* geometry_has_changed */);
+  }
 }
 
 template<int dim, typename Number>

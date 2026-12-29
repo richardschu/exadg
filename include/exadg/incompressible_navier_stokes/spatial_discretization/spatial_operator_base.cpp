@@ -747,13 +747,12 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
     inverse_mass_data.solver_data = param.inverse_mass_operator.solver_data;
     if(has_velocity_dirichlet_normal_rows())
       inverse_mass_data.identity_rows = &dirichlet_normal_dofs_u;
-    inverse_mass_immersed_obstacle =
-      std::make_shared<ImmersedObstacleInverseMass<dim, Number>>(
-        *matrix_free,
-        mass_operator,
-        inverse_mass_velocity,
-        momentum_operator.get_immersed_obstacle_kernel(),
-        inverse_mass_data);
+    inverse_mass_immersed_obstacle = std::make_shared<ImmersedObstacleInverseMass<dim, Number>>(
+      *matrix_free,
+      mass_operator,
+      inverse_mass_velocity,
+      momentum_operator.get_immersed_obstacle_kernel(),
+      inverse_mass_data);
   }
 
   reduced_order_port_operators.initialize(*matrix_free,
@@ -2253,10 +2252,6 @@ SpatialOperatorBase<dim, Number>::apply_immersed_obstacle_pressure_operator_add(
   VectorType &       dst,
   VectorType const & src) const
 {
-  if(inverse_mass_immersed_obstacle == nullptr or
-     not(inverse_mass_immersed_obstacle->has_difference()))
-    return;
-
   VectorType gradient, velocity, divergence;
   initialize_vector_velocity(gradient);
   initialize_vector_velocity(velocity);

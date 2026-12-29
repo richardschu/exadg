@@ -24,8 +24,8 @@
 
 // C/C++
 #include <algorithm>
-#include <cmath>
 #include <array>
+#include <cmath>
 #include <vector>
 
 // deal.II
@@ -89,8 +89,8 @@ struct ChannelGeometry
 };
 
 /*
- * Cell sizes along a line of length L that starts with `size` and grows by the factor `growth` up to
- * `size_max`. The sizes are scaled such that their sum is L.
+ * Cell sizes along a line of length L that starts with `size` and grows by the factor `growth` up
+ * to `size_max`. The sizes are scaled such that their sum is L.
  */
 inline std::vector<double>
 graded_cell_sizes(double const L, double const size, double const growth, double const size_max)
@@ -145,8 +145,8 @@ split_cells(dealii::Triangulation<dim> &       tria,
     if(element_type == ElementType::Simplex or cell->center()[1] < height_split)
     {
       // vertices of two triangles in the x-y plane
-      for(auto const & triangle : {std::array<unsigned int, 3>{{0, 1, 2}},
-                                   std::array<unsigned int, 3>{{3, 2, 1}}})
+      for(auto const & triangle :
+          {std::array<unsigned int, 3>{{0, 1, 2}}, std::array<unsigned int, 3>{{3, 2, 1}}})
       {
         dealii::CellData<dim> data(dim == 2 ? 3 : 6);
         for(unsigned int i = 0; i < data.vertices.size(); ++i)
@@ -218,10 +218,8 @@ create_channel(dealii::Triangulation<dim> & tria,
       if(geometry.is_in_block(cell->center()))
         cells_to_remove.insert(cell);
 
-    dealii::GridGenerator::create_triangulation_with_removed_cells(tria_full,
-                                                                   cells_to_remove,
-                                                                   hypercube ? tria :
-                                                                               tria_hypercube);
+    dealii::GridGenerator::create_triangulation_with_removed_cells(
+      tria_full, cells_to_remove, hypercube ? tria : tria_hypercube);
   }
   else
   {

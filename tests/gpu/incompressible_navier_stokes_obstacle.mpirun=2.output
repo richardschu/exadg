@@ -1,0 +1,106 @@
+2D:
+  mask, degree 3, momentum operator, single precision: OK
+  mask, degree 3, momentum operator: OK
+  mask, degree 3, inverse mass: OK
+  mask, degree 3, inverse mass, single precision: OK
+  mask, dual splitting: OK
+  mask, dual splitting, moving mesh: OK
+  mask, pressure correction: OK
+  mask, pressure correction, moving mesh: OK
+  mask, consistent splitting: OK
+  mask, consistent splitting, moving mesh: OK
+  mask, coupled solver: OK
+  mask, coupled solver, moving mesh: OK
+  mask, simplices, degree 3, momentum operator, single precision: OK
+  mask, simplices, degree 3, momentum operator: OK
+  mask, simplices, degree 3, inverse mass: OK
+  mask, simplices, degree 3, inverse mass, single precision: OK
+  mask, simplices, dual splitting: OK
+  mask, simplices, pressure correction: OK
+  mask, simplices, consistent splitting: OK
+  mask, simplices, coupled solver: OK
+  mask, mixed mesh, degree 3, momentum operator, single precision: OK
+  mask, mixed mesh, degree 3, momentum operator: OK
+  mask, mixed mesh, degree 3, inverse mass: OK
+  mask, mixed mesh, degree 3, inverse mass, single precision: OK
+  mask, mixed mesh, dual splitting: OK
+  mask, mixed mesh, pressure correction: OK
+  mask, mixed mesh, consistent splitting: OK
+  mask, mixed mesh, coupled solver: OK
+  mask, H(div), degree 3, momentum operator, single precision: OK
+  mask, H(div), degree 3, momentum operator: OK
+  mask, H(div), degree 3, mass operator: OK
+  mask, H(div), dual splitting: OK
+  seed points, degree 3, momentum operator, single precision: OK
+  seed points, degree 3, momentum operator: OK
+  seed points, degree 3, inverse mass: OK
+  seed points, degree 3, inverse mass, single precision: OK
+  seed points, dual splitting: OK
+  seed points, dual splitting, moving mesh: OK
+  seed points, pressure correction: OK
+  seed points, pressure correction, moving mesh: OK
+  seed points, consistent splitting: OK
+  seed points, consistent splitting, moving mesh: OK
+  seed points, coupled solver: OK
+  seed points, coupled solver, moving mesh: OK
+  seed points, simplices, degree 3, momentum operator, single precision: OK
+  seed points, simplices, degree 3, momentum operator: OK
+  seed points, simplices, degree 3, inverse mass: OK
+  seed points, simplices, degree 3, inverse mass, single precision: OK
+  seed points, simplices, dual splitting: OK
+  seed points, simplices, pressure correction: OK
+  seed points, simplices, consistent splitting: OK
+  seed points, simplices, coupled solver: OK
+  seed points, mixed mesh, degree 3, momentum operator, single precision: OK
+  seed points, mixed mesh, degree 3, momentum operator: OK
+  seed points, mixed mesh, degree 3, inverse mass: OK
+  seed points, mixed mesh, degree 3, inverse mass, single precision: OK
+  seed points, mixed mesh, dual splitting: OK
+  seed points, mixed mesh, pressure correction: OK
+  seed points, mixed mesh, consistent splitting: OK
+  seed points, mixed mesh, coupled solver: OK
+  seed points, H(div), degree 3, momentum operator, single precision: OK
+  seed points, H(div), degree 3, momentum operator: OK
+  seed points, H(div), degree 3, mass operator: OK
+  seed points, H(div), dual splitting: OK
+3D:
+  mask, degree 2, momentum operator, single precision: OK
+  mask, degree 2, momentum operator: OK
+  mask, degree 2, inverse mass: OK
+  mask, degree 2, inverse mass, single precision: OK
+  mask, pressure correction: OK
+  mask, pressure correction, moving mesh: OK
+  mask, simplices, degree 2, momentum operator, single precision: OK
+  mask, simplices, degree 2, momentum operator: OK
+  mask, simplices, degree 2, inverse mass: OK
+  mask, simplices, degree 2, inverse mass, single precision: OK
+  mask, simplices, pressure correction: OK
+  mask, mixed mesh, degree 2, momentum operator, single precision: OK
+  mask, mixed mesh, degree 2, momentum operator: OK
+  mask, mixed mesh, degree 2, inverse mass: OK
+  mask, mixed mesh, degree 2, inverse mass, single precision: OK
+  mask, mixed mesh, pressure correction: OK
+  mask, H(div), degree 2, momentum operator, single precision: OK
+  mask, H(div), degree 2, momentum operator: OK
+  mask, H(div), degree 2, mass operator: OK
+  mask, H(div), dual splitting: OK
+  seed points, degree 2, momentum operator, single precision: OK
+  seed points, degree 2, momentum operator: OK
+  seed points, degree 2, inverse mass: OK
+  seed points, degree 2, inverse mass, single precision: OK
+  seed points, pressure correction: OK
+  seed points, pressure correction, moving mesh: OK
+  seed points, simplices, degree 2, momentum operator, single precision: OK
+  seed points, simplices, degree 2, momentum operator: OK
+  seed points, simplices, degree 2, inverse mass: OK
+  seed points, simplices, degree 2, inverse mass, single precision: OK
+  seed points, simplices, pressure correction: OK
+  seed points, mixed mesh, degree 2, momentum operator, single precision: OK
+  seed points, mixed mesh, degree 2, momentum operator: OK
+  seed points, mixed mesh, degree 2, inverse mass: OK
+  seed points, mixed mesh, degree 2, inverse mass, single precision: OK
+  seed points, mixed mesh, pressure correction: OK
+  seed points, H(div), degree 2, momentum operator, single precision: OK
+  seed points, H(div), degree 2, momentum operator: OK
+  seed points, H(div), degree 2, mass operator: OK
+  seed points, H(div), dual splitting: OK

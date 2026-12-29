@@ -90,7 +90,7 @@ LaplaceOperator<dim, Number, n_components>::vmult(VectorType & dst, VectorType c
 {
   Base::vmult(dst, src);
 
-  if(additional_operator)
+  if(has_additional_operator())
     additional_operator(dst, src);
 }
 
@@ -102,7 +102,7 @@ LaplaceOperator<dim, Number, n_components>::vmult(
   std::function<void(const unsigned int, const unsigned int)> const & before,
   std::function<void(const unsigned int, const unsigned int)> const & after) const
 {
-  if(additional_operator)
+  if(has_additional_operator())
   {
     before(0, src.locally_owned_size());
     vmult(dst, src);
@@ -150,6 +150,44 @@ LaplaceOperator<dim, Number, n_components>::get_penalty_parameter_of_faces() con
   }
 
   return penalty_parameter;
+}
+
+template<int dim, typename Number, int n_components>
+std::array<dealii::AlignedVector<dealii::VectorizedArray<Number>>, 2>
+LaplaceOperator<dim, Number, n_components>::get_coefficients_of_faces() const
+{
+  std::array<dealii::AlignedVector<dealii::VectorizedArray<Number>>, 2> coefficients;
+
+  auto const & coefficients_cells = kernel.get_coefficients();
+  if(coefficients_cells.size() == 0)
+    return coefficients;
+
+  FaceIntegratorMixed<dim, n_components, Number> integrator_m_mixed(*this->matrix_free,
+                                                                    true,
+                                                                    operator_data.dof_index,
+                                                                    operator_data.quad_index);
+  FaceIntegratorMixed<dim, n_components, Number> integrator_p_mixed(*this->matrix_free,
+                                                                    false,
+                                                                    operator_data.dof_index,
+                                                                    operator_data.quad_index);
+
+  unsigned int const n_inner_faces = this->matrix_free->n_inner_face_batches();
+  unsigned int const n_faces       = n_inner_faces + this->matrix_free->n_boundary_face_batches();
+  coefficients[0].resize(n_faces);
+  coefficients[1].resize(n_faces);
+  for(unsigned int face = 0; face < n_faces; ++face)
+  {
+    integrator_m_mixed.reinit(face);
+    coefficients[0][face] = integrator_m_mixed.get().read_cell_data(coefficients_cells);
+    coefficients[1][face] = coefficients[0][face];
+    if(face < n_inner_faces)
+    {
+      integrator_p_mixed.reinit(face);
+      coefficients[1][face] = integrator_p_mixed.get().read_cell_data(coefficients_cells);
+    }
+  }
+
+  return coefficients;
 }
 
 template<int dim, typename Number, int n_components>
@@ -221,7 +259,7 @@ LaplaceOperator<dim, Number, n_components>::rhs_add_dirichlet_bc_from_face_value
 
 template<int dim, typename Number, int n_components>
 void
-LaplaceOperator<dim, Number, n_components>::reinit_cell_derived(IntegratorCell & integrator,
+LaplaceOperator<dim, Number, n_components>::reinit_cell_derived(IntegratorCell &   integrator,
                                                                 unsigned int const cell) const
 {
   (void)cell;

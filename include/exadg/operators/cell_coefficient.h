@@ -72,8 +72,7 @@ compute_coefficients_of_cell_batches(
   std::vector<double> values;
   cell_coefficient.evaluate(values, triangulation, *matrix_free.get_mapping_info().mapping, level);
 
-  unsigned int const n_batches =
-    matrix_free.n_cell_batches() + matrix_free.n_ghost_cell_batches();
+  unsigned int const n_batches = matrix_free.n_cell_batches() + matrix_free.n_ghost_cell_batches();
   coefficients.resize(n_batches);
   for(unsigned int batch = 0; batch < n_batches; ++batch)
   {

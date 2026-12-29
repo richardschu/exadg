@@ -346,7 +346,7 @@ ImmersedObstacleKernel<dim, Number>::update_seed_points()
     matrix_free->n_cell_batches());
 
   // Points on faces are found in several cells, which share the coefficient.
-  std::vector<unsigned int> const &   point_ptrs = remote_point_evaluation.get_point_ptrs();
+  std::vector<unsigned int> const &       point_ptrs = remote_point_evaluation.get_point_ptrs();
   std::vector<dealii::Tensor<1, dim + 1>> input(points.positions.size());
   for(unsigned int p = 0; p < points.positions.size(); ++p)
   {
@@ -361,7 +361,7 @@ ImmersedObstacleKernel<dim, Number>::update_seed_points()
     [&](dealii::ArrayView<dealii::Tensor<1, dim + 1> const> const & data, auto const & cell_data) {
       for(unsigned int const i : cell_data.cell_indices())
       {
-        auto const cell = cell_data.get_active_cell_iterator(i);
+        auto const cell          = cell_data.get_active_cell_iterator(i);
         auto const [batch, lane] = cell_to_batch[cell->active_cell_index()];
         AssertThrow(batch != dealii::numbers::invalid_unsigned_int, dealii::ExcInternalError());
 
@@ -423,13 +423,15 @@ ImmersedObstacleKernel<dim, Number>::update_seed_points()
     data.offset_coefficients = coefficients.size();
     data.offset_basis        = basis.size();
     if(scalar_fe[fe_index] == nullptr)
-      data.n_q_points_1d =
-        matrix_free->get_mapping_info().cell_data[quad_index].descriptor[fe_index].quadrature_1d.size();
+      data.n_q_points_1d = matrix_free->get_mapping_info()
+                             .cell_data[quad_index]
+                             .descriptor[fe_index]
+                             .quadrature_1d.size();
 
     scalar              integral = Number(0.0);
     std::vector<vector> flux_velocity(n_q_points_max);
 
-    unsigned int const                   n_q = data.n_q_points;
+    unsigned int const                              n_q = data.n_q_points;
     std::vector<std::array<double, scalar::size()>> matrix(data.use_matrix ? n_q * n_q : 0);
     for(auto & entry : matrix)
       entry.fill(0.0);
@@ -759,8 +761,8 @@ ImmersedObstacleKernel<dim, Number>::calculate_force(VectorType const & velocity
   if(update_ghosts)
     velocity.zero_out_ghost_values();
 
-  return dealii::Utilities::MPI::sum(force,
-                                     matrix_free->get_dof_handler(dof_index).get_mpi_communicator());
+  return dealii::Utilities::MPI::sum(
+    force, matrix_free->get_dof_handler(dof_index).get_mpi_communicator());
 }
 
 template class ImmersedObstacleKernel<2, float>;

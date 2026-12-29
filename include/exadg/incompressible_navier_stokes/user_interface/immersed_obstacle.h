@@ -59,8 +59,8 @@ struct ImmersedObstaclePoints
 };
 
 /*
- * Obstacle in the fluid domain that is not resolved by the mesh. The momentum equation is extended by
- * the penalty term
+ * Obstacle in the fluid domain that is not resolved by the mesh. The momentum equation is extended
+ * by the penalty term
  *
  *   sigma (u - u_s) ,
  *

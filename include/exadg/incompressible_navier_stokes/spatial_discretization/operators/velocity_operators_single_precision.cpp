@@ -48,8 +48,7 @@ VelocityOperatorsSinglePrecision<dim>::VelocityOperatorsSinglePrecision(
   data.append_mapping_flags(Operators::ContinuityPenaltyKernel<dim, float>::get_mapping_flags());
 
   if(has_immersed_obstacle)
-    data.append_mapping_flags(
-      Operators::ImmersedObstacleKernel<dim, float>::get_mapping_flags());
+    data.append_mapping_flags(Operators::ImmersedObstacleKernel<dim, float>::get_mapping_flags());
 
   if(use_cell_based_face_loops)
     Categorization::do_cell_based_loops(dof_handler.get_triangulation(), data.data);

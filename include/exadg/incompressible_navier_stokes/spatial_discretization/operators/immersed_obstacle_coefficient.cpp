@@ -52,10 +52,9 @@ ImmersedObstacleCoefficient<dim>::ImmersedObstacleCoefficient(
     else
       element.fe = std::make_shared<dealii::FE_SimplexDGP<dim>>(fe_velocity[i].degree);
 
-    unsigned int const n_dofs     = element.fe->n_dofs_per_cell();
-    auto const         quadrature = reference_cell.get_gauss_type_quadrature(
-      element.fe->degree + 1);
-    double volume = 0.0;
+    unsigned int const n_dofs = element.fe->n_dofs_per_cell();
+    auto const quadrature     = reference_cell.get_gauss_type_quadrature(element.fe->degree + 1);
+    double     volume         = 0.0;
     element.mass_matrix.reinit(n_dofs, n_dofs);
     for(unsigned int q = 0; q < quadrature.size(); ++q)
     {
@@ -153,11 +152,12 @@ ImmersedObstacleCoefficient<dim>::evaluate_mask(std::vector<double> &           
     {
       auto const it = fe.emplace(cell->n_vertices(), cell->reference_cell()).first;
 
-      fe_values_cell = std::make_unique<dealii::FEValues<dim>>(
-        mapping,
-        it->second,
-        cell->reference_cell().get_gauss_type_quadrature(4),
-        dealii::update_quadrature_points | dealii::update_JxW_values);
+      fe_values_cell =
+        std::make_unique<dealii::FEValues<dim>>(mapping,
+                                                it->second,
+                                                cell->reference_cell().get_gauss_type_quadrature(4),
+                                                dealii::update_quadrature_points |
+                                                  dealii::update_JxW_values);
     }
 
     fe_values_cell->reinit(typename dealii::Triangulation<dim>::cell_iterator(cell));
@@ -200,8 +200,8 @@ ImmersedObstacleCoefficient<dim>::evaluate_seed_points(
   remote_point_evaluation.reinit(points.positions, triangulation, mapping);
 
   // volume, volume times beta, coefficient of the penalty term
-  std::vector<unsigned int> const &      point_ptrs = remote_point_evaluation.get_point_ptrs();
-  std::vector<dealii::Tensor<1, 3>>      input(points.positions.size());
+  std::vector<unsigned int> const & point_ptrs = remote_point_evaluation.get_point_ptrs();
+  std::vector<dealii::Tensor<1, 3>> input(points.positions.size());
   for(unsigned int p = 0; p < points.positions.size(); ++p)
   {
     unsigned int const n_cells = point_ptrs[p + 1] - point_ptrs[p];

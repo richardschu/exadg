@@ -130,7 +130,7 @@ private:
 
       if(data.geometry.is_in_block(cell_u->center()))
       {
-        auto const quadrature = type.get_gauss_type_quadrature(degree + 1);
+        auto const                          quadrature = type.get_gauss_type_quadrature(degree + 1);
         dealii::FEValues<dim>               fe_u(mapping,
                                    cell_u->get_fe(),
                                    quadrature,
@@ -153,8 +153,7 @@ private:
           continue;
 
         unsigned int const offset = 3 * cell_u->face(f)->boundary_id();
-        auto const         quadrature =
-          type.face_reference_cell(f).get_gauss_type_quadrature(degree + 1);
+        auto const quadrature = type.face_reference_cell(f).get_gauss_type_quadrature(degree + 1);
         dealii::FEFaceValues<dim>           fe_u(mapping,
                                        cell_u->get_fe(),
                                        quadrature,
@@ -233,18 +232,14 @@ private:
         continue;
 
       auto const cell_p     = cell_u->as_dof_handler_iterator(dof_p);
-      auto const quadrature =
-        cell_u->reference_cell().get_gauss_type_quadrature(degree + 1);
+      auto const quadrature = cell_u->reference_cell().get_gauss_type_quadrature(degree + 1);
 
-      dealii::FEValues<dim>               fe_u(mapping,
+      dealii::FEValues<dim> fe_u(mapping,
                                  cell_u->get_fe(),
                                  quadrature,
                                  dealii::update_values | dealii::update_JxW_values |
                                    dealii::update_quadrature_points);
-      dealii::FEValues<dim>               fe_p(mapping,
-                                 cell_p->get_fe(),
-                                 quadrature,
-                                 dealii::update_values);
+      dealii::FEValues<dim> fe_p(mapping, cell_p->get_fe(), quadrature, dealii::update_values);
       std::vector<dealii::Tensor<1, dim>> u(quadrature.size());
       std::vector<Number>                 p(quadrature.size());
       fe_u.reinit(cell_u);

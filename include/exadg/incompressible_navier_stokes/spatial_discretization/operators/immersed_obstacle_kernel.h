@@ -67,8 +67,8 @@ namespace Operators
  * of an operator that are based on cell integrals, e.g., the diagonal, the matrices of the cells,
  * and the sparse matrix.
  *
- * L_q are products of one-dimensional Lagrange polynomials for hypercube cells. Cells with many seed
- * points, e.g., on coarse multigrid levels, use the matrix S_qr = sum_p c_p L_q(x_p) L_r(x_p)
+ * L_q are products of one-dimensional Lagrange polynomials for hypercube cells. Cells with many
+ * seed points, e.g., on coarse multigrid levels, use the matrix S_qr = sum_p c_p L_q(x_p) L_r(x_p)
  * instead, i.e., the costs per cell are bounded.
  */
 template<int dim, typename Number>
@@ -204,7 +204,8 @@ public:
   calculate_force(VectorType const & velocity) const;
 
   /*
-   * Matrix S with r(u,v) = sum_{q,r} u(x_q) S_qr v(x_r) for one component of the velocity in a cell.
+   * Matrix S with r(u,v) = sum_{q,r} u(x_q) S_qr v(x_r) for one component of the velocity in a
+   * cell.
    */
   dealii::FullMatrix<double>
   get_matrix(unsigned int const cell, unsigned int const lane) const;
@@ -311,7 +312,7 @@ private:
 
   // Projection from the quadrature points to the coefficients of the shape functions for each type
   // of cell that is not a hypercube.
-  std::vector<dealii::FullMatrix<double>>              quadrature_to_dofs;
+  std::vector<dealii::FullMatrix<double>>                  quadrature_to_dofs;
   std::vector<std::shared_ptr<dealii::FiniteElement<dim>>> scalar_fe;
 
   mutable dealii::AlignedVector<vector> values;
@@ -328,9 +329,8 @@ template<int dim, typename Number>
 class ImmersedObstacleMaskPoints : public ImmersedObstacle<dim>
 {
 public:
-  ImmersedObstacleMaskPoints(
-    std::shared_ptr<ImmersedObstacle<dim> const>               mask,
-    std::shared_ptr<ImmersedObstacleKernel<dim, Number> const> kernel)
+  ImmersedObstacleMaskPoints(std::shared_ptr<ImmersedObstacle<dim> const>               mask,
+                             std::shared_ptr<ImmersedObstacleKernel<dim, Number> const> kernel)
     : mask(mask), kernel(kernel)
   {
   }

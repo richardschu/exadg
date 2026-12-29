@@ -23,6 +23,7 @@
 #define EXADG_POISSON_SPATIAL_DISCRETIZATION_LAPLACE_OPERATOR_H_
 
 // C/C++
+#include <array>
 #include <functional>
 
 // ExaDG
@@ -111,6 +112,12 @@ public:
   set_coefficients(dealii::AlignedVector<scalar> const & coefficients)
   {
     array_coefficient = coefficients;
+  }
+
+  dealii::AlignedVector<scalar> const &
+  get_coefficients() const
+  {
+    return array_coefficient;
   }
 
   void
@@ -265,8 +272,8 @@ private:
   /*
    * Each cell contributes to the averages with its own coefficient as in the product of the
    * divergence and gradient operators with central fluxes, D M^{-1} G. The penalty term uses the
-   * arithmetic mean. Smaller values, e.g., the harmonic mean, do not control the jumps between cells
-   * with different coefficients, for which projection methods become unstable.
+   * arithmetic mean. Smaller values, e.g., the harmonic mean, do not control the jumps between
+   * cells with different coefficients, for which projection methods become unstable.
    */
   void
   set_coefficient_face(IntegratorFace & integrator_m, IntegratorFace & integrator_p) const
@@ -369,9 +376,31 @@ public:
    * preconditioning.
    */
   void
-  set_additional_operator(std::function<void(VectorType &, VectorType const &)> const & function)
+  set_additional_operator(std::function<void(VectorType &, VectorType const &)> const & function,
+                          std::function<bool()> const &                                 is_nonzero)
   {
-    additional_operator = function;
+    additional_operator            = function;
+    additional_operator_is_nonzero = is_nonzero;
+  }
+
+  // Whether set_additional_operator() has been called.
+  bool
+  may_have_additional_operator() const
+  {
+    return additional_operator != nullptr;
+  }
+
+  // Whether the additional operator is currently different from zero.
+  bool
+  has_additional_operator() const
+  {
+    return may_have_additional_operator() and additional_operator_is_nonzero();
+  }
+
+  void
+  apply_additional_operator_add(VectorType & dst, VectorType const & src) const
+  {
+    additional_operator(dst, src);
   }
 
   void
@@ -387,6 +416,18 @@ public:
   // Returns the penalty parameter of all batches of interior and boundary faces.
   dealii::AlignedVector<dealii::VectorizedArray<Number>>
   get_penalty_parameter_of_faces() const;
+
+  // Returns the coefficients of the interior and exterior cells for all batches of interior and
+  // boundary faces, empty if the operator has no coefficient.
+  std::array<dealii::AlignedVector<dealii::VectorizedArray<Number>>, 2>
+  get_coefficients_of_faces() const;
+
+  // Returns the coefficients of all cell batches, empty if the operator has no coefficient.
+  dealii::AlignedVector<dealii::VectorizedArray<Number>> const &
+  get_coefficients_of_cells() const
+  {
+    return kernel.get_coefficients();
+  }
 
   // continuous FE: This function sets the inhomogeneous Dirichlet boundary values for Dirichlet
   // degrees of freedom and optionally enforces hanging node and periodicity constraints.
@@ -492,6 +533,7 @@ private:
   Operators::LaplaceKernel<dim, Number, n_components> kernel;
 
   std::function<void(VectorType &, VectorType const &)> additional_operator;
+  std::function<bool()>                                 additional_operator_is_nonzero;
 };
 
 } // namespace Poisson

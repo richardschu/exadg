@@ -252,9 +252,9 @@ private:
     this->param.problem_type                   = ProblemType::Unsteady;
     this->param.equation_type                  = EquationType::NavierStokes;
     this->param.formulation_viscous_term       = FormulationViscousTerm::LaplaceFormulation;
-    this->param.formulation_convective_term =
-      mesh_motion_amplitude > 0.0 ? FormulationConvectiveTerm::ConvectiveFormulation :
-                                    FormulationConvectiveTerm::DivergenceFormulation;
+    this->param.formulation_convective_term    = mesh_motion_amplitude > 0.0 ?
+                                                   FormulationConvectiveTerm::ConvectiveFormulation :
+                                                   FormulationConvectiveTerm::DivergenceFormulation;
     this->param.use_outflow_bc_convective_term = true;
     this->param.ale_formulation                = mesh_motion_amplitude > 0.0;
     this->param.mesh_movement_type             = MeshMovementType::Function;
@@ -263,7 +263,7 @@ private:
       this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
       this->param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
     }
-    this->param.right_hand_side                = false;
+    this->param.right_hand_side = false;
 
     // PHYSICAL QUANTITIES
     this->param.start_time = 0.0;
@@ -291,12 +291,12 @@ private:
 
     this->param.solver_info_data.interval_time_steps = 20;
 
-    this->param.restarted_simulation                      = read_restart;
-    this->param.restart_data.write_restart                = write_restart;
-    this->param.restart_data.interval_time                = restart_interval;
-    this->param.restart_data.interval_wall_time           = 1.e6;
-    this->param.restart_data.interval_time_steps          = 1e8;
-    this->param.restart_data.directory                    = this->output_parameters.directory;
+    this->param.restarted_simulation                        = read_restart;
+    this->param.restart_data.write_restart                  = write_restart;
+    this->param.restart_data.interval_time                  = restart_interval;
+    this->param.restart_data.interval_wall_time             = 1.e6;
+    this->param.restart_data.interval_time_steps            = 1e8;
+    this->param.restart_data.directory                      = this->output_parameters.directory;
     this->param.restart_data.directory_coarse_triangulation = this->output_parameters.directory;
     this->param.restart_data.filename = this->output_parameters.filename + "_restart";
     this->param.restart_data.discretization_identical = true;
@@ -312,10 +312,10 @@ private:
       this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
       this->param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
     }
-    this->param.mapping_degree                    = 1;
-    this->param.mapping_degree_coarse_grids       = 1;
-    this->param.degree_p                          = DegreePressure::MixedOrder;
-    this->param.spatial_discretization            = spatial_discretization;
+    this->param.mapping_degree              = 1;
+    this->param.mapping_degree_coarse_grids = 1;
+    this->param.degree_p                    = DegreePressure::MixedOrder;
+    this->param.spatial_discretization      = spatial_discretization;
 
     this->param.upwind_factor          = 0.5;
     this->param.IP_formulation_viscous = InteriorPenaltyFormulation::SIPG;
@@ -336,7 +336,7 @@ private:
     set_coarse_problem(this->param.multigrid_data_pressure_poisson, false);
 
     // PROJECTION STEP
-    this->param.solver_data_projection    = SolverData(max_iter, abs_tol, rel_tol, LinearSolver::CG);
+    this->param.solver_data_projection = SolverData(max_iter, abs_tol, rel_tol, LinearSolver::CG);
     this->param.preconditioner_projection = PreconditionerProjection::InverseMassMatrix;
 
     // HIGH-ORDER DUAL SPLITTING, PRESSURE-CORRECTION, AND CONSISTENT SPLITTING SCHEME
@@ -368,7 +368,7 @@ private:
     this->param.update_preconditioner_coupled_every_newton_iter = 1;
     this->param.update_preconditioner_coupled_every_time_steps  = 1;
 
-    this->param.preconditioner_velocity_block          = preconditioner_velocity;
+    this->param.preconditioner_velocity_block = preconditioner_velocity;
     this->param.multigrid_operator_type_velocity_block =
       symmetric ? MultigridOperatorType::ReactionDiffusion :
                   MultigridOperatorType::ReactionConvectionDiffusion;
@@ -377,9 +377,9 @@ private:
     this->param.solver_data_velocity_block =
       SolverData(max_iter, 1.e-14, 1.e-6, LinearSolver::FGMRES, 200);
 
-    this->param.preconditioner_pressure_block      = preconditioner_pressure;
+    this->param.preconditioner_pressure_block                = preconditioner_pressure;
     this->param.consider_immersed_obstacle_in_pressure_block = obstacle_in_pressure_block;
-    this->param.multigrid_data_pressure_block.type = MultigridType::cphMG;
+    this->param.multigrid_data_pressure_block.type           = MultigridType::cphMG;
     set_coarse_problem(this->param.multigrid_data_pressure_block, false);
     this->param.iterative_solve_of_pressure_block = exact_blocks or exact_pressure_block;
     this->param.solver_data_pressure_block =
@@ -396,19 +396,19 @@ private:
   {
     data.coarse_problem.solver =
       nonsymmetric ? MultigridCoarseGridSolver::GMRES : MultigridCoarseGridSolver::CG;
-    data.coarse_problem.preconditioner = MultigridCoarseGridPreconditioner::AMG;
+    data.coarse_problem.preconditioner      = MultigridCoarseGridPreconditioner::AMG;
     data.coarse_problem.solver_data.rel_tol = 1.e-3;
   }
 
   void
   set_multigrid_velocity(MultigridData & data, bool const symmetric) const
   {
-    data.type                             = multigrid_type;
-    data.p_sequence                       = PSequenceType::DecreaseByOne;
-    data.smoother_data.smoother           = smoother;
-    data.smoother_data.preconditioner     = smoother_preconditioner;
-    data.smoother_data.iterations         = smoother_iterations;
-    data.smoother_data.relaxation_factor  = smoother_relaxation;
+    data.type                              = multigrid_type;
+    data.p_sequence                        = PSequenceType::DecreaseByOne;
+    data.smoother_data.smoother            = smoother;
+    data.smoother_data.preconditioner      = smoother_preconditioner;
+    data.smoother_data.iterations          = smoother_iterations;
+    data.smoother_data.relaxation_factor   = smoother_relaxation;
     data.smoother_data.vertex_patch.solver = patch_solver;
     set_coarse_problem(data, not symmetric);
     if(coarse_solver == MultigridCoarseGridSolver::Direct)
@@ -432,11 +432,11 @@ private:
         (void)periodic_face_pairs;
         (void)vector_local_refinements;
 
-        ImmersedObstacleApplication::create_channel(
-          tria,
-          geometry,
-          mesh_type == ImmersedObstacleApplication::MeshType::Fitted,
-          this->param.grid.element_type);
+        ImmersedObstacleApplication::create_channel(tria,
+                                                    geometry,
+                                                    mesh_type ==
+                                                      ImmersedObstacleApplication::MeshType::Fitted,
+                                                    this->param.grid.element_type);
 
         tria.refine_global(global_refinements);
       };
@@ -478,10 +478,9 @@ private:
     else
     {
       velocity.neumann_bc.insert(pair(0, new dealii::Functions::ZeroFunction<dim>(dim)));
-      pressure.dirichlet_bc.insert(
-        pair(0,
-             new ImmersedObstacleApplication::InflowPressure<dim>(inlet_pressure / density,
-                                                                  ramp_time)));
+      pressure.dirichlet_bc.insert(pair(
+        0,
+        new ImmersedObstacleApplication::InflowPressure<dim>(inlet_pressure / density, ramp_time)));
     }
 
     // outlet
@@ -546,8 +545,8 @@ private:
     PostProcessorData<dim> pp_data;
 
     // write output for visualization of results
-    pp_data.output_data.time_control_data.is_active  = this->output_parameters.write;
-    pp_data.output_data.time_control_data.start_time = 0.0;
+    pp_data.output_data.time_control_data.is_active        = this->output_parameters.write;
+    pp_data.output_data.time_control_data.start_time       = 0.0;
     pp_data.output_data.time_control_data.trigger_interval = end_time / 20.0;
     pp_data.output_data.directory          = this->output_parameters.directory + "vtu/";
     pp_data.output_data.filename           = name;
@@ -602,7 +601,7 @@ private:
 
   // mesh
   ImmersedObstacleApplication::MeshType mesh_type = ImmersedObstacleApplication::MeshType::Fitted;
-  ElementType                                  element_type = ElementType::Hypercube;
+  ElementType                           element_type = ElementType::Hypercube;
   ImmersedObstacleApplication::ChannelGeometry geometry;
   double                                       mesh_motion_amplitude = 0.0;
   double                                       mesh_motion_period    = 1.0;
@@ -624,17 +623,17 @@ private:
   SchurComplementPreconditioner preconditioner_pressure =
     SchurComplementPreconditioner::CahouetChabard;
   bool                      obstacle_in_pressure_block = true;
-  bool                      exact_blocks            = false;
-  bool                      exact_pressure_block    = false;
-  double                    rel_tol_pressure_block  = 1.e-6;
-  MultigridType             multigrid_type          = MultigridType::phMG;
-  MultigridSmoother         smoother                = MultigridSmoother::Jacobi;
-  PreconditionerSmoother    smoother_preconditioner = PreconditionerSmoother::BlockJacobi;
-  unsigned int              smoother_iterations     = 2;
-  double                    smoother_relaxation     = 0.7;
-  VertexPatchSolver         patch_solver            = VertexPatchSolver::Direct;
-  MultigridCoarseGridSolver coarse_solver           = MultigridCoarseGridSolver::Direct;
-  double                    grad_div_coefficient    = 0.0;
+  bool                      exact_blocks               = false;
+  bool                      exact_pressure_block       = false;
+  double                    rel_tol_pressure_block     = 1.e-6;
+  MultigridType             multigrid_type             = MultigridType::phMG;
+  MultigridSmoother         smoother                   = MultigridSmoother::Jacobi;
+  PreconditionerSmoother    smoother_preconditioner    = PreconditionerSmoother::BlockJacobi;
+  unsigned int              smoother_iterations        = 2;
+  double                    smoother_relaxation        = 0.7;
+  VertexPatchSolver         patch_solver               = VertexPatchSolver::Direct;
+  MultigridCoarseGridSolver coarse_solver              = MultigridCoarseGridSolver::Direct;
+  double                    grad_div_coefficient       = 0.0;
 
   bool   write_solution   = true;
   bool   write_restart    = false;

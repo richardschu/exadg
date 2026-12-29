@@ -592,8 +592,8 @@ MultigridPreconditioner<dim, Number>::initialize_operator(
   data.use_matrix_based_operator_level = use_matrix_based_operator_level;
 
   // Penalize the velocity in the same points on all levels, i.e., in the quadrature points of
-  // pde_operator. Other quadrature points yield a different operator in cells that are partly covered
-  // by the obstacle. Points can only be located in active cells.
+  // pde_operator. Other quadrature points yield a different operator in cells that are partly
+  // covered by the obstacle. Points can only be located in active cells.
   MomentumOperatorData<dim> data_level = data;
   if(data.immersed_obstacle != nullptr and
      data.immersed_obstacle->get_type() == ImmersedObstacleType::Mask and

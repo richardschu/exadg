@@ -110,6 +110,94 @@ public:
   }
 };
 
+enum class Obstacle
+{
+  None,
+  Mask,
+  SeedPoints
+};
+
+/**
+ * Circle or sphere that moves in the first direction and rotates.
+ */
+template<int dim>
+class MovingSphere : public ImmersedObstacle<dim>
+{
+public:
+  MovingSphere(ImmersedObstacleType const type) : type(type)
+  {
+  }
+
+  ImmersedObstacleType
+  get_type() const final
+  {
+    return type;
+  }
+
+  bool
+  is_time_dependent() const final
+  {
+    return true;
+  }
+
+  double
+  get_coefficient(dealii::Point<dim> const & p, double const time) const final
+  {
+    return p.distance(get_center(time)) < radius ? sigma : 0.0;
+  }
+
+  dealii::Tensor<1, dim>
+  get_velocity(dealii::Point<dim> const & p, double const time) const final
+  {
+    dealii::Tensor<1, dim> const x = p - get_center(time);
+    dealii::Tensor<1, dim>       velocity;
+    velocity[0] = velocity_center - 2.0 * x[1];
+    velocity[1] = 2.0 * x[0];
+    return velocity;
+  }
+
+  ImmersedObstaclePoints<dim>
+  get_points(double const time) const final
+  {
+    ImmersedObstaclePoints<dim> points;
+    if(dealii::Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) > 0)
+      return points;
+
+    unsigned int const n      = 8;
+    double const       h      = 2.0 * radius / n;
+    double const       volume = dealii::Utilities::fixed_power<dim>(h);
+    for(unsigned int i = 0; i < dealii::Utilities::pow(n, dim); ++i)
+    {
+      dealii::Point<dim> p = get_center(time);
+      for(unsigned int d = 0, index = i; d < dim; ++d, index /= n)
+        p[d] += (index % n + 0.5) * h - radius;
+      if(get_coefficient(p, time) > 0.0)
+      {
+        points.positions.push_back(p);
+        points.coefficients.push_back(sigma * volume);
+        points.volumes.push_back(volume);
+        points.velocities.push_back(get_velocity(p, time));
+      }
+    }
+    return points;
+  }
+
+private:
+  dealii::Point<dim>
+  get_center(double const time) const
+  {
+    dealii::Point<dim> center;
+    for(unsigned int d = 0; d < dim; ++d)
+      center[d] = 0.47;
+    center[0] += velocity_center * time;
+    return center;
+  }
+
+  ImmersedObstacleType const type;
+
+  double const radius = 0.23, sigma = 1.0e4, velocity_center = 5.0;
+};
+
 template<int dim, typename Number>
 class PostProcessorTest : public PostProcessorBase<dim, Number>
 {
@@ -183,6 +271,8 @@ struct Configuration
   ElementType element_type = ElementType::Hypercube;
 
   SpatialDiscretization spatial_discretization = SpatialDiscretization::L2;
+
+  Obstacle obstacle = Obstacle::None;
 
   // preconditioner of the global mass solver for H(div) elements
   PreconditionerMass preconditioner_mass = PreconditionerMass::PointJacobi;
@@ -529,6 +619,10 @@ private:
     this->field_functions->analytical_solution_pressure =
       std::make_shared<dealii::Functions::ZeroFunction<dim>>(1);
     this->field_functions->right_hand_side = std::make_shared<Wave<dim>>(dim, 0.2);
+    if(config.obstacle != Obstacle::None)
+      this->field_functions->immersed_obstacle = std::make_shared<MovingSphere<dim>>(
+        config.obstacle == Obstacle::Mask ? ImmersedObstacleType::Mask :
+                                            ImmersedObstacleType::SeedPoints);
   }
 
   std::shared_ptr<dealii::Function<dim>>

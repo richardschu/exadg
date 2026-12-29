@@ -24,6 +24,7 @@
 
 // ExaDG
 #include <exadg/incompressible_navier_stokes/device/convective_kernel.h>
+#include <exadg/incompressible_navier_stokes/device/immersed_obstacle_operator.h>
 #include <exadg/incompressible_navier_stokes/device/velocity_operators.h>
 #include <exadg/incompressible_navier_stokes/device/viscosity_kernel.h>
 #include <exadg/incompressible_navier_stokes/user_interface/parameters.h>
@@ -959,9 +960,10 @@ create_momentum_operator_general(MomentumOperator<dim, NumberHost> const & momen
 
 template<int dim, typename Number>
 std::shared_ptr<Portable::OperatorBase<Number>>
-create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_operator,
-                                bool const                            mixed_precision,
-                                std::vector<dealii::types::global_dof_index> const * identity_rows)
+create_momentum_operator_without_obstacle(
+  MomentumOperator<dim, Number> const &                momentum_operator,
+  bool const                                           mixed_precision,
+  std::vector<dealii::types::global_dof_index> const * identity_rows)
 {
   bool const has_convective_term = momentum_operator.get_data().convective_problem;
 
@@ -992,6 +994,53 @@ create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_o
   else
     return DeviceImplementation::create_momentum_operator_hypercube<dim, Number, false>(
       momentum_operator, mixed_precision);
+}
+
+namespace DeviceImplementation
+{
+/**
+ * Whether the operator on the device computes the inverse diagonal by the operator on the CPU.
+ */
+template<int dim, typename Number>
+bool
+diagonal_is_computed_on_host(MomentumOperator<dim, Number> const & momentum_operator)
+{
+  return not(use_general_operator<dim>(momentum_operator)) and
+         not(is_continuous<dim>(momentum_operator));
+}
+} // namespace DeviceImplementation
+
+template<int dim, typename Number>
+std::shared_ptr<Portable::OperatorBase<Number>>
+create_momentum_operator_device(MomentumOperator<dim, Number> const & momentum_operator,
+                                bool const                            mixed_precision,
+                                std::vector<dealii::types::global_dof_index> const * identity_rows)
+{
+  auto const operator_device =
+    create_momentum_operator_without_obstacle<dim, Number>(momentum_operator,
+                                                           mixed_precision,
+                                                           identity_rows);
+
+  if(momentum_operator.get_immersed_obstacle_kernel() == nullptr)
+    return operator_device;
+
+  auto const add_obstacle =
+    [&]<typename NumberDevice>(std::shared_ptr<Portable::OperatorBase<NumberDevice>> const & op) {
+      return std::make_shared<
+        DeviceImplementation::ImmersedObstacleOperator<dim, NumberDevice, Number>>(
+        op,
+        momentum_operator,
+        identity_rows,
+        DeviceImplementation::diagonal_is_computed_on_host<dim>(momentum_operator));
+    };
+
+  auto const operator_with_obstacle = add_obstacle(operator_device);
+  if constexpr(not(std::is_same_v<Number, float>))
+    if(operator_device->get_single_precision_operator() != nullptr)
+      operator_with_obstacle->set_single_precision_operator(
+        add_obstacle(operator_device->get_single_precision_operator()));
+
+  return operator_with_obstacle;
 }
 
 template<int dim, typename Number>

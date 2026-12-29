@@ -61,7 +61,8 @@ void
 ImmersedObstacleInverseMass<dim, Number>::set_scaling_factor_mass(double const factor)
 {
   AssertThrow(factor > 0.0,
-              dealii::ExcMessage("The scaling factor of the time derivative term is not positive."));
+              dealii::ExcMessage(
+                "The scaling factor of the time derivative term is not positive."));
 
   scaling_factor_mass = factor;
 }
@@ -79,8 +80,8 @@ void
 ImmersedObstacleInverseMass<dim, Number>::update()
 {
   // The scaling factor is unknown before the first time step.
-  if(scaling_factor_mass > 0.0 and (scaling_factor_mass != scaling_factor_mass_last or
-                                    kernel->get_version() != kernel_version))
+  if(scaling_factor_mass > 0.0 and
+     (scaling_factor_mass != scaling_factor_mass_last or kernel->get_version() != kernel_version))
   {
     scaling_factor_mass_last = scaling_factor_mass;
     kernel_version           = kernel->get_version();
@@ -207,8 +208,9 @@ ImmersedObstacleInverseMass<dim, Number>::compute_inverse_diagonal()
   mass_operator.calculate_diagonal(diagonal);
   kernel->add_diagonal(diagonal, 1.0 / scaling_factor_mass);
   for(unsigned int i = 0; i < diagonal.locally_owned_size(); ++i)
-    diagonal.local_element(i) =
-      diagonal.local_element(i) > Number(0.0) ? Number(1.0) / diagonal.local_element(i) : Number(1.0);
+    diagonal.local_element(i) = diagonal.local_element(i) > Number(0.0) ?
+                                  Number(1.0) / diagonal.local_element(i) :
+                                  Number(1.0);
   if(data.identity_rows != nullptr)
     for(auto const row : *data.identity_rows)
       diagonal(row) = Number(1.0);

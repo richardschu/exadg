@@ -150,18 +150,19 @@ test(ElementType const element_type, unsigned int const degree, MPI_Comm const &
   grid_data.triangulation_type = element_type == ElementType::Hypercube ?
                                    TriangulationType::Distributed :
                                    TriangulationType::FullyDistributed;
-  grid_data.n_refine_global = 1;
+  grid_data.n_refine_global    = 1;
 
   Grid<dim> grid;
   GridUtilities::create_triangulation<dim>(
     grid,
     mpi_comm,
     grid_data,
-    [&](dealii::Triangulation<dim> & tria,
-        std::vector<dealii::GridTools::PeriodicFacePair<
-          typename dealii::Triangulation<dim>::cell_iterator>> &,
-        unsigned int const global_refinements,
-        std::vector<unsigned int> const &) {
+    [&](
+      dealii::Triangulation<dim> & tria,
+      std::vector<
+        dealii::GridTools::PeriodicFacePair<typename dealii::Triangulation<dim>::cell_iterator>> &,
+      unsigned int const global_refinements,
+      std::vector<unsigned int> const &) {
       dealii::Point<dim> p1, p2;
       for(unsigned int d = 0; d < dim; ++d)
         p2[d] = 1.0;
@@ -238,7 +239,8 @@ test(ElementType const element_type, unsigned int const degree, MPI_Comm const &
       }
     }
 
-    auto const all_points = dealii::Utilities::MPI::all_gather(mpi_comm, obstacle->points.positions);
+    auto const all_points =
+      dealii::Utilities::MPI::all_gather(mpi_comm, obstacle->points.positions);
     auto const all_coefficients =
       dealii::Utilities::MPI::all_gather(mpi_comm, obstacle->points.coefficients);
     unsigned int const source = (rank + 1) % dealii::Utilities::MPI::n_mpi_processes(mpi_comm);
@@ -259,12 +261,12 @@ test(ElementType const element_type, unsigned int const degree, MPI_Comm const &
 
     dealii::Tensor<1, dim> const force = kernel.calculate_force(u);
 
-    auto const & points = obstacle->points;
+    auto const &                                       points = obstacle->points;
     dealii::Utilities::MPI::RemotePointEvaluation<dim> rpe;
     u.update_ghost_values();
     v.update_ghost_values();
-    auto const u_points = dealii::VectorTools::point_values<dim>(
-      *mapping, dof_handler, u, points.positions, rpe);
+    auto const u_points =
+      dealii::VectorTools::point_values<dim>(*mapping, dof_handler, u, points.positions, rpe);
     auto const v_points = dealii::VectorTools::point_values<dim>(rpe, dof_handler, v);
     u.zero_out_ghost_values();
     v.zero_out_ghost_values();
@@ -313,7 +315,7 @@ test(ElementType const element_type, unsigned int const degree, MPI_Comm const &
 
   // seed points in the quadrature points
   {
-    auto points = std::make_shared<Points<dim>>();
+    auto                                  points = std::make_shared<Points<dim>>();
     CellIntegratorMixed<dim, dim, Number> integrator(matrix_free, 0, 0);
     for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
     {
@@ -351,7 +353,7 @@ test(ElementType const element_type, unsigned int const degree, MPI_Comm const &
 
   // inverse of the mass matrix plus the bilinear form divided by alpha
   {
-    MassOperatorData<dim, Number> mass_data;
+    MassOperatorData<dim, Number>  mass_data;
     MassOperator<dim, dim, Number> mass_operator;
     mass_operator.initialize(matrix_free, constraints, mass_data);
 

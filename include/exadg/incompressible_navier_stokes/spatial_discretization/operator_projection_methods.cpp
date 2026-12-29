@@ -137,6 +137,8 @@ OperatorProjectionMethods<dim, Number>::update_immersed_obstacle(double const ti
   if(this->immersed_obstacle_coefficient_has_changed)
   {
     laplace_operator.update_coefficient();
+    if(laplace_operator_device != nullptr)
+      laplace_operator_device->set_update_needed(false /* geometry_has_changed */);
 
     if(this->param.preconditioner_pressure_poisson == PreconditionerPressurePoisson::Multigrid and
        not this->param.ale_formulation)
@@ -280,11 +282,14 @@ OperatorProjectionMethods<dim, Number>::initialize_laplace_operator()
                               laplace_operator_data,
                               true /* assemble_matrix */);
 
-  if(this->has_immersed_obstacle() and this->param.spatial_discretization == SpatialDiscretization::L2)
+  if(this->has_immersed_obstacle() and
+     this->param.spatial_discretization == SpatialDiscretization::L2)
   {
-    laplace_operator.set_additional_operator([this](VectorType & dst, VectorType const & src) {
-      this->apply_immersed_obstacle_pressure_operator_add(dst, src);
-    });
+    laplace_operator.set_additional_operator(
+      [this](VectorType & dst, VectorType const & src) {
+        this->apply_immersed_obstacle_pressure_operator_add(dst, src);
+      },
+      [this]() { return this->inverse_mass_immersed_obstacle->has_difference(); });
   }
 }
 

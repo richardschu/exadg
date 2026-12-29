@@ -60,14 +60,14 @@ struct BoxData
 
   // ImmersedObstacleType::SeedPoints: distance of the points of a regular lattice. The distance is
   // adjusted in each direction such that the box consists of equal cells with the points in the
-  // center, or in the corners with the weights of the trapezoidal rule, such that there are points on
-  // the surface.
+  // center, or in the corners with the weights of the trapezoidal rule, such that there are points
+  // on the surface.
   double point_distance    = 1.e-3;
   bool   points_on_surface = false;
 
-  MotionType             motion = MotionType::None;
+  MotionType             motion    = MotionType::None;
   double                 amplitude = 0.0;
-  double                 period = 1.0;
+  double                 period    = 1.0;
   dealii::Tensor<1, dim> direction;
   dealii::Point<dim>     center;
 };
@@ -76,9 +76,7 @@ template<int dim>
 class BoxObstacle : public ImmersedObstacle<dim>
 {
 public:
-  BoxObstacle(ImmersedObstacleType const type,
-              BoxData<dim> const &       data,
-              MPI_Comm const &           mpi_comm)
+  BoxObstacle(ImmersedObstacleType const type, BoxData<dim> const & data, MPI_Comm const & mpi_comm)
     : type(type), data(data)
   {
     if(type != ImmersedObstacleType::SeedPoints)
@@ -90,8 +88,9 @@ public:
     for(unsigned int d = 0; d < dim; ++d)
     {
       double const length = data.end[d] - data.begin[d];
-      n_cells[d] = std::max(1u, static_cast<unsigned int>(std::round(length / data.point_distance)));
-      n[d]       = n_cells[d] + (data.points_on_surface ? 1 : 0);
+      n_cells[d] =
+        std::max(1u, static_cast<unsigned int>(std::round(length / data.point_distance)));
+      n[d] = n_cells[d] + (data.points_on_surface ? 1 : 0);
       volume_cell *= length / n_cells[d];
       n_points *= n[d];
     }
@@ -106,7 +105,7 @@ public:
       for(unsigned int d = 0, index = i; d < dim; index /= n[d], ++d)
       {
         unsigned int const j = index % n[d];
-        p[d] = data.begin[d] + (j + (data.points_on_surface ? 0.0 : 0.5)) *
+        p[d]                 = data.begin[d] + (j + (data.points_on_surface ? 0.0 : 0.5)) *
                                  (data.end[d] - data.begin[d]) / n_cells[d];
         if(data.points_on_surface and (j == 0 or j == n_cells[d]))
           volume *= 0.5;

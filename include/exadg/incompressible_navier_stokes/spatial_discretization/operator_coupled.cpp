@@ -1240,6 +1240,8 @@ OperatorCoupled<dim, Number>::update_immersed_obstacle(double const time,
   {
     if(laplace_operator != nullptr)
       laplace_operator->update_coefficient();
+    if(laplace_operator_device != nullptr)
+      laplace_operator_device->set_update_needed(false /* geometry_has_changed */);
 
     // In case of a moving mesh, the update includes the geometry of the multigrid levels.
     if(this->param.ale_formulation)
@@ -1328,9 +1330,11 @@ OperatorCoupled<dim, Number>::setup_iterative_solver_schur_complement()
   if(get_coefficient_pressure_block() != nullptr and
      this->param.spatial_discretization == SpatialDiscretization::L2)
   {
-    laplace_operator->set_additional_operator([this](VectorType & dst, VectorType const & src) {
-      this->apply_immersed_obstacle_pressure_operator_add(dst, src);
-    });
+    laplace_operator->set_additional_operator(
+      [this](VectorType & dst, VectorType const & src) {
+        this->apply_immersed_obstacle_pressure_operator_add(dst, src);
+      },
+      [this]() { return this->inverse_mass_immersed_obstacle->has_difference(); });
   }
 
   // initialize solver data

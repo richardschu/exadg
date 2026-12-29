@@ -523,11 +523,11 @@ public:
   apply_immersed_obstacle_to_intermediate_velocity(VectorType & velocity) const;
 
   /*
-   * dst += D (beta M^{-1} - (M + 1/alpha R)^{-1}) G src with the gradient operator G, the divergence
-   * operator D, and the coefficient beta of the Laplace operator of the pressure. The sum of both
-   * operators bounds -D (M + 1/alpha R)^{-1} G from above, which is needed for the stability of
-   * projection methods. The Laplace operator alone, whose coefficient is constant in each cell, does
-   * not fulfill this condition in cells that are partly covered by the obstacle.
+   * dst += D (beta M^{-1} - (M + 1/alpha R)^{-1}) G src with the gradient operator G, the
+   * divergence operator D, and the coefficient beta of the Laplace operator of the pressure. The
+   * sum of both operators bounds -D (M + 1/alpha R)^{-1} G from above, which is needed for the
+   * stability of projection methods. The Laplace operator alone, whose coefficient is constant in
+   * each cell, does not fulfill this condition in cells that are partly covered by the obstacle.
    */
   void
   apply_immersed_obstacle_pressure_operator_add(VectorType & dst, VectorType const & src) const;
