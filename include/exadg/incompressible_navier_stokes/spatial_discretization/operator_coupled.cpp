@@ -1241,8 +1241,10 @@ OperatorCoupled<dim, Number>::update_immersed_obstacle(double const time,
     if(laplace_operator != nullptr)
       laplace_operator->update_coefficient();
 
-    // The levels of the multigrid method are updated together with the geometry if the mesh moves.
-    if(not this->param.ale_formulation)
+    // In case of a moving mesh, the update includes the geometry of the multigrid levels.
+    if(this->param.ale_formulation)
+      multigrid_preconditioner_schur_complement->update();
+    else
       std::dynamic_pointer_cast<MultigridPoisson>(multigrid_preconditioner_schur_complement)
         ->update_coefficient();
   }
@@ -1586,7 +1588,6 @@ OperatorCoupled<dim, Number>::update_block_preconditioner()
         if(laplace_operator != nullptr)
         {
           laplace_operator->update_penalty_parameter();
-          laplace_operator->update_coefficient();
         }
 
         if(laplace_operator_device != nullptr)

@@ -109,7 +109,6 @@ OperatorProjectionMethods<dim, Number>::update_after_grid_motion(bool const upda
   // update SIPG penalty parameter of Laplace operator which depends on the deformation
   // of elements
   laplace_operator.update_penalty_parameter();
-  laplace_operator.update_coefficient();
 
   if(this->param.use_divergence_correction())
     inverse_mass_divergence_correction.update();
@@ -139,15 +138,15 @@ OperatorProjectionMethods<dim, Number>::update_immersed_obstacle(double const ti
   {
     laplace_operator.update_coefficient();
 
-    // The levels of the multigrid method are updated together with the geometry if the mesh moves.
-    if(this->param.preconditioner_pressure_poisson == PreconditionerPressurePoisson::Multigrid)
+    if(this->param.preconditioner_pressure_poisson == PreconditionerPressurePoisson::Multigrid and
+       not this->param.ale_formulation)
     {
-      if(not this->param.ale_formulation)
-        std::dynamic_pointer_cast<MultigridPoisson>(preconditioner_pressure_poisson)
-          ->update_coefficient();
+      std::dynamic_pointer_cast<MultigridPoisson>(preconditioner_pressure_poisson)
+        ->update_coefficient();
     }
     else if(preconditioner_pressure_poisson != nullptr)
     {
+      // In case of a moving mesh, this includes the geometry of the multigrid levels.
       preconditioner_pressure_poisson->update();
     }
   }

@@ -211,6 +211,48 @@ ImmersedObstacleKernel<dim, Number>::update_mask()
 }
 
 template<int dim, typename Number>
+ImmersedObstaclePoints<dim>
+ImmersedObstacleKernel<dim, Number>::get_points_of_mask() const
+{
+  AssertThrow(obstacle->get_type() == ImmersedObstacleType::Mask,
+              dealii::ExcMessage("This function is only implemented for the mask."));
+
+  ImmersedObstaclePoints<dim> points;
+
+  CellIntegratorMixed<dim, dim, Number> integrator_mixed(*matrix_free, dof_index, quad_index);
+  for(unsigned int i = 0; i < covered_batches.size(); ++i)
+  {
+    unsigned int const cell = covered_batches[i];
+    if(cell >= matrix_free->n_cell_batches())
+      continue;
+
+    integrator_mixed.reinit(cell);
+    IntegratorCell & integrator = integrator_mixed.get();
+
+    for(unsigned int v = 0; v < matrix_free->n_active_entries_per_cell_batch(cell); ++v)
+      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+      {
+        double const sigma = coefficient[i * n_q_points_max + q][v];
+        if(sigma <= 0.0)
+          continue;
+
+        dealii::Point<dim, scalar> const point_q = integrator.quadrature_point(q);
+        dealii::Point<dim>               point;
+        for(unsigned int d = 0; d < dim; ++d)
+          point[d] = point_q[d][v];
+
+        double const volume = integrator.JxW(q)[v];
+        points.positions.push_back(point);
+        points.coefficients.push_back(sigma * volume);
+        points.volumes.push_back(volume);
+        points.velocities.push_back(dealii::Tensor<1, dim>());
+      }
+  }
+
+  return points;
+}
+
+template<int dim, typename Number>
 void
 ImmersedObstacleKernel<dim, Number>::compute_basis(std::vector<double> &      basis_point,
                                                    dealii::Point<dim> const & unit_point,

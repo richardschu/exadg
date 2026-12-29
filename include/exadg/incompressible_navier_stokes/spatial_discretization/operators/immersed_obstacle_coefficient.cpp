@@ -79,11 +79,12 @@ ImmersedObstacleCoefficient<dim>::update(double const time_in, double const scal
   AssertThrow(scaling_factor_mass > 0.0,
               dealii::ExcMessage("The coefficient is only defined for unsteady problems."));
 
-  bool const has_changed =
-    (time != time_in and obstacle->is_time_dependent()) or alpha != scaling_factor_mass;
+  bool const has_changed = (time != time_in and obstacle->is_time_dependent()) or
+                           alpha != scaling_factor_mass or mesh_has_moved;
 
-  time  = time_in;
-  alpha = scaling_factor_mass;
+  time           = time_in;
+  alpha          = scaling_factor_mass;
+  mesh_has_moved = false;
 
   if(has_changed)
     cache.clear();
@@ -95,7 +96,7 @@ template<int dim>
 void
 ImmersedObstacleCoefficient<dim>::update_after_grid_motion()
 {
-  cache.clear();
+  mesh_has_moved = true;
 }
 
 template<int dim>

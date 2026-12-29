@@ -210,6 +210,13 @@ public:
   get_matrix(unsigned int const cell, unsigned int const lane) const;
 
   /*
+   * Quadrature points of the locally owned cells in which the coefficient of the mask is not zero.
+   * The bilinear form of the mask is the one of seed points with these positions and coefficients.
+   */
+  ImmersedObstaclePoints<dim>
+  get_points_of_mask() const;
+
+  /*
    * Mark locally owned cells that contain parts of the obstacle.
    */
   std::vector<bool> const &
@@ -311,6 +318,44 @@ private:
   mutable dealii::AlignedVector<vector> flux;
 
   mutable double scaling_factor = 1.0;
+};
+
+/*
+ * Mask in terms of the quadrature points of another operator, e.g., on a finer mesh. The operators
+ * on coarser meshes with these seed points are Galerkin projections of that operator.
+ */
+template<int dim, typename Number>
+class ImmersedObstacleMaskPoints : public ImmersedObstacle<dim>
+{
+public:
+  ImmersedObstacleMaskPoints(
+    std::shared_ptr<ImmersedObstacle<dim> const>               mask,
+    std::shared_ptr<ImmersedObstacleKernel<dim, Number> const> kernel)
+    : mask(mask), kernel(kernel)
+  {
+  }
+
+  ImmersedObstacleType
+  get_type() const final
+  {
+    return ImmersedObstacleType::SeedPoints;
+  }
+
+  bool
+  is_time_dependent() const final
+  {
+    return mask->is_time_dependent();
+  }
+
+  ImmersedObstaclePoints<dim>
+  get_points(double const /* time */) const final
+  {
+    return kernel->get_points_of_mask();
+  }
+
+private:
+  std::shared_ptr<ImmersedObstacle<dim> const>               mask;
+  std::shared_ptr<ImmersedObstacleKernel<dim, Number> const> kernel;
 };
 
 } // namespace Operators

@@ -70,7 +70,7 @@ public:
   update(double const time, double const scaling_factor_mass);
 
   /*
-   * The coefficients have to be computed again after the mesh has been moved.
+   * The coefficients change with the next call of update() after the mesh has been moved.
    */
   void
   update_after_grid_motion();
@@ -106,6 +106,8 @@ private:
 
   double time  = 0.0;
   double alpha = 0.0;
+
+  bool mesh_has_moved = false;
 
   // The levels of p-multigrid methods share the triangulation.
   mutable std::map<std::pair<dealii::Triangulation<dim> const *, unsigned int>, std::vector<double>>

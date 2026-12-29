@@ -21,6 +21,7 @@
 
 #include <exadg/incompressible_navier_stokes/device/velocity_operators.h>
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_momentum.h>
+#include <exadg/matrix_free/n_q_points.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/quadrature.h>
 
@@ -590,6 +591,26 @@ MultigridPreconditioner<dim, Number>::initialize_operator(
   // the choice matrix-free vs. matrix-based might be different from what we do on the fine level
   data.use_matrix_based_operator_level = use_matrix_based_operator_level;
 
+  // Penalize the velocity in the same points on all levels, i.e., in the quadrature points of
+  // pde_operator. Other quadrature points yield a different operator in cells that are partly covered
+  // by the obstacle. Points can only be located in active cells.
+  MomentumOperatorData<dim> data_level = data;
+  if(data.immersed_obstacle != nullptr and
+     data.immersed_obstacle->get_type() == ImmersedObstacleType::Mask and
+     this->matrix_free_objects[level]->get_mg_level() == dealii::numbers::invalid_unsigned_int)
+  {
+    auto const kernel = pde_operator->get_immersed_obstacle_kernel();
+
+    if(level + 1 < this->get_number_of_levels() or
+       get_max_n_q_points(*this->matrix_free_objects[level], data.quad_index) !=
+         get_max_n_q_points(pde_operator->get_matrix_free(), kernel->get_quad_index()))
+    {
+      data_level.immersed_obstacle =
+        std::make_shared<Operators::ImmersedObstacleMaskPoints<dim, Number>>(data.immersed_obstacle,
+                                                                             kernel);
+    }
+  }
+
   std::shared_ptr<PDEOperatorMG> pde_operator_level;
   if(augmentation_data.is_active)
   {
@@ -610,7 +631,7 @@ MultigridPreconditioner<dim, Number>::initialize_operator(
     auto augmented_operator = std::make_shared<AugmentedMomentumOperator<dim, MultigridNumber>>();
     augmented_operator->initialize(*this->matrix_free_objects[level],
                                    *this->constraints[level],
-                                   data,
+                                   data_level,
                                    aug_op_data,
                                    this->get_mapping(this->level_info[level].h_level()));
     pde_operator_level = augmented_operator;
@@ -620,7 +641,7 @@ MultigridPreconditioner<dim, Number>::initialize_operator(
     pde_operator_level = std::make_shared<PDEOperatorMG>();
     pde_operator_level->initialize(*this->matrix_free_objects[level],
                                    *this->constraints[level],
-                                   data,
+                                   data_level,
                                    this->get_mapping(this->level_info[level].h_level()));
   }
 

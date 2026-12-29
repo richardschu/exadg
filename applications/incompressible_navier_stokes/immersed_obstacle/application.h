@@ -250,10 +250,17 @@ private:
     this->param.problem_type                   = ProblemType::Unsteady;
     this->param.equation_type                  = EquationType::NavierStokes;
     this->param.formulation_viscous_term       = FormulationViscousTerm::LaplaceFormulation;
-    this->param.formulation_convective_term    = FormulationConvectiveTerm::DivergenceFormulation;
+    this->param.formulation_convective_term =
+      mesh_motion_amplitude > 0.0 ? FormulationConvectiveTerm::ConvectiveFormulation :
+                                    FormulationConvectiveTerm::DivergenceFormulation;
     this->param.use_outflow_bc_convective_term = true;
     this->param.ale_formulation                = mesh_motion_amplitude > 0.0;
     this->param.mesh_movement_type             = MeshMovementType::Function;
+    if(this->param.ale_formulation and element_type != ElementType::Hypercube)
+    {
+      this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
+      this->param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
+    }
     this->param.right_hand_side                = false;
 
     // PHYSICAL QUANTITIES
