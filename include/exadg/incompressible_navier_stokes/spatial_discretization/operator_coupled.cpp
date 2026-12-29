@@ -1325,6 +1325,14 @@ OperatorCoupled<dim, Number>::setup_iterative_solver_schur_complement()
                                laplace_operator_data,
                                true /* assemble_matrix */);
 
+  if(get_coefficient_pressure_block() != nullptr and
+     this->param.spatial_discretization == SpatialDiscretization::L2)
+  {
+    laplace_operator->set_additional_operator([this](VectorType & dst, VectorType const & src) {
+      this->apply_immersed_obstacle_pressure_operator_add(dst, src);
+    });
+  }
+
   // initialize solver data
   bool constexpr compute_performance_metrics = false;
   bool constexpr compute_eigenvalues         = false;

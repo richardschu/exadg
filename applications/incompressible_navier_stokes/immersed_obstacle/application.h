@@ -222,6 +222,8 @@ public:
       prm.add_parameter("PreconditionerPressure",   preconditioner_pressure,   "Preconditioner of the pressure block (coupled solver).");
       prm.add_parameter("ObstacleInPressureBlock",  obstacle_in_pressure_block,"Consider the penalty coefficient in the pressure block.");
       prm.add_parameter("ExactSolveOfBlocks",       exact_blocks,              "Solve the velocity and pressure blocks iteratively.");
+      prm.add_parameter("ExactSolveOfPressureBlock", exact_pressure_block,     "Solve the pressure block iteratively.");
+      prm.add_parameter("RelTolPressureBlock",      rel_tol_pressure_block,    "Relative tolerance of the pressure block.");
       prm.add_parameter("MultigridType",            multigrid_type,            "Multigrid type of the velocity block.");
       prm.add_parameter("Smoother",                 smoother,                  "Smoother of the velocity block.");
       prm.add_parameter("SmootherPreconditioner",   smoother_preconditioner,   "Preconditioner of the smoother of the velocity block.");
@@ -379,9 +381,9 @@ private:
     this->param.consider_immersed_obstacle_in_pressure_block = obstacle_in_pressure_block;
     this->param.multigrid_data_pressure_block.type = MultigridType::cphMG;
     set_coarse_problem(this->param.multigrid_data_pressure_block, false);
-    this->param.iterative_solve_of_pressure_block = exact_blocks;
+    this->param.iterative_solve_of_pressure_block = exact_blocks or exact_pressure_block;
     this->param.solver_data_pressure_block =
-      SolverData(max_iter, 1.e-14, 1.e-6, LinearSolver::FGMRES, 200);
+      SolverData(max_iter, 1.e-14, rel_tol_pressure_block, LinearSolver::FGMRES, 200);
 
     this->param.grad_div_coefficient =
       temporal_discretization == TemporalDiscretization::BDFCoupledSolution ? grad_div_coefficient :
@@ -623,6 +625,8 @@ private:
     SchurComplementPreconditioner::CahouetChabard;
   bool                      obstacle_in_pressure_block = true;
   bool                      exact_blocks            = false;
+  bool                      exact_pressure_block    = false;
+  double                    rel_tol_pressure_block  = 1.e-6;
   MultigridType             multigrid_type          = MultigridType::phMG;
   MultigridSmoother         smoother                = MultigridSmoother::Jacobi;
   PreconditionerSmoother    smoother_preconditioner = PreconditionerSmoother::BlockJacobi;
