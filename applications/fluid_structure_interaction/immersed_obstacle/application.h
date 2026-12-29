@@ -282,6 +282,7 @@ public:
       prm.add_parameter("TemporalDiscretization",    temporal_discretization,      "Temporal discretization.");
       prm.add_parameter("TreatmentOfConvectiveTerm", treatment_of_convective_term, "Treatment of the convective term.");
       prm.add_parameter("OrderTimeIntegrator",       order_time_integrator,        "Order of the BDF time integrator.",      dealii::Patterns::Integer(1, 3));
+      prm.add_parameter("OrderExtrapolationPressure", order_extrapolation_pressure, "Order of extrapolation in the pressure equation of the splitting schemes.");
       prm.add_parameter("MeshMovementType",          mesh_movement_type,           "Mesh motion: Poisson or Elasticity.");
       prm.add_parameter("Smoother",                  smoother,                     "Smoother of the momentum equation.");
       prm.add_parameter("SmootherPreconditioner",    smoother_preconditioner,      "Preconditioner of the smoother.");
@@ -394,7 +395,7 @@ private:
 
     // HIGH-ORDER DUAL SPLITTING SCHEME
     param.order_extrapolation_pressure_nbc =
-      param.order_time_integrator <= 2 ? param.order_time_integrator : 2;
+      std::min(order_extrapolation_pressure, param.order_time_integrator);
 
     // CONSISTENT SPLITTING SCHEME
     param.order_extrapolation_pressure_rhs = param.order_extrapolation_pressure_nbc;
@@ -725,9 +726,11 @@ private:
     IncNS::TemporalDiscretization::BDFCoupledSolution;
   IncNS::TreatmentOfConvectiveTerm treatment_of_convective_term =
     IncNS::TreatmentOfConvectiveTerm::Explicit;
-  unsigned int            order_time_integrator  = 2;
-  IncNS::MeshMovementType mesh_movement_type     = IncNS::MeshMovementType::Poisson;
-  bool                    apply_leray_projection = true;
+  unsigned int order_time_integrator = 2;
+  // Order 2 is less robust for moving obstacles and not more accurate.
+  unsigned int            order_extrapolation_pressure = 1;
+  IncNS::MeshMovementType mesh_movement_type           = IncNS::MeshMovementType::Poisson;
+  bool                    apply_leray_projection       = true;
 
   // The GPU requires the preconditioner PointJacobi.
   MultigridSmoother      smoother                = MultigridSmoother::Jacobi;

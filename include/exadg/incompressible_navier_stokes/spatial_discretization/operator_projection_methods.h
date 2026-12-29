@@ -151,11 +151,13 @@ public:
   update_immersed_obstacle(double const time, double const scaling_factor_mass) override;
 
   /*
-   * Multiply a vector of the pressure space by the coefficient of the Laplace operator due to the
-   * penalty term of an obstacle.
+   * Multiply a boundary term of the pressure Poisson equation, which depends on the extrapolated
+   * velocity, by the coefficient of the Laplace operator due to the penalty term of an obstacle.
+   * The term is set to zero in cells with seed points, since derivatives of the velocity between
+   * the points are not meaningful.
    */
   void
-  scale_by_immersed_obstacle_coefficient(VectorType & vector) const;
+  scale_ppe_boundary_term_by_immersed_obstacle_coefficient(VectorType & vector) const;
 
   /*
    * Pressure Poisson equation: This function evaluates the inhomogeneous parts of boundary face

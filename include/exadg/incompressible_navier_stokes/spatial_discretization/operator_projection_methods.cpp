@@ -156,7 +156,7 @@ OperatorProjectionMethods<dim, Number>::update_immersed_obstacle(double const ti
 
 template<int dim, typename Number>
 void
-OperatorProjectionMethods<dim, Number>::scale_by_immersed_obstacle_coefficient(
+OperatorProjectionMethods<dim, Number>::scale_ppe_boundary_term_by_immersed_obstacle_coefficient(
   VectorType & vector) const
 {
   if(this->immersed_obstacle_coefficient == nullptr)
@@ -168,6 +168,14 @@ OperatorProjectionMethods<dim, Number>::scale_by_immersed_obstacle_coefficient(
   compute_coefficients_of_cell_batches(coefficients,
                                        *this->immersed_obstacle_coefficient,
                                        matrix_free);
+
+  if(this->field_functions->immersed_obstacle->get_type() == ImmersedObstacleType::SeedPoints)
+    for(auto & coefficient : coefficients)
+      coefficient = dealii::compare_and_apply_mask<dealii::SIMDComparison::less_than>(
+        coefficient,
+        dealii::make_vectorized_array<Number>(1.0 - 1.e-6),
+        dealii::make_vectorized_array<Number>(0.0),
+        coefficient);
 
   CellIntegratorMixed<dim, 1, Number> integrator_mixed(matrix_free,
                                                        this->get_dof_index_pressure(),

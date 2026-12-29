@@ -209,6 +209,7 @@ public:
       prm.add_parameter("PointsOnSurface",          box.points_on_surface,     "SeedPoints: trapezoidal rule with points on the surface.");
       prm.add_parameter("ObstacleOffsetX",          offset_x,                  "Shift of the obstacle relative to the block of the mesh.");
       prm.add_parameter("ObstacleExtraHeight",      extra_height,              "Additional height of the obstacle relative to the block of the mesh.");
+      prm.add_parameter("ObstacleDepthBelowWall",   depth_below_wall,          "Height of the obstacle below the lower wall, such that no gap opens if it moves up.");
       prm.add_parameter("Motion",                   box.motion,                "None, Translation, or Rotation.");
       prm.add_parameter("MotionAmplitude",          box.amplitude,             "Displacement in the vertical direction or angle.");
       prm.add_parameter("MotionPeriod",             box.period,                "Period of the motion.");
@@ -232,6 +233,8 @@ public:
       prm.add_parameter("PatchSolver",              patch_solver,              "Solver of the vertex patch smoother.");
       prm.add_parameter("CoarseSolver",             coarse_solver,             "Coarse grid solver of the velocity block.");
       prm.add_parameter("GradDivCoefficient",       grad_div_coefficient,      "Augmented Lagrangian coefficient (coupled solver).");
+      prm.add_parameter("DivergenceErrorCorrection", divergence_error_correction, "Correct the divergence error of the splitting schemes.");
+      prm.add_parameter("OrderExtrapolationPressure", order_extrapolation_pressure, "Order of extrapolation in the pressure equation of the splitting schemes.");
 
       prm.add_parameter("WriteSolution",            write_solution,            "Write the solution at the end of the simulation.");
       prm.add_parameter("WriteRestart",             write_restart,             "Write restart files.");
@@ -341,7 +344,12 @@ private:
 
     // HIGH-ORDER DUAL SPLITTING, PRESSURE-CORRECTION, AND CONSISTENT SPLITTING SCHEME
     this->param.order_pressure_extrapolation = std::max(1u, order_time_integrator - 1);
-    this->param.rotational_formulation       = true;
+    this->param.order_extrapolation_pressure_nbc =
+      std::min(order_extrapolation_pressure, order_time_integrator);
+    this->param.order_extrapolation_pressure_rhs =
+      std::min(order_extrapolation_pressure, order_time_integrator);
+    this->param.rotational_formulation      = true;
+    this->param.divergence_error_correction = divergence_error_correction;
 
     // MOMENTUM EQUATION
     bool const symmetric = treatment_convective_term == TreatmentOfConvectiveTerm::Explicit;
@@ -512,6 +520,7 @@ private:
     {
       box.begin[0] = geometry.x_block_begin() + offset_x;
       box.end[0]   = geometry.x_block_end() + offset_x;
+      box.begin[1] = -depth_below_wall;
       box.end[1]   = geometry.block_height + extra_height;
       if constexpr(dim == 3)
         box.end[2] = geometry.depth;
@@ -610,8 +619,9 @@ private:
   ImmersedObstacleApplication::ObstacleType obstacle_type =
     ImmersedObstacleApplication::ObstacleType::None;
   ImmersedObstacleApplication::BoxData<dim> box;
-  double                                    offset_x     = 0.0;
-  double                                    extra_height = 0.0;
+  double                                    offset_x         = 0.0;
+  double                                    extra_height     = 0.0;
+  double                                    depth_below_wall = 0.0;
 
   // solver
   double       abs_tol        = 1.e-14;
@@ -634,6 +644,9 @@ private:
   VertexPatchSolver         patch_solver               = VertexPatchSolver::Direct;
   MultigridCoarseGridSolver coarse_solver              = MultigridCoarseGridSolver::Direct;
   double                    grad_div_coefficient       = 0.0;
+  // Order 2 is less robust for moving obstacles and not more accurate.
+  unsigned int              order_extrapolation_pressure = 1;
+  DivergenceErrorCorrection divergence_error_correction  = DivergenceErrorCorrection::Automatic;
 
   bool   write_solution   = true;
   bool   write_restart    = false;

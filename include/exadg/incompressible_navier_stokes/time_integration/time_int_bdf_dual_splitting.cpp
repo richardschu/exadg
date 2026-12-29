@@ -827,6 +827,7 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure_explicit_terms(
       {
         temp = 0.0;
         pde_operator->rhs_ppe_div_term_convective_term_add(temp, velocity[i]);
+        pde_operator->scale_ppe_boundary_term_by_immersed_obstacle_coefficient(temp);
         rhs.add(this->extra.get_beta(i), temp);
       }
     }
@@ -868,6 +869,7 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure_explicit_terms(
       {
         temp = 0.0;
         pde_operator->rhs_ppe_nbc_convective_add(temp, velocity[i]);
+        pde_operator->scale_ppe_boundary_term_by_immersed_obstacle_coefficient(temp);
         rhs.add(this->extra_pressure_nbc.get_beta(i), temp);
       }
     }
@@ -906,7 +908,7 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure_explicit_terms(
       VectorType temp;
       temp.reinit(rhs, false /* omit_zeroing_entries */);
       pde_operator->rhs_ppe_nbc_viscous_add(temp, vorticity_extrapolated_ppe);
-      pde_operator->scale_by_immersed_obstacle_coefficient(temp);
+      pde_operator->scale_ppe_boundary_term_by_immersed_obstacle_coefficient(temp);
       rhs.add(1.0, temp);
     }
     else

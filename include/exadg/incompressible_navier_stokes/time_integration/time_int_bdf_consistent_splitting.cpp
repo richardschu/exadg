@@ -887,7 +887,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::rhs_pressure_add_immersed_obstacle(
                                 this->get_next_time(),
                                 0.0 /* gamma0_dt */);
   rhs.add(-1.0, viscous_term);
-  pde_operator->scale_by_immersed_obstacle_coefficient(viscous_term);
+  pde_operator->scale_ppe_boundary_term_by_immersed_obstacle_coefficient(viscous_term);
   rhs.add(1.0, viscous_term);
 }
 
