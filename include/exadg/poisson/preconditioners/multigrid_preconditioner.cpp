@@ -80,6 +80,7 @@ MultigridPreconditioner<dim, Number, n_components>::update()
     // update operators
     this->for_all_levels([&](unsigned int const level) {
       get_operator(level)->update_penalty_parameter();
+      get_operator(level)->update_coefficient();
       get_operator(level)->assemble_matrix_if_matrix_based();
     });
 
@@ -90,6 +91,19 @@ MultigridPreconditioner<dim, Number, n_components>::update()
   }
 
   this->update_needed = false;
+}
+
+template<int dim, typename Number, int n_components>
+void
+MultigridPreconditioner<dim, Number, n_components>::update_coefficient()
+{
+  this->for_all_levels([&](unsigned int const level) {
+    get_operator(level)->update_coefficient();
+    get_operator(level)->assemble_matrix_if_matrix_based();
+  });
+
+  this->update_smoothers();
+  this->update_coarse_solver();
 }
 
 template<int dim, typename Number, int n_components>

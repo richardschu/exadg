@@ -371,6 +371,8 @@ OperatorCoupled<dim, Number>::rhs_linear_problem(BlockVectorType &  dst,
   if(this->param.right_hand_side == true)
     this->rhs_operator.evaluate_add(dst.block(0), time);
 
+  this->rhs_immersed_obstacle_add(dst.block(0));
+
   // pressure-block
   this->divergence_operator.rhs(dst.block(1), time);
   // multiply by -1.0 since we use a formulation with symmetric saddle point matrix
@@ -579,6 +581,9 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual(BlockVectorType &     
     this->grad_div_operator.evaluate_add(dst.block(0), src.block(0));
   }
 
+  this->apply_immersed_obstacle_add(dst.block(0), src.block(0));
+  this->rhs_immersed_obstacle_add(dst.block(0), -1.0);
+
   // gradient operator scaled by scaling_factor_continuity
   this->gradient_operator.evaluate(temp_vector, src.block(1), time);
   dst.block(0).add(scaling_factor_continuity, temp_vector);
@@ -670,6 +675,9 @@ OperatorCoupled<dim, Number>::evaluate_linearized_residual(BlockVectorType &    
     this->grad_div_operator.set_time(time);
     this->grad_div_operator.evaluate_add(dst.block(0), src.block(0));
   }
+
+  this->apply_immersed_obstacle_add(dst.block(0), src.block(0));
+  this->rhs_immersed_obstacle_add(dst.block(0), -1.0);
 
   // gradient operator scaled by scaling_factor_continuity
   this->gradient_operator.evaluate(temp_vector, src.block(1), time);
@@ -767,6 +775,9 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual_steady(BlockVectorType
     this->grad_div_operator.set_time(time);
     this->grad_div_operator.evaluate_add(dst.block(0), src.block(0));
   }
+
+  this->apply_immersed_obstacle_add(dst.block(0), src.block(0));
+  this->rhs_immersed_obstacle_add(dst.block(0), -1.0);
 
   // gradient operator scaled by scaling_factor_continuity
   this->gradient_operator.evaluate(temp_vector, src.block(1), time);
@@ -1200,6 +1211,39 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_pressure_block()
 }
 
 template<int dim, typename Number>
+std::shared_ptr<CellCoefficient<dim> const>
+OperatorCoupled<dim, Number>::get_coefficient_pressure_block() const
+{
+  // The other preconditioners do not contain the inverse of the operator grad(1/alpha div()).
+  if(this->param.consider_immersed_obstacle_in_pressure_block and
+     (this->param.preconditioner_pressure_block == SchurComplementPreconditioner::LaplaceOperator or
+      this->param.preconditioner_pressure_block == SchurComplementPreconditioner::CahouetChabard))
+    return this->immersed_obstacle_coefficient;
+  else
+    return nullptr;
+}
+
+template<int dim, typename Number>
+void
+OperatorCoupled<dim, Number>::update_immersed_obstacle(double const time,
+                                                       double const scaling_factor_mass)
+{
+  Base::update_immersed_obstacle(time, scaling_factor_mass);
+
+  if(this->immersed_obstacle_coefficient_has_changed and
+     get_coefficient_pressure_block() != nullptr)
+  {
+    if(laplace_operator != nullptr)
+      laplace_operator->update_coefficient();
+
+    // The levels of the multigrid method are updated together with the geometry if the mesh moves.
+    if(not this->param.ale_formulation)
+      std::dynamic_pointer_cast<MultigridPoisson>(multigrid_preconditioner_schur_complement)
+        ->update_coefficient();
+  }
+}
+
+template<int dim, typename Number>
 void
 OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_schur_complement()
 {
@@ -1209,6 +1253,7 @@ OperatorCoupled<dim, Number>::setup_multigrid_preconditioner_schur_complement()
   laplace_operator_data.quad_index                = this->get_quad_index_pressure();
   laplace_operator_data.operator_is_singular      = this->is_pressure_level_undefined();
   laplace_operator_data.kernel_data.IP_factor     = 1.0;
+  laplace_operator_data.cell_coefficient          = get_coefficient_pressure_block();
   laplace_operator_data.bc                        = this->boundary_descriptor_laplace;
   laplace_operator_data.use_cell_based_face_loops = this->param.use_cell_based_face_loops;
   laplace_operator_data.implement_block_diagonal_preconditioner_matrix_free =
@@ -1265,6 +1310,7 @@ OperatorCoupled<dim, Number>::setup_iterative_solver_schur_complement()
   laplace_operator_data.quad_index            = this->get_quad_index_pressure();
   laplace_operator_data.bc                    = this->boundary_descriptor_laplace;
   laplace_operator_data.kernel_data.IP_factor = 1.0;
+  laplace_operator_data.cell_coefficient      = get_coefficient_pressure_block();
 
   laplace_operator = std::make_shared<Poisson::LaplaceOperator<dim, Number, 1>>();
   laplace_operator->initialize(this->get_matrix_free(),
@@ -1535,6 +1581,7 @@ OperatorCoupled<dim, Number>::update_block_preconditioner()
         if(laplace_operator != nullptr)
         {
           laplace_operator->update_penalty_parameter();
+          laplace_operator->update_coefficient();
         }
 
         if(laplace_operator_device != nullptr)

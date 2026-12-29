@@ -107,6 +107,7 @@ MomentumOperator<dim, Number>::initialize(
 
   initialize_grad_div_kernel();
   initialize_penalty_kernels();
+  initialize_immersed_obstacle_kernel();
 }
 
 template<int dim, typename Number>
@@ -186,6 +187,31 @@ MomentumOperator<dim, Number>::initialize_penalty_kernels()
 }
 
 template<int dim, typename Number>
+void
+MomentumOperator<dim, Number>::initialize_immersed_obstacle_kernel()
+{
+  if(operator_data.immersed_obstacle != nullptr)
+  {
+    immersed_obstacle_kernel = std::make_shared<Operators::ImmersedObstacleKernel<dim, Number>>();
+    immersed_obstacle_kernel->reinit(this->get_matrix_free(),
+                                     operator_data.dof_index,
+                                     operator_data.quad_index,
+                                     operator_data.immersed_obstacle);
+
+    this->integrator_flags =
+      this->integrator_flags | immersed_obstacle_kernel->get_integrator_flags();
+  }
+}
+
+template<int dim, typename Number>
+void
+MomentumOperator<dim, Number>::update_immersed_obstacle(double const time) const
+{
+  if(immersed_obstacle_kernel != nullptr)
+    immersed_obstacle_kernel->set_time(time);
+}
+
+template<int dim, typename Number>
 MomentumOperatorData<dim> const &
 MomentumOperator<dim, Number>::get_data() const
 {
@@ -226,6 +252,7 @@ MomentumOperator<dim, Number>::initialize(
 
   initialize_grad_div_kernel();
   initialize_penalty_kernels();
+  initialize_immersed_obstacle_kernel();
 }
 
 template<int dim, typename Number>
@@ -300,6 +327,9 @@ MomentumOperator<dim, Number>::update_after_grid_motion()
   if(operator_data.grad_div_problem)
     grad_div_kernel->calculate_penalty_parameter(this->get_matrix_free(),
                                                  this->get_data().dof_index);
+
+  if(immersed_obstacle_kernel != nullptr)
+    immersed_obstacle_kernel->update_after_grid_motion();
 }
 
 template<int dim, typename Number>
@@ -639,6 +669,12 @@ template<int dim, typename Number>
 void
 MomentumOperator<dim, Number>::do_cell_integral(IntegratorCell & integrator) const
 {
+  bool const contains_obstacle =
+    immersed_obstacle_kernel != nullptr and
+    immersed_obstacle_kernel->is_covered(integrator.get_current_cell_index());
+  if(contains_obstacle)
+    immersed_obstacle_kernel->compute_volume_flux(integrator, integrator.get_current_cell_index());
+
   for(unsigned int q = 0; q < integrator.n_q_points; ++q)
   {
     vector value_flux;
@@ -693,6 +729,9 @@ MomentumOperator<dim, Number>::do_cell_integral(IntegratorCell & integrator) con
       for(unsigned int d = 0; d < dim; ++d)
         gradient_flux[d][d] += div_flux;
     }
+
+    if(contains_obstacle)
+      value_flux += immersed_obstacle_kernel->get_volume_flux(q);
 
     if(this->integrator_flags.cell_integrate & dealii::EvaluationFlags::values)
       integrator.submit_value(value_flux, q);

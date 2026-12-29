@@ -297,6 +297,9 @@ public:
   void
   update_viscosity(VectorType const & velocity) const final;
 
+  void
+  update_immersed_obstacle(double const time, double const scaling_factor_mass) final;
+
   /*
    * Setters and getters.
    */
@@ -464,6 +467,13 @@ private:
 
   void
   setup_multigrid_preconditioner_schur_complement();
+
+  /*
+   * Coefficient of the Laplace operator of the pressure block due to an immersed obstacle, nullptr
+   * if the coefficient is constant.
+   */
+  std::shared_ptr<CellCoefficient<dim> const>
+  get_coefficient_pressure_block() const;
 
   void
   setup_iterative_solver_schur_complement();

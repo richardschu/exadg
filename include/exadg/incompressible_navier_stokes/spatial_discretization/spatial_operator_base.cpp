@@ -394,6 +394,10 @@ SpatialOperatorBase<dim, Number>::fill_matrix_free_data(
     matrix_free_data.append_mapping_flags(
       Operators::GradDivKernel<dim, Number>::get_mapping_flags());
 
+  if(field_functions->immersed_obstacle != nullptr)
+    matrix_free_data.append_mapping_flags(
+      Operators::ImmersedObstacleKernel<dim, Number>::get_mapping_flags());
+
   // mapping flags required for CFL condition
   MappingFlags flags_cfl;
   flags_cfl.cells = dealii::update_quadrature_points;
@@ -701,6 +705,8 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
     data.material_viscosities          = field_functions->material_viscosities;
   }
 
+  data.immersed_obstacle = field_functions->immersed_obstacle;
+
   data.bc = boundary_descriptor->velocity;
 
   data.dof_index  = get_dof_index_velocity();
@@ -726,6 +732,10 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   }
 
   momentum_operator.initialize(*matrix_free, constraint_u, data, viscous_kernel, convective_kernel);
+
+  if(field_functions->immersed_obstacle != nullptr and unsteady_problem_has_to_be_solved())
+    immersed_obstacle_coefficient =
+      std::make_shared<ImmersedObstacleCoefficient<dim>>(field_functions->immersed_obstacle);
 
   reduced_order_port_operators.initialize(*matrix_free,
                                           constraint_u,
@@ -2151,6 +2161,54 @@ SpatialOperatorBase<dim, Number>::evaluate_add_body_force_term(VectorType & dst,
 
 template<int dim, typename Number>
 void
+SpatialOperatorBase<dim, Number>::update_immersed_obstacle(double const time,
+                                                           double const scaling_factor_mass)
+{
+  momentum_operator.update_immersed_obstacle(time);
+
+  immersed_obstacle_coefficient_has_changed =
+    immersed_obstacle_coefficient != nullptr and
+    immersed_obstacle_coefficient->update(time, scaling_factor_mass);
+}
+
+template<int dim, typename Number>
+bool
+SpatialOperatorBase<dim, Number>::has_immersed_obstacle() const
+{
+  return momentum_operator.get_immersed_obstacle_kernel() != nullptr;
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::apply_immersed_obstacle_add(VectorType &       dst,
+                                                              VectorType const & src,
+                                                              double const       factor) const
+{
+  if(has_immersed_obstacle())
+    momentum_operator.get_immersed_obstacle_kernel()->apply_add(dst, src, factor);
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::rhs_immersed_obstacle_add(VectorType & dst,
+                                                            double const factor) const
+{
+  if(has_immersed_obstacle())
+    momentum_operator.get_immersed_obstacle_kernel()->rhs_add(dst, factor);
+}
+
+template<int dim, typename Number>
+dealii::Tensor<1, dim>
+SpatialOperatorBase<dim, Number>::calculate_force_on_immersed_obstacle(
+  VectorType const & velocity) const
+{
+  return has_immersed_obstacle() ?
+           momentum_operator.get_immersed_obstacle_kernel()->calculate_force(velocity) :
+           dealii::Tensor<1, dim>();
+}
+
+template<int dim, typename Number>
+void
 SpatialOperatorBase<dim, Number>::evaluate_convective_term(VectorType &       dst,
                                                            VectorType const & src,
                                                            Number const       time) const
@@ -2364,6 +2422,13 @@ SpatialOperatorBase<dim, Number>::update_after_grid_motion(bool const update_mat
     grad_div_operator.update();
     momentum_operator.update_after_grid_motion();
   }
+  else if(has_immersed_obstacle())
+  {
+    momentum_operator.get_immersed_obstacle_kernel()->update_after_grid_motion();
+  }
+
+  if(immersed_obstacle_coefficient != nullptr)
+    immersed_obstacle_coefficient->update_after_grid_motion();
 
   // The inverse mass operator might contain matrix-based components, in which cases it needs to be
   // updated after the grid has been deformed.
@@ -2754,7 +2819,8 @@ SpatialOperatorBase<dim, Number>::initialize_velocity_operators_single()
       constraint_u,
       quadrature_vector[get_quad_index_velocity_standard()],
       quadrature_vector[get_quad_index_velocity_linearized()],
-      param.use_cell_based_face_loops);
+      param.use_cell_based_face_loops,
+      has_immersed_obstacle());
 
     if(momentum)
       velocity_operators_single->initialize_momentum_operator(momentum_data, *get_mapping());

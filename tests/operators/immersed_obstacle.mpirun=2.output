@@ -1,0 +1,96 @@
+  dim = 2, 64 bit, element type = 0, degree = 2
+    bilinear form (2 points per cell): OK
+    right-hand side (2 points per cell): OK
+    force (2 points per cell): OK
+    matrices (2 points per cell): OK
+    bilinear form (40 points per cell): OK
+    right-hand side (40 points per cell): OK
+    force (40 points per cell): OK
+    matrices (40 points per cell): OK
+    mask, bilinear form: OK
+    mask, right-hand side: OK
+    points on faces: OK
+  dim = 3, 64 bit, element type = 0, degree = 2
+    bilinear form (2 points per cell): OK
+    right-hand side (2 points per cell): OK
+    force (2 points per cell): OK
+    matrices (2 points per cell): OK
+    bilinear form (40 points per cell): OK
+    right-hand side (40 points per cell): OK
+    force (40 points per cell): OK
+    matrices (40 points per cell): OK
+    mask, bilinear form: OK
+    mask, right-hand side: OK
+    points on faces: OK
+  dim = 2, 64 bit, element type = 1, degree = 2
+    bilinear form (2 points per cell): OK
+    right-hand side (2 points per cell): OK
+    force (2 points per cell): OK
+    matrices (2 points per cell): OK
+    bilinear form (40 points per cell): OK
+    right-hand side (40 points per cell): OK
+    force (40 points per cell): OK
+    matrices (40 points per cell): OK
+    mask, bilinear form: OK
+    mask, right-hand side: OK
+    points on faces: OK
+  dim = 3, 64 bit, element type = 1, degree = 2
+    bilinear form (2 points per cell): OK
+    right-hand side (2 points per cell): OK
+    force (2 points per cell): OK
+    matrices (2 points per cell): OK
+    bilinear form (40 points per cell): OK
+    right-hand side (40 points per cell): OK
+    force (40 points per cell): OK
+    matrices (40 points per cell): OK
+    mask, bilinear form: OK
+    mask, right-hand side: OK
+    points on faces: OK
+  dim = 2, 64 bit, element type = 2, degree = 2
+    bilinear form (2 points per cell): OK
+    right-hand side (2 points per cell): OK
+    force (2 points per cell): OK
+    matrices (2 points per cell): OK
+    bilinear form (40 points per cell): OK
+    right-hand side (40 points per cell): OK
+    force (40 points per cell): OK
+    matrices (40 points per cell): OK
+    mask, bilinear form: OK
+    mask, right-hand side: OK
+    points on faces: OK
+  dim = 3, 64 bit, element type = 2, degree = 2
+    bilinear form (2 points per cell): OK
+    right-hand side (2 points per cell): OK
+    force (2 points per cell): OK
+    matrices (2 points per cell): OK
+    bilinear form (40 points per cell): OK
+    right-hand side (40 points per cell): OK
+    force (40 points per cell): OK
+    matrices (40 points per cell): OK
+    mask, bilinear form: OK
+    mask, right-hand side: OK
+    points on faces: OK
+  dim = 2, 64 bit, element type = 0, degree = 3
+    bilinear form (2 points per cell): OK
+    right-hand side (2 points per cell): OK
+    force (2 points per cell): OK
+    matrices (2 points per cell): OK
+    bilinear form (40 points per cell): OK
+    right-hand side (40 points per cell): OK
+    force (40 points per cell): OK
+    matrices (40 points per cell): OK
+    mask, bilinear form: OK
+    mask, right-hand side: OK
+    points on faces: OK
+  dim = 2, 32 bit, element type = 0, degree = 3
+    bilinear form (2 points per cell): OK
+    right-hand side (2 points per cell): OK
+    force (2 points per cell): OK
+    matrices (2 points per cell): OK
+    bilinear form (40 points per cell): OK
+    right-hand side (40 points per cell): OK
+    force (40 points per cell): OK
+    matrices (40 points per cell): OK
+    mask, bilinear form: OK
+    mask, right-hand side: OK
+    points on faces: OK

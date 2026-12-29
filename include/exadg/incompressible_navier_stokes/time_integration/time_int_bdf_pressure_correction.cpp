@@ -435,6 +435,9 @@ template<int dim, typename Number>
 void
 TimeIntBDFPressureCorrection<dim, Number>::do_timestep_solve()
 {
+  pde_operator->update_immersed_obstacle(this->get_next_time(),
+                                         this->get_scaling_factor_time_derivative_term());
+
   if(this->first_coupling_iteration or (this->update_velocity and this->update_pressure))
     this->prepare_reduced_order_network_step(this->first_coupling_iteration);
 

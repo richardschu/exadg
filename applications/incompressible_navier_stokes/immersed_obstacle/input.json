@@ -1,0 +1,27 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "false"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "3",
+        "DegreeMax": "3",
+        "RefineSpaceMin": "0",
+        "RefineSpaceMax": "0"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "SolverType": "Steady",
+        "MeanVelocity": "0.02",
+        "MeshType": "Fitted"
+    },
+    "Output": {
+        "OutputDirectory": "output/immersed_obstacle/",
+        "OutputName": "fitted",
+        "WriteOutput": "false"
+    }
+}

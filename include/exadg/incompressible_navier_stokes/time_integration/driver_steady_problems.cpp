@@ -223,6 +223,8 @@ DriverSteadyProblems<dim, Number>::do_solve(double const time, bool unsteady_pro
   if(print_solver_info(time, unsteady_problem))
     pcout << std::endl << "Solve steady state problem:" << std::endl;
 
+  pde_operator->update_immersed_obstacle(time, 0.0 /* scaling_factor_mass */);
+
   // Update divergence and continuity penalty operator in case
   // that these terms are added to the monolithic system of equations
   // instead of applying these terms in a postprocessing step.

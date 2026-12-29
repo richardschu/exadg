@@ -27,6 +27,7 @@
 #include <functional>
 
 #include <exadg/grid/grid_data.h>
+#include <exadg/operators/cell_coefficient.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/interior_penalty_parameter.h>
 #include <exadg/operators/operator_base.h>
@@ -59,7 +60,10 @@ private:
   typedef FaceIntegrator<dim, n_components, Number> IntegratorFace;
 
 public:
-  LaplaceKernel() : degree(1), tau(dealii::make_vectorized_array<Number>(0.0))
+  LaplaceKernel()
+    : degree(1),
+      tau(dealii::make_vectorized_array<Number>(0.0)),
+      coefficient(dealii::make_vectorized_array<Number>(1.0))
   {
   }
 
@@ -96,6 +100,30 @@ public:
     }
 
     IP::calculate_penalty_parameter<dim, Number>(array_penalty_parameter, matrix_free, dof_index);
+  }
+
+  /*
+   * Coefficients of the cells including ghost cells. The coefficient is one if the array is empty.
+   */
+  void
+  set_coefficients(dealii::AlignedVector<scalar> const & coefficients)
+  {
+    array_coefficient = coefficients;
+  }
+
+  void
+  reinit_cell(CellIntegrator<dim, n_components, Number> & integrator) const
+  {
+    if(array_coefficient.size() > 0)
+      coefficient = integrator.read_cell_data(array_coefficient);
+  }
+
+  template<typename T>
+  inline DEAL_II_ALWAYS_INLINE //
+    T
+    calculate_volume_flux(T const & gradient) const
+  {
+    return coefficient * gradient;
   }
 
   IntegratorFlags
@@ -152,12 +180,17 @@ public:
     tau = std::max(integrator_m.read_cell_data(array_penalty_parameter),
                    integrator_p.read_cell_data(array_penalty_parameter)) *
           penalty_factor;
+
+    set_coefficient_face(integrator_m, integrator_p);
   }
 
   void
   reinit_boundary_face(IntegratorFace & integrator_m, unsigned int const /*dof_index*/) const
   {
     tau = integrator_m.read_cell_data(array_penalty_parameter) * penalty_factor;
+
+    if(array_coefficient.size() > 0)
+      coefficient = integrator_m.read_cell_data(array_coefficient);
   }
 
   void
@@ -171,14 +204,20 @@ public:
       tau = std::max(integrator_m.read_cell_data(array_penalty_parameter),
                      integrator_p.read_cell_data(array_penalty_parameter)) *
             penalty_factor;
+
+      set_coefficient_face(integrator_m, integrator_p);
     }
     else // boundary face
     {
       tau = integrator_m.read_cell_data(array_penalty_parameter) * penalty_factor;
+
+      if(array_coefficient.size() > 0)
+        coefficient = integrator_m.read_cell_data(array_coefficient);
     }
   }
 
-  // penalty parameter of the face set by reinit_face() or reinit_boundary_face()
+  // Penalty parameter of the face set by reinit_face() or reinit_boundary_face(). The coefficient
+  // is not included.
   scalar
   get_penalty_parameter() const
   {
@@ -190,7 +229,7 @@ public:
     T
     calculate_gradient_flux(T const & value_m, T const & value_p) const
   {
-    return -0.5 * (value_m - value_p);
+    return -0.5 * coefficient * (value_m - value_p);
   }
 
   template<typename T>
@@ -201,10 +240,34 @@ public:
                          T const & value_m,
                          T const & value_p) const
   {
-    return 0.5 * (normal_gradient_m + normal_gradient_p) - tau * (value_m - value_p);
+    return coefficient *
+           (0.5 * (normal_gradient_m + normal_gradient_p) - tau * (value_m - value_p));
   }
 
 private:
+  /*
+   * Symmetric weighted interior penalty method for discontinuous coefficients, see Ern et al. (2009).
+   * The weights w_m = c_p/(c_m + c_p), w_p = c_m/(c_m + c_p) of the averages yield the factor
+   * 2 c_m c_p/(c_m + c_p) for all terms.
+   */
+  void
+  set_coefficient_face(IntegratorFace & integrator_m, IntegratorFace & integrator_p) const
+  {
+    if(array_coefficient.size() > 0)
+    {
+      scalar const coefficient_m = integrator_m.read_cell_data(array_coefficient);
+      scalar const coefficient_p = integrator_p.read_cell_data(array_coefficient);
+
+      scalar sum = coefficient_m + coefficient_p;
+      // lanes without face
+      for(unsigned int v = 0; v < scalar::size(); ++v)
+        if(sum[v] == Number(0.0))
+          sum[v] = Number(1.0);
+
+      coefficient = Number(2.0) * coefficient_m * coefficient_p / sum;
+    }
+  }
+
   LaplaceKernelData data;
 
   unsigned int degree;
@@ -214,6 +277,10 @@ private:
   dealii::AlignedVector<scalar> array_penalty_parameter;
 
   mutable scalar tau;
+
+  dealii::AlignedVector<scalar> array_coefficient;
+
+  mutable scalar coefficient;
 };
 
 } // namespace Operators
@@ -226,6 +293,10 @@ struct LaplaceOperatorData : public OperatorBaseData
   }
 
   Operators::LaplaceKernelData kernel_data;
+
+  // Optional coefficient of the operator, nullptr = 1. LaplaceOperator::update_coefficient() has to
+  // be called after the coefficient has changed.
+  std::shared_ptr<CellCoefficient<dim> const> cell_coefficient;
 
   // continuous FE:
   // for DirichletCached boundary conditions, another quadrature rule
@@ -276,6 +347,9 @@ public:
   void
   update_penalty_parameter();
 
+  void
+  update_coefficient();
+
   // only relevant for discontinuous Galerkin discretization (DG):
   // Returns the penalty parameter of all batches of interior and boundary faces.
   dealii::AlignedVector<dealii::VectorizedArray<Number>>
@@ -309,6 +383,9 @@ public:
                                         FaceValuesFunction const & face_values) const;
 
 private:
+  void
+  reinit_cell_derived(IntegratorCell & integrator, unsigned int const cell) const final;
+
   void
   reinit_face_derived(IntegratorFace &   integrator_m,
                       IntegratorFace &   integrator_p,

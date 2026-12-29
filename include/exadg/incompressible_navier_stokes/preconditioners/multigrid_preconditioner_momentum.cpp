@@ -269,6 +269,16 @@ MultigridPreconditioner<dim, Number>::update()
     });
   }
 
+  bool const update_obstacle_data =
+    data.immersed_obstacle != nullptr and data.immersed_obstacle->is_time_dependent();
+  if(update_obstacle_data)
+  {
+    this->for_all_levels([&](unsigned int const level) {
+      this->get_operator(level)->update_immersed_obstacle(
+        pde_operator->get_immersed_obstacle_kernel()->get_time());
+    });
+  }
+
   // Update data storage of nonlinear convective and viscous terms if needed.
   bool const update_convective_data =
     mg_operator_type == MultigridOperatorType::ReactionConvectionDiffusion;
@@ -415,7 +425,7 @@ MultigridPreconditioner<dim, Number>::update()
   // In case the operators have been updated, we also need to update the smoothers and the coarse
   // grid solver. This is generic functionality implemented in the base class.
   if(mesh_is_moving or update_mass_data or update_convective_data or update_viscous_data or
-     update_penalty_data or this->update_needed)
+     update_penalty_data or update_obstacle_data or this->update_needed)
   {
     this->update_smoothers(mesh_is_moving);
     this->update_coarse_solver();
@@ -455,6 +465,9 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
       matrix_free_data.append_mapping_flags(flags_visc);
     }
   }
+  if(data.immersed_obstacle != nullptr)
+    matrix_free_data.append_mapping_flags(
+      Operators::ImmersedObstacleKernel<dim, Number>::get_mapping_flags());
   if(data.grad_div_problem)
     matrix_free_data.append_mapping_flags(
       Operators::GradDivKernel<dim, Number>::get_mapping_flags());

@@ -39,6 +39,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/divergence_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/grad_div_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/gradient_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/immersed_obstacle_coefficient.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/momentum_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/projection_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/reduced_order_port_operators.h>
@@ -491,6 +492,32 @@ public:
   void
   evaluate_add_body_force_term(VectorType & dst, double const time) const;
 
+  /*
+   * Penalty term r(u - u_s, v) of an obstacle that is not resolved by the mesh, see
+   * Operators::ImmersedObstacleKernel. The functions do nothing if there is no obstacle. The state
+   * of the obstacle is updated by update_immersed_obstacle(), which has to be called by all
+   * processes. The factor of the mass term, gamma_0/dt, is needed for the pressure equation.
+   */
+  virtual void
+  update_immersed_obstacle(double const time, double const scaling_factor_mass);
+
+  bool
+  has_immersed_obstacle() const;
+
+  // dst += factor * r(src, v)
+  void
+  apply_immersed_obstacle_add(VectorType &       dst,
+                              VectorType const & src,
+                              double const       factor = 1.0) const;
+
+  // dst += factor * r(u_s, v)
+  void
+  rhs_immersed_obstacle_add(VectorType & dst, double const factor = 1.0) const;
+
+  // force of the fluid on the obstacle divided by the density of the fluid
+  dealii::Tensor<1, dim>
+  calculate_force_on_immersed_obstacle(VectorType const & velocity) const;
+
   // convective term
   void
   evaluate_convective_term(VectorType & dst, VectorType const & src, Number const time) const;
@@ -802,6 +829,15 @@ protected:
    * Linear(ized) momentum operator.
    */
   mutable MomentumOperator<dim, Number> momentum_operator;
+
+  /*
+   * Coefficient of the pressure Poisson operator due to the penalty term of an obstacle, nullptr if
+   * there is no obstacle or the problem is steady.
+   */
+  std::shared_ptr<ImmersedObstacleCoefficient<dim>> immersed_obstacle_coefficient;
+
+  // The coefficient has changed in the last call of update_immersed_obstacle().
+  bool immersed_obstacle_coefficient_has_changed = false;
 
   /*
    * Inverse mass operator.

@@ -910,6 +910,10 @@ public:
   // description: see enum declaration
   SchurComplementPreconditioner preconditioner_pressure_block;
 
+  // Consider the penalty coefficient of an immersed obstacle in the Laplace operator of the
+  // preconditioners LaplaceOperator and CahouetChabard (only relevant for unsteady problems).
+  bool consider_immersed_obstacle_in_pressure_block;
+
   // Diagnostic ordering toggle for variable-viscosity PCD:
   // false (default): KLW ordering M_p(1/nu)^{-1} + M_p^{-1} C_p (-L_p)^{-1},
   // true: reverse ordering M_p(1/nu)^{-1} + (-L_p)^{-1} C_p M_p^{-1}.

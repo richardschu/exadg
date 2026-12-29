@@ -72,6 +72,12 @@ public:
   void
   update() final;
 
+  /*
+   * Update after LaplaceOperatorData::cell_coefficient has changed.
+   */
+  void
+  update_coefficient();
+
 private:
   void
   fill_matrix_free_data(MatrixFreeData<dim, MultigridNumber> & matrix_free_data,

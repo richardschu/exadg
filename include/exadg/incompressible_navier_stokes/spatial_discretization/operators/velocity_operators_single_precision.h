@@ -49,7 +49,8 @@ public:
                                    dealii::AffineConstraints<double> const & constraints,
                                    dealii::hp::QCollection<dim> const &      quadrature,
                                    dealii::hp::QCollection<dim> const &      quadrature_momentum,
-                                   bool const use_cell_based_face_loops);
+                                   bool const use_cell_based_face_loops,
+                                   bool const has_immersed_obstacle);
 
   void
   initialize_momentum_operator(MomentumOperatorData<dim>    data,

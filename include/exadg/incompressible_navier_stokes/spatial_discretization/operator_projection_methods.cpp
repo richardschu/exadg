@@ -109,6 +109,7 @@ OperatorProjectionMethods<dim, Number>::update_after_grid_motion(bool const upda
   // update SIPG penalty parameter of Laplace operator which depends on the deformation
   // of elements
   laplace_operator.update_penalty_parameter();
+  laplace_operator.update_coefficient();
 
   if(this->param.use_divergence_correction())
     inverse_mass_divergence_correction.update();
@@ -124,6 +125,31 @@ OperatorProjectionMethods<dim, Number>::update_after_grid_motion(bool const upda
        this->param.spatial_discretization == SpatialDiscretization::L2 and
        this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
       momentum_preconditioner->update();
+  }
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::update_immersed_obstacle(double const time,
+                                                                 double const scaling_factor_mass)
+{
+  Base::update_immersed_obstacle(time, scaling_factor_mass);
+
+  if(this->immersed_obstacle_coefficient_has_changed)
+  {
+    laplace_operator.update_coefficient();
+
+    // The levels of the multigrid method are updated together with the geometry if the mesh moves.
+    if(this->param.preconditioner_pressure_poisson == PreconditionerPressurePoisson::Multigrid)
+    {
+      if(not this->param.ale_formulation)
+        std::dynamic_pointer_cast<MultigridPoisson>(preconditioner_pressure_poisson)
+          ->update_coefficient();
+    }
+    else if(preconditioner_pressure_poisson != nullptr)
+    {
+      preconditioner_pressure_poisson->update();
+    }
   }
 }
 
@@ -218,6 +244,8 @@ OperatorProjectionMethods<dim, Number>::initialize_laplace_operator()
     this->param.implement_block_diagonal_preconditioner_matrix_free;
 
   laplace_operator_data.kernel_data.IP_factor = this->param.IP_factor_pressure;
+
+  laplace_operator_data.cell_coefficient = this->immersed_obstacle_coefficient;
 
   laplace_operator.initialize(this->get_matrix_free(),
                               this->get_constraint_p(),

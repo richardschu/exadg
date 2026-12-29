@@ -224,6 +224,9 @@ template<int dim, typename Number>
 void
 TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
 {
+  pde_operator->update_immersed_obstacle(this->get_next_time(),
+                                         this->get_scaling_factor_time_derivative_term());
+
   dealii::Timer timer;
   timer.restart();
 

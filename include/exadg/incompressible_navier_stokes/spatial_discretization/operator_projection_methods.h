@@ -147,6 +147,9 @@ public:
   void
   update_after_grid_motion(bool const update_matrix_free) override;
 
+  void
+  update_immersed_obstacle(double const time, double const scaling_factor_mass) override;
+
   /*
    * Pressure Poisson equation: This function evaluates the inhomogeneous parts of boundary face
    * integrals of the negative Laplace operator and adds the result to the dst-vector.

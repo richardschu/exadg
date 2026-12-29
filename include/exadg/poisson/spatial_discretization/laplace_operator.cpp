@@ -48,6 +48,8 @@ LaplaceOperator<dim, Number, n_components>::initialize(
 
   this->integrator_flags = kernel.get_integrator_flags(this->is_dg);
 
+  update_coefficient();
+
   if(assemble_matrix)
     this->assemble_matrix_if_matrix_based();
 }
@@ -66,6 +68,20 @@ void
 LaplaceOperator<dim, Number, n_components>::update_penalty_parameter()
 {
   calculate_penalty_parameter(this->get_matrix_free(), this->get_data().dof_index);
+}
+
+template<int dim, typename Number, int n_components>
+void
+LaplaceOperator<dim, Number, n_components>::update_coefficient()
+{
+  if(operator_data.cell_coefficient != nullptr)
+  {
+    dealii::AlignedVector<dealii::VectorizedArray<Number>> coefficients;
+    compute_coefficients_of_cell_batches(coefficients,
+                                         *operator_data.cell_coefficient,
+                                         this->get_matrix_free());
+    kernel.set_coefficients(coefficients);
+  }
 }
 
 template<int dim, typename Number, int n_components>
@@ -175,6 +191,16 @@ LaplaceOperator<dim, Number, n_components>::rhs_add_dirichlet_bc_from_face_value
 
 template<int dim, typename Number, int n_components>
 void
+LaplaceOperator<dim, Number, n_components>::reinit_cell_derived(IntegratorCell & integrator,
+                                                                unsigned int const cell) const
+{
+  (void)cell;
+
+  kernel.reinit_cell(integrator);
+}
+
+template<int dim, typename Number, int n_components>
+void
 LaplaceOperator<dim, Number, n_components>::reinit_face_derived(IntegratorFace &   integrator_m,
                                                                 IntegratorFace &   integrator_p,
                                                                 unsigned int const face) const
@@ -216,7 +242,7 @@ LaplaceOperator<dim, Number, n_components>::do_cell_integral(IntegratorCell & in
 {
   for(unsigned int q = 0; q < integrator.n_q_points; ++q)
   {
-    integrator.submit_gradient(integrator.get_gradient(q), q);
+    integrator.submit_gradient(kernel.calculate_volume_flux(integrator.get_gradient(q)), q);
   }
 }
 

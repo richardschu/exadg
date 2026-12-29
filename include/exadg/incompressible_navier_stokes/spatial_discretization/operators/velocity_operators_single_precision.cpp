@@ -34,7 +34,8 @@ VelocityOperatorsSinglePrecision<dim>::VelocityOperatorsSinglePrecision(
   dealii::AffineConstraints<double> const & constraints_double,
   dealii::hp::QCollection<dim> const &      quadrature,
   dealii::hp::QCollection<dim> const &      quadrature_momentum,
-  bool const                                use_cell_based_face_loops)
+  bool const                                use_cell_based_face_loops,
+  bool const                                has_immersed_obstacle)
 {
   constraints.copy_from(constraints_double);
 
@@ -45,6 +46,10 @@ VelocityOperatorsSinglePrecision<dim>::VelocityOperatorsSinglePrecision(
   data.append_mapping_flags(Operators::ConvectiveKernel<dim, float>::get_mapping_flags(true, true));
   data.append_mapping_flags(Operators::DivergencePenaltyKernel<dim, float>::get_mapping_flags());
   data.append_mapping_flags(Operators::ContinuityPenaltyKernel<dim, float>::get_mapping_flags());
+
+  if(has_immersed_obstacle)
+    data.append_mapping_flags(
+      Operators::ImmersedObstacleKernel<dim, float>::get_mapping_flags());
 
   if(use_cell_based_face_loops)
     Categorization::do_cell_based_loops(dof_handler.get_triangulation(), data.data);
@@ -132,6 +137,10 @@ VelocityOperatorsSinglePrecision<dim>::update_momentum_operator(
 {
   momentum_operator->set_scaling_factor_mass_operator(
     momentum_operator_double.get_scaling_factor_mass_operator());
+
+  if(momentum_operator_double.get_immersed_obstacle_kernel() != nullptr)
+    momentum_operator->update_immersed_obstacle(
+      momentum_operator_double.get_immersed_obstacle_kernel()->get_time());
 
   MomentumOperatorData<dim> const & data = momentum_operator->get_data();
   if(data.convective_problem)

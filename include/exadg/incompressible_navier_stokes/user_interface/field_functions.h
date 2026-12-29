@@ -22,6 +22,9 @@
 #ifndef EXADG_INCOMPRESSIBLE_NAVIER_STOKES_USER_INTERFACE_FIELD_FUNCTIONS_H_
 #define EXADG_INCOMPRESSIBLE_NAVIER_STOKES_USER_INTERFACE_FIELD_FUNCTIONS_H_
 
+// ExaDG
+#include <exadg/incompressible_navier_stokes/user_interface/immersed_obstacle.h>
+
 namespace ExaDG
 {
 namespace IncNS
@@ -75,6 +78,11 @@ struct FieldFunctions
    * subdomain and interface face weighting on high-order curved fitted meshes.
    */
   std::map<dealii::types::material_id, double> material_viscosities;
+
+  /*
+   * Optional obstacle that is not resolved by the mesh.
+   */
+  std::shared_ptr<ImmersedObstacle<dim>> immersed_obstacle;
 };
 
 } // namespace IncNS

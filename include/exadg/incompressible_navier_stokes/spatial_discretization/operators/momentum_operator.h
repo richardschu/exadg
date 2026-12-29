@@ -28,6 +28,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/convective_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/divergence_penalty_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/grad_div_operator.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/immersed_obstacle_kernel.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/viscous_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/turbulence_model.h>
 #include <exadg/incompressible_navier_stokes/user_interface/viscosity_model_data.h>
@@ -74,6 +75,9 @@ struct MomentumOperatorData : public OperatorBaseData
 
   std::shared_ptr<dealii::Function<dim>>       prescribed_viscosity_function;
   std::map<dealii::types::material_id, double> material_viscosities;
+
+  // optional penalty term of an obstacle, nullptr if there is no obstacle
+  std::shared_ptr<ImmersedObstacle<dim> const> immersed_obstacle;
 
   Operators::ConvectiveKernelData        convective_kernel_data;
   Operators::ViscousKernelData           viscous_kernel_data;
@@ -206,6 +210,21 @@ public:
     return conti_penalty_kernel;
   }
 
+  /*
+   * Kernel of the penalty term of the obstacle, nullptr if there is no obstacle.
+   */
+  std::shared_ptr<Operators::ImmersedObstacleKernel<dim, Number>>
+  get_immersed_obstacle_kernel() const
+  {
+    return immersed_obstacle_kernel;
+  }
+
+  /*
+   * Set the time at which the state of the obstacle is evaluated.
+   */
+  void
+  update_immersed_obstacle(double const time) const;
+
   void
   set_reduced_order_port_operators(
     ReducedOrderPortOperators<dim, Number> const * port_operators_in);
@@ -250,6 +269,9 @@ private:
 
   void
   initialize_penalty_kernels();
+
+  void
+  initialize_immersed_obstacle_kernel();
 
   // weight of the grad-div term at a quadrature point: the viscosity for
   // Operators::GradDivKernelData::viscosity_weighting, else one
@@ -323,6 +345,7 @@ private:
   std::shared_ptr<Operators::GradDivKernel<dim, Number>>           grad_div_kernel;
   std::shared_ptr<Operators::DivergencePenaltyKernel<dim, Number>> div_penalty_kernel;
   std::shared_ptr<Operators::ContinuityPenaltyKernel<dim, Number>> conti_penalty_kernel;
+  std::shared_ptr<Operators::ImmersedObstacleKernel<dim, Number>>  immersed_obstacle_kernel;
 
   // Flag signaling that the `viscous_kernel` is managed by this class.
   bool viscous_kernel_own_storage;
