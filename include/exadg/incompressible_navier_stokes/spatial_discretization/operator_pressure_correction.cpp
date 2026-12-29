@@ -126,6 +126,10 @@ OperatorPressureCorrection<dim, Number>::evaluate_nonlinear_residual_steady(
     this->viscous_operator.evaluate_add(dst_u, src_u);
   }
 
+  // penalty term of an obstacle
+  this->apply_immersed_obstacle_add(dst_u, src_u);
+  this->rhs_immersed_obstacle_add(dst_u, -1.0);
+
   // gradient operator scaled by scaling_factor_continuity
   this->gradient_operator.evaluate_add(dst_u, src_p, time);
 

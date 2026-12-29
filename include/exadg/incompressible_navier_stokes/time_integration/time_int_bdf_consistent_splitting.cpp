@@ -826,6 +826,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
     pde_operator->rhs_ppe_laplace_add_viscous_stress(rhs, velocity_extra, viscosity);
   }
 
+  // V. penalty term of an obstacle
+  if(pde_operator->has_immersed_obstacle())
+    rhs_pressure_add_immersed_obstacle(rhs, vorticity);
 
   // special case: pressure level is undefined
   // Set mean value of rhs to zero in order to obtain a consistent linear system of equations.
@@ -837,6 +840,56 @@ TimeIntBDFConsistentSplitting<dim, Number>::rhs_pressure(VectorType & rhs) const
     dealii::VectorTools::subtract_mean_value(rhs);
 }
 
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::rhs_pressure_add_immersed_obstacle(
+  VectorType &       rhs,
+  VectorType const & vorticity) const
+{
+  // velocity u_hat of an explicit time step without pressure gradient, viscous term, and obstacle
+  VectorType velocity_hat;
+  velocity_hat.reinit(velocity_np, false /* omit_zeroing_entries */);
+
+  if(this->param.convective_problem())
+  {
+    VectorType velocity_extra;
+    velocity_extra.reinit(velocity_np, true /* omit_zeroing_entries */);
+    velocity_extra.equ(extra_pressure_rhs.get_beta(0), velocity[0]);
+    for(unsigned int i = 1; i < extra_pressure_rhs.get_order(); ++i)
+      velocity_extra.add(extra_pressure_rhs.get_beta(i), velocity[i]);
+    pde_operator->evaluate_convective_term(velocity_hat, velocity_extra, this->get_next_time());
+    velocity_hat *= -1.0;
+  }
+  if(this->param.right_hand_side)
+    pde_operator->evaluate_add_body_force_term(velocity_hat, this->get_next_time());
+
+  pde_operator->apply_inverse_mass_operator(velocity_hat, velocity_hat);
+
+  for(unsigned int i = 0; i < velocity.size(); ++i)
+    velocity_hat.add(this->bdf.get_alpha(i) / this->get_time_step_size(), velocity[i]);
+  velocity_hat *= this->get_time_step_size() / this->bdf.get_gamma0();
+
+  // The obstacle changes this velocity, and hence the divergence that the pressure has to remove.
+  VectorType velocity_change(velocity_hat);
+  pde_operator->apply_immersed_obstacle_to_intermediate_velocity(velocity_change);
+  velocity_change -= velocity_hat;
+
+  VectorType divergence;
+  divergence.reinit(rhs, true /* omit_zeroing_entries */);
+  pde_operator->apply_velocity_divergence_term(divergence, velocity_change);
+  rhs.add(-this->bdf.get_gamma0() / this->get_time_step_size(), divergence);
+
+  VectorType viscous_term;
+  viscous_term.reinit(rhs, false /* omit_zeroing_entries */);
+  pde_operator->rhs_ppe_nbc_add(viscous_term,
+                                vorticity,
+                                this->get_next_time(),
+                                0.0 /* gamma0_dt */);
+  rhs.add(-1.0, viscous_term);
+  pde_operator->scale_by_immersed_obstacle_coefficient(viscous_term);
+  rhs.add(1.0, viscous_term);
+}
 
 template<int dim, typename Number>
 void
@@ -1240,6 +1293,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::rhs_momentum(VectorType &       rhs,
   }
 
   pde_operator->apply_mass_operator_add(rhs, sum_alphai_ui);
+
+  // penalty term of an obstacle
+  pde_operator->rhs_immersed_obstacle_add(rhs);
 
   /*
    *  Right-hand side viscous term:

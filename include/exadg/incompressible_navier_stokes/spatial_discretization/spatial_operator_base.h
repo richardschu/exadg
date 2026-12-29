@@ -40,6 +40,7 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/grad_div_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/gradient_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/immersed_obstacle_coefficient.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/immersed_obstacle_inverse_mass.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/momentum_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/projection_operator.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/reduced_order_port_operators.h>
@@ -514,6 +515,13 @@ public:
   void
   rhs_immersed_obstacle_add(VectorType & dst, double const factor = 1.0) const;
 
+  /*
+   * Splitting schemes: add the effect of the obstacle to an intermediate velocity u_hat, i.e.,
+   * solve gamma_0/dt (u - u_hat, v) + r(u - u_s, v) = 0 for u.
+   */
+  void
+  apply_immersed_obstacle_to_intermediate_velocity(VectorType & velocity) const;
+
   // force of the fluid on the obstacle divided by the density of the fluid
   dealii::Tensor<1, dim>
   calculate_force_on_immersed_obstacle(VectorType const & velocity) const;
@@ -661,7 +669,9 @@ public:
   /*
    * Inverse mass operator with identity rows if
    * has_velocity_dirichlet_normal_rows(), apply_inverse_mass_operator()
-   * otherwise. Returns the number of iterations.
+   * otherwise. With an obstacle, the mass matrix M is replaced by
+   * M + dt/gamma_0 R with the matrix R of apply_immersed_obstacle_add().
+   * Returns the number of iterations.
    */
   unsigned int
   apply_inverse_mass_operator_dirichlet_normal(VectorType & dst, VectorType const & src) const;
@@ -835,6 +845,9 @@ protected:
    * there is no obstacle or the problem is steady.
    */
   std::shared_ptr<ImmersedObstacleCoefficient<dim>> immersed_obstacle_coefficient;
+
+  // Inverse of the mass matrix including the penalty term, nullptr in the same cases.
+  std::shared_ptr<ImmersedObstacleInverseMass<dim, Number>> inverse_mass_immersed_obstacle;
 
   // The coefficient has changed in the last call of update_immersed_obstacle().
   bool immersed_obstacle_coefficient_has_changed = false;

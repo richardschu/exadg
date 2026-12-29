@@ -151,6 +151,13 @@ public:
   update_immersed_obstacle(double const time, double const scaling_factor_mass) override;
 
   /*
+   * Multiply a vector of the pressure space by the coefficient of the Laplace operator due to the
+   * penalty term of an obstacle.
+   */
+  void
+  scale_by_immersed_obstacle_coefficient(VectorType & vector) const;
+
+  /*
    * Pressure Poisson equation: This function evaluates the inhomogeneous parts of boundary face
    * integrals of the negative Laplace operator and adds the result to the dst-vector.
    */

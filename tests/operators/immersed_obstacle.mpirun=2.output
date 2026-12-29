@@ -9,6 +9,8 @@
     matrices (40 points per cell): OK
     mask, bilinear form: OK
     mask, right-hand side: OK
+    inverse, cell matrices: OK
+    inverse, global solver: OK
     points on faces: OK
   dim = 3, 64 bit, element type = 0, degree = 2
     bilinear form (2 points per cell): OK
@@ -21,6 +23,8 @@
     matrices (40 points per cell): OK
     mask, bilinear form: OK
     mask, right-hand side: OK
+    inverse, cell matrices: OK
+    inverse, global solver: OK
     points on faces: OK
   dim = 2, 64 bit, element type = 1, degree = 2
     bilinear form (2 points per cell): OK
@@ -33,6 +37,8 @@
     matrices (40 points per cell): OK
     mask, bilinear form: OK
     mask, right-hand side: OK
+    inverse, cell matrices: OK
+    inverse, global solver: OK
     points on faces: OK
   dim = 3, 64 bit, element type = 1, degree = 2
     bilinear form (2 points per cell): OK
@@ -45,6 +51,8 @@
     matrices (40 points per cell): OK
     mask, bilinear form: OK
     mask, right-hand side: OK
+    inverse, cell matrices: OK
+    inverse, global solver: OK
     points on faces: OK
   dim = 2, 64 bit, element type = 2, degree = 2
     bilinear form (2 points per cell): OK
@@ -57,6 +65,8 @@
     matrices (40 points per cell): OK
     mask, bilinear form: OK
     mask, right-hand side: OK
+    inverse, cell matrices: OK
+    inverse, global solver: OK
     points on faces: OK
   dim = 3, 64 bit, element type = 2, degree = 2
     bilinear form (2 points per cell): OK
@@ -69,6 +79,8 @@
     matrices (40 points per cell): OK
     mask, bilinear form: OK
     mask, right-hand side: OK
+    inverse, cell matrices: OK
+    inverse, global solver: OK
     points on faces: OK
   dim = 2, 64 bit, element type = 0, degree = 3
     bilinear form (2 points per cell): OK
@@ -81,6 +93,8 @@
     matrices (40 points per cell): OK
     mask, bilinear form: OK
     mask, right-hand side: OK
+    inverse, cell matrices: OK
+    inverse, global solver: OK
     points on faces: OK
   dim = 2, 32 bit, element type = 0, degree = 3
     bilinear form (2 points per cell): OK
@@ -93,4 +107,6 @@
     matrices (40 points per cell): OK
     mask, bilinear form: OK
     mask, right-hand side: OK
+    inverse, cell matrices: OK
+    inverse, global solver: OK
     points on faces: OK

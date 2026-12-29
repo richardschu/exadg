@@ -116,6 +116,42 @@ public:
 private:
   double const pressure, ramp_time;
 };
+
+/*
+ * Displacement of the mesh that vanishes on the boundary and after each period.
+ */
+template<int dim>
+class MeshDisplacement : public dealii::Function<dim>
+{
+public:
+  MeshDisplacement(double const amplitude,
+                   double const period,
+                   double const length,
+                   double const height)
+    : dealii::Function<dim>(dim, 0.0),
+      amplitude(amplitude),
+      period(period),
+      length(length),
+      height(height)
+  {
+  }
+
+  double
+  value(dealii::Point<dim> const & p, unsigned int const component = 0) const final
+  {
+    if(component > 1)
+      return 0.0;
+
+    double const pi = dealii::numbers::PI;
+    double const s  = 0.5 * (1.0 - std::cos(2.0 * pi * this->get_time() / period));
+
+    return amplitude * s * std::sin((component == 0 ? 8.0 : 9.0) * pi * p[0] / length) *
+           std::sin(pi * p[1] / height);
+  }
+
+private:
+  double const amplitude, period, length, height;
+};
 } // namespace ImmersedObstacleApplication
 
 template<int dim, typename Number>
@@ -153,6 +189,9 @@ public:
 
       // mesh
       prm.add_parameter("MeshType",                 mesh_type,                 "Fitted or Immersed.");
+      prm.add_parameter("ElementType",              element_type,              "Hypercube, Simplex, or Mixed.");
+      prm.add_parameter("MeshMotionAmplitude",      mesh_motion_amplitude,     "Amplitude of the motion of the mesh, 0 = fixed mesh.");
+      prm.add_parameter("MeshMotionPeriod",         mesh_motion_period,        "Period of the motion of the mesh.");
       prm.add_parameter("BlockHeight",              geometry.block_height,     "Height of the block.");
       prm.add_parameter("BlockWidth",               geometry.block_width,      "Width of the block.");
       prm.add_parameter("ChannelHeight",            geometry.height,           "Height of the channel.");
@@ -213,6 +252,8 @@ private:
     this->param.formulation_viscous_term       = FormulationViscousTerm::LaplaceFormulation;
     this->param.formulation_convective_term    = FormulationConvectiveTerm::DivergenceFormulation;
     this->param.use_outflow_bc_convective_term = true;
+    this->param.ale_formulation                = mesh_motion_amplitude > 0.0;
+    this->param.mesh_movement_type             = MeshMovementType::Function;
     this->param.right_hand_side                = false;
 
     // PHYSICAL QUANTITIES
@@ -250,9 +291,16 @@ private:
     this->param.restart_data.filename = this->output_parameters.filename + "_restart";
 
     // SPATIAL DISCRETIZATION
-    this->param.grid.triangulation_type           = TriangulationType::Distributed;
-    this->param.grid.element_type                 = ElementType::Hypercube;
+    this->param.grid.element_type                 = element_type;
+    this->param.grid.triangulation_type           = element_type == ElementType::Hypercube ?
+                                                      TriangulationType::Distributed :
+                                                      TriangulationType::FullyDistributed;
     this->param.grid.create_coarse_triangulations = true;
+    if(element_type != ElementType::Hypercube)
+    {
+      this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
+      this->param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
+    }
     this->param.mapping_degree                    = 1;
     this->param.mapping_degree_coarse_grids       = 1;
     this->param.degree_p                          = DegreePressure::MixedOrder;
@@ -374,7 +422,10 @@ private:
         (void)vector_local_refinements;
 
         ImmersedObstacleApplication::create_channel(
-          tria, geometry, mesh_type == ImmersedObstacleApplication::MeshType::Fitted);
+          tria,
+          geometry,
+          mesh_type == ImmersedObstacleApplication::MeshType::Fitted,
+          this->param.grid.element_type);
 
         tria.refine_global(global_refinements);
       };
@@ -467,6 +518,13 @@ private:
     }
   }
 
+  std::shared_ptr<dealii::Function<dim>>
+  create_mesh_movement_function() final
+  {
+    return std::make_shared<ImmersedObstacleApplication::MeshDisplacement<dim>>(
+      mesh_motion_amplitude, mesh_motion_period, geometry.length(), geometry.height);
+  }
+
   std::shared_ptr<PostProcessorBase<dim, Number>>
   create_postprocessor() final
   {
@@ -533,7 +591,10 @@ private:
 
   // mesh
   ImmersedObstacleApplication::MeshType mesh_type = ImmersedObstacleApplication::MeshType::Fitted;
+  ElementType                                  element_type = ElementType::Hypercube;
   ImmersedObstacleApplication::ChannelGeometry geometry;
+  double                                       mesh_motion_amplitude = 0.0;
+  double                                       mesh_motion_period    = 1.0;
 
   // obstacle
   ImmersedObstacleApplication::ObstacleType obstacle_type =

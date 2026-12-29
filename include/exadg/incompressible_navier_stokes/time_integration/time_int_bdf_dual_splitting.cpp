@@ -556,6 +556,8 @@ TimeIntBDFDualSplitting<dim, Number>::convective_step()
                    this->bdf.get_alpha(velocity.size() - 1) / this->bdf.get_gamma0(),
                    velocity.back());
 
+  pde_operator->apply_immersed_obstacle_to_intermediate_velocity(velocity_np);
+
   if(this->store_solution)
     velocity_convective_last_iter = velocity_np;
 
@@ -898,7 +900,19 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_pressure_explicit_terms(
     if(this->param.viscosity_is_variable())
       pde_operator->update_viscosity(velocity_extrapolated_ppe);
 
-    pde_operator->rhs_ppe_nbc_viscous_add(rhs, vorticity_extrapolated_ppe);
+    if(pde_operator->has_immersed_obstacle())
+    {
+      // The equation is multiplied by the coefficient of the Laplace operator.
+      VectorType temp;
+      temp.reinit(rhs, false /* omit_zeroing_entries */);
+      pde_operator->rhs_ppe_nbc_viscous_add(temp, vorticity_extrapolated_ppe);
+      pde_operator->scale_by_immersed_obstacle_coefficient(temp);
+      rhs.add(1.0, temp);
+    }
+    else
+    {
+      pde_operator->rhs_ppe_nbc_viscous_add(rhs, vorticity_extrapolated_ppe);
+    }
 
     VectorType viscosity_extrapolated_ppe;
     if(this->param.viscosity_is_variable() or this->param.pressure_dirichlet_bc_with_viscous_stress)
@@ -987,6 +1001,11 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_projection(VectorType & rhs) const
    *  II. add mass operator term
    */
   pde_operator->apply_mass_operator_add(rhs, velocity_np);
+
+  // penalty term of an obstacle, which is part of the inverse mass operator
+  pde_operator->apply_immersed_obstacle_add(rhs,
+                                            velocity_np,
+                                            this->get_time_step_size() / this->bdf.get_gamma0());
 
   // HDIV: values of the normal velocity on Dirichlet boundaries, see
   // SpatialOperatorBase::has_velocity_dirichlet_normal_rows()
@@ -1311,6 +1330,10 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_viscous(VectorType &       rhs,
   pde_operator->apply_mass_operator(rhs, velocity_mass_operator);
   rhs *= this->bdf.get_gamma0() / this->get_time_step_size();
 
+  // The projection step contains the penalty term of an obstacle, which is replaced by the implicit
+  // term of this step.
+  pde_operator->apply_immersed_obstacle_add(rhs, velocity_mass_operator);
+
   // compensate for explicit convective term taken into account in the first sub-step of the
   // dual-splitting scheme
   if(this->param.non_explicit_convective_problem())
@@ -1353,6 +1376,10 @@ TimeIntBDFDualSplitting<dim, Number>::residual_rhs_viscous(
   // Intermediate velocity contribution.
   pde_operator->apply_mass_operator(rhs, velocity_mass_operator);
   rhs *= this->bdf.get_gamma0() / this->get_time_step_size();
+
+  // The projection step contains the penalty term of an obstacle, which is replaced by the implicit
+  // term of this step.
+  pde_operator->apply_immersed_obstacle_add(rhs, velocity_mass_operator);
 
   // compensate for explicit convective term taken into account in the first sub-step of the
   // dual-splitting scheme

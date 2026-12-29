@@ -25,11 +25,15 @@
 // C/C++
 #include <algorithm>
 #include <cmath>
+#include <array>
 #include <vector>
 
 // deal.II
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/grid/tria.h>
+
+// ExaDG
+#include <exadg/grid/grid_data.h>
 
 namespace ExaDG
 {
@@ -118,14 +122,62 @@ graded_cell_sizes_symmetric(double const L,
 }
 
 /*
+ * Split the cells of a mesh of hypercubes, which are products of a cell in the x-y plane and an
+ * interval in z-direction. Simplex: triangles or tetrahedra, Mixed: triangles or wedges for y <
+ * `height_split`, the other cells are not changed.
+ */
+template<int dim>
+void
+split_cells(dealii::Triangulation<dim> &       tria,
+            dealii::Triangulation<dim> const & tria_hypercube,
+            ElementType const                  element_type,
+            double const                       height_split)
+{
+  if(element_type == ElementType::Simplex and dim == 3)
+  {
+    dealii::GridGenerator::convert_hypercube_to_simplex_mesh(tria_hypercube, tria);
+    return;
+  }
+
+  std::vector<dealii::CellData<dim>> cells;
+  for(auto const & cell : tria_hypercube.active_cell_iterators())
+  {
+    if(element_type == ElementType::Simplex or cell->center()[1] < height_split)
+    {
+      // vertices of two triangles in the x-y plane
+      for(auto const & triangle : {std::array<unsigned int, 3>{{0, 1, 2}},
+                                   std::array<unsigned int, 3>{{3, 2, 1}}})
+      {
+        dealii::CellData<dim> data(dim == 2 ? 3 : 6);
+        for(unsigned int i = 0; i < data.vertices.size(); ++i)
+          data.vertices[i] = cell->vertex_index(triangle[i % 3] + 4 * (i / 3));
+        cells.push_back(data);
+      }
+    }
+    else
+    {
+      dealii::CellData<dim> data(cell->n_vertices());
+      for(unsigned int i = 0; i < data.vertices.size(); ++i)
+        data.vertices[i] = cell->vertex_index(i);
+      cells.push_back(data);
+    }
+  }
+  tria.create_triangulation(tria_hypercube.get_vertices(), cells, dealii::SubCellData());
+}
+
+/*
  * Boundary IDs: 0 = inlet, 1 = outlet, 2 = walls of the channel, 3 = surface of the block.
  */
 template<int dim>
 void
 create_channel(dealii::Triangulation<dim> & tria,
                ChannelGeometry const &      geometry,
-               bool const                   remove_block)
+               bool const                   remove_block,
+               ElementType const            element_type)
 {
+  bool const                 hypercube = element_type == ElementType::Hypercube;
+  dealii::Triangulation<dim> tria_hypercube;
+
   std::vector<std::vector<double>> step_sizes(dim);
 
   auto const append = [](std::vector<double> & v, std::vector<double> const & w) {
@@ -168,12 +220,19 @@ create_channel(dealii::Triangulation<dim> & tria,
 
     dealii::GridGenerator::create_triangulation_with_removed_cells(tria_full,
                                                                    cells_to_remove,
-                                                                   tria);
+                                                                   hypercube ? tria :
+                                                                               tria_hypercube);
   }
   else
   {
-    dealii::GridGenerator::subdivided_hyper_rectangle(tria, step_sizes, p1, p2);
+    dealii::GridGenerator::subdivided_hyper_rectangle(hypercube ? tria : tria_hypercube,
+                                                      step_sizes,
+                                                      p1,
+                                                      p2);
   }
+
+  if(not hypercube)
+    split_cells(tria, tria_hypercube, element_type, geometry.block_height);
 
   double const tol = 1.e-8 * geometry.height;
   for(auto const & cell : tria.cell_iterators())

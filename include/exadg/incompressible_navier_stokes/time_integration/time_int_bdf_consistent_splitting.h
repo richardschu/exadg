@@ -180,6 +180,20 @@ private:
   void
   rhs_pressure(VectorType & rhs) const;
 
+  /*
+   * Penalty term of an obstacle: u_hat fulfills
+   *
+   *   gamma_0/dt u_hat = sum_i alpha_i/dt u_i - (u . grad) u + f ,
+   *
+   * and the momentum equation divided by gamma_0/dt + sigma has the velocity u of
+   * SpatialOperatorBase::apply_immersed_obstacle_to_intermediate_velocity() instead of u_hat. The
+   * other terms contain the divergence of u_hat, i.e., -gamma_0/dt div(u - u_hat) is added. The
+   * viscous term is neglected in the obstacle, and the viscous part of the Neumann boundary
+   * condition is multiplied by the coefficient of the Laplace operator.
+   */
+  void
+  rhs_pressure_add_immersed_obstacle(VectorType & rhs, VectorType const & vorticity) const;
+
   void
   momentum_step();
 

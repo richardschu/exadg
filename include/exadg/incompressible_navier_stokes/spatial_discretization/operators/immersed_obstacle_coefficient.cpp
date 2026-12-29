@@ -110,16 +110,21 @@ ImmersedObstacleCoefficient<dim>::evaluate_mask(std::vector<double> &           
                       1.0);
 
   // one object for each type of cell, identified by the number of vertices
+  std::map<unsigned int, dealii::FE_Nothing<dim>>                fe;
   std::map<unsigned int, std::unique_ptr<dealii::FEValues<dim>>> fe_values;
 
   auto const compute_average = [&](auto const & cell) {
     auto & fe_values_cell = fe_values[cell->n_vertices()];
     if(fe_values_cell == nullptr)
+    {
+      auto const it = fe.emplace(cell->n_vertices(), cell->reference_cell()).first;
+
       fe_values_cell = std::make_unique<dealii::FEValues<dim>>(
         mapping,
-        dealii::FE_Nothing<dim>(cell->reference_cell()),
+        it->second,
         cell->reference_cell().get_gauss_type_quadrature(4),
         dealii::update_quadrature_points | dealii::update_JxW_values);
+    }
 
     fe_values_cell->reinit(typename dealii::Triangulation<dim>::cell_iterator(cell));
     double volume = 0.0, integral = 0.0;

@@ -880,6 +880,9 @@ TimeIntBDFPressureCorrection<dim, Number>::rhs_momentum(VectorType &       rhs,
 
   pde_operator->apply_mass_operator_add(rhs, sum_alphai_ui);
 
+  // penalty term of an obstacle
+  pde_operator->rhs_immersed_obstacle_add(rhs);
+
   /*
    *  Right-hand side viscous term:
    *  If there is no nonlinearity, we solve a linear system of equations, where
@@ -1206,6 +1209,11 @@ TimeIntBDFPressureCorrection<dim, Number>::rhs_projection(
    */
   pde_operator->apply_mass_operator(rhs, velocity_np);
 
+  // penalty term of an obstacle, which is part of the inverse mass operator
+  pde_operator->apply_immersed_obstacle_add(rhs,
+                                            velocity_np,
+                                            this->get_time_step_size() / this->bdf.get_gamma0());
+
   /*
    *  II. calculate pressure gradient term including boundary condition g_p(t_{n+1})
    */
@@ -1261,6 +1269,13 @@ TimeIntBDFPressureCorrection<dim, Number>::projection_step(VectorType const & pr
 
   if(this->param.penalty_terms_in_separate_step())
   {
+    // The operator with the penalty terms does not contain the obstacle.
+    if(pde_operator->has_immersed_obstacle())
+    {
+      pde_operator->apply_mass_operator(rhs, velocity_np);
+      pde_operator->set_velocity_dirichlet_normal_values(rhs, this->get_next_time());
+    }
+
     // extrapolate velocity to time t_{n+1} and use this velocity field to
     // calculate the penalty parameter for the divergence and continuity penalty terms
     VectorType velocity_extrapolated;

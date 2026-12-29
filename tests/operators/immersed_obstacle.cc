@@ -28,7 +28,9 @@
 //    obstacle,
 //  - the force is the sum of the forces in the points,
 //  - the matrix of a cell yields the bilinear form,
-//  - seed points in the quadrature points are equal to a mask, and
+//  - seed points in the quadrature points are equal to a mask,
+//  - the inverse of the mass matrix plus the scaled bilinear form is correct,
+//    and
 //  - points on faces are considered once.
 
 // deal.II
@@ -40,6 +42,7 @@
 // ExaDG
 #include <exadg/grid/grid_utilities.h>
 #include <exadg/grid/hyper_rectangle.h>
+#include <exadg/incompressible_navier_stokes/spatial_discretization/operators/immersed_obstacle_inverse_mass.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operators/immersed_obstacle_kernel.h>
 #include <exadg/matrix_free/integrators_mixed.h>
 #include <exadg/matrix_free/matrix_free_data.h>
@@ -344,6 +347,46 @@ test(ElementType const element_type, unsigned int const degree, MPI_Comm const &
     }
     check("mask, bilinear form", values[0], values[1]);
     check("mask, right-hand side", values_rhs[0], values_rhs[1]);
+  }
+
+  // inverse of the mass matrix plus the bilinear form divided by alpha
+  {
+    MassOperatorData<dim, Number> mass_data;
+    MassOperator<dim, dim, Number> mass_operator;
+    mass_operator.initialize(matrix_free, constraints, mass_data);
+
+    InverseMassOperatorData<Number> inverse_mass_data;
+    if(element_type != ElementType::Hypercube)
+      inverse_mass_data.parameters.implementation_type = InverseMassType::BlockMatrices;
+    InverseMassOperator<dim, dim, Number> inverse_mass_operator;
+    inverse_mass_operator.initialize(matrix_free, inverse_mass_data);
+
+    auto kernel = std::make_shared<Kernel>();
+    kernel->reinit(matrix_free, 0, 0, std::make_shared<Mask<dim>>());
+
+    typename IncNS::ImmersedObstacleInverseMass<dim, Number>::Data data;
+    // compare with the global solver
+    std::array<VectorType, 2> solutions;
+    double const              alpha = 0.1;
+    for(unsigned int i = 0; i < 2; ++i)
+    {
+      data.space_is_l2_conforming = i == 0;
+      data.solver_data =
+        SolverData(1000, 1.e-20, std::is_same_v<Number, double> ? 1.e-13 : 1.e-6, LinearSolver::CG);
+      IncNS::ImmersedObstacleInverseMass<dim, Number> inverse(
+        matrix_free, mass_operator, inverse_mass_operator, kernel, data);
+      inverse.set_scaling_factor_mass(alpha);
+      inverse.update();
+      solutions[i].reinit(u);
+      inverse.vmult(solutions[i], u);
+
+      mass_operator.vmult(dst, solutions[i]);
+      kernel->apply_add(dst, solutions[i], 1.0 / alpha);
+      dst -= u;
+      check(i == 0 ? "inverse, cell matrices" : "inverse, global solver",
+            1.0 + dst.l2_norm() / u.l2_norm(),
+            1.0);
+    }
   }
 
   // points on vertices and faces

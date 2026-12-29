@@ -853,6 +853,11 @@ OperatorCoupled<dim, Number>::initialize_preconditioner_velocity_block()
       std::make_shared<BlockJacobiPreconditioner<MomentumOperator<dim, Number>>>(
         this->momentum_operator, false);
   }
+  else if(type == MomentumPreconditioner::InverseMassMatrix and
+          this->inverse_mass_immersed_obstacle != nullptr)
+  {
+    preconditioner_momentum = this->inverse_mass_immersed_obstacle;
+  }
   else if(type == MomentumPreconditioner::InverseMassMatrix)
   {
     InverseMassOperatorData<Number> inverse_mass_operator_data;

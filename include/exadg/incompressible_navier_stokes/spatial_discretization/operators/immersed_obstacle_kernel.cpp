@@ -119,6 +119,8 @@ template<int dim, typename Number>
 void
 ImmersedObstacleKernel<dim, Number>::update()
 {
+  ++version;
+
   index_covered.assign(matrix_free->n_cell_batches() + matrix_free->n_ghost_cell_batches(),
                        dealii::numbers::invalid_unsigned_int);
   covered_batches.clear();
@@ -605,6 +607,49 @@ ImmersedObstacleKernel<dim, Number>::cell_loop_apply(
     for(unsigned int q = 0; q < integrator.n_q_points; ++q)
       integrator.submit_value(Number(scaling_factor) * flux[q], q);
     integrator.integrate_scatter(dealii::EvaluationFlags::values, dst);
+  }
+}
+
+template<int dim, typename Number>
+void
+ImmersedObstacleKernel<dim, Number>::add_diagonal(VectorType & diagonal, double const factor) const
+{
+  scaling_factor = factor;
+  VectorType src;
+  matrix_free->cell_loop(&This::cell_loop_diagonal, this, diagonal, src);
+}
+
+template<int dim, typename Number>
+void
+ImmersedObstacleKernel<dim, Number>::cell_loop_diagonal(
+  dealii::MatrixFree<dim, Number> const & matrix_free,
+  VectorType &                            dst,
+  VectorType const & /* src */,
+  Range const & range) const
+{
+  IntegratorCell integrator(matrix_free, range, dof_index, quad_index);
+
+  dealii::AlignedVector<scalar> local_diagonal(integrator.dofs_per_cell);
+  for(unsigned int cell = range.first; cell < range.second; ++cell)
+  {
+    if(not is_covered(cell))
+      continue;
+
+    integrator.reinit(cell);
+    for(unsigned int j = 0; j < integrator.dofs_per_cell; ++j)
+    {
+      for(unsigned int i = 0; i < integrator.dofs_per_cell; ++i)
+        integrator.begin_dof_values()[i] = Number(i == j ? 1.0 : 0.0);
+      integrator.evaluate(dealii::EvaluationFlags::values);
+      compute_volume_flux(integrator, cell);
+      for(unsigned int q = 0; q < integrator.n_q_points; ++q)
+        integrator.submit_value(Number(scaling_factor) * flux[q], q);
+      integrator.integrate(dealii::EvaluationFlags::values);
+      local_diagonal[j] = integrator.begin_dof_values()[j];
+    }
+    for(unsigned int j = 0; j < integrator.dofs_per_cell; ++j)
+      integrator.begin_dof_values()[j] = local_diagonal[j];
+    integrator.distribute_local_to_global(dst);
   }
 }
 

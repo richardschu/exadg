@@ -139,6 +139,27 @@ public:
     return index_covered[cell] != dealii::numbers::invalid_unsigned_int;
   }
 
+  unsigned int
+  get_quad_index() const
+  {
+    return quad_index;
+  }
+
+  /*
+   * This number changes whenever the penalty term changes.
+   */
+  unsigned int
+  get_version() const
+  {
+    return version;
+  }
+
+  std::vector<unsigned int> const &
+  get_covered_batches() const
+  {
+    return covered_batches;
+  }
+
   /*
    * Average of the penalty coefficient over a cell, i.e., r(1,1)/|K|.
    */
@@ -166,6 +187,10 @@ public:
   // dst += factor * r(src, .)
   void
   apply_add(VectorType & dst, VectorType const & src, double const factor = 1.0) const;
+
+  // diagonal += factor * diagonal of the matrix of r
+  void
+  add_diagonal(VectorType & diagonal, double const factor = 1.0) const;
 
   // dst += factor * r(u_s, .)
   void
@@ -215,6 +240,12 @@ private:
                   Range const &                           range) const;
 
   void
+  cell_loop_diagonal(dealii::MatrixFree<dim, Number> const & matrix_free,
+                     VectorType &                            dst,
+                     VectorType const &                      src,
+                     Range const &                           range) const;
+
+  void
   cell_loop_rhs(dealii::MatrixFree<dim, Number> const & matrix_free,
                 VectorType &                            dst,
                 VectorType const &                      src,
@@ -228,6 +259,8 @@ private:
   std::shared_ptr<ImmersedObstacle<dim> const> obstacle;
 
   double time = 0.0;
+
+  unsigned int version = 0;
 
   dealii::Utilities::MPI::RemotePointEvaluation<dim> remote_point_evaluation;
 

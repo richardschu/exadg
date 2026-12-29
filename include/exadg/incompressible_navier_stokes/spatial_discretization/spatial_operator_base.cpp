@@ -734,8 +734,26 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   momentum_operator.initialize(*matrix_free, constraint_u, data, viscous_kernel, convective_kernel);
 
   if(field_functions->immersed_obstacle != nullptr and unsteady_problem_has_to_be_solved())
+  {
     immersed_obstacle_coefficient =
       std::make_shared<ImmersedObstacleCoefficient<dim>>(field_functions->immersed_obstacle);
+
+    typename ImmersedObstacleInverseMass<dim, Number>::Data inverse_mass_data;
+    inverse_mass_data.dof_index  = get_dof_index_velocity();
+    inverse_mass_data.quad_index = get_quad_index_velocity_standard();
+    inverse_mass_data.space_is_l2_conforming =
+      param.spatial_discretization == SpatialDiscretization::L2;
+    inverse_mass_data.solver_data = param.inverse_mass_operator.solver_data;
+    if(has_velocity_dirichlet_normal_rows())
+      inverse_mass_data.identity_rows = &dirichlet_normal_dofs_u;
+    inverse_mass_immersed_obstacle =
+      std::make_shared<ImmersedObstacleInverseMass<dim, Number>>(
+        *matrix_free,
+        mass_operator,
+        inverse_mass_velocity,
+        momentum_operator.get_immersed_obstacle_kernel(),
+        inverse_mass_data);
+  }
 
   reduced_order_port_operators.initialize(*matrix_free,
                                           constraint_u,
@@ -2169,6 +2187,12 @@ SpatialOperatorBase<dim, Number>::update_immersed_obstacle(double const time,
   immersed_obstacle_coefficient_has_changed =
     immersed_obstacle_coefficient != nullptr and
     immersed_obstacle_coefficient->update(time, scaling_factor_mass);
+
+  if(inverse_mass_immersed_obstacle != nullptr)
+  {
+    inverse_mass_immersed_obstacle->set_scaling_factor_mass(scaling_factor_mass);
+    inverse_mass_immersed_obstacle->update();
+  }
 }
 
 template<int dim, typename Number>
@@ -2195,6 +2219,23 @@ SpatialOperatorBase<dim, Number>::rhs_immersed_obstacle_add(VectorType & dst,
 {
   if(has_immersed_obstacle())
     momentum_operator.get_immersed_obstacle_kernel()->rhs_add(dst, factor);
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::apply_immersed_obstacle_to_intermediate_velocity(
+  VectorType & velocity) const
+{
+  if(inverse_mass_immersed_obstacle == nullptr)
+    return;
+
+  VectorType rhs;
+  rhs.reinit(velocity, true /* omit_zeroing_entries */);
+  apply_mass_operator(rhs, velocity);
+  rhs_immersed_obstacle_add(rhs, 1.0 / inverse_mass_immersed_obstacle->get_scaling_factor_mass());
+  if(has_velocity_dirichlet_normal_rows())
+    copy_identity_rows(rhs, velocity, dirichlet_normal_dofs_u);
+  inverse_mass_immersed_obstacle->apply(velocity, rhs);
 }
 
 template<int dim, typename Number>
@@ -3237,6 +3278,9 @@ SpatialOperatorBase<dim, Number>::apply_inverse_mass_operator_dirichlet_normal(
   VectorType &       dst,
   VectorType const & src) const
 {
+  if(inverse_mass_immersed_obstacle != nullptr)
+    return inverse_mass_immersed_obstacle->apply(dst, src);
+
   if(not has_velocity_dirichlet_normal_rows())
     return apply_inverse_mass_operator(dst, src);
 

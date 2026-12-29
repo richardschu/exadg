@@ -63,7 +63,8 @@ public:
   LaplaceKernel()
     : degree(1),
       tau(dealii::make_vectorized_array<Number>(0.0)),
-      coefficient(dealii::make_vectorized_array<Number>(1.0))
+      coefficient(dealii::make_vectorized_array<Number>(1.0)),
+      coefficient_penalty(dealii::make_vectorized_array<Number>(1.0))
   {
   }
 
@@ -190,7 +191,7 @@ public:
     tau = integrator_m.read_cell_data(array_penalty_parameter) * penalty_factor;
 
     if(array_coefficient.size() > 0)
-      coefficient = integrator_m.read_cell_data(array_coefficient);
+      coefficient_penalty = coefficient = integrator_m.read_cell_data(array_coefficient);
   }
 
   void
@@ -212,7 +213,7 @@ public:
       tau = integrator_m.read_cell_data(array_penalty_parameter) * penalty_factor;
 
       if(array_coefficient.size() > 0)
-        coefficient = integrator_m.read_cell_data(array_coefficient);
+        coefficient_penalty = coefficient = integrator_m.read_cell_data(array_coefficient);
     }
   }
 
@@ -240,15 +241,18 @@ public:
                          T const & value_m,
                          T const & value_p) const
   {
-    return coefficient *
-           (0.5 * (normal_gradient_m + normal_gradient_p) - tau * (value_m - value_p));
+    return 0.5 * coefficient * (normal_gradient_m + normal_gradient_p) -
+           coefficient_penalty * tau * (value_m - value_p);
   }
 
 private:
   /*
    * Symmetric weighted interior penalty method for discontinuous coefficients, see Ern et al. (2009).
    * The weights w_m = c_p/(c_m + c_p), w_p = c_m/(c_m + c_p) of the averages yield the factor
-   * 2 c_m c_p/(c_m + c_p) for all terms.
+   * 2 c_m c_p/(c_m + c_p) for the consistency terms. The penalty term uses the arithmetic mean
+   * instead of this factor: projection methods are unstable if the jumps are controlled less than by
+   * the product of the divergence and gradient operators with central fluxes, in which both cells
+   * contribute with their own coefficient.
    */
   void
   set_coefficient_face(IntegratorFace & integrator_m, IntegratorFace & integrator_p) const
@@ -264,7 +268,8 @@ private:
         if(sum[v] == Number(0.0))
           sum[v] = Number(1.0);
 
-      coefficient = Number(2.0) * coefficient_m * coefficient_p / sum;
+      coefficient         = Number(2.0) * coefficient_m * coefficient_p / sum;
+      coefficient_penalty = Number(0.5) * sum;
     }
   }
 
@@ -281,6 +286,7 @@ private:
   dealii::AlignedVector<scalar> array_coefficient;
 
   mutable scalar coefficient;
+  mutable scalar coefficient_penalty;
 };
 
 } // namespace Operators

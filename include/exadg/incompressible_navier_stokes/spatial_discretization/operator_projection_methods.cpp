@@ -155,6 +155,35 @@ OperatorProjectionMethods<dim, Number>::update_immersed_obstacle(double const ti
 
 template<int dim, typename Number>
 void
+OperatorProjectionMethods<dim, Number>::scale_by_immersed_obstacle_coefficient(
+  VectorType & vector) const
+{
+  if(this->immersed_obstacle_coefficient == nullptr)
+    return;
+
+  dealii::MatrixFree<dim, Number> const & matrix_free = this->get_matrix_free();
+
+  dealii::AlignedVector<dealii::VectorizedArray<Number>> coefficients;
+  compute_coefficients_of_cell_batches(coefficients,
+                                       *this->immersed_obstacle_coefficient,
+                                       matrix_free);
+
+  CellIntegratorMixed<dim, 1, Number> integrator_mixed(matrix_free,
+                                                       this->get_dof_index_pressure(),
+                                                       this->get_quad_index_pressure());
+  for(unsigned int cell = 0; cell < matrix_free.n_cell_batches(); ++cell)
+  {
+    integrator_mixed.reinit(cell);
+    auto & integrator = integrator_mixed.get();
+    integrator.read_dof_values(vector);
+    for(unsigned int i = 0; i < integrator.dofs_per_cell; ++i)
+      integrator.begin_dof_values()[i] *= coefficients[cell];
+    integrator.set_dof_values(vector);
+  }
+}
+
+template<int dim, typename Number>
+void
 OperatorProjectionMethods<dim, Number>::setup_preconditioners_and_solvers()
 {
   if(this->param.device == Device::GPU)
@@ -366,9 +395,14 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_preconditioner()
   bool const preconditioner_on_device = momentum_operator_device != nullptr and
                                         this->param.preconditioner_device_momentum == Device::GPU;
 
-  if(preconditioner_on_device and
-     this->param.spatial_discretization == SpatialDiscretization::L2 and
+  if(this->inverse_mass_immersed_obstacle != nullptr and
      this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
+  {
+    momentum_preconditioner = this->inverse_mass_immersed_obstacle;
+  }
+  else if(preconditioner_on_device and
+          this->param.spatial_discretization == SpatialDiscretization::L2 and
+          this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix)
   {
     momentum_preconditioner =
       create_inverse_mass_preconditioner_device(this->get_matrix_free(),
@@ -550,7 +584,8 @@ OperatorProjectionMethods<dim, Number>::setup_momentum_solver()
           this->momentum_operator,
           *this->velocity_operators_single->get_momentum_operator(),
           momentum_preconditioner.get(),
-          this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix ?
+          this->param.preconditioner_momentum == MomentumPreconditioner::InverseMassMatrix and
+              this->inverse_mass_immersed_obstacle == nullptr ?
             this->velocity_operators_single->get_inverse_mass_preconditioner() :
             nullptr,
           this->param.solver_data_momentum,
@@ -868,6 +903,9 @@ OperatorProjectionMethods<dim, Number>::evaluate_nonlinear_residual(
   this->viscous_operator.set_time(time);
   this->viscous_operator.evaluate_add(dst, src);
 
+  // the velocity of the obstacle is part of rhs_vector
+  this->apply_immersed_obstacle_add(dst, src);
+
   // penalty terms, the boundary data are part of rhs_vector
   if(this->param.penalty_terms_in_momentum_equation())
     this->apply_penalty_terms_add(dst, src);
@@ -931,6 +969,9 @@ OperatorProjectionMethods<dim, Number>::evaluate_linearized_residual(
   // viscous term
   this->viscous_operator.set_time(time);
   this->viscous_operator.evaluate_add(dst, src);
+
+  // the velocity of the obstacle is part of rhs_vector
+  this->apply_immersed_obstacle_add(dst, src);
 
   // penalty terms, the boundary data are part of rhs_vector
   if(this->param.penalty_terms_in_momentum_equation())
@@ -1177,6 +1218,16 @@ OperatorProjectionMethods<dim, Number>::prepare_implicit_port_ppe_step(
                                                         r_proj_base,
                                                         dt_over_gamma0,
                                                         apply_penalized_proj);
+  }
+  else if(this->has_immersed_obstacle())
+  {
+    this->reduced_order_port_operators.prepare_ppe_step(
+      this->laplace_operator,
+      r_proj_base,
+      dt_over_gamma0,
+      [this](VectorType & dst, VectorType const & src) {
+        this->apply_inverse_mass_operator_dirichlet_normal(dst, src);
+      });
   }
   else
   {
