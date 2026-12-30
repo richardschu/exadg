@@ -123,6 +123,7 @@ SET(TARGET_SRC
      include/exadg/solvers_and_preconditioners/portable/algebraic_multigrid.cpp
      include/exadg/solvers_and_preconditioners/portable/geometric_transfer.cpp
      include/exadg/solvers_and_preconditioners/portable/multigrid.cpp
+     include/exadg/solvers_and_preconditioners/portable/patch_preconditioner.cpp
      include/exadg/solvers_and_preconditioners/portable/polynomial_transfer.cpp
      include/exadg/solvers_and_preconditioners/multigrid/multigrid_preconditioner_base.cpp
      include/exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.cpp
@@ -407,6 +408,7 @@ IF(${EXADG_WITH_GPU} AND NOT ${PICKUP_ALL_TESTS} AND "${TEST_PICKUP_REGEX}" STRE
     "^gpu/|^restart/"
     "|^operators/(portable_cell_operator|fused_operations|mixed_mesh_operators)$"
     "|^solvers_and_preconditioners/(poisson_device_solver|krylov_solver_mixed_precision)$"
+    "|^solvers_and_preconditioners/portable_patch_preconditioner$"
     "|^solvers_and_preconditioners/vertex_patch_multigrid_smoothers$")
 ENDIF()
 

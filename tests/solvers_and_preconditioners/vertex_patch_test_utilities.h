@@ -81,7 +81,8 @@ enum class MeshType
   Cartesian,
   Sheared,
   Deformed,
-  NonStandardOrientation
+  NonStandardOrientation,
+  LocallyRefined
 };
 
 inline std::string
@@ -97,6 +98,8 @@ to_string(MeshType const mesh_type)
       return "Deformed";
     case MeshType::NonStandardOrientation:
       return "NonStandardOrientation";
+    case MeshType::LocallyRefined:
+      return "LocallyRefined";
   }
   return "";
 }
@@ -175,6 +178,8 @@ reorder_simplex_vertices(dealii::Triangulation<dim> & tria)
  * - NonStandardOrientation:
  *   dealii::GridGenerator::non_standard_orientation_mesh (2d: rotated middle
  *   square, 3d: face with flipped orientation, flip and rotation).
+ * - LocallyRefined: like Deformed, with one more refinement of the cells with
+ *   negative coordinates, i.e. with hanging nodes.
  * Simplices: the 2^dim cubes of [-1,1]^dim split into simplices. Deformed
  * moves the vertices as for hypercubes (cells stay affine with a linear
  * mapping). NonStandardOrientation reorders the vertices of each coarse
@@ -208,6 +213,19 @@ create_mesh(dealii::Triangulation<dim> & tria,
   set_boundary_ids(tria);
   tria.refine_global(n_refinements);
 
+  if(mesh_type == MeshType::LocallyRefined)
+  {
+    for(auto const & cell : tria.active_cell_iterators())
+    {
+      bool refine = true;
+      for(unsigned int d = 0; d < dim; ++d)
+        refine = refine and cell->center()[d] < 0.0;
+      if(refine)
+        cell->set_refine_flag();
+    }
+    tria.execute_coarsening_and_refinement();
+  }
+
   if(mesh_type == MeshType::Sheared)
   {
     dealii::GridTools::transform(
@@ -219,7 +237,7 @@ create_mesh(dealii::Triangulation<dim> & tria,
       },
       tria);
   }
-  else if(mesh_type == MeshType::Deformed)
+  else if(mesh_type == MeshType::Deformed or mesh_type == MeshType::LocallyRefined)
   {
     dealii::GridTools::transform(
       [](dealii::Point<dim> const & p) {

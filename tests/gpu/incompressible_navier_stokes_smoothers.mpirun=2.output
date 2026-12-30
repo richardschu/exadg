@@ -1,0 +1,20 @@
+2D:
+  GMRES, point Jacobi: OK
+  GMRES: OK
+  GMRES, block Jacobi: OK
+  GMRES, vertex patches, periodic mesh: OK
+  GMRES, vertex patches: OK
+  GMRES, vertex patches, moving mesh: OK
+  Richardson, multiplicative vertex patches: OK
+  Chebyshev, vertex patches: OK
+  CG, vertex patches: OK
+  CG, vertex patches, simplices: OK
+  CG, block Jacobi, mixed mesh: OK
+3D:
+  GMRES, point Jacobi: OK
+  GMRES, vertex patches, periodic mesh: OK
+  GMRES, vertex patches: OK
+  Chebyshev, vertex patches: OK
+  CG, vertex patches: OK
+  CG, vertex patches, simplices: OK
+  CG, block Jacobi, mixed mesh: OK

@@ -787,15 +787,7 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                                    std::to_string(max_degree) + " for this type of elements, " +
                                    "and for a degree of the pressure of at least 1."));
     auto const check_multigrid_device = [&](MultigridData const & data, std::string const & name) {
-      AssertThrow((data.smoother_data.smoother == MultigridSmoother::Chebyshev or
-                   data.smoother_data.smoother == MultigridSmoother::Jacobi) and
-                    data.smoother_data.preconditioner == PreconditionerSmoother::PointJacobi,
-                  dealii::ExcMessage("Multigrid on the GPU is only implemented for the Chebyshev "
-                                     "and Jacobi smoothers with point Jacobi. Use " +
-                                     name + " = CPU for other settings."));
-      AssertThrow(not(data.involves_h_transfer()) or grid.create_coarse_triangulations,
-                  dealii::ExcMessage("Multigrid on the GPU needs global coarsening "
-                                     "(GridData::create_coarse_triangulations)."));
+      data.check_device(true /* is_dg */, grid.create_coarse_triangulations, name);
     };
 
     bool const coupled = is_coupled_solver();

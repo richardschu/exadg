@@ -22,6 +22,9 @@
 // deal.II
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/lac/precondition.h>
+#include <deal.II/lac/solver_cg.h>
+#include <deal.II/lac/solver_control.h>
+#include <deal.II/lac/solver_gmres.h>
 #include <deal.II/multigrid/mg_transfer_global_coarsening.h>
 
 // ExaDG
@@ -30,6 +33,7 @@
 #include <exadg/solvers_and_preconditioners/multigrid/transfer_base.h>
 #include <exadg/solvers_and_preconditioners/portable/geometric_transfer.h>
 #include <exadg/solvers_and_preconditioners/portable/multigrid.h>
+#include <exadg/solvers_and_preconditioners/portable/patch_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/portable/polynomial_transfer.h>
 
 namespace ExaDG
@@ -213,17 +217,17 @@ private:
   dealii::MGLevelObject<std::shared_ptr<PolynomialTransfer<dim, Number>>>    polynomial;
 };
 
+/**
+ * Inverse diagonal of the operator.
+ */
 template<typename Number>
-class ChebyshevSmoother : public SmootherBase<VectorDevice<Number>>
+class PointJacobi : public SmootherPreconditionerBase<Number>
 {
 public:
   typedef VectorDevice<Number> VectorType;
-  typedef OperatorBase<Number> Operator;
-  typedef dealii::PreconditionChebyshev<Operator, VectorType, typename Operator::DiagonalType>
-    Chebyshev;
 
-  ChebyshevSmoother(std::shared_ptr<Operator> underlying_operator, SmootherData const & data)
-    : underlying_operator(underlying_operator), data(data)
+  PointJacobi(std::shared_ptr<OperatorBase<Number>> underlying_operator)
+    : underlying_operator(underlying_operator)
   {
   }
 
@@ -231,9 +235,47 @@ public:
   update() final
   {
     underlying_operator->calculate_inverse_diagonal();
+  }
+
+  void
+  vmult(VectorType & dst, VectorType const & src) const final
+  {
+    underlying_operator->get_inverse_diagonal()->vmult(dst, src);
+  }
+
+private:
+  std::shared_ptr<OperatorBase<Number>> underlying_operator;
+};
+
+/**
+ * Chebyshev iteration. PreconditionerType is OperatorBase::DiagonalType for point Jacobi, where the
+ * vector updates and the preconditioner are combined, or SmootherPreconditionerBase.
+ */
+template<typename Number, typename PreconditionerType>
+class ChebyshevSmoother : public SmootherBase<VectorDevice<Number>>
+{
+public:
+  typedef VectorDevice<Number>                                                    VectorType;
+  typedef OperatorBase<Number>                                                    Operator;
+  typedef dealii::PreconditionChebyshev<Operator, VectorType, PreconditionerType> Chebyshev;
+
+  ChebyshevSmoother(std::shared_ptr<Operator>                           underlying_operator,
+                    std::shared_ptr<SmootherPreconditionerBase<Number>> preconditioner,
+                    SmootherData const &                                data)
+    : underlying_operator(underlying_operator), preconditioner(preconditioner), data(data)
+  {
+  }
+
+  void
+  update() final
+  {
+    preconditioner->update();
 
     typename Chebyshev::AdditionalData additional_data;
-    additional_data.preconditioner      = underlying_operator->get_inverse_diagonal();
+    if constexpr(std::is_same_v<PreconditionerType, typename Operator::DiagonalType>)
+      additional_data.preconditioner = underlying_operator->get_inverse_diagonal();
+    else
+      additional_data.preconditioner = preconditioner;
     additional_data.smoothing_range     = data.smoothing_range;
     additional_data.degree              = data.iterations;
     additional_data.eig_cg_n_iterations = data.iterations_eigenvalue_estimation;
@@ -253,32 +295,36 @@ public:
   }
 
 private:
-  std::shared_ptr<Operator> underlying_operator;
-  SmootherData const        data;
+  std::shared_ptr<Operator>                           underlying_operator;
+  std::shared_ptr<SmootherPreconditionerBase<Number>> preconditioner;
+  SmootherData const                                  data;
 
   Chebyshev chebyshev;
 };
 
 /**
- * Damped Jacobi iteration with point Jacobi, see JacobiSmoother for the CPU.
+ * Damped Jacobi iteration, see JacobiSmoother for the CPU.
  */
 template<typename Number>
-class PointJacobiSmoother : public SmootherBase<VectorDevice<Number>>
+class JacobiSmoother : public SmootherBase<VectorDevice<Number>>
 {
 public:
   typedef VectorDevice<Number> VectorType;
   typedef OperatorBase<Number> Operator;
 
-  PointJacobiSmoother(std::shared_ptr<Operator> underlying_operator, SmootherData const & data)
-    : underlying_operator(underlying_operator), data(data)
+  JacobiSmoother(std::shared_ptr<Operator>                           underlying_operator,
+                 std::shared_ptr<SmootherPreconditionerBase<Number>> preconditioner,
+                 SmootherData const &                                data)
+    : underlying_operator(underlying_operator), preconditioner(preconditioner), data(data)
   {
     underlying_operator->initialize_dof_vector(residual);
+    underlying_operator->initialize_dof_vector(correction);
   }
 
   void
   update() final
   {
-    underlying_operator->calculate_inverse_diagonal();
+    preconditioner->update();
   }
 
   void
@@ -291,7 +337,7 @@ public:
     }
 
     // first iteration with dst = 0
-    underlying_operator->get_inverse_diagonal()->vmult(dst, src);
+    preconditioner->vmult(dst, src);
     dst *= static_cast<Number>(data.relaxation_factor);
 
     iterate(dst, src, data.iterations - 1);
@@ -311,16 +357,122 @@ private:
     {
       underlying_operator->vmult(residual, dst);
       residual.sadd(-1.0, 1.0, src);
-      residual.scale(underlying_operator->get_inverse_diagonal()->get_vector());
-      dst.add(static_cast<Number>(data.relaxation_factor), residual);
+      preconditioner->vmult(correction, residual);
+      dst.add(static_cast<Number>(data.relaxation_factor), correction);
     }
   }
 
-  std::shared_ptr<Operator> underlying_operator;
-  SmootherData const        data;
+  std::shared_ptr<Operator>                           underlying_operator;
+  std::shared_ptr<SmootherPreconditionerBase<Number>> preconditioner;
+  SmootherData const                                  data;
 
-  mutable VectorType residual;
+  mutable VectorType residual, correction;
 };
+
+/**
+ * Fixed number of iterations of a Krylov method, see GMRESSmoother and CGSmoother for the CPU.
+ */
+template<typename Number>
+class KrylovSmoother : public SmootherBase<VectorDevice<Number>>
+{
+public:
+  typedef VectorDevice<Number> VectorType;
+  typedef OperatorBase<Number> Operator;
+
+  /**
+   * `preconditioner` may be a null pointer.
+   */
+  KrylovSmoother(std::shared_ptr<Operator>                           underlying_operator,
+                 std::shared_ptr<SmootherPreconditionerBase<Number>> preconditioner,
+                 SmootherData const &                                data)
+    : underlying_operator(underlying_operator), preconditioner(preconditioner), data(data)
+  {
+  }
+
+  void
+  update() final
+  {
+    if(preconditioner != nullptr)
+      preconditioner->update();
+  }
+
+  void
+  vmult(VectorType & dst, VectorType const & src) const final
+  {
+    dst = Number(0.0);
+    step(dst, src);
+  }
+
+  void
+  step(VectorType & dst, VectorType const & src) const final
+  {
+    if(preconditioner != nullptr)
+      solve(dst, src, *preconditioner);
+    else
+      solve(dst, src, dealii::PreconditionIdentity());
+  }
+
+private:
+  template<typename PreconditionerType>
+  void
+  solve(VectorType & dst, VectorType const & src, PreconditionerType const & preconditioner_) const
+  {
+    dealii::IterationNumberControl control(data.iterations, 1.e-20);
+
+    if(data.smoother == MultigridSmoother::CG)
+    {
+      dealii::SolverCG<VectorType> solver(control);
+      solver.solve(*underlying_operator, dst, src, preconditioner_);
+    }
+    else if(data.preconditioner == PreconditionerSmoother::VertexPatch)
+    {
+      // applies the preconditioner once less than GMRES
+      dealii::SolverFGMRES<VectorType> solver(control);
+      solver.solve(*underlying_operator, dst, src, preconditioner_);
+    }
+    else
+    {
+      typename dealii::SolverGMRES<VectorType>::AdditionalData additional_data;
+      additional_data.right_preconditioning = true;
+      dealii::SolverGMRES<VectorType> solver(control, additional_data);
+      solver.solve(*underlying_operator, dst, src, preconditioner_);
+    }
+  }
+
+  std::shared_ptr<Operator>                           underlying_operator;
+  std::shared_ptr<SmootherPreconditionerBase<Number>> preconditioner;
+  SmootherData const                                  data;
+};
+
+template<int dim, typename Number>
+std::shared_ptr<SmootherBase<VectorDevice<Number>>>
+create_smoother(std::shared_ptr<OperatorBase<Number>>   underlying_operator,
+                dealii::MatrixFree<dim, Number> const & matrix_free,
+                unsigned int const                      dof_index,
+                SmootherData const &                    data)
+{
+  std::shared_ptr<SmootherPreconditionerBase<Number>> preconditioner;
+  if(data.preconditioner == PreconditionerSmoother::PointJacobi)
+    preconditioner = std::make_shared<PointJacobi<Number>>(underlying_operator);
+  else if(data.preconditioner != PreconditionerSmoother::None)
+    preconditioner = create_patch_preconditioner<dim, Number>(
+      underlying_operator, matrix_free, dof_index, data.preconditioner, data.vertex_patch);
+
+  if(data.smoother == MultigridSmoother::GMRES or data.smoother == MultigridSmoother::CG)
+    return std::make_shared<KrylovSmoother<Number>>(underlying_operator, preconditioner, data);
+
+  AssertThrow(preconditioner != nullptr,
+              dealii::ExcMessage("The Chebyshev and Jacobi smoothers need a preconditioner."));
+
+  if(data.smoother == MultigridSmoother::Jacobi)
+    return std::make_shared<JacobiSmoother<Number>>(underlying_operator, preconditioner, data);
+  else if(data.preconditioner == PreconditionerSmoother::PointJacobi)
+    return std::make_shared<ChebyshevSmoother<Number, typename OperatorBase<Number>::DiagonalType>>(
+      underlying_operator, preconditioner, data);
+  else
+    return std::make_shared<ChebyshevSmoother<Number, SmootherPreconditionerBase<Number>>>(
+      underlying_operator, preconditioner, data);
+}
 
 template<typename Number>
 class CoarseGridSolver : public dealii::MGCoarseGridBase<VectorDevice<Number>>
@@ -363,30 +515,23 @@ Multigrid<dim, Number>::Multigrid(
   dealii::MGLevelObject<std::shared_ptr<Operator>> const &                          operators,
   dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> const &     dof_handlers,
   dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<Number>>> const & constraints,
-  CoarseGridSolverHost const &                                                      solver_host,
-  VectorHost<Number> const & vector_coarse_grid,
-  SmootherData const &       smoother_data,
-  MPI_Comm const &           mpi_comm)
+  dealii::MGLevelObject<std::shared_ptr<dealii::MatrixFree<dim, Number>>> const &
+                               matrix_free_objects,
+  unsigned int const           dof_index,
+  CoarseGridSolverHost const & solver_host,
+  VectorHost<Number> const &   vector_coarse_grid,
+  SmootherData const &         smoother_data,
+  MPI_Comm const &             mpi_comm)
   : operators(operators)
 {
-  AssertThrow((smoother_data.smoother == MultigridSmoother::Chebyshev or
-               smoother_data.smoother == MultigridSmoother::Jacobi) and
-                smoother_data.preconditioner == PreconditionerSmoother::PointJacobi,
-              dealii::ExcMessage("Multigrid on the GPU is only implemented for the Chebyshev and "
-                                 "Jacobi smoothers with point Jacobi."));
-
   transfer = std::make_shared<MultigridTransfer<dim, Number>>(operators, dof_handlers, constraints);
 
   smoothers.resize(operators.min_level(), operators.max_level());
   for(unsigned int level = operators.min_level() + 1; level <= operators.max_level(); ++level)
-  {
-    if(smoother_data.smoother == MultigridSmoother::Chebyshev)
-      smoothers[level] =
-        std::make_shared<ChebyshevSmoother<Number>>(operators[level], smoother_data);
-    else
-      smoothers[level] =
-        std::make_shared<PointJacobiSmoother<Number>>(operators[level], smoother_data);
-  }
+    smoothers[level] = create_smoother<dim, Number>(operators[level],
+                                                    *matrix_free_objects[level],
+                                                    dof_index,
+                                                    smoother_data);
 
   coarse_grid_solver = std::make_shared<CoarseGridSolver<Number>>(
     solver_host, vector_coarse_grid, operators[operators.min_level()]->get_group_partitioner());

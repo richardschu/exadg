@@ -1,0 +1,189 @@
+Deformed (double): dim = 2, components = 1, degree = 3, cells = 16, dofs = 256
+  ConvectionDiffusion
+    cells: ok
+ (256 dofs): 2 applications
+    vertex patches, additive: ok
+ (256 dofs): 2 applications
+    vertex patches, multiplicative: ok
+ (256 dofs): 2 applications, average of color steps 11
+    vertex patches, symmetric multiplicative: ok
+ (256 dofs): 2 applications, average of color steps 21
+Deformed (double): dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
+  Stokes with grad-div term
+    cells: ok
+ (288 dofs): 1 applications
+    vertex patches, additive: ok
+ (288 dofs): 1 applications
+    vertex patches, multiplicative: ok
+ (288 dofs): 1 applications, average of color steps 11
+    vertex patches, symmetric multiplicative: ok
+ (288 dofs): 1 applications, average of color steps 21
+
+Deformed (float): dim = 2, components = 1, degree = 3, cells = 16, dofs = 256
+  ConvectionDiffusion
+    cells: ok
+ (256 dofs): 2 applications
+    vertex patches, additive: ok
+ (256 dofs): 2 applications
+    vertex patches, multiplicative: ok
+ (256 dofs): 2 applications, average of color steps 11
+    vertex patches, symmetric multiplicative: ok
+ (256 dofs): 2 applications, average of color steps 21
+Deformed (float): dim = 2, components = 2, degree = 2, cells = 16, dofs = 288
+  Stokes with grad-div term
+    cells: ok
+ (288 dofs): 1 applications
+    vertex patches, additive: ok
+ (288 dofs): 1 applications
+    vertex patches, multiplicative: ok
+ (288 dofs): 1 applications, average of color steps 11
+    vertex patches, symmetric multiplicative: ok
+ (288 dofs): 1 applications, average of color steps 21
+
+LocallyRefined (double): dim = 2, components = 1, degree = 2, cells = 28, dofs = 252
+  ConvectionDiffusion
+    cells: ok
+ (252 dofs): 2 applications
+    vertex patches, additive: ok
+ (252 dofs): 2 applications
+    vertex patches, multiplicative: ok
+ (252 dofs): 2 applications, average of color steps 11
+    vertex patches, symmetric multiplicative: ok
+ (252 dofs): 2 applications, average of color steps 21
+LocallyRefined (double): dim = 2, components = 2, degree = 1, cells = 28, dofs = 224
+  Stokes with grad-div term
+    cells: ok
+ (224 dofs): 1 applications
+    vertex patches, additive: ok
+ (224 dofs): 1 applications
+    vertex patches, multiplicative: ok
+ (224 dofs): 1 applications, average of color steps 11
+    vertex patches, symmetric multiplicative: ok
+ (224 dofs): 1 applications, average of color steps 21
+
+Deformed (double): dim = 3, components = 1, degree = 2, cells = 8, dofs = 216
+  ConvectionDiffusion
+    cells: ok
+ (216 dofs): 2 applications
+    vertex patches, additive: ok
+ (216 dofs): 2 applications
+    vertex patches, multiplicative: ok
+ (216 dofs): 2 applications, average of color steps 17
+    vertex patches, symmetric multiplicative: ok
+ (216 dofs): 2 applications, average of color steps 33
+Deformed (double): dim = 3, components = 3, degree = 1, cells = 8, dofs = 192
+  Stokes with grad-div term
+    cells: ok
+ (192 dofs): 1 applications
+    vertex patches, additive: ok
+ (192 dofs): 1 applications
+    vertex patches, multiplicative: ok
+ (192 dofs): 1 applications, average of color steps 17
+    vertex patches, symmetric multiplicative: ok
+ (192 dofs): 1 applications, average of color steps 33
+
+LocallyRefined (double): dim = 3, components = 1, degree = 2, cells = 15, dofs = 405
+  ConvectionDiffusion
+    cells: ok
+ (405 dofs): 2 applications
+    vertex patches, additive: ok
+ (405 dofs): 2 applications
+    vertex patches, multiplicative: ok
+ (405 dofs): 2 applications, average of color steps 25
+    vertex patches, symmetric multiplicative: ok
+ (405 dofs): 2 applications, average of color steps 49
+LocallyRefined (double): dim = 3, components = 3, degree = 1, cells = 15, dofs = 360
+  Stokes with grad-div term
+    cells: ok
+ (360 dofs): 1 applications
+    vertex patches, additive: ok
+ (360 dofs): 1 applications
+    vertex patches, multiplicative: ok
+ (360 dofs): 1 applications, average of color steps 25
+    vertex patches, symmetric multiplicative: ok
+ (360 dofs): 1 applications, average of color steps 49
+
+Cartesian (float): dim = 3, components = 1, degree = 2, cells = 8, dofs = 216
+  ConvectionDiffusion
+    cells: ok
+ (216 dofs): 2 applications
+    vertex patches, additive: ok
+ (216 dofs): 2 applications
+    vertex patches, multiplicative: ok
+ (216 dofs): 2 applications, average of color steps 17
+    vertex patches, symmetric multiplicative: ok
+ (216 dofs): 2 applications, average of color steps 33
+Cartesian (float): dim = 3, components = 3, degree = 1, cells = 8, dofs = 192
+  Stokes with grad-div term
+    cells: ok
+ (192 dofs): 1 applications
+    vertex patches, additive: ok
+ (192 dofs): 1 applications
+    vertex patches, multiplicative: ok
+ (192 dofs): 1 applications, average of color steps 17
+    vertex patches, symmetric multiplicative: ok
+ (192 dofs): 1 applications, average of color steps 33
+
+Deformed (double): simplex, dim = 2, components = 1, degree = 3, cells = 32, dofs = 320
+  ConvectionDiffusion
+    cells: ok
+ (320 dofs): 2 applications
+    vertex patches, additive: ok
+ (320 dofs): 2 applications
+    vertex patches, multiplicative: ok
+ (320 dofs): 2 applications, average of color steps 6
+    vertex patches, symmetric multiplicative: ok
+ (320 dofs): 2 applications, average of color steps 11
+Deformed (double): simplex, dim = 2, components = 2, degree = 2, cells = 32, dofs = 384
+  Stokes with grad-div term
+    cells: ok
+ (384 dofs): 1 applications
+    vertex patches, additive: ok
+ (384 dofs): 1 applications
+    vertex patches, multiplicative: ok
+ (384 dofs): 1 applications, average of color steps 6
+    vertex patches, symmetric multiplicative: ok
+ (384 dofs): 1 applications, average of color steps 11
+
+NonStandardOrientation (double): simplex, dim = 3, components = 1, degree = 2, cells = 40, dofs = 400
+  ConvectionDiffusion
+    cells: ok
+ (400 dofs): 2 applications
+    vertex patches, additive: ok
+ (400 dofs): 2 applications
+    vertex patches, multiplicative: ok
+ (400 dofs): 2 applications, average of color steps 8
+    vertex patches, symmetric multiplicative: ok
+ (400 dofs): 2 applications, average of color steps 15
+NonStandardOrientation (double): simplex, dim = 3, components = 3, degree = 1, cells = 40, dofs = 480
+  Stokes with grad-div term
+    cells: ok
+ (480 dofs): 1 applications
+    vertex patches, additive: ok
+ (480 dofs): 1 applications
+    vertex patches, multiplicative: ok
+ (480 dofs): 1 applications, average of color steps 8
+    vertex patches, symmetric multiplicative: ok
+ (480 dofs): 1 applications, average of color steps 15
+
+NonStandardOrientation (float): simplex, dim = 3, components = 1, degree = 2, cells = 40, dofs = 400
+  ConvectionDiffusion
+    cells: ok
+ (400 dofs): 2 applications
+    vertex patches, additive: ok
+ (400 dofs): 2 applications
+    vertex patches, multiplicative: ok
+ (400 dofs): 2 applications, average of color steps 8
+    vertex patches, symmetric multiplicative: ok
+ (400 dofs): 2 applications, average of color steps 15
+NonStandardOrientation (float): simplex, dim = 3, components = 3, degree = 1, cells = 40, dofs = 480
+  Stokes with grad-div term
+    cells: ok
+ (480 dofs): 1 applications
+    vertex patches, additive: ok
+ (480 dofs): 1 applications
+    vertex patches, multiplicative: ok
+ (480 dofs): 1 applications, average of color steps 8
+    vertex patches, symmetric multiplicative: ok
+ (480 dofs): 1 applications, average of color steps 15
+

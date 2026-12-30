@@ -549,6 +549,17 @@ struct MultigridData
   bool
   involves_p_transfer() const;
 
+  /*
+   * Aborts if these settings are not implemented on the GPU, see
+   * Portable::Multigrid. `is_dg` states whether the elements of the operator
+   * are discontinuous, and `parameter` is the name of the parameter that moves
+   * the multigrid method to the CPU.
+   */
+  void
+  check_device(bool const          is_dg,
+               bool const          create_coarse_triangulations,
+               std::string const & parameter) const;
+
   // Multigrid type: p-MG vs. h-MG
   MultigridType type;
 

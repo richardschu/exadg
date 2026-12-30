@@ -70,6 +70,43 @@ MultigridData::involves_p_transfer() const
 }
 
 void
+MultigridData::check_device(bool const          is_dg,
+                            bool const          create_coarse_triangulations,
+                            std::string const & parameter) const
+{
+  std::string const hint = " Use " + parameter + " = CPU for other settings.";
+
+  AssertThrow(not(involves_h_transfer()) or create_coarse_triangulations,
+              dealii::ExcMessage("Multigrid on the GPU needs global coarsening "
+                                 "(GridData::create_coarse_triangulations)." +
+                                 hint));
+
+  bool const is_krylov_smoother = smoother_data.smoother == MultigridSmoother::GMRES or
+                                  smoother_data.smoother == MultigridSmoother::CG;
+
+  if(smoother_data.preconditioner == PreconditionerSmoother::PointJacobi or
+     (smoother_data.preconditioner == PreconditionerSmoother::None and is_krylov_smoother))
+    return;
+
+  AssertThrow(is_dg and not(involves_c_transfer()),
+              dealii::ExcMessage("The smoothers on the GPU are only implemented with point Jacobi "
+                                 "for continuous elements, also if they are only used on coarser "
+                                 "multigrid levels (c-transfer)." +
+                                 hint));
+
+  AssertThrow(smoother_data.preconditioner != PreconditionerSmoother::None,
+              dealii::ExcMessage("The Chebyshev and Jacobi smoothers need a preconditioner."));
+
+  AssertThrow(smoother_data.preconditioner != PreconditionerSmoother::VertexPatch or
+                (smoother_data.vertex_patch.solver == VertexPatchSolver::Direct and
+                 (smoother_data.vertex_patch.combination == VertexPatchCombination::Additive or
+                  smoother_data.vertex_patch.ordering == VertexPatchOrdering::Hash)),
+              dealii::ExcMessage("Vertex patches are only implemented on the GPU for "
+                                 "VertexPatchSolver::Direct and VertexPatchOrdering::Hash." +
+                                 hint));
+}
+
+void
 AMGData::print(dealii::ConditionalOStream const & pcout) const
 {
   print_parameter(pcout, "    AMG type", amg_type);

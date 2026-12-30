@@ -257,8 +257,10 @@ struct Configuration
   MomentumPreconditioner   preconditioner_momentum   = MomentumPreconditioner::InverseMassMatrix;
 
   // smoother of the multigrid preconditioner of the momentum equation
-  MultigridSmoother     smoother_momentum       = MultigridSmoother::Chebyshev;
-  MultigridOperatorType multigrid_operator_type = MultigridOperatorType::ReactionDiffusion;
+  MultigridSmoother      smoother_momentum       = MultigridSmoother::Chebyshev;
+  PreconditionerSmoother preconditioner_smoother = PreconditionerSmoother::PointJacobi;
+  VertexPatchCombination patch_combination       = VertexPatchCombination::Additive;
+  MultigridOperatorType  multigrid_operator_type = MultigridOperatorType::ReactionDiffusion;
 
   // coupled solver
   bool iterative_pressure_block = false;
@@ -446,10 +448,19 @@ private:
       param.multigrid_data_momentum.type = MultigridType::phMG;
     else if(is_mixed and config.amg_coarse_solver)
       param.multigrid_data_momentum.type = MultigridType::pMG;
-    if(config.smoother_momentum == MultigridSmoother::Jacobi)
+    if(config.smoother_momentum != MultigridSmoother::Chebyshev)
     {
       param.multigrid_data_momentum.smoother_data.iterations        = 3;
       param.multigrid_data_momentum.smoother_data.relaxation_factor = 0.6;
+    }
+    if(config.preconditioner_smoother != PreconditionerSmoother::PointJacobi)
+    {
+      auto & smoother_data                   = param.multigrid_data_momentum.smoother_data;
+      smoother_data.preconditioner           = config.preconditioner_smoother;
+      smoother_data.vertex_patch.combination = config.patch_combination;
+      // discontinuous elements on coarser meshes are not implemented for periodic boundaries
+      param.multigrid_data_momentum.type =
+        is_mixed or (is_hypercube and config.periodic) ? MultigridType::pMG : MultigridType::phMG;
     }
 
     // consistent splitting scheme
@@ -959,7 +970,8 @@ test_solve(std::string const &          name,
            Configuration const &        config_reference,
            Configuration const &        config,
            Device const                 device,
-           dealii::ConditionalOStream & pcout)
+           dealii::ConditionalOStream & pcout,
+           double const                 tolerance = 1.0e-8)
 {
   auto const reference = solve<dim>(config_reference, Device::CPU);
   auto       result    = solve<dim>(config, device);
@@ -967,7 +979,7 @@ test_solve(std::string const &          name,
   print_result(name,
                std::max(relative_difference(reference.first, result.first),
                         relative_difference(reference.second, result.second)),
-               1.0e-8 /* tolerance */,
+               tolerance,
                pcout);
 }
 

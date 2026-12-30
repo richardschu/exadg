@@ -50,12 +50,15 @@ class SmootherBase;
 namespace Portable
 {
 /**
- * Multigrid V-cycle on the device for continuous elements. The levels are defined by the multigrid
+ * Multigrid V-cycle on the device. The levels are defined by the multigrid
  * preconditioner on the CPU (MultigridPreconditionerBase), i.e. all combinations of h- and p-levels
- * are possible with global coarsening. The operators, the Chebyshev smoother with point Jacobi, and
- * the transfer run on the device. The coarse grid solver runs on the CPU unless it is implemented
- * on the device (algebraic multigrid), so that all solvers available there can be used for the
- * (small) problem on the coarsest level.
+ * are possible with global coarsening. The operators, the smoothers, and the transfer run on the
+ * device. The coarse grid solver runs on the CPU unless it is implemented on the device (algebraic
+ * multigrid), so that all solvers available there can be used for the (small) problem on the
+ * coarsest level.
+ *
+ * All smoothers of MultigridSmoother are implemented. See MultigridData::check_device() for the
+ * preconditioners.
  */
 template<int dim, typename Number>
 class Multigrid
@@ -70,6 +73,9 @@ public:
     dealii::MGLevelObject<std::shared_ptr<Operator>> const &                          operators,
     dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> const &     dof_handlers,
     dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<Number>>> const & constraints,
+    dealii::MGLevelObject<std::shared_ptr<dealii::MatrixFree<dim, Number>>> const &
+                                 matrix_free_objects,
+    unsigned int const           dof_index,
     CoarseGridSolverHost const & coarse_grid_solver,
     VectorHost<Number> const &   vector_coarse_grid,
     SmootherData const &         smoother_data,

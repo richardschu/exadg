@@ -932,14 +932,16 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_
     coarse_grid_solver_device = v_cycle_host.get();
   }
 
-  multigrid_device =
-    std::make_shared<Portable::Multigrid<dim, MultigridNumber>>(operators_device,
-                                                                dof_handlers,
-                                                                constraints,
-                                                                *coarse_grid_solver_device,
-                                                                vector_coarse_grid,
-                                                                data.smoother_data,
-                                                                mpi_comm);
+  multigrid_device = std::make_shared<Portable::Multigrid<dim, MultigridNumber>>(
+    operators_device,
+    dof_handlers,
+    constraints,
+    matrix_free_objects,
+    operators[finest_level]->get_dof_index(),
+    *coarse_grid_solver_device,
+    vector_coarse_grid,
+    data.smoother_data,
+    mpi_comm);
 
   if(initialize_preconditioners)
     multigrid_device->update();

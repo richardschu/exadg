@@ -271,16 +271,9 @@ Parameters::check() const
 
       if(preconditioner == Preconditioner::Multigrid)
       {
-        AssertThrow((multigrid_data.smoother_data.smoother == MultigridSmoother::Chebyshev or
-                     multigrid_data.smoother_data.smoother == MultigridSmoother::Jacobi) and
-                      multigrid_data.smoother_data.preconditioner ==
-                        PreconditionerSmoother::PointJacobi,
-                    dealii::ExcMessage("Multigrid on the GPU is only implemented for the Chebyshev "
-                                       "and Jacobi smoothers with point Jacobi. Use "
-                                       "PreconditionerDevice = CPU for other settings."));
-        AssertThrow(not(multigrid_data.involves_h_transfer()) or grid.create_coarse_triangulations,
-                    dealii::ExcMessage("Multigrid on the GPU needs global coarsening "
-                                       "(GridData::create_coarse_triangulations)."));
+        multigrid_data.check_device(false /* is_dg */,
+                                    grid.create_coarse_triangulations,
+                                    "PreconditionerDevice");
       }
     }
   }
