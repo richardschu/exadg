@@ -213,6 +213,20 @@ private:
   void
   update_robin_parameters(double const & robin_parameter_in) const;
 
+  /*
+   * Solves the coupled problem of a time step. With `is_repetition`, the problem is solved again in
+   * the same time step, starting from the last solution.
+   */
+  void
+  solve_coupled_problem(bool const is_repetition) const;
+
+  /*
+   * Final update of the fluid velocity for `UpdateMethod::ImplicitPressureStructure`, including the
+   * iterations of the divergence correction.
+   */
+  void
+  solve_fluid_velocity() const;
+
   void
   apply_dirichlet_robin_scheme(VectorType &       displacement_structure_tilde,
                                VectorType const & displacement_structure,

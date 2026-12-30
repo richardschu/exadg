@@ -118,7 +118,8 @@ void
 PressureStructureMonolithicSolver<dim, Number>::solve(
   std::function<void(VectorType const &)> const & move_mesh_fn,
   VectorType &                                    traction_fluid_n,
-  VectorType &                                    traction_fluid_np)
+  VectorType &                                    traction_fluid_np,
+  bool const                                      is_repetition)
 {
   dealii::Timer timer_total;
   timer_total.restart();
@@ -126,14 +127,18 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
   // Preserve the converged fluid traction from t_n for generalized-alpha
   // mid-step blending (1 - alpha_f) * traction_{n+1} + alpha_f * traction_n;
   // commit into `traction_fluid_n` only upon convergence for exception safety.
-  VectorType const traction_n_step(traction_fluid_np);
+  VectorType const traction_n_step(is_repetition ? traction_fluid_n : traction_fluid_np);
 
   VectorType d_np_init, v_np_init;
   structure->pde_operator->initialize_dof_vector(d_np_init);
   structure->pde_operator->initialize_dof_vector(v_np_init);
 
-  if(parameters.initial_guess_coupling_scheme ==
-     InitialGuessCouplingScheme::SolutionExtrapolatedToEndOfTimeStep)
+  if(is_repetition)
+  {
+    d_np_init = structure->time_integrator->get_displacement_np();
+  }
+  else if(parameters.initial_guess_coupling_scheme ==
+          InitialGuessCouplingScheme::SolutionExtrapolatedToEndOfTimeStep)
   {
     structure->time_integrator->extrapolate_displacement_to_np(
       d_np_init, parameters.displacement_extrapolation_order);
@@ -151,11 +156,14 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
   }
 
   // 1. Explicit geometry update and initial fluid predictor pass.
-  move_mesh_fn(d_np_init);
+  if(not is_repetition)
+  {
+    move_mesh_fn(d_np_init);
 
-  structure_to_fluid->update_data(v_np_init);
-  fluid->time_integrator->advance_one_timestep_partitioned_solve(
-    true /* first_coupling_iteration */, true /* update_velocity */, true /* update_pressure */);
+    structure_to_fluid->update_data(v_np_init);
+    fluid->time_integrator->advance_one_timestep_partitioned_solve(
+      true /* first_coupling_iteration */, true /* update_velocity */, true /* update_pressure */);
+  }
 
   if(parameters.traction_transfer == TractionTransfer::Residual)
   {
@@ -290,15 +298,17 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
 
   evaluate_residual(residual, solution);
   last_initial_wall_residual = residual.block(1);
-  double       norm_r        = residual.l2_norm();
-  double const norm_r_0      = norm_r;
+  double norm_r              = residual.l2_norm();
+  if(not is_repetition)
+    initial_residual_norm = norm_r;
+  double const norm_r_0 = std::max(norm_r, initial_residual_norm);
 
   unsigned int newton_iter                 = 0;
   unsigned int step_krylov_iters           = 0;
   bool         step_converged_by_increment = false;
 
   bool const         structure_nonlinear = structure->pde_operator->is_nonlinear();
-  unsigned int const time_step_number    = n_time_steps + 1;
+  unsigned int const time_step_number    = n_time_steps + (is_repetition ? 0 : 1);
 
   while(norm_r > parameters.abs_tol and norm_r > parameters.rel_tol * norm_r_0 and
         newton_iter < parameters.monolithic_max_newton_iter)
@@ -552,7 +562,8 @@ PressureStructureMonolithicSolver<dim, Number>::solve(
   fluid->time_integrator->commit_monolithic_pressure_structure_step(phi_final, 0u);
   structure->time_integrator->commit_monolithic_step(solution.block(1), newton_iter, 0u);
 
-  ++n_time_steps;
+  if(not is_repetition)
+    ++n_time_steps;
   n_newton_iterations += newton_iter;
   n_krylov_iterations += step_krylov_iters;
 

@@ -28,6 +28,7 @@
 
 // ExaDG
 #include <exadg/fluid_structure_interaction/user_interface/prestress_data.h>
+#include <exadg/incompressible_navier_stokes/user_interface/divergence_correction_iterations_data.h>
 #include <exadg/solvers_and_preconditioners/nonlinear_solvers/fixed_point_solver.h>
 #include <exadg/utilities/enum_patterns.h>
 
@@ -430,6 +431,7 @@ struct Parameters
                         dealii::Patterns::Anything(),
                         false);
     }
+    divergence_correction_iterations.add_parameters(prm);
     prestress.add_parameters(prm);
     prm.leave_subsection();
   }
@@ -443,6 +445,14 @@ struct Parameters
     AssertThrow(not prestress.active() or traction_transfer == TractionTransfer::Residual,
                 dealii::ExcMessage("FSI::Parameters: a prestressed start (PrestressMode) "
                                    "requires TractionTransfer = Residual."));
+
+    divergence_correction_iterations.check();
+    AssertThrow(not divergence_correction_iterations.is_active() or
+                  update_method == UpdateMethod::ImplicitPressureStructure,
+                dealii::ExcMessage("FSI::Parameters: the iterations of the divergence correction "
+                                   "of the coupling scheme are only implemented for UpdateMethod = "
+                                   "ImplicitPressureStructure. Use the parameters of the fluid for "
+                                   "the other update methods."));
 
     if(coupling_scheme == CouplingScheme::Partitioned)
     {
@@ -518,6 +528,13 @@ struct Parameters
   bool                            print_extended_diagnostics;
   bool                            run_operator_diagnostics;
   std::string                     operator_diagnostics_output_file;
+
+  // Iterations of the divergence correction for UpdateMethod::ImplicitPressureStructure and the
+  // dual or the consistent splitting scheme: the coupling iterations of pressure and structure, and
+  // the final update of the fluid velocity are repeated within a time step. The mesh and the
+  // transport velocity do not change. The solution converges to the one of
+  // UpdateMethod::GeometricExplicit with the coupled solution approach.
+  IncNS::DivergenceCorrectionIterationsData divergence_correction_iterations;
 
   // prestressed start
   PrestressData prestress;

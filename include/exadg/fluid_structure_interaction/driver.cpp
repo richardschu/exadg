@@ -141,6 +141,17 @@ Driver<dim, Number>::setup()
                 "time integrator (BDFDualSplitting, BDFPressureCorrection, or "
                 "BDFConsistentSplitting)."));
 
+  if(parameters.divergence_correction_iterations.is_active())
+  {
+    AssertThrow(
+      application->fluid->get_parameters().use_divergence_correction() and
+        not application->fluid->get_parameters().divergence_correction_iterations.is_active(),
+      dealii::ExcMessage(
+        "The iterations of the divergence correction of the coupling scheme require "
+        "BDFDualSplitting or BDFConsistentSplitting with the correction of the "
+        "divergence error, and no iterations within the fluid solver."));
+  }
+
   if(parameters.prestress.mode == PrestressMode::Compute)
   {
     // The inverse problem of the structure is solved instead of the coupled
@@ -1199,6 +1210,176 @@ Driver<dim, Number>::collect_cumulative_work_counters() const
 
 template<int dim, typename Number>
 void
+Driver<dim, Number>::solve_coupled_problem(bool const is_repetition) const
+{
+  if(parameters.coupling_scheme == CouplingScheme::Partitioned)
+  {
+    // Update Robin parameters before entering coupling loop
+    active_partitioned_robin_parameter = compute_robin_parameter();
+    update_robin_parameters(active_partitioned_robin_parameter);
+
+    if(not is_repetition)
+      part_step_coupled_res_0 = -1.0;
+    part_step_latest_coupled_res   = std::numeric_limits<double>::infinity();
+    part_step_prev_rel_ratio       = 1.0;
+    part_step_force_converged      = false;
+    part_iter_used_inexact_solvers = false;
+    part_step_iter_counter         = 0;
+
+    // solve (using strongly-coupled partitioned scheme)
+    auto const lambda_dirichlet_robin =
+      [&](VectorType & d_tilde, VectorType const & d, unsigned int k) {
+        apply_dirichlet_robin_scheme(d_tilde, d, is_repetition ? k + 1 : k);
+      };
+
+    auto const lambda_check_partitioned_conv = [&](VectorType const & disp_residual,
+                                                   bool const         disp_conv) -> bool {
+      if(part_step_force_converged)
+        return true;
+
+      double const disp_norm = disp_residual.l2_norm();
+      double const disp_ref  = std::max(1.e-30,
+                                       structure->time_integrator->get_velocity_np().l2_norm() *
+                                         structure->time_integrator->get_time_step_size());
+      double       rel_ratio = disp_norm / disp_ref;
+
+      bool force_conv = false;
+      if(parameters.partitioned_convergence_criterion !=
+         PartitionedConvergenceCriterion::DisplacementIncrement)
+      {
+        double const force_ratio =
+          part_step_latest_coupled_res / std::max(part_step_coupled_res_0, 1.e-30);
+        rel_ratio  = force_ratio;
+        force_conv = (part_step_latest_coupled_res <= parameters.abs_tol) or
+                     (part_step_latest_coupled_res <=
+                      parameters.rel_tol * std::max(part_step_coupled_res_0, 1.e-30));
+      }
+
+      if(parameters.print_extended_diagnostics)
+      {
+        pcout << "[FSI_PART_ITER] step=" << (n_diagnostic_steps + 1)
+              << " iter=" << part_step_iter_counter << std::scientific << std::setprecision(6)
+              << " disp_inc_l2=" << disp_norm << " disp_rel=" << (disp_norm / disp_ref)
+              << " coupled_res=" << part_step_latest_coupled_res
+              << " inexact=" << (part_iter_used_inexact_solvers ? 1 : 0) << std::endl;
+        ++part_step_iter_counter;
+      }
+
+      part_step_prev_rel_ratio = rel_ratio;
+
+      if(part_iter_used_inexact_solvers)
+      {
+        // Force the next coupling iteration to verify convergence at full
+        // inner accuracy.
+        if((parameters.partitioned_convergence_criterion ==
+              PartitionedConvergenceCriterion::DisplacementIncrement and
+            disp_conv) or
+           (parameters.partitioned_convergence_criterion ==
+              PartitionedConvergenceCriterion::CoupledForceResidual and
+            force_conv) or
+           (parameters.partitioned_convergence_criterion ==
+              PartitionedConvergenceCriterion::Both and
+            disp_conv and force_conv))
+        {
+          part_step_prev_rel_ratio = 0.0;
+        }
+        return false;
+      }
+
+      if(parameters.partitioned_convergence_criterion ==
+         PartitionedConvergenceCriterion::DisplacementIncrement)
+        return disp_conv;
+      if(parameters.partitioned_convergence_criterion ==
+         PartitionedConvergenceCriterion::CoupledForceResidual)
+        return false; // Certified directly after fluid evaluation on next iterate
+      return disp_conv and force_conv;
+    };
+
+    partitioned_solver->solve(lambda_dirichlet_robin, lambda_check_partitioned_conv, is_repetition);
+  }
+  else if(parameters.coupling_scheme == CouplingScheme::Monolithic)
+  {
+    update_robin_parameters(0.0);
+
+    if(pressure_structure_monolithic_solver.get() != nullptr)
+    {
+      pressure_structure_monolithic_solver->solve(
+        [this](VectorType const & d) { solve_subproblem_mesh(d); },
+        traction_fluid_n,
+        traction_fluid_np,
+        is_repetition);
+    }
+    else
+    {
+      AssertThrow(monolithic_schur_solver.get() != nullptr and not is_repetition,
+                  dealii::ExcMessage("Monolithic FSI solver has not been initialized."));
+      monolithic_schur_solver->solve([this](VectorType const & d) { solve_subproblem_mesh(d); },
+                                     traction_fluid_n,
+                                     traction_fluid_np);
+    }
+  }
+}
+
+template<int dim, typename Number>
+void
+Driver<dim, Number>::solve_fluid_velocity() const
+{
+  // With `UpdateMethod::ImplicitPressureStructure`, the fluid velocity is
+  // only computed in the first coupling iteration, with the structure
+  // velocity extrapolated to t_{n+1} as Dirichlet data. Update the fluid
+  // velocity with the converged structure velocity and fluid pressure, such
+  // that the velocity at t_{n+1} is consistent with the Dirichlet data used
+  // in the next time steps. Otherwise, the scheme is inconsistent (first
+  // order in the velocity or worse) and unstable for a strong added-mass
+  // effect.
+  auto const update_fluid_velocity = [&]() {
+    if(parameters.coupling_scheme == CouplingScheme::Partitioned)
+    {
+      coupling_structure_to_fluid(1 /* structure velocity at t_{n+1} */);
+    }
+    else
+    {
+      structure_to_fluid->update_data(structure->time_integrator->get_velocity_np());
+    }
+    fluid->time_integrator->advance_one_timestep_partitioned_solve(
+      false /* first_coupling_iteration */,
+      true /* update_velocity */,
+      false /* update_pressure */);
+  };
+
+  if(not parameters.divergence_correction_iterations.is_active())
+  {
+    update_fluid_velocity();
+    return;
+  }
+
+  // The divergence of the updated velocity corrects the pressure, for which
+  // the coupled problem of pressure and structure is solved again.
+  fluid->time_integrator->start_divergence_correction_iterations();
+  update_fluid_velocity();
+  while(not fluid->time_integrator->update_divergence_correction_iterations(
+    parameters.divergence_correction_iterations))
+  {
+    // The velocity part of the interface force does not change in the coupling
+    // iterations. The Dirichlet data are still those of the velocity.
+    if(parameters.coupling_scheme == CouplingScheme::Partitioned and
+       parameters.traction_transfer == TractionTransfer::Residual)
+    {
+      fluid->pde_operator->compute_interface_force(force_fluid_velocity,
+                                                   fluid->time_integrator->get_velocity_np(),
+                                                   fluid->time_integrator->get_pressure_np(),
+                                                   true /* velocity_part */,
+                                                   false /* pressure_part */,
+                                                   parameters.interface_force_continuity_penalty);
+    }
+
+    solve_coupled_problem(true /* is_repetition */);
+    update_fluid_velocity();
+  }
+}
+
+template<int dim, typename Number>
+void
 Driver<dim, Number>::solve() const
 {
   if(parameters.prestress.mode == PrestressMode::Compute)
@@ -1278,110 +1459,10 @@ Driver<dim, Number>::solve() const
 
     try
     {
-      if(parameters.coupling_scheme == CouplingScheme::Partitioned)
-      {
-        // Update Robin parameters before entering coupling loop
-        active_partitioned_robin_parameter = compute_robin_parameter();
-        update_robin_parameters(active_partitioned_robin_parameter);
+      solve_coupled_problem(false /* is_repetition */);
 
-        part_step_coupled_res_0        = -1.0;
-        part_step_latest_coupled_res   = std::numeric_limits<double>::infinity();
-        part_step_prev_rel_ratio       = 1.0;
-        part_step_force_converged      = false;
-        part_iter_used_inexact_solvers = false;
-        part_step_iter_counter         = 0;
-
-        // solve (using strongly-coupled partitioned scheme)
-        auto const lambda_dirichlet_robin =
-          [&](VectorType & d_tilde, VectorType const & d, unsigned int k) {
-            apply_dirichlet_robin_scheme(d_tilde, d, k);
-          };
-
-        auto const lambda_check_partitioned_conv = [&](VectorType const & disp_residual,
-                                                       bool const         disp_conv) -> bool {
-          if(part_step_force_converged)
-            return true;
-
-          double const disp_norm = disp_residual.l2_norm();
-          double const disp_ref  = std::max(1.e-30,
-                                           structure->time_integrator->get_velocity_np().l2_norm() *
-                                             structure->time_integrator->get_time_step_size());
-          double       rel_ratio = disp_norm / disp_ref;
-
-          bool force_conv = false;
-          if(parameters.partitioned_convergence_criterion !=
-             PartitionedConvergenceCriterion::DisplacementIncrement)
-          {
-            double const force_ratio =
-              part_step_latest_coupled_res / std::max(part_step_coupled_res_0, 1.e-30);
-            rel_ratio  = force_ratio;
-            force_conv = (part_step_latest_coupled_res <= parameters.abs_tol) or
-                         (part_step_latest_coupled_res <=
-                          parameters.rel_tol * std::max(part_step_coupled_res_0, 1.e-30));
-          }
-
-          if(parameters.print_extended_diagnostics)
-          {
-            pcout << "[FSI_PART_ITER] step=" << (n_diagnostic_steps + 1)
-                  << " iter=" << part_step_iter_counter << std::scientific << std::setprecision(6)
-                  << " disp_inc_l2=" << disp_norm << " disp_rel=" << (disp_norm / disp_ref)
-                  << " coupled_res=" << part_step_latest_coupled_res
-                  << " inexact=" << (part_iter_used_inexact_solvers ? 1 : 0) << std::endl;
-            ++part_step_iter_counter;
-          }
-
-          part_step_prev_rel_ratio = rel_ratio;
-
-          if(part_iter_used_inexact_solvers)
-          {
-            // Force the next coupling iteration to verify convergence at full
-            // inner accuracy.
-            if((parameters.partitioned_convergence_criterion ==
-                  PartitionedConvergenceCriterion::DisplacementIncrement and
-                disp_conv) or
-               (parameters.partitioned_convergence_criterion ==
-                  PartitionedConvergenceCriterion::CoupledForceResidual and
-                force_conv) or
-               (parameters.partitioned_convergence_criterion ==
-                  PartitionedConvergenceCriterion::Both and
-                disp_conv and force_conv))
-            {
-              part_step_prev_rel_ratio = 0.0;
-            }
-            return false;
-          }
-
-          if(parameters.partitioned_convergence_criterion ==
-             PartitionedConvergenceCriterion::DisplacementIncrement)
-            return disp_conv;
-          if(parameters.partitioned_convergence_criterion ==
-             PartitionedConvergenceCriterion::CoupledForceResidual)
-            return false; // Certified directly after fluid evaluation on next iterate
-          return disp_conv and force_conv;
-        };
-
-        partitioned_solver->solve(lambda_dirichlet_robin, lambda_check_partitioned_conv);
-      }
-      else if(parameters.coupling_scheme == CouplingScheme::Monolithic)
-      {
-        update_robin_parameters(0.0);
-
-        if(pressure_structure_monolithic_solver.get() != nullptr)
-        {
-          pressure_structure_monolithic_solver->solve(
-            [this](VectorType const & d) { solve_subproblem_mesh(d); },
-            traction_fluid_n,
-            traction_fluid_np);
-        }
-        else
-        {
-          AssertThrow(monolithic_schur_solver.get() != nullptr,
-                      dealii::ExcMessage("Monolithic FSI solver has not been initialized."));
-          monolithic_schur_solver->solve([this](VectorType const & d) { solve_subproblem_mesh(d); },
-                                         traction_fluid_n,
-                                         traction_fluid_np);
-        }
-      }
+      if(parameters.update_method == UpdateMethod::ImplicitPressureStructure)
+        solve_fluid_velocity();
     }
     catch(std::exception const & exc)
     {
@@ -1412,30 +1493,6 @@ Driver<dim, Number>::solve() const
               << " what=\"" << msg << "\"" << std::endl;
       }
       throw;
-    }
-
-    // With `UpdateMethod::ImplicitPressureStructure`, the fluid velocity is
-    // only computed in the first coupling iteration, with the structure
-    // velocity extrapolated to t_{n+1} as Dirichlet data. Update the fluid
-    // velocity with the converged structure velocity and fluid pressure, such
-    // that the velocity at t_{n+1} is consistent with the Dirichlet data used
-    // in the next time steps. Otherwise, the scheme is inconsistent (first
-    // order in the velocity or worse) and unstable for a strong added-mass
-    // effect.
-    if(parameters.update_method == UpdateMethod::ImplicitPressureStructure)
-    {
-      if(parameters.coupling_scheme == CouplingScheme::Partitioned)
-      {
-        coupling_structure_to_fluid(1 /* structure velocity at t_{n+1} */);
-      }
-      else
-      {
-        structure_to_fluid->update_data(structure->time_integrator->get_velocity_np());
-      }
-      fluid->time_integrator->advance_one_timestep_partitioned_solve(
-        false /* first_coupling_iteration */,
-        true /* update_velocity */,
-        false /* update_pressure */);
     }
 
     if(log_step_stats)

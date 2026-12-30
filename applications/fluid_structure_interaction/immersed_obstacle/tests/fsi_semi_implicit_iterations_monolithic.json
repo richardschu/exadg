@@ -1,0 +1,60 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolutionFluid": {
+        "Degree": "2",
+        "RefineSpace": "0"
+    },
+    "SpatialResolutionStructure": {
+        "Degree": "2",
+        "RefineSpace": "0"
+    },
+    "Application": {
+        "ObstacleType": "SeedPoints",
+        "EndTime": "0.02",
+        "TimeStepSize": "5e-3",
+        "PointsOnSurface": "true",
+        "Motion": "Translation",
+        "MotionAmplitude": "1e-3",
+        "MotionPeriod": "0.1",
+        "PointDistance": "1e-4"
+    },
+    "Fluid": {
+        "TemporalDiscretization": "BDFConsistentSplitting",
+        "TreatmentOfConvectiveTerm": "Explicit",
+        "OrderTimeIntegrator": "2",
+        "MeshMovementType": "Poisson"
+    },
+    "Structure": {
+        "GenAlphaType": "GenAlpha",
+        "SpectralRadius": "0.0"
+    },
+    "FSI": {
+        "CouplingScheme": "Monolithic",
+        "AccelerationMethod": "IQN_ILS",
+        "AbsTol": "1.e-10",
+        "RelTol": "1.e-6",
+        "OmegaInit": "0.1",
+        "PartitionedMaxIter": "100",
+        "UpdateMethod": "ImplicitPressureStructure",
+        "DivergenceCorrectionMinIter": "1",
+        "DivergenceCorrectionMaxIter": "20",
+        "DivergenceCorrectionAbsTol": "1e-12",
+        "DivergenceCorrectionRelTol": "0.1",
+        "CouplingMethod": "DirichletNeumann",
+        "InitialGuessCouplingScheme": "SolutionExtrapolatedToEndOfTimeStep",
+        "GeometricTolerance": "1.e-10",
+        "BlockPreconditionerType": "BlockLowerTriangularSchur",
+        "SchurPreconditionerType": "AddedMassDtN",
+        "AddedMassVariant": "MultigridVcycle",
+        "TractionTransfer": "Residual"
+    },
+    "Output": {
+        "OutputDirectory": "./output_test/",
+        "OutputName": "fsi_semi_implicit_iterations_monolithic",
+        "WriteOutput": "false"
+    }
+}

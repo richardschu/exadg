@@ -47,10 +47,15 @@ public:
   setup(std::shared_ptr<SolverFluid<dim, Number>>     fluid_in,
         std::shared_ptr<SolverStructure<dim, Number>> structure_in);
 
+  /*
+   * If the coupled problem is solved again in the same time step (`is_repetition`), the iteration
+   * starts from the last displacement of the structure.
+   */
   void
   solve(std::function<void(VectorType &, VectorType const &, unsigned int)> const &
                                                               apply_dirichlet_robin_scheme,
-        std::function<bool(VectorType const &, bool)> const & external_convergence_callback = {});
+        std::function<bool(VectorType const &, bool)> const & external_convergence_callback = {},
+        bool const                                            is_repetition = false);
 
   void
   print_iterations(dealii::ConditionalOStream const & pcout) const;

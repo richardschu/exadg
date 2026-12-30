@@ -72,10 +72,15 @@ public:
         std::shared_ptr<InterfaceCoupling<1, dim, Number>> structure_to_fluid_in,
         std::shared_ptr<InterfaceCoupling<1, dim, Number>> fluid_to_structure_in);
 
+  /*
+   * If the coupled problem is solved again in the same time step (`is_repetition`), the mesh and
+   * the intermediate fluid velocity do not change, and the solver starts from the last solution.
+   */
   void
   solve(std::function<void(VectorType const &)> const & move_mesh_fn,
         VectorType &                                    traction_fluid_n,
-        VectorType &                                    traction_fluid_np);
+        VectorType &                                    traction_fluid_np,
+        bool const                                      is_repetition = false);
 
   void
   print_iterations(dealii::ConditionalOStream const & pcout_in) const;
@@ -142,6 +147,9 @@ private:
   unsigned long long n_line_search_backtracks = 0;
   unsigned long long n_block_p00_vcycles      = 0;
   VectorType         last_initial_wall_residual;
+
+  // norm of the first residual of the time step
+  double initial_residual_norm = 0.0;
 };
 
 } // namespace FSI

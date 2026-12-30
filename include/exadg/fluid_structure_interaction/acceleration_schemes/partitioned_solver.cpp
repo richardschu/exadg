@@ -134,7 +134,8 @@ void
 PartitionedSolver<dim, Number>::solve(
   std::function<void(VectorType &, VectorType const &, unsigned int const)> const &
                                                         apply_dirichlet_robin_scheme,
-  std::function<bool(VectorType const &, bool)> const & external_convergence_callback)
+  std::function<bool(VectorType const &, bool)> const & external_convergence_callback,
+  bool const                                            is_repetition)
 {
   bool step_converged = false;
 
@@ -143,7 +144,7 @@ PartitionedSolver<dim, Number>::solve(
     structure->pde_operator->initialize_dof_vector(vector);
   };
   auto const lambda_get_iterate = [&](VectorType & vector, unsigned int const iteration_counter) {
-    if(iteration_counter == 0)
+    if(iteration_counter == 0 and not is_repetition)
     {
       if(this->parameters.initial_guess_coupling_scheme ==
          InitialGuessCouplingScheme::SolutionExtrapolatedToEndOfTimeStep)
@@ -195,27 +196,31 @@ PartitionedSolver<dim, Number>::solve(
                                                                    lambda_check_convergence);
 
   // Update counters to compute average FSI iterations over time steps.
-  partitioned_iterations.first += 1;
+  if(not is_repetition)
+    partitioned_iterations.first += 1;
   partitioned_iterations.second += iteration_counter;
 
-  work_stats.n_time_steps += 1;
+  if(not is_repetition)
+    work_stats.n_time_steps += 1;
   work_stats.total_iterations += iteration_counter;
-  work_stats.last_step_hit_max_iter =
+  bool const hit_max_iter =
     (not step_converged) and (iteration_counter >= parameters.partitioned_max_iter);
+  work_stats.last_step_hit_max_iter =
+    hit_max_iter or (is_repetition and work_stats.last_step_hit_max_iter);
   if(not step_converged)
     work_stats.n_unconverged_steps += 1;
-  if(work_stats.last_step_hit_max_iter)
+  if(hit_max_iter)
     work_stats.n_max_iter_hits += 1;
 
   unsigned int const cold_window = std::max(1u, parameters.reused_time_steps);
   if(work_stats.n_time_steps <= cold_window)
   {
-    work_stats.cold_start_steps += 1;
+    work_stats.cold_start_steps += is_repetition ? 0 : 1;
     work_stats.cold_start_iterations += iteration_counter;
   }
   else
   {
-    work_stats.warm_steps += 1;
+    work_stats.warm_steps += is_repetition ? 0 : 1;
     work_stats.warm_iterations += iteration_counter;
   }
 }
