@@ -1329,7 +1329,7 @@ TimeIntBDFDualSplitting<dim, Number>::rhs_viscous(VectorType &       rhs,
   /*
    *  apply mass operator
    */
-  pde_operator->apply_mass_operator(rhs, velocity_mass_operator);
+  pde_operator->apply_mass_operator_momentum(rhs, velocity_mass_operator);
   rhs *= this->bdf.get_gamma0() / this->get_time_step_size();
 
   // The projection step contains the penalty term of an obstacle, which is replaced by the implicit
@@ -1376,7 +1376,7 @@ TimeIntBDFDualSplitting<dim, Number>::residual_rhs_viscous(
   VectorType const & velocity_mass_operator) const
 {
   // Intermediate velocity contribution.
-  pde_operator->apply_mass_operator(rhs, velocity_mass_operator);
+  pde_operator->apply_mass_operator_momentum(rhs, velocity_mass_operator);
   rhs *= this->bdf.get_gamma0() / this->get_time_step_size();
 
   // The projection step contains the penalty term of an obstacle, which is replaced by the implicit

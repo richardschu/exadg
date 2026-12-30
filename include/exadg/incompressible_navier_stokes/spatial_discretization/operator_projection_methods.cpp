@@ -910,7 +910,7 @@ OperatorProjectionMethods<dim, Number>::evaluate_nonlinear_residual(
     this->update_viscosity(src);
   }
 
-  this->mass_operator.apply_scale(dst, scaling_factor_mass, src);
+  this->mass_operator_momentum.apply_scale(dst, scaling_factor_mass, src);
 
   // implicitly treated convective term
   if(this->param.implicit_nonlinear_convective_problem())
@@ -957,7 +957,7 @@ OperatorProjectionMethods<dim, Number>::evaluate_linearized_residual(
     this->update_viscosity(src);
   }
 
-  this->mass_operator.apply_scale(dst, scaling_factor_mass, src);
+  this->mass_operator_momentum.apply_scale(dst, scaling_factor_mass, src);
 
   // convective term
   if(this->param.convective_problem())

@@ -489,6 +489,15 @@ public:
   void
   apply_mass_operator_add(VectorType & dst, VectorType const & src) const;
 
+  // Mass operator of the discrete time derivative in the momentum equation, integrated with the
+  // quadrature rule of the operator on the left-hand side. On curved cells, different rules lead to
+  // errors that increase for small time step sizes.
+  void
+  apply_mass_operator_momentum(VectorType & dst, VectorType const & src) const;
+
+  void
+  apply_mass_operator_momentum_add(VectorType & dst, VectorType const & src) const;
+
   // body force term
   void
   evaluate_add_body_force_term(VectorType & dst, double const time) const;
@@ -833,6 +842,7 @@ protected:
    * Basic operators.
    */
   MassOperator<dim, dim, Number>  mass_operator;
+  MassOperator<dim, dim, Number>  mass_operator_momentum;
   ConvectiveOperator<dim, Number> convective_operator;
   ViscousOperator<dim, Number>    viscous_operator;
   RHSOperator<dim, Number>        rhs_operator;

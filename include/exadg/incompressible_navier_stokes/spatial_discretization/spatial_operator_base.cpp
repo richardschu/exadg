@@ -513,6 +513,11 @@ SpatialOperatorBase<dim, Number>::initialize_operators(std::string const & dof_i
   mass_operator_data.quad_index = get_quad_index_velocity_standard();
   mass_operator.initialize(*matrix_free, constraint_u, mass_operator_data);
 
+  // The nonlinear residual contains the mass operator with the standard quadrature rule.
+  if(param.treatment_of_convective_term == TreatmentOfConvectiveTerm::LinearlyImplicit)
+    mass_operator_data.quad_index = get_quad_index_velocity_linearized();
+  mass_operator_momentum.initialize(*matrix_free, constraint_u, mass_operator_data);
+
   // inverse mass operator velocity
   InverseMassOperatorData<Number> inverse_mass_operator_data_velocity;
   inverse_mass_operator_data_velocity.dof_index  = get_dof_index_velocity();
@@ -1911,6 +1916,22 @@ SpatialOperatorBase<dim, Number>::apply_mass_operator_add(VectorType &       dst
                                                           VectorType const & src) const
 {
   mass_operator.apply_add(dst, src);
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::apply_mass_operator_momentum(VectorType &       dst,
+                                                               VectorType const & src) const
+{
+  mass_operator_momentum.apply(dst, src);
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::apply_mass_operator_momentum_add(VectorType &       dst,
+                                                                   VectorType const & src) const
+{
+  mass_operator_momentum.apply_add(dst, src);
 }
 
 template<int dim, typename Number>

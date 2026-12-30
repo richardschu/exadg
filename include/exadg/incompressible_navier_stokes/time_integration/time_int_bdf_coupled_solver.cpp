@@ -403,7 +403,7 @@ TimeIntBDFCoupled<dim, Number>::do_timestep_solve()
     // If the viscous term is linear, the update of the viscosity in the Picard
     // solver is skipped.
     VectorType rhs(sum_alphai_ui);
-    pde_operator->apply_mass_operator(rhs, sum_alphai_ui);
+    pde_operator->apply_mass_operator_momentum(rhs, sum_alphai_ui);
     if(this->param.right_hand_side)
       pde_operator->evaluate_add_body_force_term(rhs, this->get_next_time());
 
@@ -672,7 +672,7 @@ TimeIntBDFCoupled<dim, Number>::evaluate_right_hand_side(BlockVectorType & rhs,
   }
 
   // apply mass operator to sum_alphai_ui and add to rhs vector
-  pde_operator->apply_mass_operator_add(rhs.block(0), sum_alphai_ui);
+  pde_operator->apply_mass_operator_momentum_add(rhs.block(0), sum_alphai_ui);
 
   rhs_add_penalty_terms(rhs.block(0));
 

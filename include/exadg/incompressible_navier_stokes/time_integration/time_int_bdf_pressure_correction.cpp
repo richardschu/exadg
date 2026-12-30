@@ -878,7 +878,7 @@ TimeIntBDFPressureCorrection<dim, Number>::rhs_momentum(VectorType &       rhs,
     sum_alphai_ui.add(this->bdf.get_alpha(i) / this->get_time_step_size(), velocity[i]);
   }
 
-  pde_operator->apply_mass_operator_add(rhs, sum_alphai_ui);
+  pde_operator->apply_mass_operator_momentum_add(rhs, sum_alphai_ui);
 
   // penalty term of an obstacle
   pde_operator->rhs_immersed_obstacle_add(rhs);

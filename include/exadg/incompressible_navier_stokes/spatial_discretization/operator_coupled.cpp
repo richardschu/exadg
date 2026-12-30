@@ -551,7 +551,7 @@ OperatorCoupled<dim, Number>::evaluate_nonlinear_residual(BlockVectorType &     
   // velocity-block
 
   if(this->unsteady_problem_has_to_be_solved())
-    this->mass_operator.apply_scale(dst.block(0), scaling_factor_mass, src.block(0));
+    this->mass_operator_momentum.apply_scale(dst.block(0), scaling_factor_mass, src.block(0));
   else
     dst.block(0) = 0.0;
 
@@ -629,7 +629,7 @@ OperatorCoupled<dim, Number>::evaluate_linearized_residual(BlockVectorType &    
   // velocity-block
 
   if(this->unsteady_problem_has_to_be_solved())
-    this->mass_operator.apply_scale(dst.block(0), scaling_factor_mass, src.block(0));
+    this->mass_operator_momentum.apply_scale(dst.block(0), scaling_factor_mass, src.block(0));
   else
     dst.block(0) = 0.0;
 

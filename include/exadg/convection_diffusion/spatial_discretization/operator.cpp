@@ -175,8 +175,14 @@ Operator<dim, Number>::setup_operators()
 {
   // mass operator
   MassOperatorData<dim, Number> mass_operator_data;
-  mass_operator_data.dof_index                 = get_dof_index();
-  mass_operator_data.quad_index                = get_quad_index();
+  mass_operator_data.dof_index = get_dof_index();
+  // same quadrature rule as for the operator on the left-hand side of BDF time integration schemes
+  mass_operator_data.quad_index =
+    (param.use_overintegration and param.convective_problem() and
+     param.temporal_discretization == TemporalDiscretization::BDF and
+     param.treatment_of_convective_term == TreatmentOfConvectiveTerm::Implicit) ?
+      get_quad_index_overintegration() :
+      get_quad_index();
   mass_operator_data.use_cell_based_face_loops = param.use_cell_based_face_loops;
   mass_operator_data.implement_block_diagonal_preconditioner_matrix_free =
     param.implement_block_diagonal_preconditioner_matrix_free;
