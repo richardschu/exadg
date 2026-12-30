@@ -195,7 +195,7 @@ public:
       prm.add_parameter("BlockHeight",              geometry.block_height,     "Height of the block.");
       prm.add_parameter("BlockWidth",               geometry.block_width,      "Width of the block.");
       prm.add_parameter("BallDiameter",             geometry.ball_diameter,    "Diameter of a ball in the center that replaces the block, 0 = block.");
-      prm.add_parameter("BallCells",                geometry.n_cells_ball,     "Number of cells per edge of the box around the ball.");
+      prm.add_parameter("BallCells",                geometry.n_cells_ball,     "Number of cells per edge of the box around the ball, 0 = mesh without curved cells (MeshType Immersed).");
       prm.add_parameter("ChannelHeight",            geometry.height,           "Height of the channel.");
       prm.add_parameter("LengthUpstream",           geometry.length_upstream,  "Length of the channel upstream of the block.");
       prm.add_parameter("LengthDownstream",         geometry.length_downstream,"Length of the channel downstream of the block.");

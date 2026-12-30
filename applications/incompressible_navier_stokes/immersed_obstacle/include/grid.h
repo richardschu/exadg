@@ -351,7 +351,11 @@ create_channel(dealii::Triangulation<dim> & tria,
   std::vector<double> upstream = graded_cell_sizes(geometry.length_upstream, h, r, h_max);
   std::reverse(upstream.begin(), upstream.end());
   append(step_sizes[0], upstream);
-  std::vector<double> const box(geometry.n_cells_ball, geometry.width() / geometry.n_cells_ball);
+  // without curved cells, the cells in the box have the size of the cells at the wall
+  unsigned int const        n_cells_box = geometry.n_cells_ball > 0 ?
+                                            geometry.n_cells_ball :
+                                            std::ceil(geometry.width() / geometry.cell_size_wall - 1.e-8);
+  std::vector<double> const box(n_cells_box, geometry.width() / n_cells_box);
   if(geometry.is_ball())
     append(step_sizes[0], box);
   else
@@ -395,7 +399,10 @@ create_channel(dealii::Triangulation<dim> & tria,
   if constexpr(dim == 3)
     p2[2] = geometry.depth;
 
-  if(geometry.is_ball())
+  AssertThrow(not(geometry.is_ball() and geometry.n_cells_ball == 0 and remove_block),
+              dealii::ExcMessage("The fitted mesh needs cells around the ball."));
+
+  if(geometry.is_ball() and geometry.n_cells_ball > 0)
   {
     AssertThrow(hypercube, dealii::ExcMessage("Not implemented."));
     AssertThrow(geometry.width() < geometry.height and
