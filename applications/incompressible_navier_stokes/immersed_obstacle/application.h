@@ -34,7 +34,7 @@ namespace IncNS
 namespace ImmersedObstacleApplication
 {
 /*
- * Fitted: the block is removed from the mesh
+ * Fitted: the block (or ball) is removed from the mesh
  * Immersed: the mesh covers the block as well, the cells outside of the block are those of `Fitted`
  */
 enum class MeshType
@@ -194,6 +194,8 @@ public:
       prm.add_parameter("MeshMotionPeriod",         mesh_motion_period,        "Period of the motion of the mesh.");
       prm.add_parameter("BlockHeight",              geometry.block_height,     "Height of the block.");
       prm.add_parameter("BlockWidth",               geometry.block_width,      "Width of the block.");
+      prm.add_parameter("BallDiameter",             geometry.ball_diameter,    "Diameter of a ball in the center that replaces the block, 0 = block.");
+      prm.add_parameter("BallCells",                geometry.n_cells_ball,     "Number of cells per edge of the box around the ball.");
       prm.add_parameter("ChannelHeight",            geometry.height,           "Height of the channel.");
       prm.add_parameter("LengthUpstream",           geometry.length_upstream,  "Length of the channel upstream of the block.");
       prm.add_parameter("LengthDownstream",         geometry.length_downstream,"Length of the channel downstream of the block.");
@@ -316,8 +318,8 @@ private:
       this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
       this->param.inverse_mass_preconditioner.implementation_type = InverseMassType::BlockMatrices;
     }
-    this->param.mapping_degree              = 1;
-    this->param.mapping_degree_coarse_grids = 1;
+    this->param.mapping_degree              = geometry.is_ball() ? this->param.degree_u : 1;
+    this->param.mapping_degree_coarse_grids = this->param.mapping_degree;
     this->param.degree_p                    = DegreePressure::MixedOrder;
     this->param.spatial_discretization      = spatial_discretization;
 
@@ -525,6 +527,16 @@ private:
       box.end[1]   = geometry.block_height + extra_height;
       if constexpr(dim == 3)
         box.end[2] = geometry.depth;
+      if(geometry.is_ball())
+      {
+        box.is_ball = true;
+        for(unsigned int d = 0; d < dim; ++d)
+        {
+          double const center = geometry.ball_center<dim>()[d] + (d == 0 ? offset_x : 0.0);
+          box.begin[d]        = center - 0.5 * geometry.ball_diameter;
+          box.end[d]          = center + 0.5 * geometry.ball_diameter;
+        }
+      }
       box.direction[1] = 1.0;
       box.center[0]    = 0.5 * (box.begin[0] + box.end[0]);
 

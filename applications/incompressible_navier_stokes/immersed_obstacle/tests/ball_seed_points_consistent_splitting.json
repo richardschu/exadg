@@ -1,0 +1,43 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "3",
+        "DegreeMax": "3",
+        "RefineSpaceMin": "0",
+        "RefineSpaceMax": "0"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "TemporalDiscretization": "BDFConsistentSplitting",
+        "SolverType": "Unsteady",
+        "TimeStepSize": "5e-3",
+        "EndTime": "0.05",
+        "RampTime": "0.1",
+        "MeanVelocity": "0.02",
+        "TreatmentOfConvectiveTerm": "LinearlyImplicit",
+        "RelTol": "1e-10",
+        "AbsTol": "1e-16",
+        "PreconditionerVelocity": "Multigrid",
+        "LengthUpstream": "0.02",
+        "LengthDownstream": "0.05",
+        "MeshType": "Immersed",
+        "WriteSolution": "false",
+        "PrintPressureDrop": "true",
+        "ObstacleType": "SeedPoints",
+        "PointDistance": "5e-4",
+        "BallDiameter": "0.008",
+        "CellSizeWall": "1e-3"
+    },
+    "Output": {
+        "OutputDirectory": "results/immersed_obstacle/",
+        "OutputName": "ball_seed_points_consistent_splitting",
+        "WriteOutput": "false"
+    }
+}

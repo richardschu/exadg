@@ -42,7 +42,8 @@ enum class MotionType
 };
 
 /*
- * Box [begin, end] that is fixed or moves as a rigid body:
+ * Box [begin, end], or the ball inscribed in a cube if `is_ball`, that is fixed or moves as a rigid
+ * body:
  *   Translation = displacement amplitude * s(t) in the direction of `direction`
  *   Rotation    = rotation in the x-y plane around `center` by the angle amplitude * s(t)
  * with s(t) = 1/2 (1 - cos(2 pi t / period)), such that the motion starts at rest.
@@ -52,6 +53,7 @@ struct BoxData
 {
   dealii::Point<dim> begin;
   dealii::Point<dim> end;
+  bool               is_ball = false;
 
   double sigma = 1.e5;
 
@@ -110,8 +112,11 @@ public:
         if(data.points_on_surface and (j == 0 or j == n_cells[d]))
           volume *= 0.5;
       }
-      reference_points.push_back(p);
-      volumes.push_back(volume);
+      if(signed_distance(p) < 0.0 or not data.is_ball)
+      {
+        reference_points.push_back(p);
+        volumes.push_back(volume);
+      }
     }
   }
 
@@ -130,12 +135,7 @@ public:
   double
   get_coefficient(dealii::Point<dim> const & point, double const time) const final
   {
-    dealii::Point<dim> const p = pull_back(point, time);
-
-    // signed distance to the surface, negative in the box
-    double distance = -std::numeric_limits<double>::max();
-    for(unsigned int d = 0; d < dim; ++d)
-      distance = std::max(distance, std::max(data.begin[d] - p[d], p[d] - data.end[d]));
+    double const distance = signed_distance(pull_back(point, time));
 
     if(data.transition_width > 0.0)
       return data.sigma * 0.5 * (1.0 - std::tanh(distance / data.transition_width));
@@ -176,6 +176,20 @@ public:
   }
 
 private:
+  // signed distance to the surface, negative in the obstacle
+  double
+  signed_distance(dealii::Point<dim> const & p) const
+  {
+    if(data.is_ball)
+      return p.distance(data.begin + 0.5 * (data.end - data.begin)) -
+             0.5 * (data.end[0] - data.begin[0]);
+
+    double distance = -std::numeric_limits<double>::max();
+    for(unsigned int d = 0; d < dim; ++d)
+      distance = std::max(distance, std::max(data.begin[d] - p[d], p[d] - data.end[d]));
+    return distance;
+  }
+
   double
   state(double const time) const
   {
