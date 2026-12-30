@@ -283,6 +283,26 @@ OperatorProjectionMethods<dim, Number>::initialize_laplace_operator()
 
   laplace_operator_data.kernel_data.IP_factor = this->param.IP_factor_pressure;
 
+  // In cells partly covered by an immersed obstacle, the Laplace operator is the product of the
+  // divergence, the inverse mass, and the gradient operator plus the difference between the penalty
+  // term and the pressure jumps lifted to the velocity space. The latter has to be positive, which
+  // requires a larger penalty factor than coercivity in case of low polynomial degrees.
+  if(this->has_immersed_obstacle())
+  {
+    double const degree_u = this->param.degree_u;
+    double const degree_p = this->param.get_degree_p(this->param.degree_u);
+    double       factor   = 1.0;
+    if(this->param.grid.element_type != ElementType::Simplex)
+      factor =
+        std::max(factor,
+                 (degree_u + 1.0) * (degree_u + 2.0) / (2.0 * (degree_p + 1.0) * (degree_p + 1.0)));
+    if(this->param.grid.element_type != ElementType::Hypercube)
+      factor =
+        std::max(factor,
+                 (degree_u + 1.0) * (degree_u + dim) / ((degree_p + 1.0) * (degree_p + dim)));
+    laplace_operator_data.kernel_data.IP_factor *= factor;
+  }
+
   laplace_operator_data.cell_coefficient = this->immersed_obstacle_coefficient;
 
   laplace_operator.initialize(this->get_matrix_free(),

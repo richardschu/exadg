@@ -202,27 +202,27 @@ ________________________________________________________________________________
  Time step number = 1       t = 0.00000e+00, dt = 2.50000e-03
 ________________________________________________________________________________
 Time 2.5000e-03, pressure drop 1.0958e-03
-Time 5.0000e-03, pressure drop 6.9530e-03
-Time 7.5000e-03, pressure drop 7.0956e-03
-Time 1.0000e-02, pressure drop 9.1869e-03
-Time 1.2500e-02, pressure drop 1.1122e-02
+Time 5.0000e-03, pressure drop 6.9541e-03
+Time 7.5000e-03, pressure drop 7.0984e-03
+Time 1.0000e-02, pressure drop 9.1880e-03
+Time 1.2500e-02, pressure drop 1.1124e-02
 Time 1.5000e-02, pressure drop 1.3162e-02
 Time 1.7500e-02, pressure drop 1.5212e-02
 Time 2.0000e-02, pressure drop 1.7076e-02
-Time 2.2500e-02, pressure drop 1.9146e-02
-Time 2.5000e-02, pressure drop 2.0883e-02
-Time 2.7500e-02, pressure drop 2.2549e-02
-Time 3.0000e-02, pressure drop 2.4190e-02
-Time 3.2500e-02, pressure drop 2.5780e-02
-Time 3.5000e-02, pressure drop 2.7325e-02
-Time 3.7500e-02, pressure drop 2.7987e-02
-Time 4.0000e-02, pressure drop 2.9626e-02
-Time 4.2500e-02, pressure drop 2.9154e-02
-Time 4.5000e-02, pressure drop 3.0165e-02
-Time 4.7500e-02, pressure drop 3.0727e-02
+Time 2.2500e-02, pressure drop 1.9145e-02
+Time 2.5000e-02, pressure drop 2.0882e-02
+Time 2.7500e-02, pressure drop 2.2548e-02
+Time 3.0000e-02, pressure drop 2.4189e-02
+Time 3.2500e-02, pressure drop 2.5778e-02
+Time 3.5000e-02, pressure drop 2.7324e-02
+Time 3.7500e-02, pressure drop 2.7985e-02
+Time 4.0000e-02, pressure drop 2.9625e-02
+Time 4.2500e-02, pressure drop 2.9152e-02
+Time 4.5000e-02, pressure drop 3.0163e-02
+Time 4.7500e-02, pressure drop 3.0725e-02
 
 ________________________________________________________________________________
 
  Time step number = 20      t = 4.75000e-02, dt = 2.50000e-03
 ________________________________________________________________________________
-Time 5.0000e-02, pressure drop 3.1031e-02
+Time 5.0000e-02, pressure drop 3.1029e-02
