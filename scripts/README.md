@@ -209,7 +209,7 @@ implemented on the GPU:
 - momentum equation: other grad-div formulations in the preconditioner, and H(div)-conforming elements.
 
 Vertex patches of degree 2 in 3D, additive, single precision, on a laptop GPU (GeForce RTX 5070 Ti) with 1 rank and
-12 cores of the CPU with OpenBLAS:
+12 cores of the CPU with OpenBLAS (ExaDG and deal.II in Release mode for both):
 
 | | CPU, setup / application | GPU, setup / application |
 |---|---|---|
