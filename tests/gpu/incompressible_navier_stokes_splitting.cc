@@ -183,6 +183,13 @@ run()
     config.preconditioner_momentum = MomentumPreconditioner::InverseMassMatrix;
     config.variable_viscosity      = false;
     test_solve<dim>(name + ", mixed mesh", config, pcout);
+
+    config.preconditioner_momentum = MomentumPreconditioner::Multigrid;
+    config.amg_coarse_solver       = true;
+    if(test_all)
+      test_solve<dim>(name + ", mixed mesh, algebraic multigrid as coarse grid solver",
+                      config,
+                      pcout);
   }
 }
 

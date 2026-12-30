@@ -1,0 +1,42 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "3",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "2",
+        "DegreeMax": "2",
+        "RefineSpaceMin": "0",
+        "RefineSpaceMax": "0"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "0",
+        "RefineTimeMax": "0"
+    },
+    "Application": {
+        "TemporalDiscretization": "BDFPressureCorrection",
+        "SolverType": "Unsteady",
+        "TimeStepSize": "1e-2",
+        "EndTime": "0.02",
+        "RampTime": "0.02",
+        "MeanVelocity": "0.02",
+        "TreatmentOfConvectiveTerm": "LinearlyImplicit",
+        "RelTol": "1e-6",
+        "AbsTol": "1e-12",
+        "PreconditionerVelocity": "Multigrid",
+        "LengthUpstream": "0.02",
+        "LengthDownstream": "0.02",
+        "MeshType": "Immersed",
+        "WriteSolution": "false",
+        "PrintPressureDrop": "true",
+        "CellSizeWall": "2.5e-3",
+        "CoarseSolver": "GMRES",
+        "ElementType": "Mixed"
+    },
+    "Output": {
+        "OutputDirectory": "results/immersed_obstacle/",
+        "OutputName": "channel_3d_mixed_AMG",
+        "WriteOutput": "false"
+    }
+}

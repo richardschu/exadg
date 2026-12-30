@@ -444,6 +444,8 @@ private:
     // no transfer to continuous elements
     if(config.spatial_discretization == SpatialDiscretization::HDIV)
       param.multigrid_data_momentum.type = MultigridType::phMG;
+    else if(is_mixed and config.amg_coarse_solver)
+      param.multigrid_data_momentum.type = MultigridType::pMG;
     if(config.smoother_momentum == MultigridSmoother::Jacobi)
     {
       param.multigrid_data_momentum.smoother_data.iterations        = 3;

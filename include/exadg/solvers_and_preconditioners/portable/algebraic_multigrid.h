@@ -36,8 +36,8 @@
 #  include <Teuchos_ParameterList.hpp>
 
 // ExaDG
-#  include <exadg/matrix_free/portable/vector.h>
 #  include <exadg/matrix_free/portable/group_partitioner.h>
+#  include <exadg/matrix_free/portable/vector.h>
 #  include <exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.h>
 #  include <exadg/solvers_and_preconditioners/solvers/solver_data.h>
 
@@ -67,13 +67,15 @@ public:
   /**
    * Copies the matrix and sets up the levels. `near_null_space` contains the values of the locally
    * owned degrees of freedom for every mode. The structure of the matrix is only copied by the
-   * first call, i.e. it must not change.
+   * first call, i.e. it must not change. If the vectors have a different numbering than the matrix,
+   * `new_indices` contains the local row of the matrix for every locally owned entry of a vector.
    */
   void
   initialize(dealii::TrilinosWrappers::SparseMatrix const & matrix,
              Teuchos::ParameterList const &                 parameters,
              std::vector<std::vector<double>> const &       near_null_space,
-             unsigned int const                             n_cycles);
+             unsigned int const                             n_cycles,
+             std::vector<unsigned int> const &              new_indices = {});
 
   /**
    * Applies `n_cycles` cycles with a vanishing initial guess.

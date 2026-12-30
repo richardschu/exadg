@@ -119,6 +119,65 @@ struct AlgebraicMultigrid::Implementation
     Kokkos::fence();
   }
 
+  /**
+   * Copies a vector to the numbering of the matrix.
+   */
+  template<typename Number>
+  void
+  copy_to_matrix_numbering(VectorType & dst, VectorDevice<Number> const & src) const
+  {
+    if(not is_renumbered)
+    {
+      copy_on_device(dst, src);
+      return;
+    }
+
+    double *       dst_ptr = dst.get_values();
+    Number const * src_ptr = src.get_values();
+    auto const     indices = new_indices;
+    Kokkos::parallel_for(
+      "ExaDG::Portable::AlgebraicMultigrid::copy_to_matrix_numbering",
+      Kokkos::RangePolicy<ExecutionSpace>(0, src.locally_owned_size()),
+      KOKKOS_LAMBDA(int const i) { dst_ptr[indices(i)] = src_ptr[i]; });
+    Kokkos::fence();
+  }
+
+  template<typename Number>
+  void
+  copy_from_matrix_numbering(VectorDevice<Number> & dst, VectorType const & src) const
+  {
+    if(not is_renumbered)
+    {
+      copy_on_device(dst, src);
+      return;
+    }
+
+    Number *       dst_ptr = dst.get_values();
+    double const * src_ptr = src.get_values();
+    auto const     indices = new_indices;
+    Kokkos::parallel_for(
+      "ExaDG::Portable::AlgebraicMultigrid::copy_from_matrix_numbering",
+      Kokkos::RangePolicy<ExecutionSpace>(0, dst.locally_owned_size()),
+      KOKKOS_LAMBDA(int const i) { dst_ptr[i] = static_cast<Number>(src_ptr[indices(i)]); });
+    Kokkos::fence();
+  }
+
+  void
+  initialize_numbering(std::vector<unsigned int> const & new_indices_rank, MPI_Comm const comm)
+  {
+    is_renumbered = dealii::Utilities::MPI::logical_or(not new_indices_rank.empty(), comm);
+    if(not is_renumbered)
+      return;
+
+    RankGroup const & group        = partitioner->get_group();
+    auto const [first_row, n_rows] = group.get_offset_and_sum(new_indices_rank.size());
+
+    auto const indices_host = create_shared_view(group, new_indices, "new_indices", n_rows);
+    for(std::size_t i = 0; i < new_indices_rank.size(); ++i)
+      indices_host(first_row + i) = first_row + new_indices_rank[i];
+    indices_host.copy_to_device(new_indices);
+  }
+
   void
   initialize_structure(dealii::TrilinosWrappers::SparseMatrix const & matrix_dealii)
   {
@@ -294,6 +353,10 @@ struct AlgebraicMultigrid::Implementation
   std::size_t              first_entry = 0, n_entries = 0;
   std::vector<std::size_t> permutation;
 
+  // row of the matrix for every entry of a vector, for all ranks that share the device
+  bool                                      is_renumbered = false;
+  Kokkos::View<unsigned int *, MemorySpace> new_indices;
+
   // The objects of Trilinos only exist on the ranks that work with the device.
   Teuchos::RCP<typename Matrix::crs_graph_type const> graph;
   Teuchos::RCP<Matrix>                                matrix;
@@ -317,12 +380,16 @@ void
 AlgebraicMultigrid::initialize(dealii::TrilinosWrappers::SparseMatrix const & matrix,
                                Teuchos::ParameterList const &                 parameters,
                                std::vector<std::vector<double>> const &       near_null_space,
-                               unsigned int const                             n_cycles)
+                               unsigned int const                             n_cycles,
+                               std::vector<unsigned int> const &              new_indices)
 {
   typedef typename Implementation::Matrix Matrix;
 
   if(implementation->partitioner == nullptr)
+  {
     implementation->initialize_structure(matrix);
+    implementation->initialize_numbering(new_indices, matrix.get_mpi_communicator());
+  }
 
   implementation->n_cycles = n_cycles;
 
@@ -393,13 +460,17 @@ void
 AlgebraicMultigrid::vmult(VectorDevice<Number> & dst, VectorDevice<Number> const & src) const
 {
   if constexpr(std::is_same_v<Number, double>)
-    implementation->apply_cycles(dst, src);
-  else
   {
-    copy_on_device(implementation->right_hand_side, src);
-    implementation->apply_cycles(implementation->solution, implementation->right_hand_side);
-    copy_on_device(dst, implementation->solution);
+    if(not implementation->is_renumbered)
+    {
+      implementation->apply_cycles(dst, src);
+      return;
+    }
   }
+
+  implementation->copy_to_matrix_numbering(implementation->right_hand_side, src);
+  implementation->apply_cycles(implementation->solution, implementation->right_hand_side);
+  implementation->copy_from_matrix_numbering(dst, implementation->solution);
 }
 
 template<typename Number>
@@ -414,8 +485,8 @@ AlgebraicMultigrid::solve(VectorDevice<Number> &            dst,
   VectorType & solution        = implementation->solution;
   VectorType & right_hand_side = implementation->right_hand_side;
 
-  copy_on_device(solution, dst);
-  copy_on_device(right_hand_side, src);
+  implementation->copy_to_matrix_numbering(solution, dst);
+  implementation->copy_to_matrix_numbering(right_hand_side, src);
 
   typename Implementation::MatrixWrapper const         matrix{*implementation};
   typename Implementation::PreconditionerWrapper const preconditioner{*implementation};
@@ -445,7 +516,7 @@ AlgebraicMultigrid::solve(VectorDevice<Number> &            dst,
     AssertThrow(false, dealii::ExcMessage("Not implemented."));
   }
 
-  copy_on_device(dst, solution);
+  implementation->copy_from_matrix_numbering(dst, solution);
 
   return solver_control.last_step();
 }

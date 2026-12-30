@@ -28,6 +28,7 @@
   dual splitting, simplices, variable viscosity, momentum multigrid: OK
   dual splitting, mixed mesh, variable viscosity, momentum multigrid: OK
   dual splitting, mixed mesh: OK
+  dual splitting, mixed mesh, algebraic multigrid as coarse grid solver: OK
   pressure correction: OK
   pressure correction, separate penalty step: OK
   pressure correction, preconditioners on the CPU: OK
@@ -81,6 +82,7 @@
   dual splitting, simplices, variable viscosity, momentum multigrid: OK
   dual splitting, mixed mesh, variable viscosity, momentum multigrid: OK
   dual splitting, mixed mesh: OK
+  dual splitting, mixed mesh, algebraic multigrid as coarse grid solver: OK
   pressure correction: OK
   pressure correction, separate penalty step: OK
   pressure correction, preconditioners on the CPU: OK
