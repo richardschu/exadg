@@ -27,6 +27,8 @@
   mask, mixed mesh, pressure correction: OK
   mask, mixed mesh, consistent splitting: OK
   mask, mixed mesh, coupled solver: OK
+  mask at the boundaries: OK
+  mask at the boundaries, simplices: OK
   mask, H(div), degree 3, momentum operator, single precision: OK
   mask, H(div), degree 3, momentum operator: OK
   mask, H(div), degree 3, mass operator: OK
@@ -80,6 +82,8 @@
   mask, mixed mesh, degree 2, inverse mass: OK
   mask, mixed mesh, degree 2, inverse mass, single precision: OK
   mask, mixed mesh, pressure correction: OK
+  mask at the boundaries: OK
+  mask at the boundaries, simplices: OK
   mask, H(div), degree 2, momentum operator, single precision: OK
   mask, H(div), degree 2, momentum operator: OK
   mask, H(div), degree 2, mass operator: OK

@@ -293,11 +293,7 @@ OperatorProjectionMethods<dim, Number>::initialize_laplace_operator()
   if(this->has_immersed_obstacle() and
      this->param.spatial_discretization == SpatialDiscretization::L2)
   {
-    laplace_operator.set_additional_operator(
-      [this](VectorType & dst, VectorType const & src) {
-        this->apply_immersed_obstacle_pressure_operator_add(dst, src);
-      },
-      [this]() { return this->inverse_mass_immersed_obstacle->has_difference(); });
+    this->add_immersed_obstacle_to_laplace_operator(laplace_operator);
   }
 }
 

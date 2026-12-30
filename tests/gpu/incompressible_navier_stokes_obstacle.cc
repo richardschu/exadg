@@ -90,6 +90,23 @@ run()
       config.solver_momentum         = LinearSolver::CG;
     }
 
+    // partly covered cells at the boundaries
+    if(obstacle == Obstacle::Mask)
+    {
+      config.obstacle_radius         = 0.6;
+      config.temporal_discretization = TemporalDiscretization::BDFPressureCorrection;
+      for(auto const element_type : {ElementType::Hypercube, ElementType::Simplex})
+      {
+        config.element_type = element_type;
+        test_solve<dim>(type + " at the boundaries" +
+                          (element_type == ElementType::Simplex ? ", simplices" : ""),
+                        config,
+                        pcout);
+      }
+      config.temporal_discretization = TemporalDiscretization::BDFDualSplitting;
+      config.obstacle_radius         = 0.23;
+    }
+
     // H(div) elements
     config.element_type            = ElementType::Hypercube;
     config.preconditioner_momentum = MomentumPreconditioner::PointJacobi;

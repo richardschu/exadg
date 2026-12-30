@@ -68,6 +68,12 @@ namespace ExaDG
 {
 namespace IncNS
 {
+namespace DeviceImplementation
+{
+template<int dim, typename Number>
+class ImmersedObstaclePressureOperator;
+}
+
 template<int dim, typename Number>
 class SpatialOperatorBase;
 
@@ -541,6 +547,13 @@ public:
   void
   apply_immersed_obstacle_pressure_operator_add(VectorType & dst, VectorType const & src) const;
 
+  /*
+   * Adds this operator to the Laplace operator of the pressure, on the CPU and on the device.
+   */
+  void
+  add_immersed_obstacle_to_laplace_operator(
+    Poisson::LaplaceOperator<dim, Number, 1> & laplace_operator);
+
   // force of the fluid on the obstacle divided by the density of the fluid
   dealii::Tensor<1, dim>
   calculate_force_on_immersed_obstacle(VectorType const & velocity) const;
@@ -868,6 +881,10 @@ protected:
 
   // Inverse of the mass matrix including the penalty term, nullptr in the same cases.
   std::shared_ptr<ImmersedObstacleInverseMass<dim, Number>> inverse_mass_immersed_obstacle;
+
+  // Pressure operator of partly covered cells on the device (GPU), only used for Device::GPU
+  std::shared_ptr<DeviceImplementation::ImmersedObstaclePressureOperator<dim, Number>>
+    immersed_obstacle_pressure_operator_device;
 
   // The coefficient has changed in the last call of update_immersed_obstacle().
   bool immersed_obstacle_coefficient_has_changed = false;

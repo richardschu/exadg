@@ -124,7 +124,7 @@ template<int dim>
 class MovingSphere : public ImmersedObstacle<dim>
 {
 public:
-  MovingSphere(ImmersedObstacleType const type) : type(type)
+  MovingSphere(ImmersedObstacleType const type, double const radius) : type(type), radius(radius)
   {
   }
 
@@ -195,7 +195,7 @@ private:
 
   ImmersedObstacleType const type;
 
-  double const radius = 0.23, sigma = 1.0e4, velocity_center = 5.0;
+  double const radius, sigma = 1.0e4, velocity_center = 5.0;
 };
 
 template<int dim, typename Number>
@@ -273,6 +273,8 @@ struct Configuration
   SpatialDiscretization spatial_discretization = SpatialDiscretization::L2;
 
   Obstacle obstacle = Obstacle::None;
+  // the domain is the unit square or cube
+  double obstacle_radius = 0.23;
 
   // preconditioner of the global mass solver for H(div) elements
   PreconditionerMass preconditioner_mass = PreconditionerMass::PointJacobi;
@@ -620,9 +622,11 @@ private:
       std::make_shared<dealii::Functions::ZeroFunction<dim>>(1);
     this->field_functions->right_hand_side = std::make_shared<Wave<dim>>(dim, 0.2);
     if(config.obstacle != Obstacle::None)
-      this->field_functions->immersed_obstacle = std::make_shared<MovingSphere<dim>>(
-        config.obstacle == Obstacle::Mask ? ImmersedObstacleType::Mask :
-                                            ImmersedObstacleType::SeedPoints);
+      this->field_functions->immersed_obstacle =
+        std::make_shared<MovingSphere<dim>>(config.obstacle == Obstacle::Mask ?
+                                              ImmersedObstacleType::Mask :
+                                              ImmersedObstacleType::SeedPoints,
+                                            config.obstacle_radius);
   }
 
   std::shared_ptr<dealii::Function<dim>>

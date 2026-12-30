@@ -23,6 +23,7 @@
 #include <exadg/functions_and_boundary_conditions/interpolate.h>
 #include <exadg/grid/grid_utilities.h>
 #include <exadg/grid/mapping_dof_vector.h>
+#include <exadg/incompressible_navier_stokes/device/immersed_obstacle_pressure_operator.h>
 #include <exadg/incompressible_navier_stokes/device/velocity_operators.h>
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_projection.h>
 #include <exadg/incompressible_navier_stokes/spatial_discretization/spatial_operator_base.h>
@@ -2282,6 +2283,55 @@ SpatialOperatorBase<dim, Number>::apply_immersed_obstacle_pressure_operator_add(
   inverse_mass_immersed_obstacle->apply_difference(velocity, gradient);
   divergence_operator.apply(divergence, velocity);
   dst.add(-1.0, divergence);
+}
+
+template<int dim, typename Number>
+void
+SpatialOperatorBase<dim, Number>::add_immersed_obstacle_to_laplace_operator(
+  Poisson::LaplaceOperator<dim, Number, 1> & laplace_operator)
+{
+  typedef Poisson::LaplaceOperator<dim, Number, 1>                            LaplaceOperator;
+  typedef DeviceImplementation::ImmersedObstaclePressureOperator<dim, Number> OperatorDevice;
+
+  // The operator on the device refers to the partitioner of the Laplace operator.
+  immersed_obstacle_pressure_operator_device = nullptr;
+
+  typename LaplaceOperator::FunctionDevice function_device;
+
+  if(param.device == Device::GPU and param.gradp_integrated_by_parts and
+     param.gradp_formulation == FormulationPressureGradientTerm::Weak and
+     param.divu_integrated_by_parts and
+     param.divu_formulation == FormulationVelocityDivergenceTerm::Weak)
+  {
+    function_device = [this](Portable::VectorDevice<Number> &       dst,
+                             Portable::VectorDevice<Number> const & src,
+                             Portable::GroupPartitioner const &     partitioner) {
+      auto & operator_device = immersed_obstacle_pressure_operator_device;
+      if(operator_device == nullptr)
+      {
+        typename OperatorDevice::Data data;
+        data.dof_index_velocity            = get_dof_index_velocity();
+        data.dof_index_pressure            = get_dof_index_pressure();
+        data.quad_index                    = get_quad_index_velocity_standard();
+        data.n_q_points_1d                 = param.degree_u + 1;
+        data.gradient_uses_boundary_data   = param.gradp_use_boundary_data;
+        data.divergence_uses_boundary_data = param.divu_use_boundary_data;
+        data.boundary_descriptor           = boundary_descriptor;
+
+        operator_device = std::make_shared<OperatorDevice>(
+          get_matrix_free(), constraint_p, *inverse_mass_immersed_obstacle, partitioner, data);
+      }
+      operator_device->update();
+      operator_device->vmult_add(dst, src);
+    };
+  }
+
+  laplace_operator.set_additional_operator(
+    [this](VectorType & dst, VectorType const & src) {
+      apply_immersed_obstacle_pressure_operator_add(dst, src);
+    },
+    [this]() { return inverse_mass_immersed_obstacle->has_difference(); },
+    function_device);
 }
 
 template<int dim, typename Number>

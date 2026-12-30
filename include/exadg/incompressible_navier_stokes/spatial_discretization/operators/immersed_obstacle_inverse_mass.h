@@ -122,6 +122,20 @@ public:
   void
   apply_difference(VectorType & dst, VectorType const & src) const;
 
+  /*
+   * Matrices of apply_difference() for one component of the velocity and the cell batches that
+   * contain partly covered cells, stored row by row.
+   */
+  std::vector<std::pair<unsigned int, dealii::VectorizedArray<Number> const *>>
+  get_matrices_difference() const;
+
+  // Changes whenever the matrices are computed.
+  unsigned int
+  get_version() const
+  {
+    return version;
+  }
+
 private:
   typedef dealii::VectorizedArray<Number> scalar;
 
@@ -180,6 +194,8 @@ private:
   // state of the last update
   double       scaling_factor_mass_last = 0.0;
   unsigned int kernel_version           = 0;
+
+  unsigned int version = 0;
 
   // Inverse matrices of the batches with obstacle for one component of the velocity.
   std::vector<std::size_t>      offsets;

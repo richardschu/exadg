@@ -85,6 +85,7 @@ ImmersedObstacleInverseMass<dim, Number>::update()
   {
     scaling_factor_mass_last = scaling_factor_mass;
     kernel_version           = kernel->get_version();
+    ++version;
 
     if(data.space_is_l2_conforming)
       compute_cell_matrices();
@@ -261,6 +262,26 @@ ImmersedObstacleInverseMass<dim, Number>::apply_difference(VectorType &       ds
 {
   dst = 0.0;
   apply_cell_matrices(dst, src, offsets_difference, matrices_difference);
+}
+
+template<int dim, typename Number>
+std::vector<std::pair<unsigned int, dealii::VectorizedArray<Number> const *>>
+ImmersedObstacleInverseMass<dim, Number>::get_matrices_difference() const
+{
+  std::vector<std::pair<unsigned int, scalar const *>> result;
+
+  unsigned int index = 0;
+  for(unsigned int const cell : kernel->get_covered_batches())
+  {
+    if(cell >= matrix_free.n_cell_batches() or index >= offsets_difference.size())
+      continue;
+
+    std::size_t const offset = offsets_difference[index++];
+    if(offset != std::numeric_limits<std::size_t>::max())
+      result.push_back({cell, matrices_difference.data() + offset});
+  }
+
+  return result;
 }
 
 template<int dim, typename Number>

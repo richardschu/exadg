@@ -202,8 +202,8 @@ struct LaplaceKernelDG : public LaplaceKernel
 
 /**
  * Sum of a Laplace operator on the device and the additional operator of the Laplace operator on
- * the CPU, see LaplaceOperator::set_additional_operator(). The latter is evaluated on the CPU, i.e.
- * the vectors are copied if it is not zero.
+ * the CPU, see LaplaceOperator::set_additional_operator(). If there is no function for the device,
+ * the latter is evaluated on the CPU, i.e. the vectors are copied if it is not zero.
  */
 template<int dim, int n_components, typename Number>
 class LaplaceOperatorWithAdditionalOperator : public Portable::OperatorBase<Number>
@@ -237,10 +237,22 @@ public:
   {
     laplace_operator_device->vmult(dst, src);
 
-    if(operator_host.has_additional_operator())
-    {
-      auto const & partitioner = get_group_partitioner();
+    if(not(operator_host.has_additional_operator()))
+      return;
 
+    ProfilerScope const scope("Additional operator");
+
+    auto const & partitioner = get_group_partitioner();
+
+    if(operator_host.get_additional_operator_device() != nullptr)
+    {
+      src.update_ghost_values();
+      operator_host.get_additional_operator_device()(dst, src, partitioner);
+      Portable::compress_add(dst);
+      src.zero_out_ghost_values();
+    }
+    else
+    {
       if(src_host.size() == 0)
       {
         operator_host.initialize_dof_vector(src_host);

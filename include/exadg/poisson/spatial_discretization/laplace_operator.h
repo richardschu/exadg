@@ -28,6 +28,7 @@
 
 // ExaDG
 #include <exadg/grid/grid_data.h>
+#include <exadg/matrix_free/portable/group_partitioner.h>
 #include <exadg/operators/cell_coefficient.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/interior_penalty_parameter.h>
@@ -348,6 +349,12 @@ private:
 public:
   typedef Number value_type;
 
+  // dst += A src for vectors on the device with the given partitioner
+  typedef std::function<void(Portable::VectorDevice<Number> &,
+                             Portable::VectorDevice<Number> const &,
+                             Portable::GroupPartitioner const &)>
+    FunctionDevice;
+
   void
   initialize(dealii::MatrixFree<dim, Number> const &   matrix_free,
              dealii::AffineConstraints<Number> const & affine_constraints,
@@ -373,14 +380,25 @@ public:
   /*
    * Function dst += A src with a symmetric, positive semi-definite operator A that is added to this
    * operator. It is part of vmult(), but not of the diagonal and other functions used for
-   * preconditioning.
+   * preconditioning. `function_device` is the same function for vectors on the device and is
+   * optional. It must not communicate, i.e. the ghost values of `src` are updated before and `dst`
+   * is compressed afterwards.
    */
   void
   set_additional_operator(std::function<void(VectorType &, VectorType const &)> const & function,
-                          std::function<bool()> const &                                 is_nonzero)
+                          std::function<bool()> const &                                 is_nonzero,
+                          FunctionDevice const & function_device = nullptr)
   {
     additional_operator            = function;
     additional_operator_is_nonzero = is_nonzero;
+    additional_operator_device     = function_device;
+  }
+
+  // Function on the device, nullptr if it is not available.
+  FunctionDevice const &
+  get_additional_operator_device() const
+  {
+    return additional_operator_device;
   }
 
   // Whether set_additional_operator() has been called.
@@ -534,6 +552,7 @@ private:
 
   std::function<void(VectorType &, VectorType const &)> additional_operator;
   std::function<bool()>                                 additional_operator_is_nonzero;
+  FunctionDevice                                        additional_operator_device;
 };
 
 } // namespace Poisson
