@@ -175,6 +175,40 @@ copy_from_tpetra(dealii::LinearAlgebra::distributed::Vector<double> & dst,
     dst.local_element(i) = view(i, 0);
 }
 
+/**
+ * MueLu aggregates blocks of consecutive unknowns, and each aggregate has to contain unknowns of
+ * all components. With one unknown per component and block, this requires that the components
+ * alternate. If the unknowns of a cell are sorted by components instead (discontinuous elements),
+ * all unknowns of a cell form one block.
+ */
+inline unsigned int
+get_block_size_aggregation(std::vector<std::vector<bool>> const & constant_modes,
+                           unsigned int const                     n_components,
+                           MPI_Comm const &                       mpi_comm)
+{
+  unsigned int const n_dofs = constant_modes.empty() ? 0 : constant_modes[0].size();
+
+  auto const has_period = [&](unsigned int const block_size) {
+    for(auto const & mode : constant_modes)
+      for(unsigned int i = block_size; i < n_dofs; ++i)
+        if(mode[i] != mode[i - block_size])
+          return false;
+    return n_dofs % block_size == 0;
+  };
+
+  // the second block starts where the first component follows the last one
+  unsigned int block_size = std::min(n_dofs, 1U);
+  while(block_size < n_dofs and
+        not(constant_modes[0][block_size] and constant_modes[n_components - 1][block_size - 1]))
+    ++block_size;
+
+  unsigned int const max_block_size = dealii::Utilities::MPI::max(block_size, mpi_comm);
+  bool const         is_valid =
+    n_dofs == 0 or (block_size == max_block_size and has_period(max_block_size));
+
+  return dealii::Utilities::MPI::logical_and(is_valid, mpi_comm) ? max_block_size : n_components;
+}
+
 // MueLu counterpart of get_ML_parameter_list()
 inline Teuchos::ParameterList
 get_MueLu_parameter_list(TrilinosAMGData const & data)
@@ -441,10 +475,11 @@ public:
                                   mpi_comm);
     // translations only, or translations and rotations (3 modes in 2D, 6 in 3D)
     unsigned int const n_rigid_body_modes = dimension * (dimension + 1) / 2;
-    parameter_list.set(
-      "number of equations",
-      static_cast<int>((not some_constant_mode_set and n_modes == n_rigid_body_modes) ? dimension :
-                                                                                        n_modes));
+    unsigned int       n_equations =
+      (not some_constant_mode_set and n_modes == n_rigid_body_modes) ? dimension : n_modes;
+    if(some_constant_mode_set)
+      n_equations = get_block_size_aggregation(ml_data.constant_modes, n_modes, mpi_comm);
+    parameter_list.set("number of equations", static_cast<int>(n_equations));
 
     auto const get_mode = [&](unsigned int const mode, unsigned int const i) -> double {
       return some_constant_mode_set ? double(ml_data.constant_modes[mode][i]) :
