@@ -391,6 +391,12 @@ protected:
   // the previous pass.
   bool is_repeated_pass;
 
+  // The passes use the same transport velocity and viscosity. These are the velocity of the
+  // previous coupling iteration in a partitioned scheme, in which every coupling iteration starts
+  // with the same correction.
+  VectorType velocity_last_coupling_iteration;
+  VectorType divergence_correction_begin;
+
   bool   update_velocity;
   bool   update_pressure;
   bool   jfnk_probe_active           = false;

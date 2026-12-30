@@ -1,0 +1,49 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolutionFluid": {
+        "Degree": "2",
+        "RefineSpace": "0"
+    },
+    "SpatialResolutionStructure": {
+        "Degree": "2",
+        "RefineSpace": "0"
+    },
+    "Application": {
+        "ObstacleType": "SeedPoints",
+        "EndTime": "0.02",
+        "TimeStepSize": "5e-3",
+        "PointsOnSurface": "true",
+        "Motion": "Translation",
+        "MotionAmplitude": "1e-3",
+        "MotionPeriod": "0.1",
+        "PointDistance": "1e-4"
+    },
+    "Fluid": {
+        "TemporalDiscretization": "BDFDualSplitting",
+        "TreatmentOfConvectiveTerm": "Explicit",
+        "OrderTimeIntegrator": "2",
+        "MeshMovementType": "Poisson",
+        "DivergenceCorrectionIterations": "1"
+    },
+    "Structure": {
+        "GenAlphaType": "GenAlpha",
+        "SpectralRadius": "0.0"
+    },
+    "FSI": {
+        "CouplingScheme": "Partitioned",
+        "AccelerationMethod": "IQN_ILS",
+        "AbsTol": "1.e-10",
+        "RelTol": "1.e-6",
+        "OmegaInit": "0.1",
+        "PartitionedMaxIter": "100"
+    },
+    "Output": {
+        "OutputDirectory": "./output_test/",
+        "OutputName": "fsi_seed_points_dual_splitting_iterations",
+        "WriteOutput": "false"
+    }
+}

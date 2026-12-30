@@ -479,10 +479,10 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
 {
   if(this->param.n_iterations_divergence_correction > 0)
   {
-    AssertThrow(this->first_coupling_iteration and not(this->store_solution) and
-                  this->update_velocity and this->update_pressure,
+    AssertThrow(this->update_velocity and this->update_pressure and not(this->jfnk_probe_active),
                 dealii::ExcMessage("Iterations of the divergence correction are not implemented "
-                                   "for partitioned schemes."));
+                                   "for partitioned schemes that update velocity and pressure "
+                                   "separately, or for Jacobian-free Newton methods."));
     AssertThrow(not(pde_operator->get_reduced_order_port_operators().has_ports()),
                 dealii::ExcMessage("Iterations of the divergence correction are not implemented "
                                    "for reduced-order models at the outlets."));
@@ -490,7 +490,18 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
     // The explicit terms and the transport velocity are the same in all passes: the velocity of
     // the first passes is not divergence-free enough to be used there, which would be unstable for
     // high Reynolds numbers.
-    this->store_solution = true;
+    if(this->first_coupling_iteration)
+    {
+      this->divergence_correction_begin = divergence_correction;
+    }
+    else
+    {
+      divergence_correction                  = this->divergence_correction_begin;
+      this->velocity_last_coupling_iteration = velocity_momentum_last_iter;
+    }
+
+    bool const store_solution = this->store_solution;
+    this->store_solution      = true;
     DivergenceCorrectionIterations<VectorType>::solve(
       divergence_correction,
       this->param.n_iterations_divergence_correction,
@@ -508,7 +519,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
         pde_operator->initialize_vector_pressure(pressure_change);
         pde_operator->apply_pressure_poisson_preconditioner(pressure_change, rhs);
       });
-    this->store_solution   = false;
+    this->store_solution   = store_solution;
     this->is_repeated_pass = false;
   }
   else
@@ -1058,7 +1069,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
     }
     else
     {
-      velocity_np = velocity_momentum_last_iter;
+      velocity_np = this->is_repeated_pass ? this->velocity_last_coupling_iteration :
+                                             velocity_momentum_last_iter;
     }
 
     // explicit viscosity update or initial guess for viscosity

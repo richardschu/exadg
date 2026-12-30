@@ -1,0 +1,568 @@
+
+
+
+________________________________________________________________________________
+                                                                                
+                ////////                      ///////   ////////                
+                ///                           ///  ///  ///                     
+                //////    ///  ///  ///////   ///  ///  /// ////                
+                ///         ////    //   //   ///  ///  ///  ///                
+                ////////  ///  ///  ///////// ///////   ////////                
+                                                                                
+               High-Order Discontinuous Galerkin for the Exa-Scale              
+________________________________________________________________________________
+
+
+MPI info:
+
+  Number of processes:                       1
+
+Setting up fluid-structure interaction solver:
+
+List of parameters for incompressible flow solver:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Equation type:                             NavierStokes
+  Formulation of viscous term:               LaplaceFormulation
+  Formulation of convective term:            ConvectiveFormulation
+  Outflow BC for convective term:            true
+  Right-hand side:                           false
+  Boussinesq term:                           false
+  Boussinesq - dynamic part only:            false
+  Use ALE formulation:                       true
+  Mesh movement type:                        Poisson
+  NBC with variable normal vector:           false
+
+Physical quantities:
+  Start time:                                0.0000e+00
+  End time:                                  2.0000e-02
+  Viscosity:                                 3.3019e-06
+  Density:                                   1.0600e+03
+
+Temporal discretization:
+  Temporal discretization method:            BDFDualSplitting
+  Calculation of time step size:             UserSpecified
+  Adaptive time stepping:                    false
+  Maximum number of time steps:              4294967295
+  Temporal refinements:                      0
+  Order of time integration scheme:          2
+  Start with low order method:               true
+  Treatment of convective term:              Explicit
+  Solver information:
+  Interval physical time:                    2.0000e-03
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       4294967295
+  Restarted simulation:                      false
+  Restart:
+  Write restart:                             false
+
+Spatial discretization:
+  Triangulation type:                        Distributed
+  Element type:                              Hypercube
+  Number of global refinements:              0
+  Create coarse triangulations:              true
+  Mapping degree:                            2
+  Mapping degree coarse grids:               2
+  FE space:                                  L2
+  Polynomial degree velocity:                2
+  Polynomial degree pressure:                MixedOrder
+  Convective term - Upwind factor:           1.0000e+00
+  Convective term - Type of Dirichlet BC's:  Mirror
+  Viscous term - IP formulation:             SIPG
+  Viscous term - IP factor:                  1.0000e+00
+  Grad(p) - integration by parts:            true
+  Grad(p) - formulation:                     Weak
+  Grad(p) - use boundary data:               true
+  Div(u) . integration by parts:             true
+  Div(u) - formulation:                      Weak
+  Div(u) - use boundary data:                true
+  Adjust pressure level (if undefined):      ApplyZeroMeanValue
+  Use divergence penalty term:               true
+  Penalty factor divergence:                 1.0000e+00
+  Use continuity penalty term:               true
+  Apply penalty terms in postprocessing step:false
+  Use boundary data:                         true
+  Penalty factor continuity:                 1.0000e+00
+  Continuity penalty term components:        Normal
+  Type of penalty parameter:                 ConvectiveTerm
+
+Turbulence:
+  Use turbulence model:                      false
+
+Rheology:
+  Use generalized Newtonian model:           false
+
+Numerical parameters:
+  Block Jacobi matrix-free:                  false
+  Use cell-based face loops:                 false
+  Quadrature rule linearization:             Overintegration32k
+
+High-order dual splitting scheme:
+  Order of extrapolation pressure NBC:       1
+  Correct divergence error:                  true
+  Iterations of divergence correction:       1
+  Formulation convective term in BC:         ConvectiveFormulation
+
+  Pressure Poisson equation (PPE):
+  interior penalty factor:                   1.0000e+00
+  Solver:                                    CG
+  Maximum number of iterations:              1000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Initial guess type:                        Extrapolation
+  Preconditioner:                            Multigrid
+  Update preconditioner pressure step:       false
+  Multigrid type:                            cphMG
+  p-sequence:                                Bisect
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        CG
+  Coarse grid preconditioner:                AMG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+      AMG type:                              ML
+      Smoother sweeps:                       1
+      Number of cycles:                      1
+      Smoother type:                         ILU
+
+  Projection step:
+  Solver:                                    CG
+  Maximum number of iterations:              1000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Preconditioner projection step:            InverseMassMatrix
+  Update preconditioner projection step:     false
+
+  Momentum step:
+  Linear solver:
+  Solver:                                    FGMRES
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              100
+  Initial guess type:                        Extrapolation
+  Preconditioner:                            Multigrid
+  Update of preconditioner:                  true
+  Update every time steps:                   1
+  Multigrid operator type:                   ReactionDiffusion
+  Multigrid type:                            phMG
+  p-sequence:                                DecreaseByOne
+  Min degree matrix-free:                    1
+  Smoother:                                  Jacobi
+  Preconditioner smoother:                   BlockJacobi
+  Iterations smoother:                       2
+  Relaxation factor:                         7.0000e-01
+  Coarse grid solver:                        Direct
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                0
+  Number of cells:                           560
+
+List of parameters for ALE solver (Poisson):
+
+Mathematical model:
+  Right-hand side:                           false
+
+Spatial Discretization:
+  Triangulation type:                        Distributed
+  Element type:                              Hypercube
+  Number of global refinements:              0
+  Create coarse triangulations:              true
+  Mapping degree:                            1
+  Mapping degree coarse grids:               1
+  FE space:                                  CG
+  Polynomial degree:                         2
+  Use matrix-based operator:                 false
+
+Solver:
+  Solver:                                    CG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Preconditioner:                            Multigrid
+  Multigrid type:                            phMG
+  p-sequence:                                Bisect
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        CG
+  Coarse grid preconditioner:                AMG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+      AMG type:                              ML
+      Smoother sweeps:                       1
+      Number of cycles:                      1
+      Smoother type:                         ILU
+
+Numerical parameters:
+  Enable cell-based face loops:              false
+
+Construct Poisson operator ...
+
+
+Continuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   18
+  number of dofs (total):                    4674
+
+... done!
+
+Setup Poisson operator ...
+
+... done!
+
+Construct incompressible Navier-Stokes operator ...
+Velocity:
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   18
+  number of dofs (total):                    10080
+Pressure:
+  degree of 1D polynomials:                  1
+  number of dofs per cell:                   4
+  number of dofs (total):                    2240
+Velocity and pressure:
+  number of dofs per cell:                   22
+  number of dofs (total):                    12320
+
+... done!
+
+Setup incompressible Navier-Stokes operator ...
+
+... done!
+
+Setup Multistep time integrator ...
+
+User specified time step size:
+
+  time step size:                            5.0000e-03
+
+... done!
+
+List of parameters for structure:
+
+Mathematical model:
+  Problem type:                              Unsteady
+  Body force:                                false
+  Large deformation:                         true
+  Pull back body force:                      false
+  Pull back traction:                        true
+  Perform cell integral in spatial configuration:false
+
+Physical quantities:
+  Density:                                   1.1000e+03
+
+Temporal discretization:
+  Start time:                                0.0000e+00
+  End time:                                  2.0000e-02
+  Max. number of time steps:                 4294967295
+  Temporal refinements:                      0
+  Time integration type:                     GenAlpha
+  Spectral radius:                           0.0000e+00
+  Solver information:
+  Interval physical time:                    2.0000e-03
+  Interval wall time:                        1.7977e+308
+  Interval time steps:                       4294967295
+
+Spatial Discretization:
+  Triangulation type:                        Distributed
+  Element type:                              Hypercube
+  Number of global refinements:              0
+  Create coarse triangulations:              false
+  Mapping degree:                            1
+  Mapping degree coarse grids:               1
+  Polynomial degree:                         2
+  Use matrix-based operator:                 false
+
+Solver:
+
+Newton:
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-09
+  Relative solver tolerance:                 1.0000e-06
+
+Linear solver:
+  Solver:                                    CG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-09
+  Relative solver tolerance:                 1.0000e-06
+  Relative tolerance reference:              InitialResidual
+  Preconditioner:                            Multigrid
+  Multigrid type:                            phMG
+  p-sequence:                                Bisect
+  Min degree matrix-free:                    1
+  Smoother:                                  Chebyshev
+  Preconditioner smoother:                   PointJacobi
+  Iterations smoother:                       5
+  Smoothing range:                           2.0000e+01
+  Iterations eigenvalue estimation:          20
+  Coarse grid solver:                        CG
+  Coarse grid preconditioner:                AMG
+  Maximum number of iterations:              10000
+  Absolute solver tolerance:                 1.0000e-12
+  Relative solver tolerance:                 1.0000e-03
+  Relative tolerance reference:              InitialResidual
+  Maximum size of Krylov space:              30
+      AMG type:                              ML
+      Smoother sweeps:                       1
+      Number of cycles:                      1
+      Smoother type:                         ILU
+
+Generating grid for 2-dimensional problem:
+
+  Max. number of refinements:                0
+  Number of cells:                           26
+
+Construct elasticity operator ...
+
+Continuous Galerkin finite element discretization:
+
+  degree of 1D polynomials:                  2
+  number of dofs per cell:                   18
+  number of dofs (total):                    318
+
+... done!
+
+Setup elasticity operator ...
+
+... done!
+
+Setup elasticity time integrator ...
+
+... done!
+
+Setup interface coupling structure -> ALE ...
+
+... done!
+
+Setup interface coupling structure -> fluid ...
+
+... done!
+
+Setup interface coupling fluid -> structure ...
+
+... done!
+
+Starting time loop ...
+Time 0.0000e+00, pressure drop 0.0000e+00
+
+________________________________________________________________________________
+
+ Time step number = 1       t = 0.00000e+00, dt = 5.00000e-03
+________________________________________________________________________________
+
+Starting time loop ...
+
+======================================================================
+ Fixed-point iteration: iteration counter = 0       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 1       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 2       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 3       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 4       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 5       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 6       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 7       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 8       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 9       
+======================================================================
+
+Fixed-point iteration took 10 iterations
+until `lambda_check_convergence()` returned `true`.
+Time 5.0000e-03, pressure drop -7.2951e-04
+
+________________________________________________________________________________
+
+ Time step number = 2       t = 5.00000e-03, dt = 5.00000e-03
+________________________________________________________________________________
+
+======================================================================
+ Fixed-point iteration: iteration counter = 0       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 1       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 2       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 3       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 4       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 5       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 6       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 7       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 8       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 9       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 10      
+======================================================================
+
+Fixed-point iteration took 11 iterations
+until `lambda_check_convergence()` returned `true`.
+Time 1.0000e-02, pressure drop 5.8659e-04
+
+________________________________________________________________________________
+
+ Time step number = 3       t = 1.00000e-02, dt = 5.00000e-03
+________________________________________________________________________________
+
+======================================================================
+ Fixed-point iteration: iteration counter = 0       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 1       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 2       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 3       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 4       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 5       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 6       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 7       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 8       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 9       
+======================================================================
+
+Fixed-point iteration took 10 iterations
+until `lambda_check_convergence()` returned `true`.
+Time 1.5000e-02, pressure drop 2.3784e-03
+
+________________________________________________________________________________
+
+ Time step number = 4       t = 1.50000e-02, dt = 5.00000e-03
+________________________________________________________________________________
+
+======================================================================
+ Fixed-point iteration: iteration counter = 0       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 1       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 2       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 3       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 4       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 5       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 6       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 7       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 8       
+======================================================================
+
+======================================================================
+ Fixed-point iteration: iteration counter = 9       
+======================================================================
+
+Fixed-point iteration took 10 iterations
+until `lambda_check_convergence()` returned `true`.
+Time 2.0000e-02, pressure drop 4.4219e-03
