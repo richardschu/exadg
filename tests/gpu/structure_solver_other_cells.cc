@@ -56,6 +56,9 @@ create_configurations()
       c.preconditioner = mg;
       c.multigrid_type = MultigridType::pMG;
     });
+    add(configurations, elements, ", linear, normal Dirichlet condition, Jacobi", [&](auto & c) {
+      c.dirichlet_normal = true;
+    });
     if(is_simplex)
     {
       add(configurations, elements, ", linear, h-multigrid", [&](auto & c) {

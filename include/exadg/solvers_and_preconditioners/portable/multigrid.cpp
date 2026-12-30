@@ -117,6 +117,15 @@ public:
     dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> const &     dof_handlers,
     dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<Number>>> const & constraints)
   {
+    reinit(operators, dof_handlers, constraints);
+  }
+
+  void
+  reinit(
+    dealii::MGLevelObject<std::shared_ptr<OperatorBase<Number>>> const &              operators,
+    dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> const &     dof_handlers,
+    dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<Number>>> const & constraints)
+  {
     unsigned int const min_level = operators.min_level();
     unsigned int const max_level = operators.max_level();
 
@@ -405,6 +414,21 @@ Multigrid<dim, Number>::update(bool const geometry_has_changed)
   if(not(is_initialized))
     operators[operators.min_level()]->get_group_partitioner().get_group().release_unused_memory();
   is_initialized = true;
+}
+
+template<int dim, typename Number>
+void
+Multigrid<dim, Number>::reinit_constraints(
+  dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> const &     dof_handlers,
+  dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<Number>>> const & constraints)
+{
+  for(unsigned int level = operators.min_level(); level <= operators.max_level(); ++level)
+    operators[level]->reinit_constraints();
+
+  // The multigrid algorithm refers to this object.
+  static_cast<MultigridTransfer<dim, Number> &>(*transfer).reinit(operators,
+                                                                  dof_handlers,
+                                                                  constraints);
 }
 
 template<int dim, typename Number>

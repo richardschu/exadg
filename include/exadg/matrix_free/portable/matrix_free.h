@@ -39,13 +39,16 @@
 
 // ExaDG
 #include <exadg/matrix_free/integrators.h>
+#include <exadg/matrix_free/portable/constrained_dof_indices.h>
 #include <exadg/matrix_free/portable/group_partitioner.h>
 #include <exadg/matrix_free/portable/rank_group.h>
 #include <exadg/matrix_free/portable/vector.h>
 
 // C/C++
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -145,6 +148,19 @@ public:
 
     if(copy_geometry)
       update_geometry(matrix_free);
+  }
+
+  /**
+   * Call this function if the constraints have changed, but not the degrees of freedom.
+   */
+  template<typename NumberHost>
+  void
+  reinit_constraints(dealii::MatrixFree<dim, NumberHost> const & matrix_free,
+                     dealii::AffineConstraints<Number> const &   affine_constraints)
+  {
+    fill_dof_indices(matrix_free, matrix_free.get_dof_handler(dof_index), affine_constraints);
+
+    cell_loop_data.colors = {data};
   }
 
   /**
@@ -328,6 +344,99 @@ public:
   }
 
   /**
+   * Constraints that couple the components in a node (e.g. a vanishing normal component) are not
+   * resolved in the loops over cells, which use the constrained degrees of freedom like all others.
+   * Hence, their values have to be set before a loop, see set_coupled_values(), and the results of
+   * the loop have to be added to the other components afterwards, see distribute_coupled_values().
+   * Both functions work on locally owned entries only.
+   */
+  bool
+  has_coupled_components() const
+  {
+    return coupled_dofs.extent(0) > 0;
+  }
+
+  void
+  set_coupled_values(VectorType & vector) const
+  {
+    if(not(has_coupled_components()))
+      return;
+
+    Number *   ptr         = vector.get_values();
+    auto const indices     = coupled_dofs;
+    auto const constraints = coupling_constraints;
+    auto const previous    = previous_coupled_values;
+    Kokkos::parallel_for(
+      "ExaDG::Portable::MatrixFree::set_coupled_values",
+      Kokkos::RangePolicy<ExecutionSpace>(0, indices.extent(0)),
+      KOKKOS_LAMBDA(std::size_t const i) {
+        previous(i)     = ptr[indices(i)];
+        ptr[indices(i)] = constraints.read(ptr, constraints.size + i);
+      });
+    Kokkos::fence();
+  }
+
+  /**
+   * Reverts the last call of set_coupled_values().
+   */
+  void
+  restore_coupled_values(VectorType & vector) const
+  {
+    if(not(has_coupled_components()))
+      return;
+
+    Number *   ptr      = vector.get_values();
+    auto const indices  = coupled_dofs;
+    auto const previous = previous_coupled_values;
+    Kokkos::parallel_for(
+      "ExaDG::Portable::MatrixFree::restore_coupled_values",
+      Kokkos::RangePolicy<ExecutionSpace>(0, indices.extent(0)),
+      KOKKOS_LAMBDA(std::size_t const i) { ptr[indices(i)] = previous(i); });
+    Kokkos::fence();
+  }
+
+  /**
+   * Transposed operation of set_coupled_values().
+   */
+  void
+  distribute_coupled_values(VectorType & vector) const
+  {
+    if(not(has_coupled_components()))
+      return;
+
+    Number *   ptr         = vector.get_values();
+    auto const indices     = coupled_dofs;
+    auto const constraints = coupling_constraints;
+    Kokkos::parallel_for(
+      "ExaDG::Portable::MatrixFree::distribute_coupled_values",
+      Kokkos::RangePolicy<ExecutionSpace>(0, indices.extent(0)),
+      KOKKOS_LAMBDA(std::size_t const i) {
+        constraints.add(ptr, constraints.size + i, ptr[indices(i)]);
+      });
+    Kokkos::fence();
+  }
+
+  /**
+   * Unconstrained degrees of freedom of the cells that are coupled to other components in the same
+   * node. They are needed for the diagonal: The unknown `node_and_component(i)`, i.e. component *
+   * number of nodes + node, of a cell also occurs in component c with the factor `weights(i, c)`.
+   */
+  struct CoupledUnknowns
+  {
+    // the ones of a cell are the entries from first(cell) to first(cell + 1) - 1
+    Kokkos::View<unsigned int *, MemorySpace> first;
+    Kokkos::View<unsigned int *, MemorySpace> node_and_component;
+    // component runs fastest
+    Kokkos::View<Number *, MemorySpace> weights;
+  };
+
+  CoupledUnknowns const &
+  get_coupled_unknowns() const
+  {
+    return coupled_unknowns;
+  }
+
+  /**
    * Number of cells of all ranks of the group.
    */
   unsigned int
@@ -400,7 +509,8 @@ private:
 
   /**
    * Resolves homogeneous Dirichlet constraints, constraints to one other degree of freedom
-   * (periodicity), and hanging nodes on faces and edges between neighboring cells.
+   * (periodicity), and hanging nodes on faces and edges between neighboring cells. Collects the
+   * constraints that couple the components in a node, see has_coupled_components().
    */
   template<typename NumberHost>
   void
@@ -441,6 +551,28 @@ private:
     bool has_hanging_nodes        = false;
     bool all_constraints_resolved = true;
 
+    unsigned int const n_components = data.n_components;
+    unsigned int const n_nodes      = n_dofs_per_cell / n_components;
+
+    // marks the degrees of freedom with a constraint to other components in the same node
+    VectorHost<Number> is_coupled(partitioner_rank);
+
+    // see CoupledUnknowns
+    std::vector<unsigned int> n_coupled_unknowns, node_and_component;
+    std::vector<Number>       weights;
+
+    // Whether all degrees of freedom in the constraint of the i-th degree of freedom of a cell
+    // belong to the same node.
+    auto const couples_components = [&](auto const & entries, unsigned int const i) {
+      return std::all_of(entries.begin(), entries.end(), [&](auto const & entry) {
+        for(unsigned int c = 0; c < n_components; ++c)
+          if(entry.first ==
+             partitioner_rank->local_to_global(indices_lexicographic[c * n_nodes + i % n_nodes]))
+            return true;
+        return false;
+      });
+    };
+
     for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
     {
       for(unsigned int c = first_cell_of_batch[batch]; c < first_cell_of_batch[batch + 1]; ++c)
@@ -466,6 +598,9 @@ private:
               has_hanging_nodes = true;
         }
 
+        // component and node, weights of all components
+        std::map<unsigned int, std::vector<Number>> coupled_unknowns_cell;
+
         for(unsigned int i = 0; i < n_dofs_per_cell; ++i)
         {
           dealii::types::global_dof_index global_index =
@@ -478,6 +613,22 @@ private:
             auto const & entries = *affine_constraints.get_constraint_entries(global_index);
             if(entries.empty())
               is_homogeneous_dirichlet = true;
+            else if(couples_components(entries, i))
+            {
+              is_coupled.local_element(indices_lexicographic[i]) = Number(1.0);
+
+              for(auto const & [column, weight] : entries)
+                for(unsigned int c = 0; c < n_components; ++c)
+                {
+                  unsigned int const unknown = c * n_nodes + i % n_nodes;
+                  if(column == partitioner_rank->local_to_global(indices_lexicographic[unknown]))
+                  {
+                    auto & weights_unknown = coupled_unknowns_cell[unknown];
+                    weights_unknown.resize(n_components);
+                    weights_unknown[i / n_nodes] = weight;
+                  }
+                }
+            }
             else if(entries.size() == 1 and
                     std::abs(entries[0].second - Number(1.0)) <
                       Number(100.0) * std::numeric_limits<Number>::epsilon())
@@ -490,6 +641,13 @@ private:
                                      dealii::numbers::invalid_unsigned_int :
                                      partitioner->get_index(global_index);
         }
+
+        n_coupled_unknowns.push_back(coupled_unknowns_cell.size());
+        for(auto const & [unknown, weights_unknown] : coupled_unknowns_cell)
+        {
+          node_and_component.push_back(unknown);
+          weights.insert(weights.end(), weights_unknown.begin(), weights_unknown.end());
+        }
       }
     }
 
@@ -497,9 +655,9 @@ private:
       dealii::Utilities::MPI::min(static_cast<unsigned int>(all_constraints_resolved),
                                   dof_handler.get_mpi_communicator()) == 1,
       dealii::ExcMessage(
-        "The operator on the device does not support constraints that couple several unknowns apart "
-        "from hanging nodes, e.g. Dirichlet boundary conditions in normal direction only, or "
-        "periodic boundaries with a different refinement on both sides."));
+        "The operator on the device does not support constraints that couple unknowns of different "
+        "nodes apart from hanging nodes, e.g. periodic boundaries with a different refinement on "
+        "both sides."));
 
     data.has_hanging_nodes =
       dealii::Utilities::MPI::logical_or(has_hanging_nodes, group.get_communicator());
@@ -514,6 +672,59 @@ private:
         constrained.push_back(partitioner->get_index(line.index));
 
     gather_values_on_device(group, constrained_dofs, "constrained_dofs", constrained);
+
+    fill_coupled_components(
+      affine_constraints, is_coupled, n_coupled_unknowns, node_and_component, weights);
+  }
+
+  /**
+   * The constraints are applied by the owner of the degrees of freedom, where all components in a
+   * node have the same owner.
+   */
+  void
+  fill_coupled_components(dealii::AffineConstraints<Number> const & affine_constraints,
+                          VectorHost<Number> &                      is_coupled,
+                          std::vector<unsigned int> const &         n_coupled_unknowns,
+                          std::vector<unsigned int> const &         node_and_component,
+                          std::vector<Number> const &               weights)
+  {
+    RankGroup const & group = partitioner->get_group();
+
+    is_coupled.compress(dealii::VectorOperation::add);
+
+    std::vector<unsigned int>      indices;
+    ConstrainedDoFsBuilder<Number> builder(affine_constraints, *partitioner);
+    for(unsigned int i = 0; i < is_coupled.locally_owned_size(); ++i)
+      if(is_coupled.local_element(i) > Number(0.5))
+      {
+        auto const global_index = is_coupled.get_partitioner()->local_to_global(i);
+        AssertThrow(affine_constraints.is_constrained(global_index), dealii::ExcInternalError());
+        for(auto const & entry : *affine_constraints.get_constraint_entries(global_index))
+          AssertThrow(is_coupled.in_local_range(entry.first), dealii::ExcInternalError());
+
+        indices.push_back(partitioner->get_index(global_index));
+        builder.add(global_index);
+      }
+    coupling_constraints = builder.finalize();
+    gather_values_on_device(group, coupled_dofs, "coupled_dofs", indices);
+    previous_coupled_values =
+      decltype(previous_coupled_values)("previous_coupled_values", coupled_dofs.extent(0));
+
+    std::vector<unsigned int> first;
+    unsigned int              position = group.get_offset_and_sum(node_and_component.size()).first;
+    for(unsigned int const n : n_coupled_unknowns)
+    {
+      first.push_back(position);
+      position += n;
+    }
+    if(group.is_last_rank())
+      first.push_back(position);
+    gather_values_on_device(group, coupled_unknowns.first, "first_coupled_unknown", first);
+    gather_values_on_device(group,
+                            coupled_unknowns.node_and_component,
+                            "coupled_unknowns",
+                            node_and_component);
+    gather_values_on_device(group, coupled_unknowns.weights, "coupled_weights", weights);
   }
 
   unsigned int                             dof_index  = 0;
@@ -535,6 +746,15 @@ private:
   Batched::PrecomputedData<dim, Number> data;
 
   Kokkos::View<unsigned int *, MemorySpace> constrained_dofs;
+
+  // Constraints that couple the components in a node: locally owned constrained degrees of freedom
+  // of all ranks of the group, where the i-th one belongs to the i-th constraint, and buffer for
+  // their values.
+  Kokkos::View<unsigned int *, MemorySpace> coupled_dofs;
+  ConstrainedDoFs<Number>                   coupling_constraints;
+  Kokkos::View<Number *, MemorySpace>       previous_coupled_values;
+
+  CoupledUnknowns coupled_unknowns;
 
   CellLoopData cell_loop_data;
 };

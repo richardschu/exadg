@@ -22,7 +22,8 @@
 // Compares operators defined by a kernel on the device (GPU, or CPU if deal.II is not compiled for
 // a GPU) with the same operators evaluated by dealii::FEEvaluation on the CPU, on a curved,
 // adaptively refined mesh: a scalar operator with values, gradients and a variable coefficient, and
-// a vector-valued operator with symmetric gradients and divergence.
+// a vector-valued operator with symmetric gradients and divergence. The latter is also tested with
+// a vanishing normal component on the curved boundary, which couples the components.
 
 // deal.II
 #include <deal.II/base/conditional_ostream.h>
@@ -38,6 +39,7 @@
 #include <deal.II/matrix_free/fe_evaluation.h>
 #include <deal.II/matrix_free/matrix_free.h>
 #include <deal.II/matrix_free/tools.h>
+#include <deal.II/numerics/vector_tools_constraints.h>
 
 // ExaDG
 #include <exadg/matrix_free/portable/cell_operator.h>
@@ -91,7 +93,7 @@ struct ElasticityKernel
 
 template<int dim, int degree, int n_q_points_1d, int n_components, typename Number>
 void
-test()
+test(bool const constrain_normal_component_only = false)
 {
   MPI_Comm const             mpi_comm = MPI_COMM_WORLD;
   dealii::ConditionalOStream pcout(std::cout,
@@ -119,7 +121,14 @@ test()
   dealii::AffineConstraints<Number> constraints(
     dof_handler.locally_owned_dofs(), dealii::DoFTools::extract_locally_relevant_dofs(dof_handler));
   dealii::DoFTools::make_hanging_node_constraints(dof_handler, constraints);
-  dealii::DoFTools::make_zero_boundary_constraints(dof_handler, 0, constraints);
+  dealii::AffineConstraints<Number> constraints_all_components(constraints);
+  dealii::DoFTools::make_zero_boundary_constraints(dof_handler, 0, constraints_all_components);
+  constraints_all_components.close();
+  if(constrain_normal_component_only)
+    dealii::VectorTools::compute_no_normal_flux_constraints(
+      dof_handler, 0 /* first_vector_component */, {0} /* boundary ID */, constraints, mapping);
+  else
+    dealii::DoFTools::make_zero_boundary_constraints(dof_handler, 0, constraints);
   constraints.close();
 
   dealii::QGauss<1> const quadrature(n_q_points_1d);
@@ -232,12 +241,28 @@ test()
   };
 
   pcout << dim << "D, degree " << degree << ", " << n_q_points_1d << " points, " << n_components
-        << " component(s), " << (std::is_same_v<Number, double> ? "double" : "float") << ":"
+        << " component(s), " << (std::is_same_v<Number, double> ? "double" : "float")
+        << (constrain_normal_component_only ? ", normal component constrained" : "") << ":"
         << std::endl;
   check("operator", dst, dst_reference);
   for(unsigned int i = 0; i < diagonal.locally_owned_size(); ++i)
     diagonal.local_element(i) = Number(1.0) / diagonal.local_element(i);
   check("diagonal", diagonal, diagonal_reference);
+
+  if(constrain_normal_component_only)
+  {
+    // The operator does not change the source vector.
+    Portable::VectorHost<Number> src_copy(src);
+    device_operator.get_group_partitioner().copy_to_host(src_copy, src_device);
+    check("source vector", src_copy, src);
+
+    // change the constraints
+    device_operator.initialize(matrix_free, constraints_all_components, 0, 0, kernel);
+    device_operator.reinit_constraints(matrix_free, constraints);
+    device_operator.vmult(dst_device, src_device);
+    device_operator.get_group_partitioner().copy_to_host(dst, dst_device);
+    check("operator, new constraints", dst, dst_reference);
+  }
 
   // Geometry copied from a CPU object with another number type. The mesh of the first setup is
   // stretched, i.e. the result is only correct if the geometry is updated.
@@ -282,6 +307,11 @@ main(int argc, char ** argv)
   test<3, 3, 4, 1, float>();
   test<3, 2, 3, 3, double>();
   test<3, 3, 4, 3, float>();
+
+  test<2, 2, 3, 2, double>(true);
+  test<3, 1, 2, 3, double>(true);
+  test<3, 2, 3, 3, double>(true);
+  test<3, 3, 4, 3, float>(true);
 
   return 0;
 }

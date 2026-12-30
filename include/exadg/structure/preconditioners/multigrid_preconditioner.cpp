@@ -351,6 +351,8 @@ MultigridPreconditioner<dim, Number>::shift_reference_configuration(VectorType c
       // The multigrid algorithm refers to the transfer object, so we
       // re-initialize it in place.
       this->transfers->reinit(this->matrix_free_objects, 0 /* dof_index */, this->level_info);
+
+      this->reinit_constraints_device();
     }
   }
   else // linear problems

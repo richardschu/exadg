@@ -186,6 +186,21 @@ public:
                                                                     boundary_face_operator);
   }
 
+  void
+  reinit_constraints() final
+  {
+    AssertThrow(evaluator == nullptr,
+                dealii::ExcMessage("The maps have to be computed by the operator on the CPU."));
+
+    Base::reinit_constraints(operator_host.get_matrix_free(),
+                             operator_host.get_affine_constraints());
+
+    // depends on the constraints as well and is set up by the next update
+    boundary_face_operator = std::make_shared<BoundaryFaceOperator<dim, n_components, Number>>();
+
+    this->set_update_needed(false /* geometry_has_changed */);
+  }
+
 protected:
   bool
   add_diagonal_of_cell_integrals(typename Base::VectorType & diagonal) const final

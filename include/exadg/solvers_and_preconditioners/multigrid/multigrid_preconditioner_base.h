@@ -252,6 +252,13 @@ protected:
   virtual MultigridTransferBase<VectorTypeMG> const &
   get_multigrid_transfer() const;
 
+  /*
+   * Updates the operators and the transfer on the GPU (if used) after the
+   * constraints of the levels have changed.
+   */
+  void
+  reinit_constraints_device();
+
   std::shared_ptr<Smoother>
   get_smoother_ptr(unsigned int const level) const
   {

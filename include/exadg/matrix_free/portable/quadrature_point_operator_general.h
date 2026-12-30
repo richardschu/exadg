@@ -114,33 +114,25 @@ public:
     for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
       batches[matrix_free.get_cell_active_fe_index({batch, batch + 1}, dof_index)].push_back(batch);
 
-    ConstrainedDoFsBuilder<Number> builder(constraints, *partitioner);
-    {
-      std::vector<dealii::types::global_dof_index> indices;
-      for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
-        for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(batch); ++v)
-        {
-          auto const cell = matrix_free.get_cell_iterator(batch, v, dof_index);
-          indices.resize(cell->get_fe().n_dofs_per_cell());
-          cell->get_dof_indices(indices);
-          for(auto const index : indices)
-            builder.add(index);
-        }
-    }
-    constrained_dofs = builder.finalize();
-
     for(unsigned int fe_index = 0; fe_index < batches.size(); ++fe_index)
       if(partitioner->get_group().get_offset_and_sum(batches[fe_index].size()).second > 0)
-        groups.push_back(create_group(fe_index, batches[fe_index], builder));
+        groups.push_back(create_group(fe_index, batches[fe_index]));
 
-    std::vector<unsigned int> constrained;
-    for(auto const index : dof_handler.locally_owned_dofs())
-      if(constraints.is_constrained(index))
-        constrained.push_back(partitioner->get_index(index));
-    gather_values_on_device(partitioner->get_group(),
-                            constrained_indices,
-                            "constrained_indices",
-                            constrained);
+    initialize_constraints();
+  }
+
+  /**
+   * The new constraints must not refer to other degrees of freedom outside of the ghost cells.
+   */
+  void
+  reinit_constraints() final
+  {
+    initialize_constraints();
+
+    // depends on the constraints as well and is set up by the next update
+    boundary_face_operator = BoundaryFaceOperator<dim, n_components, Number>();
+
+    this->set_update_needed(false /* geometry_has_changed */);
   }
 
   GroupPartitioner const &
@@ -359,10 +351,67 @@ private:
     function(std::integral_constant<Type, Type::Full>());
   }
 
+  /**
+   * Sets the indices of the degrees of freedom of all cells and the constraints.
+   */
+  void
+  initialize_constraints()
+  {
+    dealii::MatrixFree<dim, Number> const &   matrix_free = operator_host.get_matrix_free();
+    dealii::AffineConstraints<Number> const & constraints = operator_host.get_affine_constraints();
+
+    unsigned int const dof_index = operator_host.get_dof_index();
+
+    std::vector<dealii::types::global_dof_index> indices;
+
+    ConstrainedDoFsBuilder<Number> builder(constraints, *partitioner);
+    for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
+      for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(batch); ++v)
+      {
+        auto const cell = matrix_free.get_cell_iterator(batch, v, dof_index);
+        indices.resize(cell->get_fe().n_dofs_per_cell());
+        cell->get_dof_indices(indices);
+        for(auto const index : indices)
+          builder.add(index);
+      }
+    constrained_dofs = builder.finalize();
+
+    for(CellGroup & group : groups)
+    {
+      auto const dof_indices = create_shared_view(partitioner->get_group(),
+                                                  group.dof_indices,
+                                                  "dof_indices",
+                                                  group.n_cells_all_ranks,
+                                                  n_components * group.n_dofs);
+
+      unsigned int cell_index = group.first_cell;
+      for(unsigned int const batch : group.batches)
+        for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(batch); ++v)
+        {
+          auto const cell = matrix_free.get_cell_iterator(batch, v, dof_index);
+          indices.resize(cell->get_fe().n_dofs_per_cell());
+          cell->get_dof_indices(indices);
+          for(unsigned int c = 0; c < n_components; ++c)
+            for(unsigned int i = 0; i < group.n_dofs; ++i)
+              dof_indices(cell_index, c * group.n_dofs + i) =
+                builder.get_index(indices[cell->get_fe().component_to_system_index(c, i)]);
+          ++cell_index;
+        }
+      dof_indices.copy_to_device(group.dof_indices);
+    }
+
+    std::vector<unsigned int> constrained;
+    for(auto const index : matrix_free.get_dof_handler(dof_index).locally_owned_dofs())
+      if(constraints.is_constrained(index))
+        constrained.push_back(partitioner->get_index(index));
+    gather_values_on_device(partitioner->get_group(),
+                            constrained_indices,
+                            "constrained_indices",
+                            constrained);
+  }
+
   CellGroup
-  create_group(unsigned int const                fe_index,
-               std::vector<unsigned int> const & batches,
-               ConstrainedDoFsBuilder<Number> &  builder) const
+  create_group(unsigned int const fe_index, std::vector<unsigned int> const & batches) const
   {
     RankGroup const & ranks = partitioner->get_group();
 
@@ -433,24 +482,6 @@ private:
     shape_values.copy_to_device(group.shape_values);
     copy_values_to_device(
       ranks, group.weights, "weights", group.weights_host, group.weights_host.size());
-
-    auto const dof_indices = create_shared_view(
-      ranks, group.dof_indices, "dof_indices", group.n_cells_all_ranks, fe.n_dofs_per_cell());
-
-    std::vector<dealii::types::global_dof_index> indices(fe.n_dofs_per_cell());
-
-    unsigned int cell_index = group.first_cell;
-    for(unsigned int const batch : batches)
-      for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(batch); ++v)
-      {
-        matrix_free.get_cell_iterator(batch, v, dof_index)->get_dof_indices(indices);
-        for(unsigned int c = 0; c < n_components; ++c)
-          for(unsigned int i = 0; i < group.n_dofs; ++i)
-            dof_indices(cell_index, c * group.n_dofs + i) =
-              builder.get_index(indices[fe.component_to_system_index(c, i)]);
-        ++cell_index;
-      }
-    dof_indices.copy_to_device(group.dof_indices);
 
     return group;
   }

@@ -1668,9 +1668,6 @@ template<int dim, typename Number>
 void
 Operator<dim, Number>::shift_reference_configuration(VectorType const & vector)
 {
-  AssertThrow(param.device == Device::CPU or boundary_descriptor->dirichlet_normal_bc.empty(),
-              dealii::ExcMessage("Not implemented for Device = GPU."));
-
   set_operator_device_update_needed();
 
   // Update the mapping of the matrix-free object in the fine level operator.
@@ -1684,6 +1681,8 @@ Operator<dim, Number>::shift_reference_configuration(VectorType const & vector)
     initialize_affine_constraints(
       elasticity_operator_nonlinear.get_mapping_reference_configuration());
     elasticity_operator_nonlinear.reinit_matrix_free_reference_configuration(*matrix_free_data);
+    if(operator_device != nullptr)
+      operator_device->reinit_constraints();
   }
 
   // Update the matrix-free objects' mappings on coarse multigrid levels.

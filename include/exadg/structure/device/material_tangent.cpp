@@ -700,6 +700,7 @@ private:
     {
       matrix_free_displacement.get_group_partitioner()->copy_to_device(
         displacement, operator_host.get_solution_linearization());
+      matrix_free_displacement.set_coupled_values(displacement);
       displacement.update_ghost_values();
 
       // cell loop without communication

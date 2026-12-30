@@ -15,6 +15,9 @@ dim = 2
   linear, hp-multigrid: iterations OK, solution OK, residual OK
   linear, ph-multigrid: iterations OK, solution OK, residual OK
   linear, h-multigrid, variable stiffness: iterations OK, solution OK, residual OK
+  linear, normal Dirichlet condition, Jacobi: iterations OK, solution OK, residual OK
+  linear, normal Dirichlet condition, Jacobi, no hanging nodes: iterations OK, solution OK, residual OK
+  linear, normal Dirichlet condition, h-multigrid: iterations OK, solution OK, residual OK
   linear, ph-multigrid on the CPU: iterations OK, solution OK, residual OK
 dim = 3
   linear, no preconditioner: iterations OK, solution OK, residual OK
@@ -33,4 +36,7 @@ dim = 3
   linear, hp-multigrid: iterations OK, solution OK, residual OK
   linear, ph-multigrid: iterations OK, solution OK, residual OK
   linear, h-multigrid, variable stiffness: iterations OK, solution OK, residual OK
+  linear, normal Dirichlet condition, Jacobi: iterations OK, solution OK, residual OK
+  linear, normal Dirichlet condition, Jacobi, no hanging nodes: iterations OK, solution OK, residual OK
+  linear, normal Dirichlet condition, h-multigrid: iterations OK, solution OK, residual OK
   linear, ph-multigrid on the CPU: iterations OK, solution OK, residual OK

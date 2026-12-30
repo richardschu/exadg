@@ -947,6 +947,18 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_
 
 template<int dim, typename Number, typename MultigridNumber>
 void
+MultigridPreconditionerBase<dim, Number, MultigridNumber>::reinit_constraints_device()
+{
+  if(device == Device::GPU)
+  {
+    multigrid_device->reinit_constraints(dof_handlers, constraints);
+
+    this->update_needed = true;
+  }
+}
+
+template<int dim, typename Number, typename MultigridNumber>
+void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::update()
 {
   ProfilerScope const scope("Update multigrid");

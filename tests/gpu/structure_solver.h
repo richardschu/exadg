@@ -86,6 +86,9 @@ struct Configuration
   bool           hanging_nodes         = true;
   ElementType    element_type          = ElementType::Hypercube;
 
+  // vanishing normal component on a curved boundary instead of a vanishing cartesian component
+  bool dirichlet_normal = false;
+
   // Algebraic multigrid: the aggregates on the device are different from the ones on the CPU, i.e.
   // the numbers of iterations are only similar. The solver of the coarsest level is replaced by AMG
   // if it is set to AMG, CG, or GMRES. MueLu needs more than 2000 unknowns to set up several
@@ -291,13 +294,15 @@ create_problem(Configuration const & config, Device const device, MPI_Comm const
     load[d] = 1.0 * (d + 1);
   auto const constant = std::make_shared<dealii::Functions::ConstantFunction<dim>>(load);
 
-  // Dirichlet boundary conditions for all components (id = 0) and for one component (id = 3), Robin
-  // boundary conditions in normal direction (id = 2), and tractions. Robin boundary conditions and
-  // tractions are not implemented for spatial integration.
+  // Dirichlet boundary conditions for all components (id = 0) and for one component (id = 3, a
+  // cartesian or the normal one), Robin boundary conditions in normal direction (id = 2), and
+  // tractions. Robin boundary conditions and tractions are not implemented for spatial integration.
   P.bc = std::make_shared<Structure::BoundaryDescriptor<dim>>();
   for(dealii::types::boundary_id id = 0; id < 2 * dim; ++id)
   {
-    if(id == 0 or id == 3)
+    if(id == 3 and config.dirichlet_normal)
+      P.bc->dirichlet_normal_bc.insert(id);
+    else if(id == 0 or id == 3)
     {
       std::vector<bool> mask(dim, id == 0);
       mask[1] = true;

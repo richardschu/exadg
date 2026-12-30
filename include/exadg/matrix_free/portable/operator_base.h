@@ -107,6 +107,16 @@ public:
   }
 
   /**
+   * Call this function if the constraints of the operator on the CPU have changed, but not the
+   * degrees of freedom. `update()` has to be called before the operator is used again.
+   */
+  virtual void
+  reinit_constraints()
+  {
+    AssertThrow(false, dealii::ExcMessage("The constraints of this operator can not be changed."));
+  }
+
+  /**
    * Same as update() if the geometry has not changed.
    */
   virtual void

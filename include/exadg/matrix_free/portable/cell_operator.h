@@ -92,9 +92,10 @@ get_quadrature_point(Integrator & integrator, int const q)
  * The integrator has the interface of dealii::Portable::FEEvaluation. A kernel is copied to the
  * device and may own data there (Kokkos::View), see get_quadrature_point().
  *
- * Constraints (homogeneous Dirichlet boundary conditions, hanging nodes, periodicity) are treated
- * as in OperatorBase::vmult(), i.e. the diagonal entries of constrained degrees of freedom are one.
- * Different refinement on the two sides of a periodic boundary is not implemented.
+ * Constraints (homogeneous Dirichlet boundary conditions, also for the normal component only,
+ * hanging nodes, periodicity) are treated as in OperatorBase::vmult(), i.e. the diagonal entries of
+ * constrained degrees of freedom are one. Different refinement on the two sides of a periodic
+ * boundary is not implemented.
  */
 template<int dim,
          int degree,
@@ -166,6 +167,18 @@ public:
     matrix_free.update_geometry(matrix_free_host);
   }
 
+  /**
+   * Call this function if the constraints have changed, but not the degrees of freedom. The
+   * diagonal has to be calculated again.
+   */
+  template<typename NumberHost>
+  void
+  reinit_constraints(dealii::MatrixFree<dim, NumberHost> const & matrix_free_host,
+                     dealii::AffineConstraints<Number> const &   affine_constraints)
+  {
+    matrix_free.reinit_constraints(matrix_free_host, affine_constraints);
+  }
+
   void
   set_kernel(Kernel const & kernel_in)
   {
@@ -200,11 +213,18 @@ public:
 
     dst = Number(0.0);
 
+    // The source vector is only changed temporarily.
+    VectorType & src_mutable = const_cast<VectorType &>(src);
+    matrix_free.set_coupled_values(src_mutable);
+
     if constexpr(requires { kernel.call_with_specialized_kernel([](auto const &) {}); })
       kernel.call_with_specialized_kernel(
         [&](auto const & specialized_kernel) { apply_kernel(specialized_kernel, dst, src); });
     else
       apply_kernel(kernel, dst, src);
+
+    matrix_free.distribute_coupled_values(dst);
+    matrix_free.restore_coupled_values(src_mutable);
 
     matrix_free.copy_constrained_values(src, dst);
   }
@@ -227,6 +247,7 @@ public:
 
     if(not(add_diagonal_of_cell_integrals(diagonal)))
       add_diagonal_general(diagonal);
+    add_diagonal_of_coupled_components(diagonal);
 
     if(additional_operator != nullptr)
       additional_operator->add_diagonal(diagonal);
@@ -294,6 +315,30 @@ private:
       ComputeDiagonalCellAction<dim, degree, n_q_points_1d, n_components, Number, DiagonalOperation>
         Action;
 
+    loop_over_cells(Action(0, DiagonalOperation{kernel}, Kernel::evaluate, Kernel::integrate),
+                    diagonal);
+  }
+
+  /**
+   * Adds the terms of the diagonal that stem from the coupling to other components in the same
+   * node, see MatrixFree::has_coupled_components().
+   */
+  void
+  add_diagonal_of_coupled_components(VectorType & diagonal) const
+  {
+    if(matrix_free.get_coupled_unknowns().node_and_component.extent(0) > 0)
+      loop_over_cells(CoupledDiagonalAction{matrix_free.get_coupled_unknowns(),
+                                            DiagonalOperation{kernel}},
+                      diagonal);
+  }
+
+  /**
+   * Calls `action` for every cell, which adds its results to the vector.
+   */
+  template<typename Action>
+  void
+  loop_over_cells(Action const & action, VectorType & vector) const
+  {
     Kokkos::Array<typename dealii::Portable::MatrixFree<dim, Number>::PrecomputedData,
                   dealii::Portable::n_max_dof_handlers>
       data;
@@ -302,11 +347,7 @@ private:
     if(data[0].n_cells > 0)
     {
       dealii::Portable::internal::ApplyKernel<dim, Number, Action, false> const apply_kernel(
-        Action(0, DiagonalOperation{kernel}, Kernel::evaluate, Kernel::integrate),
-        1,
-        data,
-        diagonal,
-        diagonal);
+        action, 1, data, vector, vector);
 
       typedef Kokkos::TeamPolicy<dealii::MemorySpace::Default::kokkos_space::execution_space>
         TeamPolicy;
@@ -359,6 +400,85 @@ private:
     }
 
     Kernel kernel;
+  };
+
+  /**
+   * If the unknown u_k also occurs in the other components of the node with the factors w_c, the
+   * diagonal entry is (e_k + w)^T A (e_k + w), where e_k^T A e_k is part of the diagonal without
+   * coupling. The remaining terms 2 e_k^T A w + w^T A w are computed by one application of the
+   * operator A of the cell, which is symmetric.
+   */
+  struct CoupledDiagonalAction
+  {
+    static constexpr unsigned int n_q_points = CellOperator::n_q_points;
+
+    typedef typename MatrixFree<dim, Number>::CoupledUnknowns CoupledUnknowns;
+    typedef typename DiagonalOperation::Integrator            Integrator;
+
+    DEAL_II_HOST_DEVICE void
+    operator()(typename dealii::Portable::MatrixFree<dim, Number>::Data const * data,
+               dealii::Portable::DeviceVector<Number> const &,
+               dealii::Portable::DeviceVector<Number> & dst) const
+    {
+      auto const &       precomputed_data = data->precomputed_data[0];
+      unsigned int const cell             = data->cell_index - precomputed_data.first_cell;
+
+      if(unknowns.first(cell) == unknowns.first(cell + 1))
+        return;
+
+      Integrator integrator(data, 0);
+
+      int constexpr n_nodes = Integrator::tensor_dofs_per_cell / n_components;
+
+      for(unsigned int i = unknowns.first(cell); i < unknowns.first(cell + 1); ++i)
+      {
+        int const node      = unknowns.node_and_component(i) % n_nodes;
+        int const component = unknowns.node_and_component(i) / n_nodes;
+
+        Kokkos::parallel_for(Kokkos::TeamThreadRange(data->team_member, n_nodes), [&](int const j) {
+          for(unsigned int c = 0; c < n_components; ++c)
+            data->shared_data[0].values(j, c) =
+              j == node ? unknowns.weights(i * n_components + c) : Number(0.0);
+        });
+        data->team_member.team_barrier();
+
+        resolve_hanging_nodes<false>(data, cell);
+
+        integrator.evaluate(Kernel::evaluate);
+        data->for_each_quad_point([&](int const & q) { operation(&integrator, q); });
+        integrator.integrate(Kernel::integrate);
+
+        resolve_hanging_nodes<true>(data, cell);
+
+        Kokkos::single(Kokkos::PerTeam(data->team_member), [&]() {
+          Number result = Number(2.0) * data->shared_data[0].values(node, component);
+          for(unsigned int c = 0; c < n_components; ++c)
+            result += unknowns.weights(i * n_components + c) * data->shared_data[0].values(node, c);
+
+          Kokkos::atomic_add(
+            &dst[precomputed_data.local_to_global(unknowns.node_and_component(i), cell)], result);
+        });
+        data->team_member.team_barrier();
+      }
+    }
+
+    template<bool transpose>
+    static DEAL_II_HOST_DEVICE void
+    resolve_hanging_nodes(typename dealii::Portable::MatrixFree<dim, Number>::Data const * data,
+                          unsigned int const                                               cell)
+    {
+      auto const & precomputed_data = data->precomputed_data[0];
+
+      for(unsigned int c = 0; c < n_components; ++c)
+        dealii::Portable::internal::resolve_hanging_nodes<dim, degree, transpose, Number>(
+          data->team_member,
+          precomputed_data.constraint_weights,
+          precomputed_data.constraint_mask(cell * n_components + c),
+          Kokkos::subview(data->shared_data[0].values, Kokkos::ALL, c));
+    }
+
+    CoupledUnknowns   unknowns;
+    DiagonalOperation operation;
   };
 
   static void

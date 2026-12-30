@@ -4,6 +4,7 @@ dim = 2
   simplices, linear, Jacobi, degree 3: iterations OK, solution OK, residual OK
   simplices, linear, variable stiffness: iterations OK, solution OK, residual OK
   simplices, linear, p-multigrid: iterations OK, solution OK, residual OK
+  simplices, linear, normal Dirichlet condition, Jacobi: iterations OK, solution OK, residual OK
   simplices, linear, h-multigrid: iterations OK, solution OK, residual OK
   simplices, linear, ph-multigrid: iterations OK, solution OK, residual OK
   simplices, compressible neo-Hookean, follower loads, multigrid: iterations OK, solution OK, residual OK
@@ -11,6 +12,7 @@ dim = 2
   mixed mesh, linear, Jacobi, degree 2: iterations OK, solution OK, residual OK
   mixed mesh, linear, variable stiffness: iterations OK, solution OK, residual OK
   mixed mesh, linear, p-multigrid: iterations OK, solution OK, residual OK
+  mixed mesh, linear, normal Dirichlet condition, Jacobi: iterations OK, solution OK, residual OK
   mixed mesh, compressible neo-Hookean, follower loads, multigrid: iterations OK, solution OK, residual OK
 dim = 3
   simplices, linear, Jacobi, degree 1: iterations OK, solution OK, residual OK
@@ -18,6 +20,7 @@ dim = 3
   simplices, linear, Jacobi, degree 3: iterations OK, solution OK, residual OK
   simplices, linear, variable stiffness: iterations OK, solution OK, residual OK
   simplices, linear, p-multigrid: iterations OK, solution OK, residual OK
+  simplices, linear, normal Dirichlet condition, Jacobi: iterations OK, solution OK, residual OK
   simplices, linear, h-multigrid: iterations OK, solution OK, residual OK
   simplices, linear, ph-multigrid: iterations OK, solution OK, residual OK
   simplices, compressible neo-Hookean, follower loads, multigrid: iterations OK, solution OK, residual OK
@@ -26,5 +29,6 @@ dim = 3
   mixed mesh, linear, Jacobi, degree 2: iterations OK, solution OK, residual OK
   mixed mesh, linear, variable stiffness: iterations OK, solution OK, residual OK
   mixed mesh, linear, p-multigrid: iterations OK, solution OK, residual OK
+  mixed mesh, linear, normal Dirichlet condition, Jacobi: iterations OK, solution OK, residual OK
   mixed mesh, compressible neo-Hookean, follower loads, multigrid: iterations OK, solution OK, residual OK
   mixed mesh, fibrous tissue, follower loads, multigrid: iterations OK, solution OK, residual OK

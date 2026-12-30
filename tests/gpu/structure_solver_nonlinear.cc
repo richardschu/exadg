@@ -59,6 +59,11 @@ create_configurations()
       c.multigrid_type = MultigridType::hMG;
       c.follower_loads = true;
     });
+    add(configurations, nonlinear, ", normal Dirichlet condition, ph-multigrid", [&](auto & c) {
+      c.preconditioner   = mg;
+      c.multigrid_type   = MultigridType::phMG;
+      c.dirichlet_normal = true;
+    });
     if(material != MaterialType::StVenantKirchhoff)
       add(configurations, nonlinear, ", spatial integration, h-multigrid", [&](auto & c) {
         c.preconditioner      = mg;

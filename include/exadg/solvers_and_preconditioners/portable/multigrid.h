@@ -83,6 +83,15 @@ public:
   update(bool const geometry_has_changed = true);
 
   /**
+   * Call this function if the constraints have changed, see OperatorBase::reinit_constraints().
+   * `update()` has to be called afterwards.
+   */
+  void
+  reinit_constraints(
+    dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> const &     dof_handlers,
+    dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<Number>>> const & constraints);
+
+  /**
    * The Krylov solver may use another number type.
    */
   template<typename NumberKrylov>

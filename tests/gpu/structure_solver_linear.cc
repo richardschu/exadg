@@ -78,6 +78,21 @@ create_configurations()
     c.multigrid_type     = MultigridType::hMG;
     c.variable_stiffness = true;
   });
+  add(configurations, linear, ", normal Dirichlet condition, Jacobi", [&](auto & c) {
+    c.dirichlet_normal = true;
+  });
+  add(configurations,
+      linear,
+      ", normal Dirichlet condition, Jacobi, no hanging nodes",
+      [&](auto & c) {
+        c.dirichlet_normal = true;
+        c.hanging_nodes    = false;
+      });
+  add(configurations, linear, ", normal Dirichlet condition, h-multigrid", [&](auto & c) {
+    c.dirichlet_normal = true;
+    c.preconditioner   = mg;
+    c.multigrid_type   = MultigridType::hMG;
+  });
   add(configurations, linear, ", ph-multigrid on the CPU", [&](auto & c) {
     c.preconditioner        = mg;
     c.multigrid_type        = MultigridType::phMG;

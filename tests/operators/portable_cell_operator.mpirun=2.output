@@ -30,3 +30,27 @@
   operator ok
   diagonal ok
   operator, updated geometry of other number type ok
+2D, degree 2, 3 points, 2 component(s), double, normal component constrained:
+  operator ok
+  diagonal ok
+  source vector ok
+  operator, new constraints ok
+  operator, updated geometry of other number type ok
+3D, degree 1, 2 points, 3 component(s), double, normal component constrained:
+  operator ok
+  diagonal ok
+  source vector ok
+  operator, new constraints ok
+  operator, updated geometry of other number type ok
+3D, degree 2, 3 points, 3 component(s), double, normal component constrained:
+  operator ok
+  diagonal ok
+  source vector ok
+  operator, new constraints ok
+  operator, updated geometry of other number type ok
+3D, degree 3, 4 points, 3 component(s), float, normal component constrained:
+  operator ok
+  diagonal ok
+  source vector ok
+  operator, new constraints ok
+  operator, updated geometry of other number type ok
