@@ -804,10 +804,26 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
        preconditioner_velocity_block == MomentumPreconditioner::Multigrid)
     {
       check_multigrid_device(multigrid_data_velocity_block, "PreconditionerDeviceMomentum");
-      AssertThrow(not(grad_div_augmentation_in_velocity_preconditioner()) and
-                    not(grad_div_in_velocity_preconditioner()),
-                  dealii::ExcMessage("The grad-div term in the preconditioner of the velocity "
-                                     "block is not implemented on the GPU. Use "
+      AssertThrow(not(grad_div_in_velocity_preconditioner()),
+                  dealii::ExcMessage("The grad-div penalty term in the preconditioner of the "
+                                     "velocity block is not implemented on the GPU. Use "
+                                     "GradDivFormulation::AugmentationExactPreconditioner or "
+                                     "PreconditionerDeviceMomentum = CPU."));
+
+      SmootherData const & smoother = multigrid_data_velocity_block.smoother_data;
+      bool const uses_woodbury = smoother.preconditioner == PreconditionerSmoother::VertexPatch and
+                                 smoother.vertex_patch.solver == VertexPatchSolver::Woodbury;
+      bool const uses_augmentation = grad_div_augmentation_in_velocity_preconditioner();
+      AssertThrow(uses_woodbury == uses_augmentation or
+                    (uses_augmentation and smoother.preconditioner == PreconditionerSmoother::None),
+                  dealii::ExcMessage(
+                    "VertexPatchSolver::Woodbury has to be used on the GPU for "
+                    "GradDivFormulation::AugmentationExactPreconditioner, and only "
+                    "for this formulation. Use PreconditionerDeviceMomentum = CPU "
+                    "for other settings."));
+      AssertThrow(not(uses_augmentation) or
+                    grad_div_transfer_correction == GradDivTransferCorrection::None,
+                  dealii::ExcMessage("GradDivTransferCorrection is not implemented on the GPU. Use "
                                      "PreconditionerDeviceMomentum = CPU."));
     }
 

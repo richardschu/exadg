@@ -98,11 +98,14 @@ MultigridData::check_device(bool const          is_dg,
               dealii::ExcMessage("The Chebyshev and Jacobi smoothers need a preconditioner."));
 
   AssertThrow(smoother_data.preconditioner != PreconditionerSmoother::VertexPatch or
-                (smoother_data.vertex_patch.solver == VertexPatchSolver::Direct and
+                ((smoother_data.vertex_patch.solver == VertexPatchSolver::Direct or
+                  (smoother_data.vertex_patch.solver == VertexPatchSolver::Woodbury and
+                   smoother_data.vertex_patch.woodbury_inner_iterations == 0)) and
                  (smoother_data.vertex_patch.combination == VertexPatchCombination::Additive or
                   smoother_data.vertex_patch.ordering == VertexPatchOrdering::Hash)),
               dealii::ExcMessage("Vertex patches are only implemented on the GPU for "
-                                 "VertexPatchSolver::Direct and VertexPatchOrdering::Hash." +
+                                 "VertexPatchSolver::Direct, or Woodbury without inner "
+                                 "iterations, and VertexPatchOrdering::Hash." +
                                  hint));
 }
 

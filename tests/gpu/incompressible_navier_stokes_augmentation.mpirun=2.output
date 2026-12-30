@@ -1,0 +1,92 @@
+  2D, hypercubes, operator: OK
+  2D, hypercubes, additive patches: OK
+    patches on the CPU (288 dofs): 2 applications
+  2D, hypercubes, multiplicative patches: OK
+    patches on the CPU (288 dofs): 2 applications, average of color steps 1.4000e+01
+  2D, hypercubes, float, operator: OK
+  2D, hypercubes, float, additive patches: OK
+    patches on the CPU (288 dofs): 2 applications
+  2D, hypercubes, float, multiplicative patches: OK
+    patches on the CPU (288 dofs): 2 applications, average of color steps 1.4000e+01
+  2D, hypercubes, float only, operator: OK
+  2D, hypercubes, float only, additive patches: OK
+    patches on the CPU (288 dofs): 2 applications
+  2D, hypercubes, float only, multiplicative patches: OK
+    patches on the CPU (288 dofs): 2 applications, average of color steps 1.4000e+01
+  2D, simplices, operator: OK
+  2D, simplices, additive patches: OK
+    patches on the CPU (384 dofs): 2 applications
+  2D, simplices, multiplicative patches: OK
+    patches on the CPU (384 dofs): 2 applications, average of color steps 1.0000e+01
+  2D, simplices, float, operator: OK
+  2D, simplices, float, additive patches: OK
+    patches on the CPU (384 dofs): 2 applications
+  2D, simplices, float, multiplicative patches: OK
+    patches on the CPU (384 dofs): 2 applications, average of color steps 1.0000e+01
+  2D, simplices, float only, operator: OK
+  2D, simplices, float only, additive patches: OK
+    patches on the CPU (384 dofs): 2 applications
+  2D, simplices, float only, multiplicative patches: OK
+    patches on the CPU (384 dofs): 2 applications, average of color steps 1.0000e+01
+  2D, simplices, variable viscosity, operator: OK
+  2D, simplices, variable viscosity, additive patches: OK
+    patches on the CPU (384 dofs): 2 applications
+  2D, simplices, variable viscosity, multiplicative patches: OK
+    patches on the CPU (384 dofs): 2 applications, average of color steps 1.0000e+01
+  2D, simplices, variable viscosity, float, operator: OK
+  2D, simplices, variable viscosity, float, additive patches: OK
+    patches on the CPU (384 dofs): 2 applications
+  2D, simplices, variable viscosity, float, multiplicative patches: OK
+    patches on the CPU (384 dofs): 2 applications, average of color steps 1.0000e+01
+  2D, simplices, variable viscosity, float only, operator: OK
+  2D, simplices, variable viscosity, float only, additive patches: OK
+    patches on the CPU (384 dofs): 2 applications
+  2D, simplices, variable viscosity, float only, multiplicative patches: OK
+    patches on the CPU (384 dofs): 2 applications, average of color steps 1.0000e+01
+  2D, coupled solver, simplices: OK
+  3D, hypercubes, operator: OK
+  3D, hypercubes, additive patches: OK
+    patches on the CPU (5184 dofs): 2 applications
+  3D, hypercubes, multiplicative patches: OK
+    patches on the CPU (5184 dofs): 2 applications, average of color steps 4.3000e+01
+  3D, hypercubes, float, operator: OK
+  3D, hypercubes, float, additive patches: OK
+    patches on the CPU (5184 dofs): 2 applications
+  3D, hypercubes, float, multiplicative patches: OK
+    patches on the CPU (5184 dofs): 2 applications, average of color steps 4.3000e+01
+  3D, hypercubes, float only, operator: OK
+  3D, hypercubes, float only, additive patches: OK
+    patches on the CPU (5184 dofs): 2 applications
+  3D, hypercubes, float only, multiplicative patches: OK
+    patches on the CPU (5184 dofs): 2 applications, average of color steps 4.3000e+01
+  3D, simplices, operator: OK
+  3D, simplices, additive patches: OK
+    patches on the CPU (9600 dofs): 2 applications
+  3D, simplices, multiplicative patches: OK
+    patches on the CPU (9600 dofs): 2 applications, average of color steps 1.7000e+01
+  3D, simplices, float, operator: OK
+  3D, simplices, float, additive patches: OK
+    patches on the CPU (9600 dofs): 2 applications
+  3D, simplices, float, multiplicative patches: OK
+    patches on the CPU (9600 dofs): 2 applications, average of color steps 1.7000e+01
+  3D, simplices, float only, operator: OK
+  3D, simplices, float only, additive patches: OK
+    patches on the CPU (9600 dofs): 2 applications
+  3D, simplices, float only, multiplicative patches: OK
+    patches on the CPU (9600 dofs): 2 applications, average of color steps 1.7000e+01
+  3D, simplices, variable viscosity, operator: OK
+  3D, simplices, variable viscosity, additive patches: OK
+    patches on the CPU (9600 dofs): 2 applications
+  3D, simplices, variable viscosity, multiplicative patches: OK
+    patches on the CPU (9600 dofs): 2 applications, average of color steps 1.7000e+01
+  3D, simplices, variable viscosity, float, operator: OK
+  3D, simplices, variable viscosity, float, additive patches: OK
+    patches on the CPU (9600 dofs): 2 applications
+  3D, simplices, variable viscosity, float, multiplicative patches: OK
+    patches on the CPU (9600 dofs): 2 applications, average of color steps 1.7000e+01
+  3D, simplices, variable viscosity, float only, operator: OK
+  3D, simplices, variable viscosity, float only, additive patches: OK
+    patches on the CPU (9600 dofs): 2 applications
+  3D, simplices, variable viscosity, float only, multiplicative patches: OK
+    patches on the CPU (9600 dofs): 2 applications, average of color steps 1.7000e+01
+  3D, coupled solver, hypercubes: OK

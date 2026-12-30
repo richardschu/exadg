@@ -1142,6 +1142,64 @@ AugmentedMomentumOperator<dim, Number>::compute_local_divergence_and_inverse_mas
 }
 
 template<int dim, typename Number>
+void
+AugmentedMomentumOperator<dim, Number>::for_each_divergence_block(
+  std::function<void(typename dealii::DoFHandler<dim>::active_cell_iterator const &,
+                     typename dealii::DoFHandler<dim>::active_cell_iterator const &,
+                     dealii::FullMatrix<double> const &)> const & function) const
+{
+  dealii::MatrixFree<dim, Number> const & matrix_free = this->get_matrix_free();
+  unsigned int const                      dof_index_u = this->get_dof_index();
+  unsigned int const                      quad_div    = augmentation_data.quad_index_velocity;
+  constexpr unsigned int                  n_lanes     = dealii::VectorizedArray<Number>::size();
+
+  std::vector<bool>                                                             cell_valid;
+  std::vector<std::vector<std::pair<unsigned int, dealii::FullMatrix<double>>>> B_Q;
+  compute_local_divergence_only(cell_valid, B_Q);
+
+  dealii::FullMatrix<double> matrix;
+  for(unsigned int Q = 0; Q < B_Q.size(); ++Q)
+    for(auto const & [c, block] : B_Q[Q])
+    {
+      unsigned int const batch = c / n_lanes;
+      unsigned int const fe_index =
+        matrix_free.get_cell_active_fe_index({batch, batch + 1}, dof_index_u);
+      std::vector<unsigned int> const & lex_u =
+        matrix_free.get_shape_info(dof_index_u, quad_div, 0, fe_index, fe_index)
+          .lexicographic_numbering;
+
+      matrix.reinit(block.m(), block.n());
+      for(unsigned int i = 0; i < block.m(); ++i)
+        for(unsigned int j = 0; j < block.n(); ++j)
+          matrix(i, lex_u[j]) = block(i, j);
+
+      function(matrix_free.get_cell_iterator(Q / n_lanes, Q % n_lanes, dof_index_u),
+               matrix_free.get_cell_iterator(batch, c % n_lanes, dof_index_u),
+               matrix);
+    }
+}
+
+template<int dim, typename Number>
+void
+AugmentedMomentumOperator<dim, Number>::for_each_inverse_mass_matrix(
+  std::function<void(typename dealii::DoFHandler<dim>::active_cell_iterator const &,
+                     dealii::FullMatrix<double> const &)> const & function) const
+{
+  constexpr unsigned int n_lanes = dealii::VectorizedArray<Number>::size();
+
+  std::vector<bool>                       cell_valid;
+  std::vector<dealii::FullMatrix<double>> M_inv;
+  compute_local_inverse_mass_only(cell_valid, M_inv);
+
+  for(unsigned int Q = 0; Q < M_inv.size(); ++Q)
+    if(cell_valid[Q])
+      function(this->get_matrix_free().get_cell_iterator(Q / n_lanes,
+                                                         Q % n_lanes,
+                                                         this->get_dof_index()),
+               M_inv[Q]);
+}
+
+template<int dim, typename Number>
 template<typename SparseMatrix>
 void
 AugmentedMomentumOperator<dim, Number>::assemble_augmented_matrix(

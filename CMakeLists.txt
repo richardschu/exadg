@@ -123,6 +123,7 @@ SET(TARGET_SRC
      include/exadg/solvers_and_preconditioners/portable/algebraic_multigrid.cpp
      include/exadg/solvers_and_preconditioners/portable/geometric_transfer.cpp
      include/exadg/solvers_and_preconditioners/portable/multigrid.cpp
+     include/exadg/solvers_and_preconditioners/portable/augmented_operator.cpp
      include/exadg/solvers_and_preconditioners/portable/patch_preconditioner.cpp
      include/exadg/solvers_and_preconditioners/portable/polynomial_transfer.cpp
      include/exadg/solvers_and_preconditioners/multigrid/multigrid_preconditioner_base.cpp
@@ -220,6 +221,7 @@ SET(TARGET_SRC
      include/exadg/incompressible_navier_stokes/spatial_discretization/operator_pressure_correction.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/operator_coupled.cpp
      include/exadg/incompressible_navier_stokes/spatial_discretization/calculators/streamfunction_calculator_rhs_operator.cpp
+     include/exadg/incompressible_navier_stokes/device/augmented_momentum_operator.cpp
      include/exadg/incompressible_navier_stokes/device/immersed_obstacle_pressure_operator.cpp
      include/exadg/incompressible_navier_stokes/device/momentum_operator_convective_3d_double.cpp
      include/exadg/incompressible_navier_stokes/device/velocity_operators_3d_double.cpp

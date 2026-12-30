@@ -60,14 +60,15 @@ public:
 
 /**
  * Creates a Schwarz preconditioner on the device for discontinuous elements that is equivalent to
- * the one on the CPU with VertexPatchSolver::Direct, see SchwarzPreconditioner. The patches are the
- * cells (PreconditionerSmoother::BlockJacobi, PreconditionerSmoother::AdditiveSchwarz, all types of
- * cells) or all cells around a vertex (PreconditionerSmoother::VertexPatch, meshes with one type of
- * cells).
+ * the one on the CPU with VertexPatchSolver::Direct or VertexPatchSolver::Woodbury, see
+ * SchwarzPreconditioner. The patches are the cells (PreconditionerSmoother::BlockJacobi,
+ * PreconditionerSmoother::AdditiveSchwarz, all types of cells) or all cells around a vertex
+ * (PreconditionerSmoother::VertexPatch, meshes with one type of cells).
  *
- * The matrices of the patches consist of dense blocks for every cell and every pair of cells with a
- * common face. They are computed by applying the matrix-free operator to unit vectors, for many
- * cells at once, i.e. no sparse matrix is needed and all types of operators can be used.
+ * For VertexPatchSolver::Direct, the matrices of the patches consist of dense blocks for every cell
+ * and every pair of cells with a common face. They are computed by applying the matrix-free
+ * operator to unit vectors, for many cells at once, i.e. no sparse matrix is needed and all types
+ * of operators can be used.
  *
  * In a patch with the matrix A, a set I of cells without common faces is eliminated, e.g. four of
  * the eight cells around a vertex of a hexahedral mesh. With the remaining cells R, the solution is
@@ -80,6 +81,15 @@ public:
  * additive method, these steps are also done only once for all patches. In comparison to the
  * inverse of A, this needs less memory (2.8 times for hexahedra) and memory transfer, and the
  * inversion is cheaper (8 times).
+ *
+ * VertexPatchSolver::Woodbury (without inner iterations) needs an AugmentedOperator A + gamma B^T
+ * M^{-1} B, and uses the block diagonal D of A for the patches. With the Woodbury formula, the
+ * solution is
+ *
+ *   x = D^{-1} (b - B^T y),  (1 / gamma M + B D^{-1} B^T) y = B D^{-1} b.
+ *
+ * All steps except the solution for y are done once per cell for all patches, and the matrix of a
+ * patch is the sum of the matrices B_c D_c^{-1} B_c^T of its cells c.
  *
  * `matrix_free` and `dof_index` are the ones of the operator on the CPU.
  */

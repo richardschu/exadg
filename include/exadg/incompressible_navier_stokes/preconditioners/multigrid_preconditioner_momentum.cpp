@@ -19,6 +19,7 @@
  *  ______________________________________________________________________
  */
 
+#include <exadg/incompressible_navier_stokes/device/augmented_momentum_operator.h>
 #include <exadg/incompressible_navier_stokes/device/velocity_operators.h>
 #include <exadg/incompressible_navier_stokes/preconditioners/multigrid_preconditioner_momentum.h>
 #include <exadg/matrix_free/n_q_points.h>
@@ -290,10 +291,13 @@ MultigridPreconditioner<dim, Number>::update()
     VectorType const & vector_linearization = pde_operator->get_velocity();
     unsigned int const finest_level         = this->get_number_of_levels() - 1;
 
-    // The coarse problem is solved on the CPU.
+    // The coarse problem is solved on the CPU, which also computes the inverse mass matrices of the
+    // augmentation.
     auto const viscosity_is_needed_on_cpu = [&](unsigned int const level) {
       return update_viscous_data and
              (not(this->is_implemented_on_device()) or level == 0 or
+              (augmentation_data.is_active and
+               augmentation_data.use_variable_viscosity_weighting) or
               not(viscosity_is_computed_on_device(*this->get_operator(level))));
     };
 
@@ -793,8 +797,17 @@ std::shared_ptr<
   Portable::OperatorBase<typename MultigridPreconditionerBase<dim, Number>::MultigridNumber>>
 MultigridPreconditioner<dim, Number>::initialize_operator_device(unsigned int const level)
 {
-  AssertThrow(not(augmentation_data.is_active),
-              dealii::ExcMessage("The augmented momentum operator is not implemented on the GPU."));
+  if(augmentation_data.is_active)
+  {
+    AssertThrow(not(mesh_is_moving),
+                dealii::ExcMessage("The augmented momentum operator is not implemented on the GPU "
+                                   "for moving meshes."));
+    auto const augmented_operator =
+      std::dynamic_pointer_cast<AugmentedMomentumOperator<dim, MultigridNumber>>(
+        get_operator(level));
+    AssertThrow(augmented_operator != nullptr, dealii::ExcInternalError());
+    return create_augmented_momentum_operator_device<dim, MultigridNumber>(*augmented_operator);
+  }
 
   return create_momentum_operator_device<dim, MultigridNumber>(*get_operator(level),
                                                                false /* mixed_precision */);

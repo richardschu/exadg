@@ -126,7 +126,7 @@ create_batched_policy(unsigned int const n_matrices, unsigned int const team_siz
 }
 
 /**
- * Computes y += factor * A x, or y = factor * A x if `add` is false.
+ * Computes y += factor * A x, or y = factor * A x if `add` is false, in the precision of y.
  */
 template<bool add, typename Member, typename NumberMatrix, typename NumberX, typename NumberY>
 DEAL_II_HOST_DEVICE_ALWAYS_INLINE void
@@ -134,16 +134,16 @@ multiply_matrix_vector(Member const &       member,
                        NumberMatrix const * matrix,
                        unsigned int const   n_rows,
                        unsigned int const   n_columns,
-                       NumberMatrix const   factor,
+                       NumberY const        factor,
                        NumberX const *      x,
                        NumberY *            y)
 {
   Kokkos::parallel_for(Kokkos::TeamThreadRange(member, n_rows), [&](unsigned int const i) {
     NumberMatrix const * row = matrix + std::size_t(i) * n_columns;
-    NumberMatrix         sum = 0.0;
+    NumberY              sum = 0.0;
     Kokkos::parallel_reduce(
       Kokkos::ThreadVectorRange(member, n_columns),
-      [&](unsigned int const j, NumberMatrix & value) { value += row[j] * NumberMatrix(x[j]); },
+      [&](unsigned int const j, NumberY & value) { value += NumberY(row[j]) * NumberY(x[j]); },
       sum);
     Kokkos::single(Kokkos::PerThread(member), [&]() {
       if constexpr(add)
@@ -158,10 +158,10 @@ multiply_matrix_vector(Member const &       member,
  * Computes C += factor * A B, where `stride_c` is the number of columns of the matrix that contains
  * the block C.
  */
-template<typename Member, typename Number>
+template<typename Member, typename NumberA, typename Number>
 DEAL_II_HOST_DEVICE_ALWAYS_INLINE void
 add_matrix_product(Member const &     member,
-                   Number const *     A,
+                   NumberA const *    A,
                    Number const *     B,
                    unsigned int const n_rows,
                    unsigned int const n_inner,
@@ -171,12 +171,12 @@ add_matrix_product(Member const &     member,
                    unsigned int const stride_c)
 {
   Kokkos::parallel_for(Kokkos::TeamThreadRange(member, n_rows), [&](unsigned int const i) {
-    Number const * row_a = A + std::size_t(i) * n_inner;
-    Number *       row_c = C + std::size_t(i) * stride_c;
+    NumberA const * row_a = A + std::size_t(i) * n_inner;
+    Number *        row_c = C + std::size_t(i) * stride_c;
     Kokkos::parallel_for(Kokkos::ThreadVectorRange(member, n_columns), [&](unsigned int const j) {
       Number sum = 0.0;
       for(unsigned int k = 0; k < n_inner; ++k)
-        sum += row_a[k] * B[std::size_t(k) * n_columns + j];
+        sum += Number(row_a[k]) * B[std::size_t(k) * n_columns + j];
       row_c[j] += factor * sum;
     });
   });

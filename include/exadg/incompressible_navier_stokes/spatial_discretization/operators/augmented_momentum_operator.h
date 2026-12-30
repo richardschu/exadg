@@ -115,6 +115,34 @@ public:
   update_woodbury_patch_data(Schwarz::WoodburyPatchSystem<dim> & system,
                              bool const need_off_diagonal_faces) const final;
 
+  /*
+   * Data of the augmentation used by the operator on the device
+   */
+  AugmentedMomentumOperatorData<dim> const &
+  get_augmentation_data() const
+  {
+    return augmentation_data;
+  }
+
+  /*
+   * Calls function(Q, c, B_Qc) for all blocks of B that belong to the pressure
+   * of a locally owned cell Q and the velocity of a cell c, where the columns
+   * have the order of the degrees of freedom of the finite element.
+   */
+  void
+  for_each_divergence_block(
+    std::function<void(typename dealii::DoFHandler<dim>::active_cell_iterator const &,
+                       typename dealii::DoFHandler<dim>::active_cell_iterator const &,
+                       dealii::FullMatrix<double> const &)> const & function) const;
+
+  /*
+   * Calls function(Q, M_Q^{-1}) for all locally owned cells Q.
+   */
+  void
+  for_each_inverse_mass_matrix(
+    std::function<void(typename dealii::DoFHandler<dim>::active_cell_iterator const &,
+                       dealii::FullMatrix<double> const &)> const & function) const;
+
   void
   apply(VectorType & dst, VectorType const & src) const final;
 

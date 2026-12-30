@@ -150,7 +150,7 @@ The device is selected in the section `General` of the input file:
 |---|---|---|
 | `Device` | `CPU` (default) | everything on the CPU |
 | | `GPU` | Krylov solver and operator (compressible flow: time integration) on the GPU |
-| `PreconditionerDevice` | `GPU` (default) | preconditioner on the GPU: none, point Jacobi, inverse mass matrix, multigrid, algebraic multigrid with MueLu (Poisson, structure) |
+| `PreconditionerDevice` | `GPU` (default) | preconditioner on the GPU: none, point Jacobi, inverse mass matrix, multigrid (smoothers: Chebyshev, Jacobi, GMRES, and CG with point Jacobi; for discontinuous elements also with block Jacobi or vertex patches), algebraic multigrid with MueLu (Poisson, structure) |
 | | `CPU` | any preconditioner of ExaDG on the CPU, copies two vectors per iteration |
 | `PreconditionerDevicePressurePoisson`, `PreconditionerDeviceProjection`, `PreconditionerDeviceMomentum` | `Default`, `CPU`, `GPU` | incompressible flow: preconditioner of one linear solver, `Default` is the value of `PreconditionerDevice` |
 | `DeviceStructure`, `DeviceMeshMotion` | `Default`, `CPU`, `GPU` | fluid-structure interaction: device of the structure and of the mesh motion, `Default` is the value of `Device` |
@@ -194,6 +194,30 @@ consecutively, which is the default of `mpirun`. Several GPUs per compute node h
 
 The explicit convective term of the incompressible Navier-Stokes solver remains on the CPU: for 6.3 million unknowns,
 one evaluation takes 11 ms on 16 cores, and 18 ms on the GPU including the copies of the vectors (10 ms without them).
+
+### Block Jacobi and vertex patch smoothers on the GPU
+
+The smoothers GMRES and CG, and the preconditioners block Jacobi and vertex patches run on the GPU for discontinuous
+elements. The blocks are computed by applying the matrix-free operator, i.e. no sparse matrix is assembled. All
+matrices are inverted on the GPU in batches, see
+`include/exadg/solvers_and_preconditioners/portable/patch_preconditioner.h`. The results agree with the CPU. Not
+implemented on the GPU:
+- vertex patches: iterative solvers (`VertexPatchSolver::CG`, `GMRES`, `Multigrid`), inner iterations of
+  `VertexPatchSolver::Woodbury`, and `VertexPatchOrdering::Downwind`,
+- momentum equation with `GradDivFormulation::AugmentationExactPreconditioner`: smoothers other than
+  `VertexPatchSolver::Woodbury`, `GradDivTransferCorrection`, moving and mixed meshes,
+- momentum equation: other grad-div formulations in the preconditioner, and H(div)-conforming elements.
+
+Vertex patches of degree 2 in 3D, additive, single precision, on a laptop GPU (GeForce RTX 5070 Ti) with 1 rank and
+12 cores of the CPU with OpenBLAS:
+
+| | CPU, setup / application | GPU, setup / application |
+|---|---|---|
+| hexahedra, 332 thousand unknowns | 4.1 s / 121 ms | **1.2 s / 8 ms** |
+| tetrahedra, 77 thousand unknowns | 0.48 s / 14 ms | **0.11 s / 1.2 ms** |
+
+The CPU version needs an optimized BLAS library: the LU factorizations are about 10 times slower with the reference
+BLAS (`libblas3` of Debian and Ubuntu) than with OpenBLAS (`libopenblas0`).
 
 ### Algebraic multigrid on the GPU
 

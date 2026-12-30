@@ -19,24 +19,16 @@
  *  ______________________________________________________________________
  */
 
-// deal.II
-#include <deal.II/base/index_set.h>
-#include <deal.II/base/mpi.h>
-#include <deal.II/dofs/dof_handler.h>
-#include <deal.II/grid/tria.h>
-
 // ExaDG
-#include <exadg/matrix_free/portable/group_partitioner.h>
-#include <exadg/matrix_free/portable/rank_group.h>
 #include <exadg/solvers_and_preconditioners/portable/batched_linear_algebra.h>
 #include <exadg/solvers_and_preconditioners/portable/patch_preconditioner.h>
-#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_coloring.h>
-#include <exadg/solvers_and_preconditioners/preconditioners/schwarz/patch_layout.h>
+#include <exadg/solvers_and_preconditioners/portable/patch_preconditioner_base.h>
+#include <exadg/solvers_and_preconditioners/portable/woodbury_patch_preconditioner.h>
 #include <exadg/utilities/profiler.h>
 
 // C/C++
 #include <algorithm>
-#include <cstdint>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <set>
@@ -49,214 +41,6 @@ namespace Portable
 {
 namespace
 {
-typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
-typedef typename MemorySpace::execution_space      ExecutionSpace;
-
-typedef Kokkos::View<unsigned int *, MemorySpace> Indices;
-
-/**
- * Calls `function(neighbor)` for all cells that share a face with the locally owned or ghost
- * `cell`, except artificial cells.
- */
-template<typename CellIterator, typename Function>
-void
-for_each_neighbor(CellIterator const & cell, Function const & function)
-{
-  auto const call = [&](auto const & neighbor) {
-    if(neighbor->is_active() and not(neighbor->is_artificial()))
-      function(neighbor);
-  };
-
-  for(unsigned int const f : cell->face_indices())
-  {
-    bool const is_periodic = cell->has_periodic_neighbor(f);
-    if(cell->at_boundary(f) and not(is_periodic))
-      continue;
-
-    auto const neighbor = cell->neighbor_or_periodic_neighbor(f);
-    if(neighbor->has_children())
-    {
-      unsigned int const n_children =
-        is_periodic ?
-          cell->periodic_neighbor(f)->face(cell->periodic_neighbor_face_no(f))->n_children() :
-          cell->face(f)->n_children();
-      for(unsigned int subface = 0; subface < n_children; ++subface)
-        call(is_periodic ? cell->periodic_neighbor_child_on_subface(f, subface) :
-                           cell->neighbor_child_on_subface(f, subface));
-    }
-    else
-      call(neighbor);
-  }
-}
-
-/**
- * Computes a color for all locally owned and ghost cells. Two cells that are equal or adjacent to
- * the same cell have different colors. Hence, an operator with face integrals that is applied to a
- * vector that is non-zero in all cells of one color gives the columns of the blocks of these cells.
- */
-template<int dim>
-class CellColoring
-{
-public:
-  CellColoring(dealii::Triangulation<dim> const & tria)
-  {
-    typedef dealii::types::global_cell_index CellIndex;
-
-    MPI_Comm const           comm = tria.get_mpi_communicator();
-    dealii::IndexSet const & owned =
-      tria.global_active_cell_index_partitioner().lock()->locally_owned_range();
-
-    std::map<CellIndex, std::set<CellIndex>>                             conflicts;
-    std::map<unsigned int, std::vector<std::pair<CellIndex, CellIndex>>> send;
-
-    dealii::IndexSet ghosts(owned.size());
-
-    std::vector<std::pair<CellIndex, unsigned int>> cells;
-    for(auto const & cell : tria.active_cell_iterators())
-    {
-      if(cell->is_ghost())
-        ghosts.add_index(cell->global_active_cell_index());
-      if(not(cell->is_locally_owned()))
-        continue;
-
-      // all these cells have different colors
-      auto const add = [&](auto const & c) {
-        cells.emplace_back(c->global_active_cell_index(), c->is_ghost() ? c->subdomain_id() : 0);
-      };
-      cells.clear();
-      add(cell);
-      for_each_neighbor(cell, add);
-
-      for(auto const & [a, rank_a] : cells)
-        for(auto const & [b, rank_b] : cells)
-          if(a != b)
-          {
-            if(owned.is_element(a))
-              conflicts[a].insert(b);
-            else
-              send[rank_a].emplace_back(a, b);
-          }
-    }
-    for(auto const & [rank, pairs] : dealii::Utilities::MPI::some_to_some(comm, send))
-      for(auto const & [a, b] : pairs)
-        conflicts[a].insert(b);
-
-    for(auto const & [a, conflicts_a] : conflicts)
-      for(CellIndex const b : conflicts_a)
-        ghosts.add_index(b);
-    ghosts.subtract_set(owned);
-
-    // color -1: no color yet
-    color.reinit(owned, ghosts, comm);
-    color = -1.0;
-    color.update_ghost_values();
-
-    // In every round, the cells with the largest priority of all adjacent cells without a color
-    // get the smallest possible color.
-    auto const has_priority = [&](CellIndex const a, CellIndex const b) {
-      std::uint64_t const hash_a = hash(a), hash_b = hash(b);
-      return hash_a > hash_b or (hash_a == hash_b and a > b);
-    };
-
-    std::vector<CellIndex> uncolored;
-    for(auto const cell : owned)
-      uncolored.push_back(cell);
-
-    std::vector<bool> is_used;
-    while(dealii::Utilities::MPI::sum(uncolored.size(), comm) > 0)
-    {
-      std::vector<CellIndex>                    still_uncolored;
-      std::vector<std::pair<CellIndex, double>> new_colors;
-      for(CellIndex const a : uncolored)
-      {
-        std::set<CellIndex> const & conflicts_a = conflicts[a];
-        if(std::any_of(conflicts_a.begin(), conflicts_a.end(), [&](CellIndex const b) {
-             return color(b) < 0.0 and has_priority(b, a);
-           }))
-        {
-          still_uncolored.push_back(a);
-          continue;
-        }
-
-        is_used.assign(conflicts_a.size() + 1, false);
-        for(CellIndex const b : conflicts_a)
-          if(color(b) >= 0.0 and color(b) < is_used.size())
-            is_used[static_cast<unsigned int>(color(b))] = true;
-        new_colors.emplace_back(a,
-                                std::find(is_used.begin(), is_used.end(), false) - is_used.begin());
-      }
-
-      color.zero_out_ghost_values();
-      for(auto const & [cell, c] : new_colors)
-        color(cell) = c;
-      color.update_ghost_values();
-      uncolored.swap(still_uncolored);
-    }
-
-    double max_color = -1.0;
-    for(auto const cell : owned)
-      max_color = std::max(max_color, color(cell));
-    n_colors = static_cast<unsigned int>(dealii::Utilities::MPI::max(max_color, comm) + 1.5);
-  }
-
-  unsigned int
-  size() const
-  {
-    return n_colors;
-  }
-
-  template<typename CellIterator>
-  unsigned int
-  operator()(CellIterator const & cell) const
-  {
-    return static_cast<unsigned int>(color(cell->global_active_cell_index()));
-  }
-
-private:
-  static std::uint64_t
-  hash(std::uint64_t x)
-  {
-    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-    return x ^ (x >> 31);
-  }
-
-  unsigned int n_colors = 0;
-
-  VectorHost<double> color;
-};
-
-/**
- * Lists of different lengths: list i consists of the entries `offsets(i)` to `offsets(i + 1) - 1`.
- * The lists of all ranks of the group are stored one after another. Has to be called by all ranks.
- */
-Indices
-gather_offsets(RankGroup const & group, std::vector<unsigned int> const & lengths)
-{
-  std::vector<unsigned int> offsets;
-  std::size_t const         n = std::accumulate(lengths.begin(), lengths.end(), std::size_t(0));
-  std::size_t               offset = group.get_offset_and_sum(n).first;
-  for(unsigned int const length : lengths)
-  {
-    offsets.push_back(offset);
-    offset += length;
-  }
-  if(group.is_last_rank())
-    offsets.push_back(offset);
-
-  Indices view;
-  gather_values_on_device(group, view, "offsets", offsets);
-  return view;
-}
-
-Indices
-gather(RankGroup const & group, std::string const & name, std::vector<unsigned int> const & values)
-{
-  Indices view;
-  gather_values_on_device(group, view, name, values);
-  return view;
-}
-
 /**
  * Returns a set of nodes of a graph without any edges between them, where the sum of the weights is
  * as large as possible (heuristic). `neighbors[i]` are the nodes adjacent to node i.
@@ -310,77 +94,27 @@ find_independent_nodes(std::vector<std::vector<unsigned int>> const & neighbors,
   return best;
 }
 
+
 /**
- * See create_patch_preconditioner(). The dense matrices and the solutions of the patches use
- * NumberPatch.
+ * Patches with VertexPatchSolver::Direct, see create_patch_preconditioner().
  */
 template<int dim, typename Number, typename NumberPatch>
-class PatchPreconditioner : public SmootherPreconditionerBase<Number>
+class PatchPreconditioner : public PatchPreconditionerBase<dim, Number, NumberPatch>
 {
 public:
-  typedef typename SmootherPreconditionerBase<Number>::VectorType VectorType;
-
-  typedef Kokkos::View<NumberPatch *, MemorySpace> Values;
+  typedef PatchPreconditionerBase<dim, Number, NumberPatch> Base;
+  typedef typename Base::VectorType                         VectorType;
+  typedef typename Base::Values                             Values;
+  typedef typename Base::ExecutionSpace                     ExecutionSpace;
 
   PatchPreconditioner(std::shared_ptr<OperatorBase<Number>>   underlying_operator,
                       dealii::MatrixFree<dim, Number> const & matrix_free,
                       unsigned int const                      dof_index,
                       PreconditionerSmoother const            type,
                       VertexPatchData const &                 data)
-    : underlying_operator(underlying_operator),
-      combination(type == PreconditionerSmoother::VertexPatch ? data.combination :
-                                                                VertexPatchCombination::Additive)
+    : Base(underlying_operator, matrix_free, dof_index, type, data, 1 /* conflict_hops */)
   {
-    dealii::DoFHandler<dim> const & dof_handler = matrix_free.get_dof_handler(dof_index);
-    for(auto const & fe : dof_handler.get_fe_collection())
-      AssertThrow(fe.n_dofs_per_vertex() == 0 and fe.n_dofs_per_face(0) == 0,
-                  dealii::ExcMessage("Patches on the device are only implemented for "
-                                     "discontinuous elements."));
-
-    if(type == PreconditionerSmoother::VertexPatch)
-    {
-      Schwarz::PatchLayout<dim, Number> layout;
-      layout.reinit(matrix_free, dof_index, Schwarz::PatchType::Vertex, false /* setup_copies */);
-      AssertThrow(not(layout.on_level),
-                  dealii::ExcMessage("Not implemented for the levels of a triangulation."));
-
-      std::vector<std::vector<CellIterator>> patches;
-      for(auto const & patch : layout.compute_patch_cells())
-      {
-        patches.emplace_back();
-        for(auto const & cell : patch)
-          patches.back().emplace_back(&dof_handler.get_triangulation(),
-                                      cell.tria_level,
-                                      cell.tria_index,
-                                      &dof_handler);
-      }
-
-      if(combination == VertexPatchCombination::Additive)
-      {
-        // symmetric weighting, see SchwarzPreconditioner
-        scaling_factor = 1.0 / layout.n_copies;
-        initialize(dof_handler, patches, {});
-      }
-      else
-      {
-        Schwarz::PatchColoring<dim> coloring;
-        coloring.reinit(layout);
-        coloring.compute_colors();
-        n_patch_colors = coloring.get_n_colors();
-        initialize(dof_handler, patches, coloring.get_colors());
-
-        underlying_operator->initialize_dof_vector(residual);
-        underlying_operator->initialize_dof_vector(correction);
-      }
-    }
-    else
-    {
-      std::vector<std::vector<CellIterator>> patches;
-      for(auto const & cell : dof_handler.active_cell_iterators())
-        if(cell->is_locally_owned())
-          patches.push_back({cell});
-      initialize(dof_handler, patches, {});
-    }
+    initialize(matrix_free.get_dof_handler(dof_index));
   }
 
   void
@@ -388,14 +122,19 @@ public:
   {
     ProfilerScope const scope("Update patches (GPU)");
 
-    compute_blocks();
+    this->compute_blocks(
+      *this->underlying_operator,
+      [&](unsigned int const color, unsigned int const column, Number const * const values) {
+        this->copy_columns(
+          coupling_blocks, coupling_blocks_of_color[color], row_cells, column, values);
+      });
 
     for(PatchSet const & set : sets)
       copy_blocks_to_patches(set);
 
     {
       ProfilerScope const scope_cells("Invert cells");
-      invert_matrices(cell_blocks);
+      invert_matrices(this->cell_blocks);
     }
 
     subtract_eliminated_blocks();
@@ -407,36 +146,8 @@ public:
     }
   }
 
-  void
-  vmult(VectorType & dst, VectorType const & src) const final
-  {
-    ProfilerScope const scope("Patches (GPU)");
-
-    solve_patches(dst, src, sets[0]);
-
-    if(combination == VertexPatchCombination::Additive)
-    {
-      if(scaling_factor != Number(1.0))
-        dst *= scaling_factor;
-      return;
-    }
-
-    auto const add_correction = [&](unsigned int const color) {
-      underlying_operator->vmult(residual, dst);
-      residual.sadd(Number(-1.0), Number(1.0), src);
-      solve_patches(correction, residual, sets[color]);
-      dst.add(Number(1.0), correction);
-    };
-
-    for(unsigned int color = 1; color < sets.size(); ++color)
-      add_correction(color);
-    if(combination == VertexPatchCombination::SymmetricMultiplicative)
-      for(unsigned int color = sets.size() - 1; color-- > 0;)
-        add_correction(color);
-  }
-
 private:
-  typedef typename dealii::DoFHandler<dim>::active_cell_iterator CellIterator;
+  typedef typename Base::CellIterator CellIterator;
 
   /**
    * Patches whose problems are solved at the same time. R denotes the remaining cells of a patch
@@ -474,98 +185,24 @@ private:
     unsigned int max_size = 0;
   };
 
-  /**
-   * `colors` contains the color of every patch, or is empty if all patches are solved at once.
-   */
   void
-  initialize(dealii::DoFHandler<dim> const &                dof_handler,
-             std::vector<std::vector<CellIterator>> const & patches,
-             std::vector<unsigned int> const &              colors)
+  initialize(dealii::DoFHandler<dim> const & dof_handler)
   {
-    auto const &   tria = dof_handler.get_triangulation();
-    MPI_Comm const comm = dof_handler.get_mpi_communicator();
-
-    bool const has_ghost_cells =
-      dealii::Utilities::MPI::max(int(std::any_of(patches.begin(),
-                                                  patches.end(),
-                                                  [](auto const & patch) {
-                                                    return patch.size() > 1;
-                                                  })),
-                                  comm) > 0;
-
-    // numbering of the cells and the degrees of freedom on the device
-    dealii::IndexSet const & owned_cells =
-      tria.global_active_cell_index_partitioner().lock()->locally_owned_range();
-    dealii::IndexSet ghost_cells(owned_cells.size());
-    if(has_ghost_cells)
-      for(auto const & cell : tria.active_cell_iterators())
-        if(cell->is_ghost())
-          ghost_cells.add_index(cell->global_active_cell_index());
-    GroupPartitioner const cell_partitioner(comm, owned_cells, ghost_cells);
-
-    if(has_ghost_cells)
-      partitioner = std::make_shared<GroupPartitioner>(dof_handler);
-    else
-      partitioner = std::make_shared<GroupPartitioner>(comm,
-                                                       dof_handler.locally_owned_dofs(),
-                                                       dealii::IndexSet(dof_handler.n_dofs()));
-
-    RankGroup const & group = partitioner->get_group();
-
-    auto const get_index = [&](CellIterator const & cell) {
-      return cell_partitioner.get_index(cell->global_active_cell_index());
-    };
-
-    CellColoring<dim> const coloring(tria);
+    CellColoring<dim> const coloring(dof_handler.get_triangulation(),
+                                     this->has_ghost_cells /* two_hops */);
     unsigned int const      n_colors = coloring.size();
+    this->initialize_colors_of_cells(dof_handler, coloring);
 
-    // cells: size and first degree of freedom
-    {
-      auto const sizes =
-        create_shared_view(group, cell_sizes, "cell_sizes", cell_partitioner.size());
-      auto const first_dofs =
-        create_shared_view(group, first_dof_of_cell, "first_dof", cell_partitioner.size());
+    RankGroup const & group = this->partitioner->get_group();
 
-      std::vector<std::vector<unsigned int>> rows(n_colors), columns(n_colors);
-
-      std::vector<dealii::types::global_dof_index> indices;
-      for(auto const & cell : dof_handler.active_cell_iterators())
-        if(cell->is_locally_owned() or (has_ghost_cells and cell->is_ghost()))
-        {
-          indices.resize(cell->get_fe().n_dofs_per_cell());
-          cell->get_dof_indices(indices);
-          for(unsigned int i = 1; i < indices.size(); ++i)
-            AssertThrow(indices[i] == indices[0] + i,
-                        dealii::ExcMessage("Degrees of freedom of a cell are not contiguous."));
-
-          sizes(get_index(cell))      = indices.size();
-          first_dofs(get_index(cell)) = partitioner->get_index(indices[0]);
-
-          rows[coloring(cell)].push_back(get_index(cell));
-          if(cell->is_locally_owned())
-            columns[coloring(cell)].push_back(get_index(cell));
-
-          max_cell_size = std::max<unsigned int>(max_cell_size, indices.size());
-        }
-      sizes.copy_to_device(cell_sizes);
-      first_dofs.copy_to_device(first_dof_of_cell);
-
-      for(unsigned int color = 0; color < n_colors; ++color)
-      {
-        cells_of_color.push_back(gather(group, "cells_of_color", columns[color]));
-        diagonal_blocks_of_color.push_back(gather(group, "diagonal_blocks", rows[color]));
-      }
-      max_cell_size = dealii::Utilities::MPI::max(max_cell_size, comm);
-      cell_blocks.reinit("cell_blocks", cell_sizes, cell_sizes);
-    }
+    auto const get_index = [&](CellIterator const & cell) { return this->get_cell_index(cell); };
 
     // couplings between two cells of a patch
     std::map<std::pair<unsigned int, unsigned int>, unsigned int> pairs;
     std::vector<unsigned int>                                     pair_rows, pair_columns;
     std::vector<std::vector<unsigned int>>                        pairs_of_color(n_colors);
     {
-      std::vector<std::vector<CellIterator>> const * const all_patches = &patches;
-      for(auto const & patch : *all_patches)
+      for(auto const & patch : this->patches.cells)
       {
         std::set<CellIterator> const cells(patch.begin(), patch.end());
         for(auto const & cell : cells)
@@ -595,36 +232,21 @@ private:
     }
     {
       Indices const rows("rows", row_cells.extent(0)), columns("columns", row_cells.extent(0));
-      copy_entries(rows, cell_sizes, row_cells);
-      copy_entries(columns, cell_sizes, column_cells);
+      copy_entries(rows, this->cell_sizes, row_cells);
+      copy_entries(columns, this->cell_sizes, column_cells);
       coupling_blocks.reinit("coupling_blocks", rows, columns);
     }
 
-    for(unsigned int color = 0; color < n_patch_colors; ++color)
-    {
-      std::vector<unsigned int> selected;
-      for(unsigned int p = 0; p < patches.size(); ++p)
-        if(colors.empty() or colors[p] == color)
-          selected.push_back(p);
-      sets.push_back(create_set(patches, selected, pairs, first_pair, get_index));
-    }
-
-    if(partitioner->has_ghosts_on_any_rank())
-    {
-      src_extended.reinit(partitioner->get_partitioner());
-      dst_extended.reinit(partitioner->get_partitioner());
-    }
+    for(unsigned int color = 0; color < this->n_patch_colors; ++color)
+      sets.push_back(create_set(this->patches.select(color), pairs, first_pair));
   }
 
-  template<typename GetIndex>
   PatchSet
-  create_set(std::vector<std::vector<CellIterator>> const &                        patches,
-             std::vector<unsigned int> const &                                     selected,
+  create_set(std::vector<unsigned int> const &                                     selected,
              std::map<std::pair<unsigned int, unsigned int>, unsigned int> const & pairs,
-             unsigned int const                                                    first_pair,
-             GetIndex const &                                                      get_index) const
+             unsigned int const                                                    first_pair) const
   {
-    RankGroup const & group = partitioner->get_group();
+    RankGroup const & group = this->partitioner->get_group();
 
     typedef std::vector<unsigned int> List;
 
@@ -645,14 +267,14 @@ private:
     std::vector<dealii::types::global_dof_index> indices;
     for(unsigned int const p : selected)
     {
-      std::vector<CellIterator> const & cells = patches[p];
+      std::vector<CellIterator> const & cells = this->patches.cells[p];
       unsigned int const                n     = cells.size();
       unsigned int const                patch = n_dofs.size();
 
       List cell_index(n), size(n);
       for(unsigned int c = 0; c < n; ++c)
       {
-        cell_index[c] = get_index(cells[c]);
+        cell_index[c] = this->get_cell_index(cells[c]);
         size[c]       = cells[c]->get_fe().n_dofs_per_cell();
       }
 
@@ -682,7 +304,7 @@ private:
           indices.resize(size[c]);
           cells[c]->get_dof_indices(indices);
           for(auto const i : indices)
-            dofs.push_back(partitioner->get_index(i));
+            dofs.push_back(this->partitioner->get_index(i));
 
           diagonal_patches.push_back(patch);
           diagonal_positions.push_back(position[c]);
@@ -856,86 +478,6 @@ public:
   }
 
   /**
-   * Computes the blocks of all cells and pairs of cells by applying the operator to unit vectors.
-   */
-  void
-  compute_blocks() const
-  {
-    ProfilerScope const scope("Compute blocks");
-
-    VectorType unit_vectors, result;
-    underlying_operator->initialize_dof_vector(unit_vectors);
-    underlying_operator->initialize_dof_vector(result);
-
-    auto const sizes      = cell_sizes;
-    auto const first_dofs = first_dof_of_cell;
-
-    for(unsigned int color = 0; color < cells_of_color.size(); ++color)
-      for(unsigned int i = 0; i < max_cell_size; ++i)
-      {
-        auto const set_entries = [&](Number const value) {
-          Number *   ptr   = unit_vectors.get_values();
-          auto const cells = cells_of_color[color];
-          Kokkos::parallel_for(
-            "ExaDG::Portable::PatchPreconditioner::set_unit_vectors",
-            Kokkos::RangePolicy<ExecutionSpace>(0, cells.extent(0)),
-            KOKKOS_LAMBDA(int const c) {
-              if(i < sizes(cells(c)))
-                ptr[first_dofs(cells(c)) + i] = value;
-            });
-          Kokkos::fence();
-        };
-
-        set_entries(1.0);
-        {
-          ProfilerScope const scope_operator("Operator");
-          underlying_operator->vmult(result, unit_vectors);
-        }
-        set_entries(0.0);
-
-        Number const * const ptr = get_extended(result);
-
-        copy_columns(cell_blocks, diagonal_blocks_of_color[color], Indices(), i, ptr);
-        copy_columns(coupling_blocks, coupling_blocks_of_color[color], row_cells, i, ptr);
-      }
-  }
-
-  /**
-   * Copies the entries of a vector to column `column` of some of the matrices. `cells_of_rows`
-   * contains the cells that belong to the rows of the matrices, where the cells are the indices of
-   * the matrices if it is empty.
-   */
-  void
-  copy_columns(DenseMatrices<NumberPatch> const & matrices,
-               Indices const &                    selected,
-               Indices const &                    cells_of_rows,
-               unsigned int const                 column,
-               Number const * const               ptr) const
-  {
-    auto const first_dofs       = first_dof_of_cell;
-    bool const matrices_of_cell = cells_of_rows.extent(0) == 0;
-
-    if(selected.extent(0) == 0)
-      return;
-
-    Kokkos::parallel_for(
-      "ExaDG::Portable::PatchPreconditioner::copy_columns",
-      Kokkos::MDRangePolicy<ExecutionSpace, Kokkos::Rank<2>>(
-        {0, 0}, {static_cast<int>(selected.extent(0)), static_cast<int>(max_cell_size)}),
-      KOKKOS_LAMBDA(int const m, int const i) {
-        unsigned int const matrix    = selected(m);
-        unsigned int const n_columns = matrices.n_columns(matrix);
-        if(column < n_columns and static_cast<unsigned int>(i) < matrices.n_rows(matrix))
-        {
-          unsigned int const cell = matrices_of_cell ? matrix : cells_of_rows(matrix);
-
-          matrices.get(matrix)[i * n_columns + column] = ptr[first_dofs(cell) + i];
-        }
-      });
-    Kokkos::fence();
-  }
-
-  /**
    * Sets the matrices of the patches to A_RR.
    */
   void
@@ -947,7 +489,7 @@ public:
                 set.diagonal_patches,
                 set.diagonal_positions,
                 set.diagonal_positions,
-                cell_blocks,
+                this->cell_blocks,
                 set.diagonal_cells);
     copy_blocks(set.schur_complements,
                 set.coupling_patches,
@@ -997,8 +539,8 @@ public:
   }
 
   /**
-   * Subtracts A_RI A_II^{-1} A_IR from the matrices of the patches, where `cell_blocks` contains
-   * the inverse blocks.
+   * Subtracts A_RI A_II^{-1} A_IR from the matrices of the patches, where `cell_blocks`
+   * contains the inverse blocks.
    */
   void
   subtract_eliminated_blocks() const
@@ -1016,7 +558,7 @@ public:
       typedef typename std::remove_const_t<decltype(policy)>::member_type Member;
 
       auto const cells   = row_cells;
-      auto const inverse = cell_blocks;
+      auto const inverse = this->cell_blocks;
       auto const blocks  = coupling_blocks;
       Kokkos::parallel_for(
         "ExaDG::Portable::PatchPreconditioner::multiply_blocks",
@@ -1077,38 +619,6 @@ public:
   }
 
   /**
-   * dst = sum_P R_P^T A_P^{-1} R_P src for all patches P of the set
-   */
-  void
-  solve_patches(VectorType & dst, VectorType const & src, PatchSet const & set) const
-  {
-    bool const has_ghosts = partitioner->has_ghosts_on_any_rank();
-
-    Number const * const src_ptr = get_extended(src);
-
-    VectorType & solution  = has_ghosts ? dst_extended : dst;
-    solution               = Number(0.0);
-    Number * const dst_ptr = solution.get_values();
-
-    {
-      ProfilerScope const scope("Eliminate cells");
-      eliminate_cells(src_ptr, set);
-    }
-    {
-      ProfilerScope const scope("Schur complements");
-      solve_remaining_cells(dst_ptr, src_ptr, set);
-    }
-    solve_eliminated_cells(dst_ptr, set);
-
-    if(has_ghosts)
-    {
-      compress_add(dst_extended);
-      copy_on_device(dst, dst_extended);
-      Kokkos::fence();
-    }
-  }
-
-  /**
    * y_I = A_II^{-1} b_I and A_RI y_I
    */
   void
@@ -1116,8 +626,8 @@ public:
   {
     auto const y          = eliminated_solution;
     auto const rhs        = eliminated_rhs;
-    auto const first_dofs = first_dof_of_cell;
-    auto const inverse    = cell_blocks;
+    auto const first_dofs = this->first_dof_of_cell;
+    auto const inverse    = this->cell_blocks;
 
     if(set.eliminated_cells.extent(0) == 0)
       return;
@@ -1252,8 +762,8 @@ public:
   solve_eliminated_cells(Number * const dst, PatchSet const & set) const
   {
     auto const rhs        = eliminated_rhs;
-    auto const first_dofs = first_dof_of_cell;
-    auto const inverse    = cell_blocks;
+    auto const first_dofs = this->first_dof_of_cell;
+    auto const inverse    = this->cell_blocks;
 
     typedef typename ExecutionSpace::scratch_memory_space ScratchSpace;
     typedef Kokkos::View<NumberPatch *, ScratchSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>
@@ -1262,7 +772,7 @@ public:
     if(set.backward_blocks.extent(0) > 0)
     {
       auto policy = create_batched_policy(set.backward_blocks.extent(0));
-      policy.set_scratch_size(0, Kokkos::PerTeam(ScratchValues::shmem_size(max_cell_size)));
+      policy.set_scratch_size(0, Kokkos::PerTeam(ScratchValues::shmem_size(this->max_cell_size)));
       typedef typename decltype(policy)::member_type Member;
 
       auto const blocks = coupling_blocks;
@@ -1295,7 +805,7 @@ public:
     if(set.eliminated_cells.extent(0) > 0)
     {
       auto policy = create_batched_policy(set.eliminated_cells.extent(0));
-      policy.set_scratch_size(0, Kokkos::PerTeam(ScratchValues::shmem_size(max_cell_size)));
+      policy.set_scratch_size(0, Kokkos::PerTeam(ScratchValues::shmem_size(this->max_cell_size)));
       typedef typename decltype(policy)::member_type Member;
 
       Kokkos::parallel_for(
@@ -1325,50 +835,36 @@ public:
   }
 
 private:
-  /**
-   * Returns the values of a vector including the ones of all ghost cells.
-   */
-  Number const *
-  get_extended(VectorType const & vector) const
+  void
+  solve_patches(VectorType & dst, VectorType const & src, unsigned int const color) const final
   {
-    if(not(partitioner->has_ghosts_on_any_rank()))
-      return vector.get_values();
+    PatchSet const & set = sets[color];
 
-    src_extended.zero_out_ghost_values();
-    copy_on_device(src_extended, vector);
-    Kokkos::fence();
-    src_extended.update_ghost_values();
-    return src_extended.get_values();
+    Number const * const src_ptr = this->get_extended(src);
+    Number * const       dst_ptr = this->begin_solution(dst).get_values();
+
+    {
+      ProfilerScope const scope("Eliminate cells");
+      eliminate_cells(src_ptr, set);
+    }
+    {
+      ProfilerScope const scope("Schur complements");
+      solve_remaining_cells(dst_ptr, src_ptr, set);
+    }
+    solve_eliminated_cells(dst_ptr, set);
+
+    this->finish_solution(dst);
   }
-
-  std::shared_ptr<OperatorBase<Number>> underlying_operator;
-
-  VertexPatchCombination const combination;
-
-  Number scaling_factor = 1.0;
-
-  // degrees of freedom of the locally owned and ghost cells
-  std::shared_ptr<GroupPartitioner> partitioner;
-
-  Indices      cell_sizes, first_dof_of_cell;
-  unsigned int max_cell_size = 0;
-
-  // inverse block of every cell (after update())
-  DenseMatrices<NumberPatch> cell_blocks;
 
   // blocks of two cells with a common face, and the cells of the rows and columns
   DenseMatrices<NumberPatch> coupling_blocks;
   Indices                    row_cells, column_cells;
 
-  // locally owned cells of every color, and the blocks whose columns belong to cells of this color
-  std::vector<Indices> cells_of_color, diagonal_blocks_of_color, coupling_blocks_of_color;
+  // blocks whose columns belong to cells of this color
+  std::vector<Indices> coupling_blocks_of_color;
 
   // one set for the additive method, one set per color for the multiplicative ones
-  unsigned int          n_patch_colors = 1;
   std::vector<PatchSet> sets;
-
-  mutable VectorType src_extended, dst_extended;
-  mutable VectorType residual, correction;
 
   mutable Values eliminated_solution, eliminated_rhs, forward_buffer, backward_buffer;
 };
@@ -1386,12 +882,42 @@ create_patch_preconditioner(std::shared_ptr<OperatorBase<Number>>   underlying_o
   AssertThrow(type == PreconditionerSmoother::BlockJacobi or
                 type == PreconditionerSmoother::AdditiveSchwarz or
                 (type == PreconditionerSmoother::VertexPatch and
-                 data.solver == VertexPatchSolver::Direct and
                  (data.combination == VertexPatchCombination::Additive or
                   data.ordering == VertexPatchOrdering::Hash)),
-              dealii::ExcMessage("This preconditioner is not implemented on the device. Vertex "
-                                 "patches need VertexPatchSolver::Direct and "
-                                 "VertexPatchOrdering::Hash."));
+              dealii::ExcMessage("This preconditioner is not implemented on the device. "
+                                 "Multiplicative vertex patches need VertexPatchOrdering::Hash."));
+
+  auto const augmented_operator =
+    std::dynamic_pointer_cast<AugmentedOperator<dim, Number>>(underlying_operator);
+
+  if(type == PreconditionerSmoother::VertexPatch and data.solver == VertexPatchSolver::Woodbury)
+  {
+    AssertThrow(augmented_operator != nullptr and data.woodbury_inner_iterations == 0,
+                dealii::ExcMessage("VertexPatchSolver::Woodbury on the device needs an operator "
+                                   "with a grad-div augmentation and does not support inner "
+                                   "iterations."));
+
+    // see VertexPatchLUPrecision for the default
+    if(data.lu_precision == VertexPatchLUPrecision::Float)
+      return std::make_shared<WoodburyPatchPreconditioner<dim, Number, float>>(augmented_operator,
+                                                                               matrix_free,
+                                                                               dof_index,
+                                                                               data);
+    else
+      return std::make_shared<WoodburyPatchPreconditioner<dim, Number, double>>(augmented_operator,
+                                                                                matrix_free,
+                                                                                dof_index,
+                                                                                data);
+  }
+
+  AssertThrow(type != PreconditionerSmoother::VertexPatch or
+                data.solver == VertexPatchSolver::Direct,
+              dealii::ExcMessage("Vertex patches on the device need VertexPatchSolver::Direct or "
+                                 "VertexPatchSolver::Woodbury."));
+  AssertThrow(augmented_operator == nullptr,
+              dealii::ExcMessage("The matrices of the patches are not implemented on the device "
+                                 "for the grad-div augmentation, which couples neighbors of "
+                                 "neighbors. Use VertexPatchSolver::Woodbury."));
 
   if(data.lu_precision == VertexPatchLUPrecision::Double)
     return std::make_shared<PatchPreconditioner<dim, Number, double>>(

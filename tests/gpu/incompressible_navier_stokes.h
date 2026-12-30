@@ -264,11 +264,14 @@ struct Configuration
 
   // coupled solver
   bool iterative_pressure_block = false;
+  // augmentation in the multigrid preconditioner with vertex patches (VertexPatchSolver::Woodbury)
+  double grad_div_coefficient = 0.0;
 
   bool moving_mesh    = false;
   bool only_dirichlet = false;
   // for hypercubes, meshes with other elements have no periodic boundaries
-  bool periodic = true;
+  bool periodic      = true;
+  bool hanging_nodes = true;
   // simplices or several types of cells (with p-multigrid only)
   ElementType element_type = ElementType::Hypercube;
 
@@ -481,6 +484,18 @@ private:
     param.multigrid_data_pressure_block          = param.multigrid_data_pressure_poisson;
     param.iterative_solve_of_pressure_block      = config.iterative_pressure_block;
     param.solver_data_pressure_block = SolverData(1000, 1.e-12, 1.e-4, LinearSolver::CG);
+
+    if(config.grad_div_coefficient > 0.0)
+    {
+      param.grad_div_coefficient = config.grad_div_coefficient;
+      param.grad_div_formulation = GradDivFormulation::AugmentationExactPreconditioner;
+      if(config.variable_viscosity)
+        param.grad_div_weighting = GradDivWeighting::Viscosity;
+
+      auto & multigrid_data                            = param.multigrid_data_velocity_block;
+      multigrid_data.smoother_data.vertex_patch.solver = VertexPatchSolver::Woodbury;
+      multigrid_data.coarse_problem.solver             = MultigridCoarseGridSolver::Direct;
+    }
   }
 
   void
@@ -541,7 +556,7 @@ private:
         }
         tria.refine_global(n_refine_global);
         // hanging nodes, with the same refinement on both sides of the periodic boundary
-        if(n_refine_global > 0)
+        if(n_refine_global > 0 and config.hanging_nodes)
         {
           for(auto const & cell : tria.active_cell_iterators())
             if(cell->is_locally_owned() and cell->center()[1] > 0.5 and
@@ -737,6 +752,7 @@ public:
   using OperatorDualSplitting<dim, Number>::projection_operator;
   using OperatorDualSplitting<dim, Number>::mass_operator;
   using OperatorDualSplitting<dim, Number>::get_constraint_u;
+  using OperatorDualSplitting<dim, Number>::get_quad_index_velocity_overintegration;
 };
 
 template<int dim, typename Number>
