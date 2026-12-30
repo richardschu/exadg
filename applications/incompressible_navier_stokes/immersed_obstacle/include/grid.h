@@ -313,14 +313,16 @@ set_manifolds_ball(dealii::Triangulation<dim> & tria, ChannelGeometry const & ge
     for(auto const & face : cell->face_iterators())
       if(is_on_ball(face))
       {
-        cell->set_manifold_id(1);
-        face->set_all_manifold_ids(2);
+        cell->set_manifold_id(2);
+        face->set_all_manifold_ids(1);
       }
 
-  tria.set_manifold(2, dealii::SphericalManifold<dim>(center));
+  // Triangulation::copy_triangulation() copies the manifolds in the order of their ids, and the
+  // transfinite interpolation needs the manifold of the surface.
+  tria.set_manifold(1, dealii::SphericalManifold<dim>(center));
   dealii::TransfiniteInterpolationManifold<dim> transfinite;
   transfinite.initialize(tria);
-  tria.set_manifold(1, transfinite);
+  tria.set_manifold(2, transfinite);
 }
 
 /*

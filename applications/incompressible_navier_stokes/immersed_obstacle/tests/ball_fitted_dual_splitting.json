@@ -8,7 +8,7 @@
         "DegreeMin": "3",
         "DegreeMax": "3",
         "RefineSpaceMin": "0",
-        "RefineSpaceMax": "0"
+        "RefineSpaceMax": "1"
     },
     "TemporalResolution": {
         "RefineTimeMin": "0",
