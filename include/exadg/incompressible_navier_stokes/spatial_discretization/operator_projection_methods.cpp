@@ -1348,8 +1348,9 @@ OperatorProjectionMethods<dim, Number>::apply_harmonic_port_pressure_shift(
 
 template<int dim, typename Number>
 void
-OperatorProjectionMethods<dim, Number>::update_divergence_correction(
-  VectorType &       divergence_correction,
+OperatorProjectionMethods<dim, Number>::compute_divergence_correction(
+  VectorType &       correction,
+  VectorType &       rhs,
   VectorType const & velocity,
   double const       time,
   double const       gamma0_over_dt) const
@@ -1367,25 +1368,35 @@ OperatorProjectionMethods<dim, Number>::update_divergence_correction(
   if(this->is_pressure_level_undefined())
     dealii::VectorTools::subtract_mean_value(divergence);
 
-  VectorType divergence_nodal;
-  this->initialize_vector_pressure(divergence_nodal);
-  inverse_mass_divergence_correction.apply(divergence_nodal, divergence);
+  this->initialize_vector_pressure(correction);
 
   // The viscous part is the one of the rotational pressure-correction scheme.
+  this->initialize_vector_pressure(rhs);
   if(this->param.viscous_problem())
   {
-    VectorType laplacian;
-    this->initialize_vector_pressure(laplacian);
-    laplace_operator.vmult(laplacian, divergence_nodal);
-    divergence.sadd(static_cast<Number>(gamma0_over_dt),
-                    static_cast<Number>(this->param.viscosity),
-                    laplacian);
+    inverse_mass_divergence_correction.apply(correction, divergence);
+    laplace_operator.vmult(rhs, correction);
+    rhs.sadd(static_cast<Number>(this->param.viscosity),
+             static_cast<Number>(gamma0_over_dt),
+             divergence);
   }
   else
   {
-    divergence *= static_cast<Number>(gamma0_over_dt);
+    rhs.equ(static_cast<Number>(gamma0_over_dt), divergence);
   }
-  inverse_mass_divergence_correction.apply(divergence_nodal, divergence);
+  inverse_mass_divergence_correction.apply(correction, rhs);
+}
+
+template<int dim, typename Number>
+void
+OperatorProjectionMethods<dim, Number>::update_divergence_correction(
+  VectorType &       divergence_correction,
+  VectorType const & velocity,
+  double const       time,
+  double const       gamma0_over_dt) const
+{
+  VectorType correction, rhs;
+  compute_divergence_correction(correction, rhs, velocity, time, gamma0_over_dt);
 
   // The factor is between 0 and 1. The order of accuracy does not depend on it. Small
   // factors need more time steps to become effective, large factors reduce the critical time
@@ -1393,7 +1404,7 @@ OperatorProjectionMethods<dim, Number>::update_divergence_correction(
   double const factor =
     this->param.temporal_discretization == TemporalDiscretization::BDFConsistentSplitting ? 0.25 :
                                                                                             0.5;
-  divergence_correction.add(static_cast<Number>(factor), divergence_nodal);
+  divergence_correction.add(static_cast<Number>(factor), correction);
 }
 
 template<int dim, typename Number>

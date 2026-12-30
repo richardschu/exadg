@@ -65,6 +65,7 @@ TimeIntBDF<dim, Number>::TimeIntBDF(
     vec_convective_term(this->order),
     first_coupling_iteration(true),
     store_solution(false),
+    is_repeated_pass(false),
     update_velocity(true),
     update_pressure(true),
     helpers_ale(helpers_ale_in),

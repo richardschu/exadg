@@ -255,6 +255,18 @@ public:
                                double const       time,
                                double const       gamma0_over_dt) const;
 
+  /*
+   * Computes the correction for a factor of one, and this function tested with the shape functions
+   * of the pressure, i.e., the change of the right-hand side of the pressure Poisson equation
+   * except for the sign.
+   */
+  void
+  compute_divergence_correction(VectorType &       correction,
+                                VectorType &       rhs,
+                                VectorType const & velocity,
+                                double const       time,
+                                double const       gamma0_over_dt) const;
+
   void
   rhs_ppe_divergence_correction_add(VectorType &       dst,
                                     VectorType const & divergence_correction) const;

@@ -146,6 +146,10 @@ private:
   void
   do_timestep_solve() final;
 
+  // one pass of all sub-steps of the splitting scheme
+  void
+  do_sub_steps();
+
   void
   prepare_vectors_for_next_timestep() final;
 

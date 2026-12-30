@@ -383,8 +383,14 @@ protected:
   VectorType              convective_term_np;
 
   // required for strongly-coupled partitioned iteration
-  bool   first_coupling_iteration;
-  bool   store_solution;
+  bool first_coupling_iteration;
+  bool store_solution;
+
+  // Splitting schemes: the sub-steps are repeated within a time step, see
+  // Parameters::n_iterations_divergence_correction. The linear solvers start from the solution of
+  // the previous pass.
+  bool is_repeated_pass;
+
   bool   update_velocity;
   bool   update_pressure;
   bool   jfnk_probe_active           = false;

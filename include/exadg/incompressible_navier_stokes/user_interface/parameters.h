@@ -792,6 +792,15 @@ public:
   // pressure in this case.
   DivergenceErrorCorrection divergence_error_correction;
 
+  // Number of additional passes of all sub-steps in every time step of the dual splitting and
+  // the consistent splitting scheme. After each pass, the divergence of the new velocity
+  // corrects the pressure of the same time step, i.e. the solution converges to the one of the
+  // coupled solution approach, see DivergenceCorrectionIterations. One pass reduces the splitting
+  // error by a factor of five to ten and allows larger time steps for high Reynolds numbers. Three
+  // passes give second order in time also at re-entrant corners. Use at least two for a strongly
+  // varying viscosity. Requires the correction of the divergence error.
+  unsigned int n_iterations_divergence_correction;
+
   // description: see enum declaration
   // The formulation of the convective term in the boundary conditions for the dual
   // splitting scheme (there are two occurrences, the g_u_hat term

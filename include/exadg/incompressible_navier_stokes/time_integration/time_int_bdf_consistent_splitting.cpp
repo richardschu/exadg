@@ -22,6 +22,7 @@
 #include <deal.II/numerics/vector_tools_mean_value.h>
 
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_consistent_splitting.h>
+#include <exadg/incompressible_navier_stokes/time_integration/divergence_correction_iterations.h>
 #include <exadg/incompressible_navier_stokes/time_integration/time_int_bdf_consistent_splitting.h>
 #include <exadg/incompressible_navier_stokes/user_interface/parameters.h>
 #include <exadg/time_integration/restart.h>
@@ -476,6 +477,50 @@ template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
 {
+  if(this->param.n_iterations_divergence_correction > 0)
+  {
+    AssertThrow(this->first_coupling_iteration and not(this->store_solution) and
+                  this->update_velocity and this->update_pressure,
+                dealii::ExcMessage("Iterations of the divergence correction are not implemented "
+                                   "for partitioned schemes."));
+    AssertThrow(not(pde_operator->get_reduced_order_port_operators().has_ports()),
+                dealii::ExcMessage("Iterations of the divergence correction are not implemented "
+                                   "for reduced-order models at the outlets."));
+
+    // The explicit terms and the transport velocity are the same in all passes: the velocity of
+    // the first passes is not divergence-free enough to be used there, which would be unstable for
+    // high Reynolds numbers.
+    this->store_solution = true;
+    DivergenceCorrectionIterations<VectorType>::solve(
+      divergence_correction,
+      this->param.n_iterations_divergence_correction,
+      [&](unsigned int const pass) {
+        this->is_repeated_pass = pass > 0;
+        do_sub_steps();
+      },
+      [&](VectorType & update, VectorType & rhs, VectorType & pressure_change) {
+        pde_operator->compute_divergence_correction(update,
+                                                    rhs,
+                                                    velocity_np,
+                                                    this->get_next_time(),
+                                                    this->bdf.get_gamma0() /
+                                                      this->get_time_step_size());
+        pde_operator->initialize_vector_pressure(pressure_change);
+        pde_operator->apply_pressure_poisson_preconditioner(pressure_change, rhs);
+      });
+    this->store_solution   = false;
+    this->is_repeated_pass = false;
+  }
+  else
+  {
+    do_sub_steps();
+  }
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFConsistentSplitting<dim, Number>::do_sub_steps()
+{
   pde_operator->update_immersed_obstacle(this->get_next_time(),
                                          this->get_scaling_factor_time_derivative_term());
 
@@ -677,7 +722,7 @@ TimeIntBDFConsistentSplitting<dim, Number>::pressure_step()
   }
 
   // extrapolate old solution to get a good initial estimate for the solver
-  if(this->first_coupling_iteration)
+  if(this->first_coupling_iteration and not(this->is_repeated_pass))
   {
     pressure_np.equ(this->extra.get_beta(0), pressure[0]);
     for(unsigned int i = 1; i < pressure.size(); ++i)
@@ -1048,6 +1093,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
       VectorType transport_velocity_dummy;
       rhs_momentum(rhs, transport_velocity_dummy);
 
+      if(this->is_repeated_pass)
+        velocity_np = velocity_momentum_last_iter;
+
       // solve non-linear system of equations
       auto const iter = pde_operator->solve_nonlinear_momentum_equation(
         velocity_np,
@@ -1078,6 +1126,9 @@ TimeIntBDFConsistentSplitting<dim, Number>::momentum_step()
       {
         transport_velocity = velocity_np;
       }
+
+      if(this->is_repeated_pass)
+        velocity_np = velocity_momentum_last_iter;
 
       // Picard iteration to converge the nonlinear viscous term, as in the dual
       // splitting and pressure-correction schemes.
@@ -1392,7 +1443,8 @@ template<int dim, typename Number>
 void
 TimeIntBDFConsistentSplitting<dim, Number>::prepare_vectors_for_next_timestep()
 {
-  if(this->param.use_divergence_correction())
+  if(this->param.use_divergence_correction() and
+     this->param.n_iterations_divergence_correction == 0)
     pde_operator->update_divergence_correction(divergence_correction,
                                                velocity_np,
                                                this->get_next_time(),
