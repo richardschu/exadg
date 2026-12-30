@@ -196,107 +196,107 @@ ________________________________________________________________________________
  Time step number = 1       t = 0.00000e+00, dt = 7.07107e-02
 ________________________________________________________________________________
 
-Calculate error for velocity at time t = 1.0125e+01:
-  Absolute error (L2-norm): 3.24122e-06
+Calculate error for velocity at time t = 1.0126e+01:
+  Absolute error (L2-norm): 1.24560e-08
 
-Calculate error for pressure at time t = 1.0125e+01:
-  Absolute error (L2-norm): 8.82926e-06
-
-________________________________________________________________________________
-
- Time step number = 73      t = 1.01247e+01, dt = 1.43240e-01
-________________________________________________________________________________
-
-Calculate error for velocity at time t = 2.0008e+01:
-  Absolute error (L2-norm): 1.14475e-09
-
-Calculate error for pressure at time t = 2.0008e+01:
-  Absolute error (L2-norm): 3.12615e-09
+Calculate error for pressure at time t = 1.0126e+01:
+  Absolute error (L2-norm): 3.08004e-08
 
 ________________________________________________________________________________
 
- Time step number = 142     t = 2.00083e+01, dt = 1.43240e-01
+ Time step number = 73      t = 1.01258e+01, dt = 1.43240e-01
 ________________________________________________________________________________
 
-Calculate error for velocity at time t = 3.0035e+01:
-  Absolute error (L2-norm): 3.59337e-13
+Calculate error for velocity at time t = 2.0009e+01:
+  Absolute error (L2-norm): 8.55010e-15
 
-Calculate error for pressure at time t = 3.0035e+01:
-  Absolute error (L2-norm): 9.69465e-13
-
-________________________________________________________________________________
-
- Time step number = 212     t = 3.00351e+01, dt = 1.43240e-01
-________________________________________________________________________________
-
-Calculate error for velocity at time t = 4.0062e+01:
-  Absolute error (L2-norm): 1.62121e-15
-
-Calculate error for pressure at time t = 4.0062e+01:
-  Absolute error (L2-norm): 1.46540e-14
+Calculate error for pressure at time t = 2.0009e+01:
+  Absolute error (L2-norm): 2.65980e-14
 
 ________________________________________________________________________________
 
- Time step number = 282     t = 4.00619e+01, dt = 1.43240e-01
+ Time step number = 142     t = 2.00094e+01, dt = 1.43240e-01
 ________________________________________________________________________________
 
-Calculate error for velocity at time t = 5.0089e+01:
-  Absolute error (L2-norm): 1.54002e-15
+Calculate error for velocity at time t = 3.0036e+01:
+  Absolute error (L2-norm): 1.02533e-15
 
-Calculate error for pressure at time t = 5.0089e+01:
-  Absolute error (L2-norm): 3.67131e-15
-
-________________________________________________________________________________
-
- Time step number = 352     t = 5.00887e+01, dt = 1.43240e-01
-________________________________________________________________________________
-
-Calculate error for velocity at time t = 6.0116e+01:
-  Absolute error (L2-norm): 1.14270e-15
-
-Calculate error for pressure at time t = 6.0116e+01:
-  Absolute error (L2-norm): 5.97548e-15
+Calculate error for pressure at time t = 3.0036e+01:
+  Absolute error (L2-norm): 1.91948e-14
 
 ________________________________________________________________________________
 
- Time step number = 422     t = 6.01155e+01, dt = 1.43240e-01
+ Time step number = 212     t = 3.00362e+01, dt = 1.43240e-01
 ________________________________________________________________________________
 
-Calculate error for velocity at time t = 7.0142e+01:
-  Absolute error (L2-norm): 1.38487e-15
+Calculate error for velocity at time t = 4.0063e+01:
+  Absolute error (L2-norm): 1.24117e-15
 
-Calculate error for pressure at time t = 7.0142e+01:
-  Absolute error (L2-norm): 5.04694e-15
-
-________________________________________________________________________________
-
- Time step number = 492     t = 7.01423e+01, dt = 1.43240e-01
-________________________________________________________________________________
-
-Calculate error for velocity at time t = 8.0026e+01:
-  Absolute error (L2-norm): 1.58927e-15
-
-Calculate error for pressure at time t = 8.0026e+01:
-  Absolute error (L2-norm): 1.20266e-14
+Calculate error for pressure at time t = 4.0063e+01:
+  Absolute error (L2-norm): 7.71327e-15
 
 ________________________________________________________________________________
 
- Time step number = 561     t = 8.00259e+01, dt = 1.43240e-01
+ Time step number = 282     t = 4.00630e+01, dt = 1.43240e-01
 ________________________________________________________________________________
 
-Calculate error for velocity at time t = 9.0053e+01:
-  Absolute error (L2-norm): 1.05211e-15
+Calculate error for velocity at time t = 5.0090e+01:
+  Absolute error (L2-norm): 9.30817e-16
 
-Calculate error for pressure at time t = 9.0053e+01:
-  Absolute error (L2-norm): 5.31827e-15
+Calculate error for pressure at time t = 5.0090e+01:
+  Absolute error (L2-norm): 1.42972e-15
 
 ________________________________________________________________________________
 
- Time step number = 631     t = 9.00527e+01, dt = 1.43240e-01
+ Time step number = 352     t = 5.00898e+01, dt = 1.43240e-01
+________________________________________________________________________________
+
+Calculate error for velocity at time t = 6.0117e+01:
+  Absolute error (L2-norm): 1.49499e-15
+
+Calculate error for pressure at time t = 6.0117e+01:
+  Absolute error (L2-norm): 6.15716e-15
+
+________________________________________________________________________________
+
+ Time step number = 422     t = 6.01166e+01, dt = 1.43240e-01
+________________________________________________________________________________
+
+Calculate error for velocity at time t = 7.0000e+01:
+  Absolute error (L2-norm): 1.00586e-15
+
+Calculate error for pressure at time t = 7.0000e+01:
+  Absolute error (L2-norm): 2.02641e-15
+
+________________________________________________________________________________
+
+ Time step number = 491     t = 7.00002e+01, dt = 1.43240e-01
+________________________________________________________________________________
+
+Calculate error for velocity at time t = 8.0027e+01:
+  Absolute error (L2-norm): 9.95094e-16
+
+Calculate error for pressure at time t = 8.0027e+01:
+  Absolute error (L2-norm): 9.31630e-15
+
+________________________________________________________________________________
+
+ Time step number = 561     t = 8.00270e+01, dt = 1.43240e-01
+________________________________________________________________________________
+
+Calculate error for velocity at time t = 9.0054e+01:
+  Absolute error (L2-norm): 1.44905e-15
+
+Calculate error for pressure at time t = 9.0054e+01:
+  Absolute error (L2-norm): 1.95065e-14
+
+________________________________________________________________________________
+
+ Time step number = 631     t = 9.00538e+01, dt = 1.43240e-01
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 1.0008e+02:
-  Absolute error (L2-norm): 1.32680e-15
+  Absolute error (L2-norm): 1.15404e-15
 
 Calculate error for pressure at time t = 1.0008e+02:
-  Absolute error (L2-norm): 2.19514e-14
+  Absolute error (L2-norm): 4.02641e-15

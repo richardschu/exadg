@@ -232,13 +232,13 @@ ________________________________________________________________________________
 
 Polymer contraction diagnostics (t = 1.500000e-02):
   Flow rate inlet  (Q_in):      -9.928578e-02
-  Flow rate outlet (Q_out):     1.202591e-01
-  Relative mass error:          2.112418e-01
-  Mean inlet pressure (dp):     8.648033e+01
-  Velocity ||u||_L2:            2.454336e-01
-  Broken ||div u||_L2:          3.946630e-01
-  Discrete ||B u - b||_2:       2.373147e-02
-  Max shear rate (gdot_max):    2.087045e+00
+  Flow rate outlet (Q_out):     1.202592e-01
+  Relative mass error:          2.112434e-01
+  Mean inlet pressure (dp):     8.648070e+01
+  Velocity ||u||_L2:            2.454327e-01
+  Broken ||div u||_L2:          3.941829e-01
+  Discrete ||B u - b||_2:       2.371098e-02
+  Max shear rate (gdot_max):    2.086975e+00
   Realized viscosity min:       2.000000e-03
   Realized viscosity max:       2.000000e-03
   Realized viscosity contrast:  1.000000e+00

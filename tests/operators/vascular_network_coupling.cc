@@ -425,8 +425,10 @@ main(int argc, char ** argv)
       if(setup.divergence and not setup.vessels)
       {
         std::vector<Result> results;
-        for(unsigned int const factor : {2, 4, 8})
-          results.push_back(run(implicit, RungeKuttaScheme::SDIRK2, 2, factor));
+        // The asymptotic range of dual splitting begins at smaller time step sizes.
+        for(unsigned int const factor : {1, 2, 4})
+          results.push_back(
+            run(implicit, RungeKuttaScheme::SDIRK2, 2, (is_dual_splitting ? 4 : 2) * factor));
         auto const ratio = [&](std::vector<double> const Result::*values) {
           return std::abs(((results[2].*values)[0] - (results[1].*values)[0]) /
                           ((results[1].*values)[0] - (results[0].*values)[0]));

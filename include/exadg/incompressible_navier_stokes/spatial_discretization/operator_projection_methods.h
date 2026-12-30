@@ -238,9 +238,15 @@ public:
    * proportional to the time step size. This function is called at the end of a time
    * step and adds a part of the divergence of the final velocity to the correction. With
    * the correction on the right-hand side of the next pressure Poisson equation, the
-   * divergence is of second order in time. The correction is a function in the pressure
-   * space and is divided by dt/gamma0, such that the time step size may change. The
-   * flow rates used for the reduced-order models are updated as well, see
+   * divergence is of second order in time for smooth solutions. The correction is a
+   * function in the pressure space,
+   *
+   *   c += factor * (gamma0/dt - nu * laplace) div(u) ,
+   *
+   * and does not depend on the current time step size, which may change. The second term
+   * is needed where the viscous term dominates, e.g. in small cells at re-entrant corners.
+   * For a variable viscosity, nu is the constant Parameters::viscosity. The flow rates
+   * used for the reduced-order models are updated as well, see
    * ReducedOrderPortOperators::update_flow_rate_divergence().
    */
   void

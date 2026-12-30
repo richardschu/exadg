@@ -369,10 +369,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for fluid velocity at time t = 5.0000e-02:
-  Absolute error (L2-norm): 4.58450e-06
+  Absolute error (L2-norm): 4.16514e-06
 
 Calculate error for fluid pressure at time t = 5.0000e-02:
-  Absolute error (L2-norm): 2.68135e-05
+  Absolute error (L2-norm): 2.83717e-05
 
 Calculate error for structure displacement at time t = 5.0000e-02:
-  Absolute error (L2-norm): 2.27897e-07
+  Absolute error (L2-norm): 2.27926e-07

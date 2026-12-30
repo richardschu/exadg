@@ -1401,15 +1401,15 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 4.50000e-02:
-    vector global l2 norm: 3.42839090e-01      
-    vector global l2 norm: 3.43559415e-01      
+    vector global l2 norm: 3.42839441e-01      
+    vector global l2 norm: 3.43559579e-01      
     vector global l2 norm: 2.03386410e+01      
     vector global l2 norm: 2.03385448e+01      
-    vector global l2 norm: 1.86625613e-01      
-    vector global l2 norm: 1.87018586e-01      
-    vector global l2 norm: 1.22831615e+02      
-    vector global l2 norm: 1.09260103e+02      
-    vector global l2 norm: 2.19050574e-01      
+    vector global l2 norm: 1.86625602e-01      
+    vector global l2 norm: 1.87018577e-01      
+    vector global l2 norm: 1.22831613e+02      
+    vector global l2 norm: 1.09260104e+02      
+    vector global l2 norm: 5.43636355e-01      
 
  ... done!
 ________________________________________________________________________________
@@ -1417,10 +1417,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 4.50000000e-02:
-    vector global l2 norm: 5.74077188e-03      
-    vector global l2 norm: 1.26740570e-01      
-    vector global l2 norm: 4.99553057e-02      
-    vector global l2 norm: 1.77080394e+00      
+    vector global l2 norm: 5.74077167e-03      
+    vector global l2 norm: 1.26740559e-01      
+    vector global l2 norm: 4.99555876e-02      
+    vector global l2 norm: 1.77080382e+00      
 
  ... done!
 ________________________________________________________________________________
@@ -1431,13 +1431,13 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for fluid velocity at time t = 5.0000e-02:
-  Absolute error (L2-norm): 8.46716e-07
+  Absolute error (L2-norm): 8.59741e-07
 
 Calculate error for fluid pressure at time t = 5.0000e-02:
-  Absolute error (L2-norm): 7.38114e-06
+  Absolute error (L2-norm): 7.70134e-06
 
 Calculate error for structure displacement at time t = 5.0000e-02:
-  Absolute error (L2-norm): 1.15210e-07
+  Absolute error (L2-norm): 1.15215e-07
 
 
 
@@ -1690,15 +1690,15 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 3.42839090e-01      
-    vector global l2 norm: 3.43559415e-01      
+    vector global l2 norm: 3.42839441e-01      
+    vector global l2 norm: 3.43559579e-01      
     vector global l2 norm: 2.03386410e+01      
     vector global l2 norm: 2.03385448e+01      
-    vector global l2 norm: 1.86625613e-01      
-    vector global l2 norm: 1.87018586e-01      
-    vector global l2 norm: 1.22831615e+02      
-    vector global l2 norm: 1.09260103e+02      
-    vector global l2 norm: 2.19050574e-01      
+    vector global l2 norm: 1.86625602e-01      
+    vector global l2 norm: 1.87018577e-01      
+    vector global l2 norm: 1.22831613e+02      
+    vector global l2 norm: 1.09260104e+02      
+    vector global l2 norm: 5.43636355e-01      
 
  ... done!
 ________________________________________________________________________________
@@ -1796,10 +1796,10 @@ Setup elasticity time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 5.74077188e-03      
-    vector global l2 norm: 1.26740570e-01      
-    vector global l2 norm: 4.99553057e-02      
-    vector global l2 norm: 1.77080394e+00      
+    vector global l2 norm: 5.74077167e-03      
+    vector global l2 norm: 1.26740559e-01      
+    vector global l2 norm: 4.99555876e-02      
+    vector global l2 norm: 1.77080382e+00      
 
  ... done!
 ________________________________________________________________________________
@@ -1825,10 +1825,10 @@ ________________________________________________________________________________
 Starting time loop ...
 
 Calculate error for fluid velocity at time t = 5.0000e-02:
-  Absolute error (L2-norm): 8.46716e-07
+  Absolute error (L2-norm): 8.59741e-07
 
 Calculate error for fluid pressure at time t = 5.0000e-02:
-  Absolute error (L2-norm): 7.38114e-06
+  Absolute error (L2-norm): 7.70134e-06
 
 Calculate error for structure displacement at time t = 5.0000e-02:
-  Absolute error (L2-norm): 1.15210e-07
+  Absolute error (L2-norm): 1.15215e-07

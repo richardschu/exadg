@@ -786,7 +786,8 @@ public:
   // see OperatorProjectionMethods::update_divergence_correction(). The correction of the
   // pressure step makes it of second order. The same holds for the flow rates and
   // pressures at outlets with reduced-order models, which then fulfill the mass balance
-  // exactly. The largest stable time step of consistent splitting becomes slightly smaller.
+  // exactly. For convection-dominated flows, the largest stable time step becomes smaller,
+  // by up to a factor of two for the dual splitting scheme.
   // Equal-order polynomials are not possible, since the divergence error stabilizes the
   // pressure in this case.
   DivergenceErrorCorrection divergence_error_correction;

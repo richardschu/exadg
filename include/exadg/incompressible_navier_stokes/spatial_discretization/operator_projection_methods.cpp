@@ -1355,13 +1355,29 @@ OperatorProjectionMethods<dim, Number>::update_divergence_correction(
   this->initialize_vector_pressure(divergence_nodal);
   inverse_mass_divergence_correction.apply(divergence_nodal, divergence);
 
+  // The viscous part is the one of the rotational pressure-correction scheme.
+  if(this->param.viscous_problem())
+  {
+    VectorType laplacian;
+    this->initialize_vector_pressure(laplacian);
+    laplace_operator.vmult(laplacian, divergence_nodal);
+    divergence.sadd(static_cast<Number>(gamma0_over_dt),
+                    static_cast<Number>(this->param.viscosity),
+                    laplacian);
+  }
+  else
+  {
+    divergence *= static_cast<Number>(gamma0_over_dt);
+  }
+  inverse_mass_divergence_correction.apply(divergence_nodal, divergence);
+
   // The factor is between 0 and 1. The order of accuracy does not depend on it. Small
   // factors need more time steps to become effective, large factors reduce the critical time
   // step size, for consistent splitting more than for dual splitting.
   double const factor =
     this->param.temporal_discretization == TemporalDiscretization::BDFConsistentSplitting ? 0.25 :
                                                                                             0.5;
-  divergence_correction.add(static_cast<Number>(factor * gamma0_over_dt), divergence_nodal);
+  divergence_correction.add(static_cast<Number>(factor), divergence_nodal);
 }
 
 template<int dim, typename Number>

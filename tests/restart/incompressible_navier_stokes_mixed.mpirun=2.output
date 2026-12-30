@@ -246,15 +246,15 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 2.75000e-02:
-    vector global l2 norm: 8.30235037e+00      
-    vector global l2 norm: 8.30289183e+00      
-    vector global l2 norm: 6.20152598e-02      
-    vector global l2 norm: 6.20232607e-02      
+    vector global l2 norm: 8.30235335e+00      
+    vector global l2 norm: 8.30289573e+00      
+    vector global l2 norm: 6.20154390e-02      
+    vector global l2 norm: 6.20234953e-02      
     vector global l2 norm: 4.51874403e+00      
     vector global l2 norm: 4.51904065e+00      
-    vector global l2 norm: 6.41027724e+00      
-    vector global l2 norm: 6.41070480e+00      
-    vector global l2 norm: 3.91351095e+01      
+    vector global l2 norm: 6.41027579e+00      
+    vector global l2 norm: 6.41070224e+00      
+    vector global l2 norm: 4.05295434e+01      
 
  ... done!
 ________________________________________________________________________________
@@ -285,10 +285,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-02:
-  Relative error (L2-norm): 4.03982e-04
+  Relative error (L2-norm): 4.04171e-04
 
 Calculate error for pressure at time t = 5.0000e-02:
-  Relative error (L2-norm): 1.12962e-02
+  Relative error (L2-norm): 1.12963e-02
 
 
 
@@ -490,15 +490,15 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 8.30235037e+00      
-    vector global l2 norm: 8.30289183e+00      
-    vector global l2 norm: 6.20152598e-02      
-    vector global l2 norm: 6.20232607e-02      
+    vector global l2 norm: 8.30235335e+00      
+    vector global l2 norm: 8.30289573e+00      
+    vector global l2 norm: 6.20154390e-02      
+    vector global l2 norm: 6.20234953e-02      
     vector global l2 norm: 4.51874403e+00      
     vector global l2 norm: 4.51904065e+00      
-    vector global l2 norm: 6.41027724e+00      
-    vector global l2 norm: 6.41070480e+00      
-    vector global l2 norm: 3.91351095e+01      
+    vector global l2 norm: 6.41027579e+00      
+    vector global l2 norm: 6.41070224e+00      
+    vector global l2 norm: 4.05295434e+01      
 
  ... done!
 ________________________________________________________________________________
@@ -534,10 +534,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-02:
-  Relative error (L2-norm): 4.03982e-04
+  Relative error (L2-norm): 4.04171e-04
 
 Calculate error for pressure at time t = 5.0000e-02:
-  Relative error (L2-norm): 1.12962e-02
+  Relative error (L2-norm): 1.12963e-02
 
 
 
@@ -1286,13 +1286,13 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
  Writing restart file at time t = 2.75000e-02:
-    vector global l2 norm: 8.20869461e+00      
-    vector global l2 norm: 8.21716855e+00      
+    vector global l2 norm: 8.20870685e+00      
+    vector global l2 norm: 8.21718058e+00      
     vector global l2 norm: 1.06536238e+01      
     vector global l2 norm: 1.06541508e+01      
-    vector global l2 norm: 6.44065208e+00      
-    vector global l2 norm: 6.43857021e+00      
-    vector global l2 norm: 4.15941291e+01      
+    vector global l2 norm: 6.44066013e+00      
+    vector global l2 norm: 6.43857704e+00      
+    vector global l2 norm: 4.79933513e+01      
     vector global l2 norm: 1.06536238e+01      
 
  ... done!
@@ -1324,10 +1324,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-02:
-  Relative error (L2-norm): 6.89689e-04
+  Relative error (L2-norm): 6.90122e-04
 
 Calculate error for pressure at time t = 5.0000e-02:
-  Relative error (L2-norm): 1.31774e-02
+  Relative error (L2-norm): 1.31852e-02
 
 
 
@@ -1523,13 +1523,13 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 8.20869461e+00      
-    vector global l2 norm: 8.21716855e+00      
+    vector global l2 norm: 8.20870685e+00      
+    vector global l2 norm: 8.21718058e+00      
     vector global l2 norm: 1.06536238e+01      
     vector global l2 norm: 1.06541508e+01      
-    vector global l2 norm: 6.44065208e+00      
-    vector global l2 norm: 6.43857021e+00      
-    vector global l2 norm: 4.15941291e+01      
+    vector global l2 norm: 6.44066013e+00      
+    vector global l2 norm: 6.43857704e+00      
+    vector global l2 norm: 4.79933513e+01      
     vector global l2 norm: 1.06536238e+01      
 
  ... done!
@@ -1566,10 +1566,10 @@ ________________________________________________________________________________
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-02:
-  Relative error (L2-norm): 6.89689e-04
+  Relative error (L2-norm): 6.90122e-04
 
 Calculate error for pressure at time t = 5.0000e-02:
-  Relative error (L2-norm): 1.31774e-02
+  Relative error (L2-norm): 1.31852e-02
 
 
 

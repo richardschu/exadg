@@ -317,15 +317,15 @@ Starting time loop ...
 ________________________________________________________________________________
 
  Writing restart file at time t = 4.04762e-01:
-    vector global l2 norm: 1.18752589e-01      
-    vector global l2 norm: 1.47110323e-01      
-    vector global l2 norm: 1.49263947e-06      
-    vector global l2 norm: 1.77618530e-06      
+    vector global l2 norm: 1.18752614e-01      
+    vector global l2 norm: 1.47109921e-01      
+    vector global l2 norm: 1.50566780e-06      
+    vector global l2 norm: 1.79246567e-06      
     vector global l2 norm: 5.55365176e-02      
     vector global l2 norm: 6.88360036e-02      
-    vector global l2 norm: 2.34856990e-01      
-    vector global l2 norm: 2.91072392e-01      
-    vector global l2 norm: 2.83084672e-01      
+    vector global l2 norm: 2.34858474e-01      
+    vector global l2 norm: 2.91073992e-01      
+    vector global l2 norm: 6.98178805e-01      
 
  ... done!
 ________________________________________________________________________________
@@ -335,20 +335,20 @@ ________________________________________________________________________________
  Writing restart file at time t = 4.04761905e-01:
     vector global l2 norm: 2.54620858e+03      
     vector global l2 norm: 2.54635817e+03      
-    vector global l2 norm: 4.66703642e-04      
-    vector global l2 norm: 7.16576180e-04      
+    vector global l2 norm: 4.66694081e-04      
+    vector global l2 norm: 7.16564276e-04      
 
  ... done!
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-01:
-  Absolute error (L2-norm): 7.58988e-05
+  Absolute error (L2-norm): 7.57280e-05
 
 Calculate error for pressure at time t = 5.0000e-01:
-  Absolute error (L2-norm): 1.12764e-04
+  Absolute error (L2-norm): 1.12874e-04
 
 Calculate error for temperature at time t = 5.0000e-01:
-  Absolute error (L2-norm): 1.77168e-04
+  Absolute error (L2-norm): 1.77163e-04
 
 
 
@@ -627,15 +627,15 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 1.18752589e-01      
-    vector global l2 norm: 1.47110323e-01      
-    vector global l2 norm: 1.49263947e-06      
-    vector global l2 norm: 1.77618530e-06      
+    vector global l2 norm: 1.18752614e-01      
+    vector global l2 norm: 1.47109921e-01      
+    vector global l2 norm: 1.50566780e-06      
+    vector global l2 norm: 1.79246567e-06      
     vector global l2 norm: 5.55365176e-02      
     vector global l2 norm: 6.88360036e-02      
-    vector global l2 norm: 2.34856990e-01      
-    vector global l2 norm: 2.91072392e-01      
-    vector global l2 norm: 2.83084672e-01      
+    vector global l2 norm: 2.34858474e-01      
+    vector global l2 norm: 2.91073992e-01      
+    vector global l2 norm: 6.98178805e-01      
 
  ... done!
 ________________________________________________________________________________
@@ -650,8 +650,8 @@ ________________________________________________________________________________
  Reading restart file:
     vector global l2 norm: 2.54620858e+03      
     vector global l2 norm: 2.54635817e+03      
-    vector global l2 norm: 4.66703642e-04      
-    vector global l2 norm: 7.16576180e-04      
+    vector global l2 norm: 4.66694081e-04      
+    vector global l2 norm: 7.16564276e-04      
 
  ... done!
 ________________________________________________________________________________
@@ -671,13 +671,13 @@ ________________________________________________________________________________
 Starting time loop ...
 
 Calculate error for velocity at time t = 5.0000e-01:
-  Absolute error (L2-norm): 7.58988e-05
+  Absolute error (L2-norm): 7.57280e-05
 
 Calculate error for pressure at time t = 5.0000e-01:
-  Absolute error (L2-norm): 1.12764e-04
+  Absolute error (L2-norm): 1.12874e-04
 
 Calculate error for temperature at time t = 5.0000e-01:
-  Absolute error (L2-norm): 1.77168e-04
+  Absolute error (L2-norm): 1.77163e-04
 
 
 
@@ -997,15 +997,15 @@ Starting time loop ...
 ________________________________________________________________________________
 
  Writing restart file at time t = 4.04762e-01:
-    vector global l2 norm: 1.18752589e-01      
-    vector global l2 norm: 1.47110323e-01      
-    vector global l2 norm: 1.49263947e-06      
-    vector global l2 norm: 1.77618530e-06      
+    vector global l2 norm: 1.18752614e-01      
+    vector global l2 norm: 1.47109921e-01      
+    vector global l2 norm: 1.50566780e-06      
+    vector global l2 norm: 1.79246567e-06      
     vector global l2 norm: 5.55365176e-02      
     vector global l2 norm: 6.88360036e-02      
-    vector global l2 norm: 2.34856990e-01      
-    vector global l2 norm: 2.91072392e-01      
-    vector global l2 norm: 2.83084672e-01      
+    vector global l2 norm: 2.34858474e-01      
+    vector global l2 norm: 2.91073992e-01      
+    vector global l2 norm: 6.98178805e-01      
 
  ... done!
 ________________________________________________________________________________
@@ -1015,20 +1015,20 @@ ________________________________________________________________________________
  Writing restart file at time t = 4.04761905e-01:
     vector global l2 norm: 2.54620858e+03      
     vector global l2 norm: 2.54635817e+03      
-    vector global l2 norm: 4.66703642e-04      
-    vector global l2 norm: 7.16576180e-04      
+    vector global l2 norm: 4.66694081e-04      
+    vector global l2 norm: 7.16564276e-04      
 
  ... done!
 ________________________________________________________________________________
 
 Calculate error for velocity at time t = 5.0000e-01:
-  Absolute error (L2-norm): 7.58988e-05
+  Absolute error (L2-norm): 7.57280e-05
 
 Calculate error for pressure at time t = 5.0000e-01:
-  Absolute error (L2-norm): 1.12764e-04
+  Absolute error (L2-norm): 1.12874e-04
 
 Calculate error for temperature at time t = 5.0000e-01:
-  Absolute error (L2-norm): 1.77168e-04
+  Absolute error (L2-norm): 1.77163e-04
 
 
 
@@ -1307,15 +1307,15 @@ Setup Multistep time integrator ...
 ________________________________________________________________________________
 
  Reading restart file:
-    vector global l2 norm: 1.18752589e-01      
-    vector global l2 norm: 1.47110323e-01      
-    vector global l2 norm: 1.49263947e-06      
-    vector global l2 norm: 1.77618530e-06      
+    vector global l2 norm: 1.18752614e-01      
+    vector global l2 norm: 1.47109921e-01      
+    vector global l2 norm: 1.50566780e-06      
+    vector global l2 norm: 1.79246567e-06      
     vector global l2 norm: 5.55365176e-02      
     vector global l2 norm: 6.88360036e-02      
-    vector global l2 norm: 2.34856990e-01      
-    vector global l2 norm: 2.91072392e-01      
-    vector global l2 norm: 2.83084672e-01      
+    vector global l2 norm: 2.34858474e-01      
+    vector global l2 norm: 2.91073992e-01      
+    vector global l2 norm: 6.98178805e-01      
 
  ... done!
 ________________________________________________________________________________
@@ -1330,8 +1330,8 @@ ________________________________________________________________________________
  Reading restart file:
     vector global l2 norm: 2.54620858e+03      
     vector global l2 norm: 2.54635817e+03      
-    vector global l2 norm: 4.66703642e-04      
-    vector global l2 norm: 7.16576180e-04      
+    vector global l2 norm: 4.66694081e-04      
+    vector global l2 norm: 7.16564276e-04      
 
  ... done!
 ________________________________________________________________________________
@@ -1351,10 +1351,10 @@ ________________________________________________________________________________
 Starting time loop ...
 
 Calculate error for velocity at time t = 5.0000e-01:
-  Absolute error (L2-norm): 7.61875e-05
+  Absolute error (L2-norm): 7.60727e-05
 
 Calculate error for pressure at time t = 5.0000e-01:
-  Absolute error (L2-norm): 1.07524e-04
+  Absolute error (L2-norm): 1.07968e-04
 
 Calculate error for temperature at time t = 5.0000e-01:
-  Absolute error (L2-norm): 1.77309e-04
+  Absolute error (L2-norm): 1.77299e-04
