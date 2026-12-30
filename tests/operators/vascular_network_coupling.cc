@@ -70,6 +70,14 @@ struct Setup
   unsigned int           n_iterations     = 0; // of the divergence correction
 };
 
+void
+set_iterations(Parameters & param, Setup const & setup)
+{
+  param.divergence_correction_iterations.min_iter = setup.n_iterations;
+  param.divergence_correction_iterations.max_iter = setup.n_iterations;
+  param.divergence_correction_iterations.rel_tol  = 1.e10;
+}
+
 struct Result
 {
   std::vector<double> flow_rates;
@@ -192,7 +200,7 @@ run_network(MPI_Comm const &             mpi_comm,
     setup.divergence,
     Device::CPU,
     setup.n_refinements,
-    [&](Parameters & param) { param.n_iterations_divergence_correction = setup.n_iterations; });
+    [&](Parameters & param) { set_iterations(param, setup); });
 
   double const rms_defect_end = network->get_rms_committed_port_law_defect_pa();
   return {network->get_port_flow_rates(),
@@ -242,7 +250,7 @@ run_windkessel(MPI_Comm const &   mpi_comm,
     setup.divergence,
     Device::CPU,
     0,
-    [&](Parameters & param) { param.n_iterations_divergence_correction = setup.n_iterations; });
+    [&](Parameters & param) { set_iterations(param, setup); });
 
   return {{windkessel->get_flow_rate()}, {windkessel->get_pressure()}};
 }

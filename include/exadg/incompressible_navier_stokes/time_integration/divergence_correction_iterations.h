@@ -23,8 +23,15 @@
 #define INCLUDE_EXADG_INCOMPRESSIBLE_NAVIER_STOKES_TIME_INTEGRATION_DIVERGENCE_CORRECTION_ITERATIONS_H_
 
 // C/C++
+#include <cmath>
 #include <functional>
+#include <iomanip>
+#include <sstream>
+#include <string>
 #include <vector>
+
+// ExaDG
+#include <exadg/incompressible_navier_stokes/user_interface/divergence_correction_iterations_data.h>
 
 namespace ExaDG
 {
@@ -39,11 +46,12 @@ namespace IncNS
  *
  *   r = (gamma0/dt - nu * laplace) div(u) ,
  *
- * are affine functions of c for a given transport velocity and viscosity. The next pass uses c + r,
- * where c and r are linear combinations of all passes such that r is minimal. This is the principle
- * of the GMRES method. The update is measured by the energy norm of the pressure that it causes.
- * The L2 norm of the divergence would be dominated by few small cells, and would increase the error
- * of the pressure in the rest of the domain.
+ * are affine functions of c for a given transport velocity and viscosity. The next iteration uses
+ * c + r, where c and r are linear combinations of all passes such that r is minimal. This is the
+ * principle of the GMRES method. The update is measured by the energy norm of the pressure that it
+ * causes, i.e. by the L2 norm of the pressure gradient. The L2 norm of the divergence would be
+ * dominated by few small cells, and would increase the error of the pressure in the rest of the
+ * domain.
  */
 template<typename VectorType>
 class DivergenceCorrectionIterations
@@ -52,38 +60,105 @@ public:
   typedef typename VectorType::value_type Number;
 
   /*
-   * `do_sub_steps` computes the solution for the current correction. `compute_update` computes the
-   * update of the correction, the update tested with the shape functions of the pressure, and an
-   * approximate solution of the pressure Poisson equation with the latter as right-hand side.
-   *
-   * The solution is the one of the last pass. `correction` is the one for the next time step.
+   * Has to be called at the beginning of a time step.
    */
-  static void
-  solve(VectorType &                                                          correction,
-        unsigned int const                                                    n_additional_passes,
-        std::function<void(unsigned int const)> const &                       do_sub_steps,
-        std::function<void(VectorType &, VectorType &, VectorType &)> const & compute_update)
+  void
+  start()
   {
-    std::vector<Pass> passes;
+    passes.clear();
+  }
 
-    for(unsigned int i = 0; i <= n_additional_passes; ++i)
+  /*
+   * Has to be called after all sub-steps have been done with `correction`, which is replaced by
+   * the one for the next iteration, or for the next time step if the iterations have converged.
+   * Returns true in the latter case.
+   *
+   * `compute_update` computes the update of the correction, the update tested with the shape
+   * functions of the pressure, and an approximate solution of the pressure Poisson equation with
+   * the latter as right-hand side.
+   */
+  bool
+  update(VectorType &                                                          correction,
+         std::function<void(VectorType &, VectorType &, VectorType &)> const & compute_update,
+         DivergenceCorrectionIterationsData const &                            data)
+  {
+    passes.emplace_back();
+    Pass & pass     = passes.back();
+    pass.correction = correction;
+    compute_update(pass.update, pass.rhs, pass.pressure_change);
+
+    std::vector<double> const weights = compute_weights(passes);
+
+    correction = 0.0;
+    for(unsigned int j = 0; j < passes.size(); ++j)
     {
-      do_sub_steps(i);
-
-      passes.emplace_back();
-      Pass & pass     = passes.back();
-      pass.correction = correction;
-      compute_update(pass.update, pass.rhs, pass.pressure_change);
-
-      std::vector<double> const weights = compute_weights(passes);
-
-      correction = 0.0;
-      for(unsigned int j = 0; j < passes.size(); ++j)
-      {
-        correction.add(static_cast<Number>(weights[j]), passes[j].correction);
-        correction.add(static_cast<Number>(weights[j]), passes[j].update);
-      }
+      correction.add(static_cast<Number>(weights[j]), passes[j].correction);
+      correction.add(static_cast<Number>(weights[j]), passes[j].update);
     }
+
+    residual = std::sqrt(std::abs(static_cast<double>(pass.rhs * pass.pressure_change)));
+    if(passes.size() == 1)
+      initial_residual = residual;
+
+    unsigned int const n_iter = get_number_of_iterations();
+    if(n_iter >= data.min_iter and
+       (residual <= data.abs_tol or residual <= data.rel_tol * initial_residual))
+    {
+      n_time_steps += 1;
+      n_iterations += n_iter;
+      return true;
+    }
+
+    if(n_iter >= data.max_iter)
+    {
+      std::ostringstream message;
+      message << "The iterations of the divergence correction did not converge within "
+              << data.max_iter << " iterations. Absolute residual " << std::scientific
+              << std::setprecision(2) << residual << " (tolerance " << data.abs_tol
+              << "), relative residual " << get_relative_residual() << " (tolerance "
+              << data.rel_tol << ").";
+      AssertThrow(false, dealii::ExcMessage(message.str()));
+    }
+
+    return false;
+  }
+
+  // number of iterations in this time step, i.e. without the first pass
+  unsigned int
+  get_number_of_iterations() const
+  {
+    return passes.empty() ? 0 : passes.size() - 1;
+  }
+
+  unsigned int
+  get_number_of_passes() const
+  {
+    return passes.size();
+  }
+
+  double
+  get_residual() const
+  {
+    return residual;
+  }
+
+  double
+  get_relative_residual() const
+  {
+    return initial_residual > 0.0 ? residual / initial_residual : 0.0;
+  }
+
+  // average over all time steps in which the iterations have been used
+  bool
+  has_been_used() const
+  {
+    return n_time_steps > 0;
+  }
+
+  double
+  get_average_number_of_iterations() const
+  {
+    return n_time_steps > 0 ? static_cast<double>(n_iterations) / n_time_steps : 0.0;
   }
 
 private:
@@ -146,6 +221,14 @@ private:
     }
     return weights;
   }
+
+  std::vector<Pass> passes;
+
+  double residual         = 0.0;
+  double initial_residual = 0.0;
+
+  unsigned int       n_time_steps = 0;
+  unsigned long long n_iterations = 0;
 };
 
 } // namespace IncNS

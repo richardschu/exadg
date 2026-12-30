@@ -22,7 +22,6 @@
 #include <deal.II/numerics/vector_tools_mean_value.h>
 
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_dual_splitting.h>
-#include <exadg/incompressible_navier_stokes/time_integration/divergence_correction_iterations.h>
 #include <exadg/incompressible_navier_stokes/time_integration/time_int_bdf_dual_splitting.h>
 #include <exadg/incompressible_navier_stokes/user_interface/parameters.h>
 #include <exadg/time_integration/restart.h>
@@ -458,46 +457,37 @@ template<int dim, typename Number>
 void
 TimeIntBDFDualSplitting<dim, Number>::do_timestep_solve()
 {
-  if(this->param.n_iterations_divergence_correction > 0)
+  if(this->param.divergence_correction_iterations.is_active())
   {
     AssertThrow(this->update_velocity and this->update_pressure and not(this->jfnk_probe_active),
-                dealii::ExcMessage("Iterations of the divergence correction are not implemented "
-                                   "for partitioned schemes that update velocity and pressure "
-                                   "separately, or for Jacobian-free Newton methods."));
+                dealii::ExcMessage("These iterations of the divergence correction are not "
+                                   "implemented for partitioned schemes that update velocity and "
+                                   "pressure separately, or for Jacobian-free Newton methods."));
 
     // The explicit terms and the transport velocity are the same in all passes: the velocity of
     // the first passes is not divergence-free enough to be used there, which would be unstable for
     // high Reynolds numbers.
     if(this->first_coupling_iteration)
-    {
       this->divergence_correction_begin = divergence_correction;
-    }
     else
-    {
-      divergence_correction                  = this->divergence_correction_begin;
-      this->velocity_last_coupling_iteration = velocity_viscous_last_iter;
-    }
+      divergence_correction = this->divergence_correction_begin;
 
     bool const store_solution = this->store_solution;
     this->store_solution      = true;
-    DivergenceCorrectionIterations<VectorType>::solve(
-      divergence_correction,
-      this->param.n_iterations_divergence_correction,
-      [&](unsigned int const pass) {
-        this->is_repeated_pass = pass > 0;
-        do_sub_steps();
-      },
-      [&](VectorType & update, VectorType & rhs, VectorType & pressure_change) {
-        pde_operator->compute_divergence_correction(update,
-                                                    rhs,
-                                                    velocity_np,
-                                                    this->get_next_time(),
-                                                    this->bdf.get_gamma0() /
-                                                      this->get_time_step_size());
-        pde_operator->initialize_vector_pressure(pressure_change);
-        pde_operator->apply_pressure_poisson_preconditioner(pressure_change, rhs);
-        pde_operator->get_reduced_order_port_operators().update_flow_rate_change(velocity_np);
-      });
+
+    if(this->first_coupling_iteration)
+      this->divergence_correction_iterations.start();
+    else
+      start_divergence_correction_iterations();
+
+    bool converged = false;
+    while(not converged)
+    {
+      do_sub_steps();
+      converged =
+        update_divergence_correction_iterations(this->param.divergence_correction_iterations);
+    }
+
     this->store_solution   = store_solution;
     this->is_repeated_pass = false;
   }
@@ -505,6 +495,42 @@ TimeIntBDFDualSplitting<dim, Number>::do_timestep_solve()
   {
     do_sub_steps();
   }
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDFDualSplitting<dim, Number>::start_divergence_correction_iterations()
+{
+  this->divergence_correction_iterations.start();
+  this->velocity_last_coupling_iteration = velocity_viscous_last_iter;
+}
+
+template<int dim, typename Number>
+bool
+TimeIntBDFDualSplitting<dim, Number>::update_divergence_correction_iterations(
+  DivergenceCorrectionIterationsData const & data)
+{
+  bool const converged = this->divergence_correction_iterations.update(
+    divergence_correction,
+    [&](VectorType & update, VectorType & rhs, VectorType & pressure_change) {
+      pde_operator->compute_divergence_correction(update,
+                                                  rhs,
+                                                  velocity_np,
+                                                  this->get_next_time(),
+                                                  this->bdf.get_gamma0() /
+                                                    this->get_time_step_size());
+      pde_operator->initialize_vector_pressure(pressure_change);
+      pde_operator->apply_pressure_poisson_preconditioner(pressure_change, rhs);
+    },
+    data);
+  pde_operator->get_reduced_order_port_operators().update_flow_rate_change(velocity_np);
+
+  this->is_repeated_pass         = true;
+  rhs_pressure_explicit_is_valid = false;
+
+  this->print_divergence_correction_iterations(converged);
+
+  return converged;
 }
 
 template<int dim, typename Number>
@@ -1536,13 +1562,16 @@ void
 TimeIntBDFDualSplitting<dim, Number>::prepare_vectors_for_next_timestep()
 {
   if(this->param.use_divergence_correction() and
-     this->param.n_iterations_divergence_correction == 0)
+     this->divergence_correction_iterations.get_number_of_passes() == 0)
     pde_operator->update_divergence_correction(divergence_correction,
                                                velocity_np,
                                                this->get_next_time(),
                                                this->bdf.get_gamma0() / this->get_time_step_size());
   pde_operator->get_reduced_order_port_operators().update_flow_rate_change(velocity_np);
   this->commit_reduced_order_network_step(velocity_np);
+
+  this->divergence_correction_iterations.start();
+  this->is_repeated_pass = false;
 
   Base::prepare_vectors_for_next_timestep();
 
@@ -1721,6 +1750,13 @@ TimeIntBDFDualSplitting<dim, Number>::print_iterations() const
     names.push_back("Penalty step");
     iterations_avg.push_back((double)iterations_penalty.second /
                              std::max(1., (double)iterations_penalty.first));
+  }
+
+  if(this->divergence_correction_iterations.has_been_used())
+  {
+    names.push_back("Divergence correction");
+    iterations_avg.push_back(
+      this->divergence_correction_iterations.get_average_number_of_iterations());
   }
 
   print_list_of_iterations(this->pcout, names, iterations_avg);

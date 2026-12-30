@@ -27,7 +27,9 @@
         "TreatmentOfConvectiveTerm": "Explicit",
         "OrderTimeIntegrator": "2",
         "MeshMovementType": "Poisson",
-        "DivergenceCorrectionIterations": "1"
+        "DivergenceCorrectionMinIter": "1",
+        "DivergenceCorrectionMaxIter": "1",
+        "DivergenceCorrectionRelTol": "1e10"
     },
     "Structure": {
         "GenAlphaType": "GenAlpha",

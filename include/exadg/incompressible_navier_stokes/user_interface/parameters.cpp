@@ -205,7 +205,6 @@ Parameters::Parameters()
     order_extrapolation_pressure_nbc((order_time_integrator <= 2) ? order_time_integrator : 2),
     extrapolate_flow_rate_change_of_viscous_step(true),
     divergence_error_correction(DivergenceErrorCorrection::Automatic),
-    n_iterations_divergence_correction(0),
     formulation_convective_term_bc(FormulationConvectiveTerm::ConvectiveFormulation),
 
     // CONSISTENT SPLITTING SCHEME
@@ -696,6 +695,7 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
   }
 
   // DIVERGENCE CORRECTION
+  divergence_correction_iterations.check();
   if(use_divergence_correction())
   {
     AssertThrow(degree_p != DegreePressure::EqualOrder,
@@ -704,7 +704,7 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
   }
   else
   {
-    AssertThrow(n_iterations_divergence_correction == 0,
+    AssertThrow(not divergence_correction_iterations.is_active(),
                 dealii::ExcMessage("The iterations need the correction of the divergence error."));
   }
 
@@ -1646,10 +1646,7 @@ Parameters::print_parameters_dual_splitting(dealii::ConditionalOStream const & p
                     "Extrapolate change of outlet flow rate",
                     extrapolate_flow_rate_change_of_viscous_step);
   print_parameter(pcout, "Correct divergence error", use_divergence_correction());
-  if(n_iterations_divergence_correction > 0)
-    print_parameter(pcout,
-                    "Iterations of divergence correction",
-                    n_iterations_divergence_correction);
+  divergence_correction_iterations.print(pcout);
 
   if(this->convective_problem())
   {
@@ -1686,10 +1683,7 @@ Parameters::print_parameters_consistent_splitting(dealii::ConditionalOStream con
   pcout << std::endl << "Consistent splitting scheme:" << std::endl;
 
   print_parameter(pcout, "Correct divergence error", use_divergence_correction());
-  if(n_iterations_divergence_correction > 0)
-    print_parameter(pcout,
-                    "Iterations of divergence correction",
-                    n_iterations_divergence_correction);
+  divergence_correction_iterations.print(pcout);
 
   // Leray projection
   if(apply_leray_projection)

@@ -27,6 +27,7 @@
 
 // ExaDG
 #include <exadg/grid/grid_data.h>
+#include <exadg/incompressible_navier_stokes/user_interface/divergence_correction_iterations_data.h>
 #include <exadg/incompressible_navier_stokes/user_interface/enum_types.h>
 #include <exadg/incompressible_navier_stokes/user_interface/viscosity_model_data.h>
 #include <exadg/operators/adaptive_mesh_refinement.h>
@@ -792,14 +793,15 @@ public:
   // pressure in this case.
   DivergenceErrorCorrection divergence_error_correction;
 
-  // Number of additional passes of all sub-steps in every time step of the dual splitting and
-  // the consistent splitting scheme. After each pass, the divergence of the new velocity
-  // corrects the pressure of the same time step, i.e. the solution converges to the one of the
-  // coupled solution approach, see DivergenceCorrectionIterations. One pass reduces the splitting
-  // error by a factor of five to ten and allows larger time steps for high Reynolds numbers. Three
-  // passes give second order in time also at re-entrant corners. Use at least two for a strongly
-  // varying viscosity. Requires the correction of the divergence error.
-  unsigned int n_iterations_divergence_correction;
+  // Iterations of all sub-steps in every time step of the dual splitting and the consistent
+  // splitting scheme. After each pass, the divergence of the new velocity corrects the pressure of
+  // the same time step, i.e. the solution converges to the one of the coupled solution approach,
+  // see DivergenceCorrectionIterations. One iteration reduces the splitting error by a factor of
+  // five to ten and allows larger time steps for high Reynolds numbers. Three iterations give
+  // second order in time also at re-entrant corners. Requires the correction of the divergence
+  // error. For FSI with UpdateMethod::ImplicitPressureStructure, use the parameters of the coupling
+  // scheme instead.
+  DivergenceCorrectionIterationsData divergence_correction_iterations;
 
   // description: see enum declaration
   // The formulation of the convective term in the boundary conditions for the dual

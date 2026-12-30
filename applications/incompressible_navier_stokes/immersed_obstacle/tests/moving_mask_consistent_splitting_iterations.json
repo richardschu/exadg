@@ -35,7 +35,9 @@
         "WriteSolution": "false",
         "PrintPressureDrop": "true",
         "ObstacleType": "Mask",
-        "DivergenceCorrectionIterations": "3"
+        "DivergenceCorrectionMinIter": "3",
+        "DivergenceCorrectionMaxIter": "3",
+        "DivergenceCorrectionRelTol": "1e10"
     },
     "Output": {
         "OutputDirectory": "results/immersed_obstacle/",

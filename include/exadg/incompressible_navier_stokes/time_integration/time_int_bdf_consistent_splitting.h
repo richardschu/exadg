@@ -151,6 +151,12 @@ private:
   do_sub_steps();
 
   void
+  start_divergence_correction_iterations() final;
+
+  bool
+  update_divergence_correction_iterations(DivergenceCorrectionIterationsData const & data) final;
+
+  void
   prepare_vectors_for_next_timestep() final;
 
   void

@@ -283,7 +283,7 @@ public:
       prm.add_parameter("TreatmentOfConvectiveTerm", treatment_of_convective_term, "Treatment of the convective term.");
       prm.add_parameter("OrderTimeIntegrator",       order_time_integrator,        "Order of the BDF time integrator.",      dealii::Patterns::Integer(1, 3));
       prm.add_parameter("OrderExtrapolationPressure", order_extrapolation_pressure, "Order of extrapolation in the pressure equation of the splitting schemes.");
-      prm.add_parameter("DivergenceCorrectionIterations", n_iterations_divergence_correction, "Additional passes of the splitting schemes in every time step.");
+      divergence_correction_iterations.add_parameters(prm);
       prm.add_parameter("MeshMovementType",          mesh_movement_type,           "Mesh motion: Poisson or Elasticity.");
       prm.add_parameter("Smoother",                  smoother,                     "Smoother of the momentum equation.");
       prm.add_parameter("SmootherPreconditioner",    smoother_preconditioner,      "Preconditioner of the smoother.");
@@ -401,8 +401,8 @@ private:
     // CONSISTENT SPLITTING SCHEME
     param.order_extrapolation_pressure_rhs = param.order_extrapolation_pressure_nbc;
 
-    param.n_iterations_divergence_correction = n_iterations_divergence_correction;
-    param.apply_leray_projection             = apply_leray_projection;
+    param.divergence_correction_iterations = divergence_correction_iterations;
+    param.apply_leray_projection           = apply_leray_projection;
 
     // viscous step of the dual splitting scheme, momentum step of the
     // consistent splitting and the pressure-correction schemes
@@ -731,10 +731,10 @@ private:
     IncNS::TreatmentOfConvectiveTerm::Explicit;
   unsigned int order_time_integrator = 2;
   // Order 2 is less robust for moving obstacles and not more accurate.
-  unsigned int            order_extrapolation_pressure       = 1;
-  unsigned int            n_iterations_divergence_correction = 0;
-  IncNS::MeshMovementType mesh_movement_type                 = IncNS::MeshMovementType::Poisson;
-  bool                    apply_leray_projection             = true;
+  unsigned int                              order_extrapolation_pressure = 1;
+  IncNS::DivergenceCorrectionIterationsData divergence_correction_iterations;
+  IncNS::MeshMovementType                   mesh_movement_type = IncNS::MeshMovementType::Poisson;
+  bool                                      apply_leray_projection = true;
 
   // The GPU requires the preconditioner PointJacobi.
   MultigridSmoother      smoother                = MultigridSmoother::Jacobi;

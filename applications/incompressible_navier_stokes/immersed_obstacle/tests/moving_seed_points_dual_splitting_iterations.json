@@ -37,7 +37,10 @@
         "ObstacleType": "SeedPoints",
         "PointDistance": "5e-5",
         "PointsOnSurface": "true",
-        "DivergenceCorrectionIterations": "2"
+        "DivergenceCorrectionMinIter": "1",
+        "DivergenceCorrectionMaxIter": "20",
+        "DivergenceCorrectionAbsTol": "1e-12",
+        "DivergenceCorrectionRelTol": "0.1"
     },
     "Output": {
         "OutputDirectory": "results/immersed_obstacle/",

@@ -615,6 +615,42 @@ TimeIntBDF<dim, Number>::set_jfnk_probe_mode(bool const            active,
 
 template<int dim, typename Number>
 void
+TimeIntBDF<dim, Number>::start_divergence_correction_iterations()
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Iterations of the divergence correction are not "
+                                 "supported by this fluid time integrator."));
+}
+
+template<int dim, typename Number>
+bool
+TimeIntBDF<dim, Number>::update_divergence_correction_iterations(
+  DivergenceCorrectionIterationsData const &)
+{
+  AssertThrow(false,
+              dealii::ExcMessage("Iterations of the divergence correction are not "
+                                 "supported by this fluid time integrator."));
+  return true;
+}
+
+template<int dim, typename Number>
+void
+TimeIntBDF<dim, Number>::print_divergence_correction_iterations(bool const converged) const
+{
+  if(this->print_solver_info() and not(this->is_test))
+  {
+    this->pcout << std::endl
+                << "Divergence correction, iteration "
+                << divergence_correction_iterations.get_number_of_iterations() << ": residual "
+                << std::scientific << std::setprecision(2)
+                << divergence_correction_iterations.get_residual() << " (absolute), "
+                << divergence_correction_iterations.get_relative_residual() << " (relative)"
+                << (converged ? ", converged" : "") << std::endl;
+  }
+}
+
+template<int dim, typename Number>
+void
 TimeIntBDF<dim, Number>::get_monolithic_ppe_initial_guess(VectorType &) const
 {
   AssertThrow(false,

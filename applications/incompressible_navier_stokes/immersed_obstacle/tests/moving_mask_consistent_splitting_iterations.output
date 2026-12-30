@@ -98,7 +98,10 @@ Numerical parameters:
 
 Consistent splitting scheme:
   Correct divergence error:                  true
-  Iterations of divergence correction:       3
+  Divergence correction, min. iterations:    3
+  Divergence correction, max. iterations:    3
+  Divergence correction, abs. tolerance:     1.0000e-12
+  Divergence correction, rel. tolerance:     1.0000e+10
   Apply Leray projection in the PPE
   Order of extrapolation ...
    ...convective terms in pressure rhs:      1

@@ -101,7 +101,10 @@ Numerical parameters:
 High-order dual splitting scheme:
   Order of extrapolation pressure NBC:       1
   Correct divergence error:                  true
-  Iterations of divergence correction:       1
+  Divergence correction, min. iterations:    1
+  Divergence correction, max. iterations:    1
+  Divergence correction, abs. tolerance:     1.0000e-12
+  Divergence correction, rel. tolerance:     1.0000e+10
   Formulation convective term in BC:         ConvectiveFormulation
 
   Pressure Poisson equation (PPE):

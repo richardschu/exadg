@@ -26,6 +26,7 @@
 #include <deal.II/lac/la_parallel_vector.h>
 
 // ExaDG
+#include <exadg/incompressible_navier_stokes/time_integration/divergence_correction_iterations.h>
 #include <exadg/time_integration/enum_types.h>
 #include <exadg/time_integration/lambda_functions_ale.h>
 #include <exadg/time_integration/time_int_bdf_base.h>
@@ -145,6 +146,19 @@ public:
   {
     return FluidWorkStats{};
   }
+
+  /*
+   * Iterations of the divergence correction for a coupling scheme that updates pressure and
+   * velocity separately. The first function has to be called before the velocity is updated for the
+   * first time with the pressure of the coupling iterations, the second one after each update of
+   * the velocity. If it returns false, the solution of the pressure and the velocity has to be
+   * repeated.
+   */
+  virtual void
+  start_divergence_correction_iterations();
+
+  virtual bool
+  update_divergence_correction_iterations(DivergenceCorrectionIterationsData const & data);
 
   virtual bool
   supports_monolithic_pressure_structure() const
@@ -387,9 +401,14 @@ protected:
   bool store_solution;
 
   // Splitting schemes: the sub-steps are repeated within a time step, see
-  // Parameters::n_iterations_divergence_correction. The linear solvers start from the solution of
+  // Parameters::divergence_correction_iterations. The linear solvers start from the solution of
   // the previous pass.
+  DivergenceCorrectionIterations<VectorType> divergence_correction_iterations;
+
   bool is_repeated_pass;
+
+  void
+  print_divergence_correction_iterations(bool const converged) const;
 
   // The passes use the same transport velocity and viscosity. These are the velocity of the
   // previous coupling iteration in a partitioned scheme, in which every coupling iteration starts
