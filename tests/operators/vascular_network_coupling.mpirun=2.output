@@ -9,6 +9,10 @@ coupled, 1D, same as network alone: yes, explicit coupling converges: yes, two o
 pressure correction, 1D, same as network alone: yes, explicit coupling converges: yes, two outlets: flow rate: yes, second order: yes, restart: yes, time series after restart: yes, all files in ParaView record: yes
 consistent splitting, divergence corrected, 1D, same as network alone: yes, explicit coupling converges: yes, two outlets: flow rate: yes, second order: yes, restart: yes, time series after restart: yes, all files in ParaView record: yes
 dual splitting, divergence corrected, 1D, same as network alone: yes, explicit coupling converges: yes, two outlets: flow rate: yes, second order: yes, restart: yes, time series after restart: yes, all files in ParaView record: yes
+consistent splitting, two iterations, same as Windkessel model: yes, explicit coupling converges: yes, two outlets: flow rate: yes, same pressures: yes, second order: yes, network pressure of second order: yes, flow split of second order: yes, upper outlet has more flow: yes, restart: yes, time series after restart: yes, all files in ParaView record: yes
+dual splitting, two iterations, same as Windkessel model: yes, explicit coupling converges: yes, two outlets: flow rate: yes, same pressures: yes, second order: yes, network pressure of second order: yes, flow split of second order: yes, upper outlet has more flow: yes, restart: yes, time series after restart: yes, all files in ParaView record: yes
+consistent splitting, two iterations, 1D, same as network alone: yes, explicit coupling converges: yes, two outlets: flow rate: yes, second order: yes, restart: yes, time series after restart: yes, all files in ParaView record: yes
+dual splitting, two iterations, 1D, same as network alone: yes, explicit coupling converges: yes, two outlets: flow rate: yes, second order: yes, restart: yes, time series after restart: yes, all files in ParaView record: yes
 Large resistances, refined mesh, BDF scheme for the network, flow rates:
   coupled, same as coupled solver: yes
   pressure correction, same as coupled solver: yes

@@ -29,7 +29,8 @@
 //  - implicit coupling to networks with a large resistance is stable
 // Dual splitting is also tested with the correction for the flow rate change of the
 // viscous step, which reduces the difference between the pressures of the 3D domain
-// and the network from first to second order in time.
+// and the network from first to second order in time. Dual splitting and consistent
+// splitting are also tested with iterations of the divergence correction.
 //
 // The same network with 1D elements instead of the resistances R1: the pressure at one
 // outlet is the one of the network alone with the flow rate of the inlet, and the
@@ -66,6 +67,7 @@ struct Setup
   double                 resistance       = R1;
   unsigned int           n_refinements    = 0;
   NetworkTimeIntegration time_integration = NetworkTimeIntegration::RungeKutta;
+  unsigned int           n_iterations     = 0; // of the divergence correction
 };
 
 struct Result
@@ -189,7 +191,8 @@ run_network(MPI_Comm const &             mpi_comm,
     setup.correction,
     setup.divergence,
     Device::CPU,
-    setup.n_refinements);
+    setup.n_refinements,
+    [&](Parameters & param) { param.n_iterations_divergence_correction = setup.n_iterations; });
 
   double const rms_defect_end = network->get_rms_committed_port_law_defect_pa();
   return {network->get_port_flow_rates(),
@@ -236,7 +239,10 @@ run_windkessel(MPI_Comm const &   mpi_comm,
     nullptr,
     false,
     setup.correction,
-    setup.divergence);
+    setup.divergence,
+    Device::CPU,
+    0,
+    [&](Parameters & param) { param.n_iterations_divergence_correction = setup.n_iterations; });
 
   return {{windkessel->get_flow_rate()}, {windkessel->get_pressure()}};
 }
@@ -353,7 +359,43 @@ main(int argc, char ** argv)
            TemporalDiscretization::BDFDualSplitting,
            true,
            true,
-           true}})
+           true},
+          {"consistent splitting, two iterations",
+           TemporalDiscretization::BDFConsistentSplitting,
+           false,
+           true,
+           false,
+           R1,
+           0,
+           NetworkTimeIntegration::RungeKutta,
+           2},
+          {"dual splitting, two iterations",
+           TemporalDiscretization::BDFDualSplitting,
+           true,
+           true,
+           false,
+           R1,
+           0,
+           NetworkTimeIntegration::RungeKutta,
+           2},
+          {"consistent splitting, two iterations, 1D",
+           TemporalDiscretization::BDFConsistentSplitting,
+           false,
+           true,
+           true,
+           R1,
+           0,
+           NetworkTimeIntegration::RungeKutta,
+           2},
+          {"dual splitting, two iterations, 1D",
+           TemporalDiscretization::BDFDualSplitting,
+           true,
+           true,
+           true,
+           R1,
+           0,
+           NetworkTimeIntegration::RungeKutta,
+           2}})
     {
       pcout << setup.name;
 

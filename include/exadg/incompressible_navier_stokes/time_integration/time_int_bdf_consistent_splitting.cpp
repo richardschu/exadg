@@ -483,9 +483,6 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_timestep_solve()
                 dealii::ExcMessage("Iterations of the divergence correction are not implemented "
                                    "for partitioned schemes that update velocity and pressure "
                                    "separately, or for Jacobian-free Newton methods."));
-    AssertThrow(not(pde_operator->get_reduced_order_port_operators().has_ports()),
-                dealii::ExcMessage("Iterations of the divergence correction are not implemented "
-                                   "for reduced-order models at the outlets."));
 
     // The explicit terms and the transport velocity are the same in all passes: the velocity of
     // the first passes is not divergence-free enough to be used there, which would be unstable for
@@ -536,7 +533,8 @@ TimeIntBDFConsistentSplitting<dim, Number>::do_sub_steps()
                                          this->get_scaling_factor_time_derivative_term());
 
   if(this->first_coupling_iteration or (this->update_pressure and this->update_velocity))
-    this->prepare_reduced_order_network_step(this->first_coupling_iteration);
+    this->prepare_reduced_order_network_step(this->first_coupling_iteration and
+                                             not(this->is_repeated_pass));
 
   // update the vector holding the time derivative of Dirichlet data
   if(not this->param.apply_leray_projection)
