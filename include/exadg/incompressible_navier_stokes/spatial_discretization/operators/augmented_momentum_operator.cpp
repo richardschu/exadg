@@ -1153,7 +1153,9 @@ AugmentedMomentumOperator<dim, Number>::assemble_augmented_matrix(
   unsigned int const                      dof_index_u = this->get_dof_index();
   unsigned int const                      quad_div    = augmentation_data.quad_index_velocity;
 
-  this->internal_init_system_matrix(matrix, dsp, mpi_comm);
+  // The sparsity pattern is shared with the system matrices and must not change in later calls.
+  if(dsp.n_rows() == 0)
+    this->internal_init_system_matrix(matrix, dsp, mpi_comm);
   matrix = 0.0;
 
   constexpr unsigned int n_lanes = dealii::VectorizedArray<Number>::size();
