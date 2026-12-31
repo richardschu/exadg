@@ -1,0 +1,64 @@
+2D:
+  Laplace formulation, degree 2, momentum operator, single precision: OK
+  Laplace formulation, degree 2, momentum operator: OK
+  Laplace formulation, degree 2, inverse mass: OK
+  Laplace formulation, degree 2, inverse mass, single precision: OK
+  divergence formulation, degree 2, momentum operator, single precision: OK
+  divergence formulation, degree 2, momentum operator: OK
+  divergence formulation, degree 2, inverse mass: OK
+  divergence formulation, degree 2, inverse mass, single precision: OK
+  only grad-div term, degree 2, momentum operator, single precision: OK
+  only grad-div term, degree 2, momentum operator: OK
+  only grad-div term, degree 2, inverse mass: OK
+  only grad-div term, degree 2, inverse mass, single precision: OK
+  implicit convective term, degree 2, momentum operator, single precision: OK
+  implicit convective term, degree 2, momentum operator: OK
+  implicit convective term, degree 2, inverse mass: OK
+  implicit convective term, degree 2, inverse mass, single precision: OK
+  simplices, variable viscosity, degree 2, momentum operator, single precision: OK
+  simplices, variable viscosity, degree 2, momentum operator: OK
+  simplices, variable viscosity, degree 2, inverse mass: OK
+  simplices, variable viscosity, degree 2, inverse mass, single precision: OK
+  simplices, variable viscosity, degree 2, float, momentum operator: OK
+  simplices, variable viscosity, degree 2, float, inverse mass: OK
+  mixed mesh, variable viscosity, degree 2, momentum operator, single precision: OK
+  mixed mesh, variable viscosity, degree 2, momentum operator: OK
+  mixed mesh, variable viscosity, degree 2, inverse mass: OK
+  mixed mesh, variable viscosity, degree 2, inverse mass, single precision: OK
+  H(div) elements, simplices, variable viscosity, degree 2, momentum operator, single precision: OK
+  H(div) elements, simplices, variable viscosity, degree 2, momentum operator: OK
+  H(div) elements, simplices, variable viscosity, degree 2, mass operator: OK
+  penalty, vertex patches: OK
+  augmentation, vertex patches: OK
+  augmentation, vertex patches, simplices, variable viscosity: OK
+3D:
+  Laplace formulation, degree 2, momentum operator, single precision: OK
+  Laplace formulation, degree 2, momentum operator: OK
+  Laplace formulation, degree 2, inverse mass: OK
+  Laplace formulation, degree 2, inverse mass, single precision: OK
+  divergence formulation, degree 2, momentum operator, single precision: OK
+  divergence formulation, degree 2, momentum operator: OK
+  divergence formulation, degree 2, inverse mass: OK
+  divergence formulation, degree 2, inverse mass, single precision: OK
+  only grad-div term, degree 2, momentum operator, single precision: OK
+  only grad-div term, degree 2, momentum operator: OK
+  only grad-div term, degree 2, inverse mass: OK
+  only grad-div term, degree 2, inverse mass, single precision: OK
+  implicit convective term, degree 2, momentum operator, single precision: OK
+  implicit convective term, degree 2, momentum operator: OK
+  implicit convective term, degree 2, inverse mass: OK
+  implicit convective term, degree 2, inverse mass, single precision: OK
+  simplices, variable viscosity, degree 2, momentum operator, single precision: OK
+  simplices, variable viscosity, degree 2, momentum operator: OK
+  simplices, variable viscosity, degree 2, inverse mass: OK
+  simplices, variable viscosity, degree 2, inverse mass, single precision: OK
+  simplices, variable viscosity, degree 2, float, momentum operator: OK
+  simplices, variable viscosity, degree 2, float, inverse mass: OK
+  mixed mesh, variable viscosity, degree 2, momentum operator, single precision: OK
+  mixed mesh, variable viscosity, degree 2, momentum operator: OK
+  mixed mesh, variable viscosity, degree 2, inverse mass: OK
+  mixed mesh, variable viscosity, degree 2, inverse mass, single precision: OK
+  H(div) elements, simplices, variable viscosity, degree 2, momentum operator, single precision: OK
+  H(div) elements, simplices, variable viscosity, degree 2, momentum operator: OK
+  H(div) elements, simplices, variable viscosity, degree 2, mass operator: OK
+  augmentation, vertex patches, simplices, variable viscosity: OK

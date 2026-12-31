@@ -211,6 +211,15 @@ public:
   }
 
   /*
+   * Kernel of the grad-div term, nullptr if the operator does not contain this term.
+   */
+  std::shared_ptr<Operators::GradDivKernel<dim, Number> const>
+  get_grad_div_kernel() const
+  {
+    return grad_div_kernel;
+  }
+
+  /*
    * Kernel of the penalty term of the obstacle, nullptr if there is no obstacle.
    */
   std::shared_ptr<Operators::ImmersedObstacleKernel<dim, Number>>

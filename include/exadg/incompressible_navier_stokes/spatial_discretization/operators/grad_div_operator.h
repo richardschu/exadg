@@ -130,6 +130,13 @@ public:
     return data;
   }
 
+  // penalty parameter of the normal jumps of the current face
+  scalar
+  get_penalty_parameter() const
+  {
+    return tau;
+  }
+
   static IntegratorFlags
   get_integrator_flags()
   {

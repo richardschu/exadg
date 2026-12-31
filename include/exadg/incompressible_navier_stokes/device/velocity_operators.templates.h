@@ -155,8 +155,9 @@ struct VelocityKernel
 };
 
 /**
- * Mass operator, viscous term, divergence and continuity penalty terms, and optionally the implicit
- * convective term, see MomentumOperator and Operators::ViscousKernel for the CPU.
+ * Mass operator, viscous term, divergence and continuity penalty terms, grad-div term, and
+ * optionally the implicit convective term, see MomentumOperator and Operators::ViscousKernel for
+ * the CPU.
  */
 template<int dim, typename Number, bool divergence_formulation, bool has_convective_term>
 struct MomentumKernel : public VelocityKernel<dim, Number>
@@ -200,13 +201,14 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
           gradient_flux[c][d] =
             nu * (divergence_formulation ? gradient[c][d] + gradient[d][c] : gradient[c][d]);
 
-      if(has_divergence_penalty)
+      if(has_divergence_penalty or has_grad_div_term)
       {
         Number divergence = 0.0;
         for(unsigned int d = 0; d < dim; ++d)
           divergence += gradient[d][d];
+        Number const factor = get_divergence_factor(point.cell, nu);
         for(unsigned int d = 0; d < dim; ++d)
-          gradient_flux[d][d] += divergence_penalty(point.cell) * divergence;
+          gradient_flux[d][d] += factor * divergence;
       }
 
       convective_term.add_cell_fluxes(
@@ -219,10 +221,10 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     {
       auto const symmetric_gradient = integrator.get_symmetric_gradient(q);
       auto       flux               = (Number(2.0) * nu) * symmetric_gradient;
-      if(has_divergence_penalty)
+      if(has_divergence_penalty or has_grad_div_term)
       {
         Number const divergence_flux =
-          divergence_penalty(Portable::get_quadrature_point(integrator, q).cell) *
+          get_divergence_factor(Portable::get_quadrature_point(integrator, q).cell, nu) *
           trace(symmetric_gradient);
         for(unsigned int d = 0; d < dim; ++d)
           flux[d][d] += divergence_flux;
@@ -235,14 +237,15 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     {
       auto const gradient = integrator.get_gradient(q);
       auto       flux     = nu * gradient;
-      if(has_divergence_penalty)
+      if(has_divergence_penalty or has_grad_div_term)
       {
         Number divergence = 0.0;
         for(unsigned int d = 0; d < dim; ++d)
           divergence += gradient[d][d];
-        Number const tau = divergence_penalty(Portable::get_quadrature_point(integrator, q).cell);
+        Number const factor =
+          get_divergence_factor(Portable::get_quadrature_point(integrator, q).cell, nu);
         for(unsigned int d = 0; d < dim; ++d)
-          flux[d][d] += tau * divergence;
+          flux[d][d] += factor * divergence;
       }
 
       integrator.submit_value(scaling_factor_mass * value, q);
@@ -268,6 +271,8 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
                                              nu);
     if(has_continuity_penalty)
       value_flux -= calculate_continuity_penalty_flux(point_m, jump, normal);
+    if(has_grad_div_term)
+      value_flux -= calculate_grad_div_flux(point_m, jump, normal, nu);
 
     submit_gradient_flux(point_m, jump, normal, nu);
     submit_gradient_flux(point_p, jump, normal, nu);
@@ -313,6 +318,8 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     vector value_flux = calculate_value_flux(point_m, normal_gradient, jump, normal, nu);
     if(has_continuity_penalty and continuity_penalty_on_boundaries)
       value_flux -= calculate_continuity_penalty_flux(point_m, jump, normal);
+    if(has_grad_div_term)
+      value_flux -= calculate_grad_div_flux(point_m, jump, normal, nu);
 
     submit_gradient_flux(point_m, jump, normal, nu);
     if constexpr(has_convective_term)
@@ -345,9 +352,6 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
     MomentumOperatorData<dim> const & data = momentum_operator.get_data();
 
     AssertThrow(data.convective_problem == has_convective_term, dealii::ExcInternalError());
-    AssertThrow(not(data.grad_div_problem),
-                dealii::ExcMessage("The momentum operator on the device is not implemented for "
-                                   "the grad-div term."));
 
     dealii::MatrixFree<dim, NumberHost> const & matrix_free = momentum_operator.get_matrix_free();
 
@@ -374,6 +378,13 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
           tau_cell(cell) = divergence_penalty_kernel->get_penalty_parameter(batch)[v];
         });
       tau_cell.copy_to_device(divergence_penalty);
+    }
+
+    has_grad_div_term = data.grad_div_problem;
+    if(has_grad_div_term)
+    {
+      grad_div_coefficient         = data.grad_div_kernel_data.gamma;
+      grad_div_weight_is_viscosity = data.grad_div_kernel_data.viscosity_weighting;
     }
 
     viscosity             = data.viscous_problem ? data.viscous_kernel_data.viscosity : 0.0;
@@ -457,6 +468,28 @@ struct MomentumKernel : public VelocityKernel<dim, Number>
       tau_face.copy_to_device(continuity_penalty);
     }
 
+    if(has_grad_div_term)
+    {
+      auto const & grad_div_kernel = *momentum_operator.get_grad_div_kernel();
+
+      auto const tau_face = Portable::create_shared_view(face_operator.get_group(),
+                                                         grad_div_penalty,
+                                                         "grad_div_penalty",
+                                                         face_operator.n_faces());
+      Base::for_each_face_batch(matrix_free,
+                                momentum_operator.get_dof_index(),
+                                momentum_operator.get_quad_index(),
+                                grad_div_kernel,
+                                [&](unsigned int const batch, auto const &) {
+                                  auto const tau_batch = grad_div_kernel.get_penalty_parameter();
+                                  for(unsigned int v = 0;
+                                      v < matrix_free.n_active_entries_per_face_batch(batch);
+                                      ++v)
+                                    tau_face(face_operator.get_face_index(batch, v)) = tau_batch[v];
+                                });
+      tau_face.copy_to_device(grad_div_penalty);
+    }
+
     auto const tau = Portable::create_shared_view(face_operator.get_group(),
                                                   penalty_parameter,
                                                   "penalty_parameter",
@@ -522,6 +555,35 @@ private:
   {
     matrix_free_device.get_group();
   };
+
+  /**
+   * Factor of div(u) in the terms that are tested by the divergence.
+   */
+  DEAL_II_HOST_DEVICE Number
+  get_divergence_factor(unsigned int const cell, Number const nu) const
+  {
+    Number factor = has_divergence_penalty ? divergence_penalty(cell) : Number(0.0);
+    if(has_grad_div_term)
+      factor += grad_div_coefficient * get_grad_div_weight(nu);
+    return factor;
+  }
+
+  DEAL_II_HOST_DEVICE Number
+  get_grad_div_weight(Number const nu) const
+  {
+    return grad_div_weight_is_viscosity ? nu : Number(1.0);
+  }
+
+  template<typename Point>
+  DEAL_II_HOST_DEVICE vector
+  calculate_grad_div_flux(Point const &  point_m,
+                          vector const & jump,
+                          vector const & normal,
+                          Number const   nu) const
+  {
+    Number const tau = grad_div_penalty(point_m.get_face()) * get_grad_div_weight(nu);
+    return (tau * (jump * normal)) * normal;
+  }
 
   template<typename Point>
   DEAL_II_HOST_DEVICE Number
@@ -612,6 +674,14 @@ private:
   bool continuity_penalty_on_boundaries = false;
 
   Kokkos::View<Number *, MemorySpace> divergence_penalty, continuity_penalty;
+
+  // grad-div term
+  bool   has_grad_div_term            = false;
+  bool   grad_div_weight_is_viscosity = false;
+  Number grad_div_coefficient         = 0.0;
+
+  // penalty parameter of the normal jumps including the coefficient
+  Kokkos::View<Number *, MemorySpace> grad_div_penalty;
 
   // variable viscosity: cell or face, quadrature point
   Kokkos::View<Number **, MemorySpace> viscosity_cell, viscosity_face;

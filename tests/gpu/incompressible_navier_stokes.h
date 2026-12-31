@@ -264,8 +264,9 @@ struct Configuration
 
   // coupled solver
   bool iterative_pressure_block = false;
-  // augmentation in the multigrid preconditioner with vertex patches (VertexPatchSolver::Woodbury)
-  double grad_div_coefficient = 0.0;
+  // The exact preconditioner uses vertex patches (VertexPatchSolver::Woodbury).
+  double             grad_div_coefficient = 0.0;
+  GradDivFormulation grad_div_formulation = GradDivFormulation::AugmentationExactPreconditioner;
 
   bool moving_mesh    = false;
   bool only_dirichlet = false;
@@ -485,16 +486,23 @@ private:
     param.iterative_solve_of_pressure_block      = config.iterative_pressure_block;
     param.solver_data_pressure_block = SolverData(1000, 1.e-12, 1.e-4, LinearSolver::CG);
 
-    if(config.grad_div_coefficient > 0.0)
+    // see OperatorComparison for the other solvers
+    if(config.grad_div_coefficient > 0.0 and
+       config.temporal_discretization == TemporalDiscretization::BDFCoupledSolution)
     {
       param.grad_div_coefficient = config.grad_div_coefficient;
-      param.grad_div_formulation = GradDivFormulation::AugmentationExactPreconditioner;
-      if(config.variable_viscosity)
+      param.grad_div_formulation = config.grad_div_formulation;
+      if(config.variable_viscosity and
+         (config.grad_div_formulation != GradDivFormulation::Penalty or
+          config.spatial_discretization == SpatialDiscretization::HDIV))
         param.grad_div_weighting = GradDivWeighting::Viscosity;
 
-      auto & multigrid_data                            = param.multigrid_data_velocity_block;
-      multigrid_data.smoother_data.vertex_patch.solver = VertexPatchSolver::Woodbury;
-      multigrid_data.coarse_problem.solver             = MultigridCoarseGridSolver::Direct;
+      if(config.grad_div_formulation == GradDivFormulation::AugmentationExactPreconditioner)
+      {
+        auto & multigrid_data                            = param.multigrid_data_velocity_block;
+        multigrid_data.smoother_data.vertex_patch.solver = VertexPatchSolver::Woodbury;
+        multigrid_data.coarse_problem.solver             = MultigridCoarseGridSolver::Direct;
+      }
     }
   }
 
@@ -772,13 +780,24 @@ public:
 
     application = create_application<dim, Number>(config, Device::CPU);
     application->setup(grid, mapping, multigrid_mappings);
+
+    // OperatorTest does not belong to the coupled solver, which is the only one with this term.
+    parameters = application->get_parameters();
+    if(config.grad_div_coefficient > 0.0)
+    {
+      parameters.grad_div_coefficient = config.grad_div_coefficient;
+      parameters.grad_div_formulation = GradDivFormulation::Penalty;
+      if(config.variable_viscosity and config.spatial_discretization == SpatialDiscretization::HDIV)
+        parameters.grad_div_weighting = GradDivWeighting::Viscosity;
+    }
+
     pde_operator =
       std::make_shared<OperatorTest<dim, Number>>(grid,
                                                   mapping,
                                                   multigrid_mappings,
                                                   application->get_boundary_descriptor(),
                                                   application->get_field_functions(),
-                                                  application->get_parameters(),
+                                                  parameters,
                                                   "fluid",
                                                   MPI_COMM_WORLD);
     pde_operator->setup();
@@ -945,6 +964,7 @@ private:
   std::shared_ptr<Grid<dim>>                      grid;
   std::shared_ptr<dealii::Mapping<dim>>           mapping;
   std::shared_ptr<MultigridMappings<dim, Number>> multigrid_mappings;
+  Parameters                                      parameters;
   std::shared_ptr<OperatorTest<dim, Number>>      pde_operator;
 };
 

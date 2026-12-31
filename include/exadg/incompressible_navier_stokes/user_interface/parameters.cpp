@@ -804,12 +804,6 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
        preconditioner_velocity_block == MomentumPreconditioner::Multigrid)
     {
       check_multigrid_device(multigrid_data_velocity_block, "PreconditionerDeviceMomentum");
-      AssertThrow(not(grad_div_in_velocity_preconditioner()),
-                  dealii::ExcMessage("The grad-div penalty term in the preconditioner of the "
-                                     "velocity block is not implemented on the GPU. Use "
-                                     "GradDivFormulation::AugmentationExactPreconditioner or "
-                                     "PreconditionerDeviceMomentum = CPU."));
-
       SmootherData const & smoother = multigrid_data_velocity_block.smoother_data;
       bool const uses_woodbury = smoother.preconditioner == PreconditionerSmoother::VertexPatch and
                                  smoother.vertex_patch.solver == VertexPatchSolver::Woodbury;

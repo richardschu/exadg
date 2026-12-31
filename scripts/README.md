@@ -206,7 +206,7 @@ implemented on the GPU:
   `VertexPatchSolver::Woodbury`, and `VertexPatchOrdering::Downwind`,
 - momentum equation with `GradDivFormulation::AugmentationExactPreconditioner`: smoothers other than
   `VertexPatchSolver::Woodbury`, `GradDivTransferCorrection`, moving and mixed meshes,
-- momentum equation: other grad-div formulations in the preconditioner, and H(div)-conforming elements.
+- momentum equation: multigrid with H(div)-conforming elements.
 
 Vertex patches of degree 2 in 3D, additive, single precision, on a laptop GPU (GeForce RTX 5070 Ti) with 1 rank and
 12 cores of the CPU with OpenBLAS (ExaDG and deal.II in Release mode for both):
@@ -217,7 +217,32 @@ Vertex patches of degree 2 in 3D, additive, single precision, on a laptop GPU (G
 | tetrahedra, 77 thousand unknowns | 0.48 s / 14 ms | **0.11 s / 1.2 ms** |
 
 The CPU version needs an optimized BLAS library: the LU factorizations are about 10 times slower with the reference
-BLAS (`libblas3` of Debian and Ubuntu) than with OpenBLAS (`libopenblas0`).
+BLAS (`libblas3` of Debian and Ubuntu) than with OpenBLAS (`libopenblas0`). Install the version without threads with
+`sudo apt install libopenblas0-serial`, nothing has to be compiled again.
+
+The coarse grid solver `MultigridCoarseGridSolver::Direct` runs on the CPU, also if the smoothers run on the GPU.
+`MultigridCoarseGridDirectSolver::MUMPSFloat` uses MUMPS in single precision, which needs half of the memory for the
+factors and is sufficient for a preconditioner. Steady Beltrami flow with `AugmentationExactPreconditioner` (coefficient
+10, tetrahedra, 12 ranks, 1 GPU, Release mode), total time and coarse grid solver only, with the same number of
+iterations in all cases:
+
+| | reference BLAS, `PETScMUMPS` | OpenBLAS, `PETScMUMPS` | OpenBLAS, `MUMPSFloat` |
+|---|---|---|---|
+| degree 2 (GPU) | 2.8 s / 0.41 s | 1.4 s / 0.37 s | **0.9 s / 0.20 s** |
+| degree 3 (GPU) | 5.0 s / 0.84 s | 3.5 s / 0.80 s | **2.8 s / 0.47 s** |
+| degree 3 (CPU) | 10.1 s / 0.87 s | 8.5 s / 0.81 s | **8.1 s / 0.49 s** |
+
+Grad-div formulations for the same flow on the GPU with vertex patches as smoother, number of iterations / time of the
+linear solver (`MUMPSFloat` for the first two rows, `PETScMUMPS` for the last one, OpenBLAS):
+
+| Degree 3, coefficient | 1 | 10 | 100 | 1000 |
+|---|---|---|---|---|
+| `AugmentationExactPreconditioner` | 51 / 1.8 s | 57 / 2.0 s | 59 / 2.1 s | 61 / 2.2 s |
+| `AugmentationPenaltyPreconditioner` | 146 / 6.6 s | 381 / 20 s | > 60 s | > 60 s |
+| `Penalty` | **18 / 0.8 s** | **20 / 0.9 s** | > 60 s | - |
+
+`Penalty` changes the discrete solution, and the errors increase for large coefficients. It is a good choice for small
+coefficients. Use `AugmentationExactPreconditioner` for large ones, e.g. for large differences of the viscosity.
 
 ### Algebraic multigrid on the GPU
 
