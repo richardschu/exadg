@@ -272,6 +272,13 @@ test(dealii::ConditionalOStream & pcout)
   config.moving_mesh = true;
   test_solve<dim>(
     name_dim + "coupled solver, moving mesh", config, config, Device::GPU, pcout, 1.0e-8);
+
+  // geometric transfer between discontinuous elements
+  config.moving_mesh                  = false;
+  config.periodic                     = false;
+  config.grad_div_transfer_correction = GradDivTransferCorrection::BothTransfers;
+  test_solve<dim>(
+    name_dim + "coupled solver, corrected transfer", config, config, Device::GPU, pcout, 1.0e-8);
 }
 
 } // namespace

@@ -330,7 +330,13 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const final
   {
-    if(data.iterations == 0)
+    vmult_n(dst, src, data.iterations);
+  }
+
+  void
+  vmult_n(VectorType & dst, VectorType const & src, unsigned int const n_iterations) const final
+  {
+    if(n_iterations == 0)
     {
       dst = 0;
       return;
@@ -340,7 +346,7 @@ public:
     preconditioner->vmult(dst, src);
     dst *= static_cast<Number>(data.relaxation_factor);
 
-    iterate(dst, src, data.iterations - 1);
+    iterate(dst, src, n_iterations - 1);
   }
 
   void
@@ -399,25 +405,40 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const final
   {
+    vmult_n(dst, src, data.iterations);
+  }
+
+  void
+  vmult_n(VectorType & dst, VectorType const & src, unsigned int const n_iterations) const final
+  {
     dst = Number(0.0);
-    step(dst, src);
+    step_n(dst, src, n_iterations);
   }
 
   void
   step(VectorType & dst, VectorType const & src) const final
   {
-    if(preconditioner != nullptr)
-      solve(dst, src, *preconditioner);
-    else
-      solve(dst, src, dealii::PreconditionIdentity());
+    step_n(dst, src, data.iterations);
   }
 
 private:
+  void
+  step_n(VectorType & dst, VectorType const & src, unsigned int const n_iterations) const
+  {
+    if(preconditioner != nullptr)
+      solve(dst, src, n_iterations, *preconditioner);
+    else
+      solve(dst, src, n_iterations, dealii::PreconditionIdentity());
+  }
+
   template<typename PreconditionerType>
   void
-  solve(VectorType & dst, VectorType const & src, PreconditionerType const & preconditioner_) const
+  solve(VectorType &               dst,
+        VectorType const &         src,
+        unsigned int const         n_iterations,
+        PreconditionerType const & preconditioner_) const
   {
-    dealii::IterationNumberControl control(data.iterations, 1.e-20);
+    dealii::IterationNumberControl control(n_iterations, 1.e-20);
 
     if(data.smoother == MultigridSmoother::CG)
     {
@@ -516,12 +537,13 @@ Multigrid<dim, Number>::Multigrid(
   dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> const &     dof_handlers,
   dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<Number>>> const & constraints,
   dealii::MGLevelObject<std::shared_ptr<dealii::MatrixFree<dim, Number>>> const &
-                               matrix_free_objects,
-  unsigned int const           dof_index,
-  CoarseGridSolverHost const & solver_host,
-  VectorHost<Number> const &   vector_coarse_grid,
-  SmootherData const &         smoother_data,
-  MPI_Comm const &             mpi_comm)
+                                  matrix_free_objects,
+  unsigned int const              dof_index,
+  CoarseGridSolverHost const &    solver_host,
+  VectorHost<Number> const &      vector_coarse_grid,
+  SmootherData const &            smoother_data,
+  CreateCorrectedTransfer const & create_corrected_transfer,
+  MPI_Comm const &                mpi_comm)
   : operators(operators)
 {
   transfer = std::make_shared<MultigridTransfer<dim, Number>>(operators, dof_handlers, constraints);
@@ -536,8 +558,14 @@ Multigrid<dim, Number>::Multigrid(
   coarse_grid_solver = std::make_shared<CoarseGridSolver<Number>>(
     solver_host, vector_coarse_grid, operators[operators.min_level()]->get_group_partitioner());
 
+  corrected_transfer = create_corrected_transfer(transfer, this->operators, smoothers);
+
   multigrid_algorithm = std::make_shared<MultigridAlgorithm<VectorType, Operator, Smoother>>(
-    this->operators, *coarse_grid_solver, *transfer, smoothers, mpi_comm);
+    this->operators,
+    *coarse_grid_solver,
+    corrected_transfer != nullptr ? *corrected_transfer : *transfer,
+    smoothers,
+    mpi_comm);
 
   operators[operators.max_level()]->initialize_dof_vector(src_device);
   operators[operators.max_level()]->initialize_dof_vector(dst_device);

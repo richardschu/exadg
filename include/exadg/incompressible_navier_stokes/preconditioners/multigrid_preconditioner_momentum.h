@@ -101,6 +101,7 @@ private:
   typedef typename Base::PeriodicFacePairs     PeriodicFacePairs;
   typedef typename Base::VectorType            VectorType;
   typedef typename Base::VectorTypeMG          VectorTypeMG;
+  typedef typename Base::VectorTypeDevice      VectorTypeDevice;
 
 public:
   MultigridPreconditioner(MPI_Comm const & comm);
@@ -151,6 +152,28 @@ private:
 
   void
   initialize_multigrid_algorithm() final;
+
+  std::shared_ptr<MultigridTransferBase<VectorTypeDevice>>
+  create_corrected_transfer_device(
+    std::shared_ptr<MultigridTransferBase<VectorTypeDevice>> const & transfer,
+    dealii::MGLevelObject<std::shared_ptr<Portable::OperatorBase<MultigridNumber>>> const &
+                                                                                   operators,
+    dealii::MGLevelObject<std::shared_ptr<SmootherBase<VectorTypeDevice>>> const & smoothers)
+    const final;
+
+  /*
+   * Returns `transfer` with the correction of GradDivTransferCorrection, or a
+   * null pointer if no level is corrected. `get_augmentation(level)` returns a
+   * function that applies the augmentation, or an empty function if the level
+   * has no augmentation.
+   */
+  template<typename Vector, typename Operators, typename Smoothers, typename GetAugmentation>
+  std::shared_ptr<MultigridTransferBase<Vector>>
+  create_corrected_transfer(std::shared_ptr<MultigridTransferBase<Vector>> const & transfer,
+                            Operators const &                                      operators,
+                            Smoothers const &                                      smoothers,
+                            GetAugmentation const & get_augmentation) const;
+
   void
   fill_matrix_free_data(MatrixFreeData<dim, MultigridNumber> & matrix_free_data,
                         unsigned int const                     level,

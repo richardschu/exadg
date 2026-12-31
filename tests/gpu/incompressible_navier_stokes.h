@@ -267,6 +267,7 @@ struct Configuration
   // The exact preconditioner uses vertex patches (VertexPatchSolver::Woodbury).
   double             grad_div_coefficient = 0.0;
   GradDivFormulation grad_div_formulation = GradDivFormulation::AugmentationExactPreconditioner;
+  GradDivTransferCorrection grad_div_transfer_correction = GradDivTransferCorrection::None;
 
   bool moving_mesh    = false;
   bool only_dirichlet = false;
@@ -490,8 +491,9 @@ private:
     if(config.grad_div_coefficient > 0.0 and
        config.temporal_discretization == TemporalDiscretization::BDFCoupledSolution)
     {
-      param.grad_div_coefficient = config.grad_div_coefficient;
-      param.grad_div_formulation = config.grad_div_formulation;
+      param.grad_div_coefficient         = config.grad_div_coefficient;
+      param.grad_div_formulation         = config.grad_div_formulation;
+      param.grad_div_transfer_correction = config.grad_div_transfer_correction;
       if(config.variable_viscosity and
          (config.grad_div_formulation != GradDivFormulation::Penalty or
           config.spatial_discretization == SpatialDiscretization::HDIV))

@@ -899,6 +899,17 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_operator_d
 }
 
 template<int dim, typename Number, typename MultigridNumber>
+std::shared_ptr<MultigridTransferBase<
+  typename MultigridPreconditionerBase<dim, Number, MultigridNumber>::VectorTypeDevice>>
+MultigridPreconditionerBase<dim, Number, MultigridNumber>::create_corrected_transfer_device(
+  std::shared_ptr<MultigridTransferBase<VectorTypeDevice>> const &,
+  dealii::MGLevelObject<std::shared_ptr<Portable::OperatorBase<MultigridNumber>>> const &,
+  dealii::MGLevelObject<std::shared_ptr<SmootherBase<VectorTypeDevice>>> const &) const
+{
+  return nullptr;
+}
+
+template<int dim, typename Number, typename MultigridNumber>
 void
 MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_device(
   bool const initialize_preconditioners)
@@ -941,6 +952,9 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::initialize_multigrid_
     *coarse_grid_solver_device,
     vector_coarse_grid,
     data.smoother_data,
+    [&](auto const & transfer, auto const & operators_level, auto const & smoothers_level) {
+      return create_corrected_transfer_device(transfer, operators_level, smoothers_level);
+    },
     mpi_comm);
 
   if(initialize_preconditioners)

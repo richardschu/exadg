@@ -25,6 +25,11 @@
 #include <exadg/matrix_free/n_q_points.h>
 #include <exadg/operators/finite_element.h>
 #include <exadg/operators/quadrature.h>
+#include <exadg/solvers_and_preconditioners/portable/augmented_operator.h>
+
+// C/C++
+#include <functional>
+#include <memory>
 
 namespace ExaDG
 {
@@ -32,98 +37,91 @@ namespace IncNS
 {
 namespace
 {
-template<int dim, typename MultigridNumber>
-class DivergenceCorrectedTransfer
-  : public MultigridTransferBase<dealii::LinearAlgebra::distributed::Vector<MultigridNumber>>
+/*
+ * Transfer with the corrections of GradDivTransferCorrection, on the CPU or on
+ * the device. G is the augmentation and M the smoother of the fine level:
+ * (I - M G) is applied after the prolongation, and (I - G M) before the
+ * restriction.
+ */
+template<typename VectorType>
+class DivergenceCorrectedTransfer : public MultigridTransferBase<VectorType>
 {
 public:
-  typedef dealii::LinearAlgebra::distributed::Vector<MultigridNumber> VectorTypeMG;
-  typedef AugmentedMomentumOperator<dim, MultigridNumber>             AugOperator;
-  typedef SmootherBase<VectorTypeMG>                                  Smoother;
-
-  DivergenceCorrectedTransfer(
-    std::shared_ptr<MultigridTransfer<dim, MultigridNumber, VectorTypeMG>> const & base_in,
-    dealii::MGLevelObject<std::shared_ptr<AugOperator>> const &                    aug_ops_in,
-    dealii::MGLevelObject<std::shared_ptr<Smoother>> const &                       smoothers_in,
-    std::vector<bool> const &                                                      do_prolong_in,
-    std::vector<bool> const &                                                      do_restrict_in,
-    unsigned int const                                                             n_iters_in)
-    : base_transfer(base_in),
-      aug_operators(aug_ops_in),
-      smoothers(smoothers_in),
-      do_prolong(do_prolong_in),
-      do_restrict(do_restrict_in),
-      n_iterations(n_iters_in),
-      u_prol(aug_ops_in.min_level(), aug_ops_in.max_level()),
-      rhs_div(aug_ops_in.min_level(), aug_ops_in.max_level()),
-      delta_u(aug_ops_in.min_level(), aug_ops_in.max_level())
+  struct Level
   {
-    for(unsigned int l = aug_operators.min_level() + 1; l <= aug_operators.max_level(); ++l)
-    {
-      if(do_prolong[l] or do_restrict[l])
-      {
-        aug_operators[l]->initialize_dof_vector(u_prol[l]);
-        aug_operators[l]->initialize_dof_vector(rhs_div[l]);
-        aug_operators[l]->initialize_dof_vector(delta_u[l]);
-      }
-    }
+    // dst = G src, or empty if this level is not corrected
+    std::function<void(VectorType &, VectorType const &)> apply_augmentation;
+    std::function<void(VectorType &)>                     initialize_vector;
+    std::shared_ptr<SmootherBase<VectorType>>             smoother;
+  };
+
+  DivergenceCorrectedTransfer(std::shared_ptr<MultigridTransferBase<VectorType>> const & transfer,
+                              dealii::MGLevelObject<Level> const &                       levels,
+                              bool const         correct_restriction,
+                              unsigned int const n_iterations)
+    : transfer(transfer),
+      levels(levels),
+      correct_restriction(correct_restriction),
+      n_iterations(n_iterations),
+      u(levels.min_level(), levels.max_level()),
+      augmentation(levels.min_level(), levels.max_level()),
+      correction(levels.min_level(), levels.max_level())
+  {
+    for(unsigned int l = levels.min_level(); l <= levels.max_level(); ++l)
+      if(levels[l].apply_augmentation)
+        for(auto * vector : {&u[l], &augmentation[l], &correction[l]})
+          levels[l].initialize_vector(*vector);
   }
 
   void
-  interpolate(unsigned int const level, VectorTypeMG & dst, VectorTypeMG const & src) const final
+  interpolate(unsigned int const level, VectorType & dst, VectorType const & src) const final
   {
-    base_transfer->interpolate(level, dst, src);
+    transfer->interpolate(level, dst, src);
   }
 
   void
-  restrict_and_add(unsigned int const   level,
-                   VectorTypeMG &       dst,
-                   VectorTypeMG const & src) const final
+  restrict_and_add(unsigned int const level, VectorType & dst, VectorType const & src) const final
   {
-    if(not do_restrict[level] or n_iterations == 0)
+    if(not levels[level].apply_augmentation or not correct_restriction)
     {
-      base_transfer->restrict_and_add(level, dst, src);
+      transfer->restrict_and_add(level, dst, src);
       return;
     }
 
-    smoothers[level]->vmult_n(delta_u[level], src, n_iterations);
-    aug_operators[level]->apply_augmentation(rhs_div[level], delta_u[level], MultigridNumber(-1.0));
-    rhs_div[level] += src;
-    base_transfer->restrict_and_add(level, dst, rhs_div[level]);
+    levels[level].smoother->vmult_n(correction[level], src, n_iterations);
+    levels[level].apply_augmentation(augmentation[level], correction[level]);
+    augmentation[level].sadd(-1.0, 1.0, src);
+    transfer->restrict_and_add(level, dst, augmentation[level]);
   }
 
   void
-  prolongate_and_add(unsigned int const   level,
-                     VectorTypeMG &       dst,
-                     VectorTypeMG const & src) const final
+  prolongate_and_add(unsigned int const level, VectorType & dst, VectorType const & src) const final
   {
-    if(not do_prolong[level] or n_iterations == 0)
+    if(not levels[level].apply_augmentation)
     {
-      base_transfer->prolongate_and_add(level, dst, src);
+      transfer->prolongate_and_add(level, dst, src);
       return;
     }
 
-    u_prol[level] = 0.0;
-    base_transfer->prolongate_and_add(level, u_prol[level], src);
+    u[level] = 0.0;
+    transfer->prolongate_and_add(level, u[level], src);
 
-    aug_operators[level]->apply_augmentation(rhs_div[level], u_prol[level], MultigridNumber(-1.0));
-    smoothers[level]->vmult_n(delta_u[level], rhs_div[level], n_iterations);
-    u_prol[level] += delta_u[level];
-    dst += u_prol[level];
+    levels[level].apply_augmentation(augmentation[level], u[level]);
+    levels[level].smoother->vmult_n(correction[level], augmentation[level], n_iterations);
+    dst.add(1.0, u[level], -1.0, correction[level]);
   }
 
 private:
-  std::shared_ptr<MultigridTransfer<dim, MultigridNumber, VectorTypeMG>> base_transfer;
-  dealii::MGLevelObject<std::shared_ptr<AugOperator>>                    aug_operators;
-  dealii::MGLevelObject<std::shared_ptr<Smoother>>                       smoothers;
-  std::vector<bool>                                                      do_prolong;
-  std::vector<bool>                                                      do_restrict;
-  unsigned int                                                           n_iterations;
-  mutable dealii::MGLevelObject<VectorTypeMG>                            u_prol;
-  mutable dealii::MGLevelObject<VectorTypeMG>                            rhs_div;
-  mutable dealii::MGLevelObject<VectorTypeMG>                            delta_u;
+  std::shared_ptr<MultigridTransferBase<VectorType>> transfer;
+  dealii::MGLevelObject<Level>                       levels;
+
+  bool const         correct_restriction;
+  unsigned int const n_iterations;
+
+  mutable dealii::MGLevelObject<VectorType> u, augmentation, correction;
 };
 } // namespace
+
 template<int dim, typename Number>
 MultigridPreconditioner<dim, Number>::MultigridPreconditioner(MPI_Comm const & comm)
   : Base(comm),
@@ -674,68 +672,109 @@ MultigridPreconditioner<dim, Number>::get_multigrid_transfer() const
 }
 
 template<int dim, typename Number>
+template<typename Vector, typename Operators, typename Smoothers, typename GetAugmentation>
+std::shared_ptr<MultigridTransferBase<Vector>>
+MultigridPreconditioner<dim, Number>::create_corrected_transfer(
+  std::shared_ptr<MultigridTransferBase<Vector>> const & transfer,
+  Operators const &                                      operators,
+  Smoothers const &                                      smoothers,
+  GetAugmentation const &                                get_augmentation) const
+{
+  typedef GradDivTransferCorrection           Correction;
+  typedef DivergenceCorrectedTransfer<Vector> Transfer;
+
+  Correction const correction = augmentation_data.transfer_correction;
+  if(not augmentation_data.is_active or correction == Correction::None or
+     augmentation_data.transfer_correction_iterations == 0)
+    return nullptr;
+
+  bool const all_levels = correction == Correction::AllLevelsProlongation or
+                          correction == Correction::AllLevelsSymmetric or
+                          correction == Correction::AllLevelsBothTransfers;
+  bool const both_transfers = correction == Correction::Symmetric or
+                              correction == Correction::BothTransfers or
+                              correction == Correction::AllLevelsSymmetric or
+                              correction == Correction::AllLevelsBothTransfers;
+
+  bool any_active = false;
+
+  dealii::MGLevelObject<typename Transfer::Level> levels(operators.min_level(),
+                                                         operators.max_level());
+  for(unsigned int l = operators.min_level() + 1; l <= operators.max_level(); ++l)
+  {
+    // Restrict standard Prolongation / BothTransfers modes strictly to
+    // geometric h-transfers (low-order P_1 levels in phMG), avoiding extra
+    // work on high-order fine p-levels; AllLevels* enables p-transfers too.
+    bool const h_transition = this->level_info[l].h_level() != this->level_info[l - 1].h_level();
+    if(not all_levels and not h_transition)
+      continue;
+
+    levels[l].apply_augmentation = get_augmentation(l);
+    levels[l].initialize_vector  = [op = operators[l]](Vector & vector) {
+      op->initialize_dof_vector(vector);
+    };
+    levels[l].smoother = smoothers[l];
+
+    any_active = any_active or levels[l].apply_augmentation;
+  }
+
+  if(not any_active)
+    return nullptr;
+
+  return std::make_shared<Transfer>(transfer,
+                                    levels,
+                                    both_transfers,
+                                    augmentation_data.transfer_correction_iterations);
+}
+
+template<int dim, typename Number>
 void
 MultigridPreconditioner<dim, Number>::initialize_multigrid_algorithm()
 {
-  corrected_transfer.reset();
-
   unsigned int const n_levels = this->get_number_of_levels();
-  if(augmentation_data.is_active and
-     augmentation_data.transfer_correction != GradDivTransferCorrection::None and
-     augmentation_data.transfer_correction_iterations > 0 and n_levels >= 2)
-  {
-    typedef AugmentedMomentumOperator<dim, MultigridNumber> AugOp;
-    typedef SmootherBase<VectorTypeMG>                      Smoother;
 
-    dealii::MGLevelObject<std::shared_ptr<AugOp>>    aug_ops(0, n_levels - 1);
-    dealii::MGLevelObject<std::shared_ptr<Smoother>> smoothers_obj(0, n_levels - 1);
-    std::vector<bool>                                do_prolong(n_levels, false);
-    std::vector<bool>                                do_restrict(n_levels, false);
+  dealii::MGLevelObject<std::shared_ptr<SmootherBase<VectorTypeMG>>> smoothers(0, n_levels - 1);
+  for(unsigned int l = 1; l < n_levels; ++l)
+    smoothers[l] = this->get_smoother_ptr(l);
 
-    bool const all_levels =
-      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsProlongation or
-      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsSymmetric or
-      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsBothTransfers;
-    bool const both_transfers =
-      augmentation_data.transfer_correction == GradDivTransferCorrection::Symmetric or
-      augmentation_data.transfer_correction == GradDivTransferCorrection::BothTransfers or
-      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsSymmetric or
-      augmentation_data.transfer_correction == GradDivTransferCorrection::AllLevelsBothTransfers;
-
-    bool any_active = false;
-    for(unsigned int l = 1; l < n_levels; ++l)
-    {
-      // Restrict standard Prolongation / BothTransfers modes strictly to
-      // geometric h-transfers (low-order P_1 levels in phMG), avoiding extra
-      // work on high-order fine p-levels; AllLevels* enables p-transfers too.
-      bool const h_transition =
-        (this->level_info[l].h_level() != this->level_info[l - 1].h_level());
-      if(all_levels or h_transition)
-      {
-        aug_ops[l]       = std::dynamic_pointer_cast<AugOp>(this->get_operator(l));
-        smoothers_obj[l] = this->get_smoother_ptr(l);
-        if(aug_ops[l] != nullptr and smoothers_obj[l] != nullptr)
-        {
-          do_prolong[l]  = true;
-          do_restrict[l] = both_transfers;
-          any_active     = true;
-        }
-      }
-    }
-
-    if(any_active)
-    {
-      corrected_transfer = std::make_shared<DivergenceCorrectedTransfer<dim, MultigridNumber>>(
-        this->transfers,
-        aug_ops,
-        smoothers_obj,
-        do_prolong,
-        do_restrict,
-        augmentation_data.transfer_correction_iterations);
-    }
-  }
+  corrected_transfer = create_corrected_transfer<VectorTypeMG>(
+    this->transfers,
+    this->operators,
+    smoothers,
+    [&](unsigned int const l) -> std::function<void(VectorTypeMG &, VectorTypeMG const &)> {
+      auto const op =
+        std::dynamic_pointer_cast<AugmentedMomentumOperator<dim, MultigridNumber>>(get_operator(l));
+      // the finest levels have no smoother on the CPU if they are solved on the device
+      if(op == nullptr or smoothers[l] == nullptr)
+        return {};
+      return
+        [op](VectorTypeMG & dst, VectorTypeMG const & src) { op->apply_augmentation(dst, src); };
+    });
 
   Base::initialize_multigrid_algorithm();
+}
+
+template<int dim, typename Number>
+std::shared_ptr<
+  MultigridTransferBase<typename MultigridPreconditioner<dim, Number>::VectorTypeDevice>>
+MultigridPreconditioner<dim, Number>::create_corrected_transfer_device(
+  std::shared_ptr<MultigridTransferBase<VectorTypeDevice>> const &                        transfer,
+  dealii::MGLevelObject<std::shared_ptr<Portable::OperatorBase<MultigridNumber>>> const & operators,
+  dealii::MGLevelObject<std::shared_ptr<SmootherBase<VectorTypeDevice>>> const & smoothers) const
+{
+  return create_corrected_transfer<VectorTypeDevice>(
+    transfer,
+    operators,
+    smoothers,
+    [&](unsigned int const l) -> std::function<void(VectorTypeDevice &, VectorTypeDevice const &)> {
+      auto const op =
+        std::dynamic_pointer_cast<Portable::AugmentedOperator<dim, MultigridNumber>>(operators[l]);
+      if(op == nullptr)
+        return {};
+      return [op](VectorTypeDevice & dst, VectorTypeDevice const & src) {
+        op->vmult_augmentation(dst, src);
+      };
+    });
 }
 
 template<int dim, typename Number>

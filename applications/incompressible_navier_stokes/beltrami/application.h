@@ -293,6 +293,12 @@ public:
       prm.add_parameter("GradDivFormulation",
                         grad_div_formulation,
                         "Formulation of the grad-div term (GradDivCoefficient > 0).");
+      prm.add_parameter("GradDivTransferCorrection",
+                        grad_div_transfer_correction,
+                        "Divergence correction of the transfer between the multigrid levels.");
+      prm.add_parameter("GradDivTransferCorrectionIterations",
+                        grad_div_transfer_correction_iterations,
+                        "Iterations of the smoother for GradDivTransferCorrection.");
       prm.add_parameter("LinearSolverAbsoluteTolerance",
                         linear_solver_abs_tol,
                         "Absolute tolerance of the linear solver of the coupled system.");
@@ -547,6 +553,9 @@ private:
     this->param.grad_div_coefficient    = grad_div_coefficient;
     this->param.grad_div_penalty_factor = 1.0;
     this->param.grad_div_formulation    = grad_div_formulation;
+
+    this->param.grad_div_transfer_correction            = grad_div_transfer_correction;
+    this->param.grad_div_transfer_correction_iterations = grad_div_transfer_correction_iterations;
   }
 
   void
@@ -784,6 +793,10 @@ private:
 
   double             grad_div_coefficient = 0.0;
   GradDivFormulation grad_div_formulation = GradDivFormulation::Penalty;
+
+  GradDivTransferCorrection grad_div_transfer_correction = GradDivTransferCorrection::None;
+
+  unsigned int grad_div_transfer_correction_iterations = 2;
 
   double linear_solver_abs_tol = 1.e-14;
   double linear_solver_rel_tol = 1.e-10;

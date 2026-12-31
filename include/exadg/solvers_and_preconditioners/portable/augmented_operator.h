@@ -126,6 +126,16 @@ public:
   void
   vmult(VectorType & dst, VectorType const & src) const final;
 
+  /**
+   * dst = gamma B^T M^{-1} B src
+   */
+  void
+  vmult_augmentation(VectorType & dst, VectorType const & src) const
+  {
+    dst = Number(0.0);
+    add_augmentation(dst, src);
+  }
+
   dealii::types::global_dof_index
   m() const final
   {
@@ -247,6 +257,12 @@ private:
                     unsigned int const              n_matrices,
                     std::vector<MatrixSize> const & sizes,
                     DenseMatrices<Number> &         matrices);
+
+  /**
+   * dst += gamma B^T M^{-1} B src
+   */
+  void
+  add_augmentation(VectorType & dst, VectorType const & src) const;
 
   void
   update_inverse_mass(bool const geometry_has_changed);

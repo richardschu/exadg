@@ -83,6 +83,7 @@ protected:
 
   typedef dealii::LinearAlgebra::distributed::Vector<Number>          VectorType;
   typedef dealii::LinearAlgebra::distributed::Vector<MultigridNumber> VectorTypeMG;
+  typedef Portable::VectorDevice<MultigridNumber>                     VectorTypeDevice;
 
 private:
   typedef MultigridOperatorBase<dim, MultigridNumber> Operator;
@@ -262,7 +263,9 @@ protected:
   std::shared_ptr<Smoother>
   get_smoother_ptr(unsigned int const level) const
   {
-    return smoothers[level];
+    // the finest levels have no smoother on the CPU if they run on the device
+    return (level >= smoothers.min_level() and level <= smoothers.max_level()) ? smoothers[level] :
+                                                                                 nullptr;
   }
 
   void
@@ -409,6 +412,17 @@ private:
    */
   virtual std::shared_ptr<Portable::OperatorBase<MultigridNumber>>
   initialize_operator_device(unsigned int const level);
+
+  /*
+   * May be overridden to modify the multigrid transfer on the device, where a
+   * null pointer means that `transfer` is used.
+   */
+  virtual std::shared_ptr<MultigridTransferBase<VectorTypeDevice>>
+  create_corrected_transfer_device(
+    std::shared_ptr<MultigridTransferBase<VectorTypeDevice>> const & transfer,
+    dealii::MGLevelObject<std::shared_ptr<Portable::OperatorBase<MultigridNumber>>> const &
+                                                                                   operators,
+    dealii::MGLevelObject<std::shared_ptr<SmootherBase<VectorTypeDevice>>> const & smoothers) const;
 
   void
   initialize_multigrid_device(bool const initialize_preconditioners);

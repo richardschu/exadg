@@ -413,7 +413,13 @@ void
 AugmentedOperator<dim, Number>::vmult(VectorType & dst, VectorType const & src) const
 {
   base_operator->vmult(dst, src);
+  add_augmentation(dst, src);
+}
 
+template<int dim, typename Number>
+void
+AugmentedOperator<dim, Number>::add_augmentation(VectorType & dst, VectorType const & src) const
+{
   if(not(dof_partitioner->has_ghosts_on_any_rank()))
   {
     apply_augmentation(dst.get_values(), src.get_values());

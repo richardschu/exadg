@@ -810,10 +810,6 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                     "GradDivFormulation::AugmentationExactPreconditioner, and only "
                     "for this formulation. Use PreconditionerDeviceMomentum = CPU "
                     "for other settings."));
-      AssertThrow(not(uses_augmentation) or
-                    grad_div_transfer_correction == GradDivTransferCorrection::None,
-                  dealii::ExcMessage("GradDivTransferCorrection is not implemented on the GPU. Use "
-                                     "PreconditionerDeviceMomentum = CPU."));
     }
 
     if(coupled and preconditioner_device_pressure_poisson == Device::GPU and

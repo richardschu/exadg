@@ -34,6 +34,7 @@
 #include <exadg/solvers_and_preconditioners/portable/coarse_grid_solver.h>
 
 // C/C++
+#include <functional>
 #include <memory>
 
 namespace ExaDG
@@ -69,17 +70,28 @@ public:
   typedef SmootherBase<VectorType>          Smoother;
   typedef CoarseGridSolverInterface<Number> CoarseGridSolverHost;
 
+  /**
+   * Returns a modified version of the transfer for given operators and smoothers of all levels, or
+   * a null pointer.
+   */
+  typedef std::function<std::shared_ptr<MultigridTransferBase<VectorType>>(
+    std::shared_ptr<MultigridTransferBase<VectorType>> const &,
+    dealii::MGLevelObject<std::shared_ptr<Operator>> const &,
+    dealii::MGLevelObject<std::shared_ptr<Smoother>> const &)>
+    CreateCorrectedTransfer;
+
   Multigrid(
     dealii::MGLevelObject<std::shared_ptr<Operator>> const &                          operators,
     dealii::MGLevelObject<std::shared_ptr<dealii::DoFHandler<dim> const>> const &     dof_handlers,
     dealii::MGLevelObject<std::shared_ptr<dealii::AffineConstraints<Number>>> const & constraints,
     dealii::MGLevelObject<std::shared_ptr<dealii::MatrixFree<dim, Number>>> const &
-                                 matrix_free_objects,
-    unsigned int const           dof_index,
-    CoarseGridSolverHost const & coarse_grid_solver,
-    VectorHost<Number> const &   vector_coarse_grid,
-    SmootherData const &         smoother_data,
-    MPI_Comm const &             mpi_comm);
+                                    matrix_free_objects,
+    unsigned int const              dof_index,
+    CoarseGridSolverHost const &    coarse_grid_solver,
+    VectorHost<Number> const &      vector_coarse_grid,
+    SmootherData const &            smoother_data,
+    CreateCorrectedTransfer const & create_corrected_transfer,
+    MPI_Comm const &                mpi_comm);
 
   /**
    * Updates the operators and the smoothers after the operators on the CPU have changed. The
@@ -111,7 +123,7 @@ public:
 private:
   dealii::MGLevelObject<std::shared_ptr<Operator>> operators;
 
-  std::shared_ptr<MultigridTransferBase<VectorType>> transfer;
+  std::shared_ptr<MultigridTransferBase<VectorType>> transfer, corrected_transfer;
 
   dealii::MGLevelObject<std::shared_ptr<Smoother>> smoothers;
 
