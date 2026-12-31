@@ -17,16 +17,20 @@
   implicit convective term, degree 2, inverse mass, single precision: OK
   simplices, variable viscosity, degree 2, momentum operator, single precision: OK
   simplices, variable viscosity, degree 2, momentum operator: OK
+  simplices, variable viscosity, degree 2, momentum operator, multigrid level: OK
   simplices, variable viscosity, degree 2, inverse mass: OK
   simplices, variable viscosity, degree 2, inverse mass, single precision: OK
   simplices, variable viscosity, degree 2, float, momentum operator: OK
+  simplices, variable viscosity, degree 2, float, momentum operator, multigrid level: OK
   simplices, variable viscosity, degree 2, float, inverse mass: OK
   mixed mesh, variable viscosity, degree 2, momentum operator, single precision: OK
   mixed mesh, variable viscosity, degree 2, momentum operator: OK
+  mixed mesh, variable viscosity, degree 2, momentum operator, multigrid level: OK
   mixed mesh, variable viscosity, degree 2, inverse mass: OK
   mixed mesh, variable viscosity, degree 2, inverse mass, single precision: OK
   H(div) elements, simplices, variable viscosity, degree 2, momentum operator, single precision: OK
   H(div) elements, simplices, variable viscosity, degree 2, momentum operator: OK
+  H(div) elements, simplices, variable viscosity, degree 2, momentum operator, multigrid level: OK
   H(div) elements, simplices, variable viscosity, degree 2, mass operator: OK
   penalty, vertex patches: OK
   augmentation, vertex patches: OK
@@ -50,15 +54,19 @@
   implicit convective term, degree 2, inverse mass, single precision: OK
   simplices, variable viscosity, degree 2, momentum operator, single precision: OK
   simplices, variable viscosity, degree 2, momentum operator: OK
+  simplices, variable viscosity, degree 2, momentum operator, multigrid level: OK
   simplices, variable viscosity, degree 2, inverse mass: OK
   simplices, variable viscosity, degree 2, inverse mass, single precision: OK
   simplices, variable viscosity, degree 2, float, momentum operator: OK
+  simplices, variable viscosity, degree 2, float, momentum operator, multigrid level: OK
   simplices, variable viscosity, degree 2, float, inverse mass: OK
   mixed mesh, variable viscosity, degree 2, momentum operator, single precision: OK
   mixed mesh, variable viscosity, degree 2, momentum operator: OK
+  mixed mesh, variable viscosity, degree 2, momentum operator, multigrid level: OK
   mixed mesh, variable viscosity, degree 2, inverse mass: OK
   mixed mesh, variable viscosity, degree 2, inverse mass, single precision: OK
   H(div) elements, simplices, variable viscosity, degree 2, momentum operator, single precision: OK
   H(div) elements, simplices, variable viscosity, degree 2, momentum operator: OK
+  H(div) elements, simplices, variable viscosity, degree 2, momentum operator, multigrid level: OK
   H(div) elements, simplices, variable viscosity, degree 2, mass operator: OK
   augmentation, vertex patches, simplices, variable viscosity: OK

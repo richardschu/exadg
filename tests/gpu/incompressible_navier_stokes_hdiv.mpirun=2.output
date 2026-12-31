@@ -4,19 +4,24 @@
   H(div), degree 3, mass operator: OK
   H(div), variable viscosity, degree 3, momentum operator, single precision: OK
   H(div), variable viscosity, degree 3, momentum operator: OK
+  H(div), variable viscosity, degree 3, momentum operator, multigrid level: OK
   H(div), variable viscosity, degree 3, mass operator: OK
   H(div), variable viscosity, degree 3, float, momentum operator: OK
+  H(div), variable viscosity, degree 3, float, momentum operator, multigrid level: OK
   H(div), variable viscosity, degree 3, float, mass operator: OK
   H(div), periodic, degree 3, momentum operator, single precision: OK
   H(div), periodic, degree 3, momentum operator: OK
+  H(div), periodic, degree 3, momentum operator, multigrid level: OK
   H(div), periodic, degree 3, mass operator: OK
   H(div), periodic, degree 3, vertex patches, additive: OK
   H(div), degree 3, momentum operator, single precision: OK
   H(div), degree 3, momentum operator: OK
+  H(div), degree 3, momentum operator, multigrid level: OK
   H(div), degree 3, mass operator: OK
   H(div), degree 3, vertex patches, additive: OK
   H(div), degree 3, vertex patches, multiplicative: OK
   H(div), degree 3, float, momentum operator: OK
+  H(div), degree 3, float, momentum operator, multigrid level: OK
   H(div), degree 3, float, mass operator: OK
   H(div), degree 3, float, vertex patches, additive: OK
   H(div), degree 3, float, vertex patches, multiplicative: OK
@@ -44,19 +49,24 @@
   H(div), degree 2, mass operator: OK
   H(div), variable viscosity, degree 2, momentum operator, single precision: OK
   H(div), variable viscosity, degree 2, momentum operator: OK
+  H(div), variable viscosity, degree 2, momentum operator, multigrid level: OK
   H(div), variable viscosity, degree 2, mass operator: OK
   H(div), variable viscosity, degree 2, float, momentum operator: OK
+  H(div), variable viscosity, degree 2, float, momentum operator, multigrid level: OK
   H(div), variable viscosity, degree 2, float, mass operator: OK
   H(div), periodic, degree 2, momentum operator, single precision: OK
   H(div), periodic, degree 2, momentum operator: OK
+  H(div), periodic, degree 2, momentum operator, multigrid level: OK
   H(div), periodic, degree 2, mass operator: OK
   H(div), periodic, degree 2, vertex patches, additive: OK
   H(div), degree 2, momentum operator, single precision: OK
   H(div), degree 2, momentum operator: OK
+  H(div), degree 2, momentum operator, multigrid level: OK
   H(div), degree 2, mass operator: OK
   H(div), degree 2, vertex patches, additive: OK
   H(div), degree 2, vertex patches, multiplicative: OK
   H(div), degree 2, float, momentum operator: OK
+  H(div), degree 2, float, momentum operator, multigrid level: OK
   H(div), degree 2, float, mass operator: OK
   H(div), degree 2, float, vertex patches, additive: OK
   H(div), degree 2, float, vertex patches, multiplicative: OK

@@ -345,7 +345,12 @@ MomentumOperator<dim, Number>::set_velocity_copy(VectorType const & velocity) co
   {
     convective_kernel->set_velocity_copy(velocity);
   }
-  else
+
+  // The viscosity might be computed from this velocity on the device, i.e. without a call of
+  // update_viscosity().
+  if(not operator_data.convective_problem or
+     (operator_data.viscous_problem and viscous_kernel_own_storage and
+      viscous_kernel->get_use_velocity_own_storage()))
   {
     AssertThrow(viscous_kernel->get_use_velocity_own_storage(),
                 dealii::ExcMessage("No velocity stored in `viscous_kernel`."));

@@ -321,6 +321,7 @@
   divergence formulation, degree 2, inverse mass, single precision: OK
   variable viscosity, degree 2, momentum operator, single precision: OK
   variable viscosity, degree 2, momentum operator: OK
+  variable viscosity, degree 2, momentum operator, multigrid level: OK
   variable viscosity, degree 2, inverse mass: OK
   variable viscosity, degree 2, inverse mass, single precision: OK
   Laplace formulation, degree 3, momentum operator, single precision: OK
@@ -335,9 +336,11 @@
   divergence formulation, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
+  variable viscosity, degree 3, momentum operator, multigrid level: OK
   variable viscosity, degree 3, inverse mass: OK
   variable viscosity, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 2, float, momentum operator: OK
+  variable viscosity, degree 2, float, momentum operator, multigrid level: OK
   variable viscosity, degree 2, float, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator: OK
@@ -345,10 +348,12 @@
   Laplace formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   not symmetrized, all components, degree 2, momentum operator, single precision: OK
   not symmetrized, all components, degree 2, momentum operator: OK
+  not symmetrized, all components, degree 2, momentum operator, multigrid level: OK
   not symmetrized, all components, degree 2, inverse mass: OK
   not symmetrized, all components, degree 2, inverse mass, single precision: OK
   continuity penalty, degree 2, momentum operator, single precision: OK
   continuity penalty, degree 2, momentum operator: OK
+  continuity penalty, degree 2, momentum operator, multigrid level: OK
   continuity penalty, degree 2, inverse mass: OK
   continuity penalty, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
@@ -357,6 +362,7 @@
   implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator: OK
+  implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, multigrid level: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
@@ -365,6 +371,7 @@
   implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator: OK
+  implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, multigrid level: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass, single precision: OK
 3D, simplices:
@@ -380,6 +387,7 @@
   divergence formulation, degree 2, inverse mass, single precision: OK
   variable viscosity, degree 2, momentum operator, single precision: OK
   variable viscosity, degree 2, momentum operator: OK
+  variable viscosity, degree 2, momentum operator, multigrid level: OK
   variable viscosity, degree 2, inverse mass: OK
   variable viscosity, degree 2, inverse mass, single precision: OK
   Laplace formulation, degree 3, momentum operator, single precision: OK
@@ -394,9 +402,11 @@
   divergence formulation, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
+  variable viscosity, degree 3, momentum operator, multigrid level: OK
   variable viscosity, degree 3, inverse mass: OK
   variable viscosity, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 2, float, momentum operator: OK
+  variable viscosity, degree 2, float, momentum operator, multigrid level: OK
   variable viscosity, degree 2, float, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator: OK
@@ -404,10 +414,12 @@
   Laplace formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   not symmetrized, all components, degree 2, momentum operator, single precision: OK
   not symmetrized, all components, degree 2, momentum operator: OK
+  not symmetrized, all components, degree 2, momentum operator, multigrid level: OK
   not symmetrized, all components, degree 2, inverse mass: OK
   not symmetrized, all components, degree 2, inverse mass, single precision: OK
   continuity penalty, degree 2, momentum operator, single precision: OK
   continuity penalty, degree 2, momentum operator: OK
+  continuity penalty, degree 2, momentum operator, multigrid level: OK
   continuity penalty, degree 2, inverse mass: OK
   continuity penalty, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
@@ -416,6 +428,7 @@
   implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator: OK
+  implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, multigrid level: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
@@ -424,6 +437,7 @@
   implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator: OK
+  implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, multigrid level: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass, single precision: OK
 2D, mixed mesh:
@@ -439,6 +453,7 @@
   divergence formulation, degree 2, inverse mass, single precision: OK
   variable viscosity, degree 2, momentum operator, single precision: OK
   variable viscosity, degree 2, momentum operator: OK
+  variable viscosity, degree 2, momentum operator, multigrid level: OK
   variable viscosity, degree 2, inverse mass: OK
   variable viscosity, degree 2, inverse mass, single precision: OK
   Laplace formulation, degree 3, momentum operator, single precision: OK
@@ -453,9 +468,11 @@
   divergence formulation, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
+  variable viscosity, degree 3, momentum operator, multigrid level: OK
   variable viscosity, degree 3, inverse mass: OK
   variable viscosity, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 2, float, momentum operator: OK
+  variable viscosity, degree 2, float, momentum operator, multigrid level: OK
   variable viscosity, degree 2, float, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator: OK
@@ -463,10 +480,12 @@
   Laplace formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   not symmetrized, all components, degree 2, momentum operator, single precision: OK
   not symmetrized, all components, degree 2, momentum operator: OK
+  not symmetrized, all components, degree 2, momentum operator, multigrid level: OK
   not symmetrized, all components, degree 2, inverse mass: OK
   not symmetrized, all components, degree 2, inverse mass, single precision: OK
   continuity penalty, degree 2, momentum operator, single precision: OK
   continuity penalty, degree 2, momentum operator: OK
+  continuity penalty, degree 2, momentum operator, multigrid level: OK
   continuity penalty, degree 2, inverse mass: OK
   continuity penalty, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
@@ -475,6 +494,7 @@
   implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator: OK
+  implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, multigrid level: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
@@ -483,6 +503,7 @@
   implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator: OK
+  implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, multigrid level: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass, single precision: OK
 3D, mixed mesh:
@@ -498,6 +519,7 @@
   divergence formulation, degree 2, inverse mass, single precision: OK
   variable viscosity, degree 2, momentum operator, single precision: OK
   variable viscosity, degree 2, momentum operator: OK
+  variable viscosity, degree 2, momentum operator, multigrid level: OK
   variable viscosity, degree 2, inverse mass: OK
   variable viscosity, degree 2, inverse mass, single precision: OK
   Laplace formulation, degree 3, momentum operator, single precision: OK
@@ -512,9 +534,11 @@
   divergence formulation, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 3, momentum operator, single precision: OK
   variable viscosity, degree 3, momentum operator: OK
+  variable viscosity, degree 3, momentum operator, multigrid level: OK
   variable viscosity, degree 3, inverse mass: OK
   variable viscosity, degree 3, inverse mass, single precision: OK
   variable viscosity, degree 2, float, momentum operator: OK
+  variable viscosity, degree 2, float, momentum operator, multigrid level: OK
   variable viscosity, degree 2, float, inverse mass: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   Laplace formulation, variable viscosity, degree 2, momentum operator: OK
@@ -522,10 +546,12 @@
   Laplace formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   not symmetrized, all components, degree 2, momentum operator, single precision: OK
   not symmetrized, all components, degree 2, momentum operator: OK
+  not symmetrized, all components, degree 2, momentum operator, multigrid level: OK
   not symmetrized, all components, degree 2, inverse mass: OK
   not symmetrized, all components, degree 2, inverse mass, single precision: OK
   continuity penalty, degree 2, momentum operator, single precision: OK
   continuity penalty, degree 2, momentum operator: OK
+  continuity penalty, degree 2, momentum operator, multigrid level: OK
   continuity penalty, degree 2, inverse mass: OK
   continuity penalty, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, degree 2, momentum operator, single precision: OK
@@ -534,6 +560,7 @@
   implicit convective term, divergence formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator: OK
+  implicit convective term, divergence formulation, variable viscosity, degree 2, momentum operator, multigrid level: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, divergence formulation, variable viscosity, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, degree 2, momentum operator, single precision: OK
@@ -542,5 +569,6 @@
   implicit convective term, convective formulation, degree 2, inverse mass, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, single precision: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator: OK
+  implicit convective term, convective formulation, variable viscosity, degree 2, momentum operator, multigrid level: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass: OK
   implicit convective term, convective formulation, variable viscosity, degree 2, inverse mass, single precision: OK

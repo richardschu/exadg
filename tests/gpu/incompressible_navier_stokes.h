@@ -836,6 +836,22 @@ public:
     momentum.update_penalty_parameters(velocity);
     compare("momentum operator", momentum, *momentum_device);
 
+    // The multigrid levels only provide the velocity if the device computes the viscosity.
+    MomentumOperator<dim, Number> momentum_level;
+    momentum_level.initialize(momentum.get_matrix_free(),
+                              pde_operator->get_constraint_u(),
+                              momentum.get_data(),
+                              *mapping);
+    if(viscosity_is_computed_on_device(momentum_level))
+    {
+      momentum_level.set_scaling_factor_mass_operator(150.0);
+      momentum_level.set_velocity_copy(velocity);
+      momentum_level.update_penalty_parameters(velocity);
+      auto const momentum_level_device =
+        create_momentum_operator_device(momentum_level, false /* mixed_precision */);
+      compare("momentum operator, multigrid level", momentum, *momentum_level_device);
+    }
+
     if(application->get_parameters().spatial_discretization == SpatialDiscretization::HDIV)
     {
       auto const mass_device =
