@@ -244,6 +244,10 @@ public:
       // clang-format off
       prm.add_parameter("FormulationViscousTerm",     formulation_viscous_term,     "Formulation of the viscous term.");
       prm.add_parameter("TreatmentOfConvectiveTerm",  treatment_of_convective_term,  "Treatment of the convective term.");
+      prm.add_parameter("TemporalDiscretization",     temporal_discretization,       "Temporal discretization.");
+      prm.add_parameter("ALE",                        ALE,                           "Moving mesh (ALE).");
+      prm.add_parameter("GradDivCoefficient",         grad_div_coefficient,          "Coefficient of the grad-div term (coupled solver).");
+      prm.add_parameter("GradDivFormulation",         grad_div_formulation,          "Formulation of the grad-div term (GradDivCoefficient > 0).");
       // clang-format off
     }
     prm.leave_subsection();
@@ -273,7 +277,7 @@ private:
 
     // TEMPORAL DISCRETIZATION
     this->param.solver_type                  = SolverType::Unsteady;
-    this->param.temporal_discretization      = TemporalDiscretization::BDFConsistentSplitting;
+    this->param.temporal_discretization      = temporal_discretization;
     this->param.treatment_of_convective_term = treatment_of_convective_term;
     this->param.order_time_integrator        = 2;
     this->param.start_with_low_order         = false;
@@ -445,6 +449,30 @@ private:
 
     // preconditioner Schur-complement block
     this->param.preconditioner_pressure_block = SchurComplementPreconditioner::CahouetChabard;
+
+    // grad-div term
+    this->param.grad_div_coefficient    = grad_div_coefficient;
+    this->param.grad_div_formulation    = grad_div_formulation;
+    this->param.grad_div_penalty_factor = 1.0;
+    if(grad_div_coefficient > 0.0)
+    {
+      // the vertex patches contain the grad-div term
+      this->param.grid.create_coarse_triangulations              = true;
+      // The residual contains the divergence multiplied by the coefficient, i.e. the same accuracy of
+      // the solution needs smaller tolerances.
+      this->param.newton_solver_data_coupled.rel_tol = 1.e-9;
+      this->param.solver_data_coupled.rel_tol        = 1.e-9;
+
+      this->param.update_preconditioner_coupled                  = true;
+      this->param.multigrid_data_velocity_block.type             = MultigridType::phMG;
+      this->param.multigrid_data_velocity_block.smoother_data.smoother = MultigridSmoother::GMRES;
+      this->param.multigrid_data_velocity_block.smoother_data.preconditioner =
+        PreconditionerSmoother::VertexPatch;
+      this->param.multigrid_data_velocity_block.smoother_data.vertex_patch.solver =
+        VertexPatchSolver::Woodbury;
+      this->param.multigrid_data_velocity_block.coarse_problem.solver =
+        MultigridCoarseGridSolver::Direct;
+    }
   }
 
   void
@@ -708,7 +736,12 @@ private:
 
   MeshType const mesh_type = MeshType::Cartesian;
 
-  bool const ALE = false;
+  bool ALE = false;
+
+  TemporalDiscretization temporal_discretization = TemporalDiscretization::BDFConsistentSplitting;
+
+  double             grad_div_coefficient = 0.0;
+  GradDivFormulation grad_div_formulation = GradDivFormulation::AugmentationExactPreconditioner;
 };
 
 } // namespace IncNS

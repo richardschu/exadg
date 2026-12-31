@@ -98,6 +98,72 @@ Vertex patch solver (1296 dofs): 1 applications, average of color steps 29, aver
 Vertex patch solver (1296 dofs): 31 applications, average of color steps 29
   gamma = 1000, Multiplicative Woodbury patches, solution: OK
   gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 2, Hypercube, moved mesh:
+  operator: OK
+Vertex patch solver (288 dofs): 1 applications
+  Direct: OK
+Vertex patch solver (288 dofs): 1 applications
+  Woodbury: OK
+Vertex patch solver (288 dofs): 1 applications, average of color steps 14
+  Woodbury, multiplicative: OK
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 44
+  Woodbury, inner iterations: OK
+Vertex patch solver (288 dofs): 1 applications
+  Woodbury, no cache: OK
+Vertex patch solver (288 dofs): 3 applications
+Vertex patch solver (288 dofs): 3 applications
+Vertex patch solver (288 dofs): 3 applications, average of color steps 14
+Vertex patch solver (288 dofs): 3 applications, average of max patch iterations 44
+Vertex patch solver (288 dofs): 3 applications
+  viscosity weighting, operator: OK
+Vertex patch solver (288 dofs): 1 applications
+  viscosity weighting, Direct: OK
+Vertex patch solver (288 dofs): 1 applications
+  viscosity weighting, Woodbury: OK
+Vertex patch solver (288 dofs): 1 applications, average of color steps 14
+  viscosity weighting, Woodbury, multiplicative: OK
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 44
+  viscosity weighting, Woodbury, inner iterations: OK
+Vertex patch solver (288 dofs): 1 applications
+  viscosity weighting, Woodbury, no cache: OK
+Vertex patch solver (288 dofs): 3 applications
+Vertex patch solver (288 dofs): 3 applications
+Vertex patch solver (288 dofs): 3 applications, average of color steps 14
+Vertex patch solver (288 dofs): 3 applications, average of max patch iterations 44
+Vertex patch solver (288 dofs): 3 applications
+dim = 3, Hypercube, moved mesh:
+  operator: OK
+Vertex patch solver (1296 dofs): 1 applications
+  Direct: OK
+Vertex patch solver (1296 dofs): 1 applications
+  Woodbury: OK
+Vertex patch solver (1296 dofs): 1 applications, average of color steps 29
+  Woodbury, multiplicative: OK
+Vertex patch solver (1296 dofs): 1 applications, average of max patch iterations 107
+  Woodbury, inner iterations: OK
+Vertex patch solver (1296 dofs): 1 applications
+  Woodbury, no cache: OK
+Vertex patch solver (1296 dofs): 3 applications
+Vertex patch solver (1296 dofs): 3 applications
+Vertex patch solver (1296 dofs): 3 applications, average of color steps 29
+Vertex patch solver (1296 dofs): 3 applications, average of max patch iterations 99.6667
+Vertex patch solver (1296 dofs): 3 applications
+  viscosity weighting, operator: OK
+Vertex patch solver (1296 dofs): 1 applications
+  viscosity weighting, Direct: OK
+Vertex patch solver (1296 dofs): 1 applications
+  viscosity weighting, Woodbury: OK
+Vertex patch solver (1296 dofs): 1 applications, average of color steps 29
+  viscosity weighting, Woodbury, multiplicative: OK
+Vertex patch solver (1296 dofs): 1 applications, average of max patch iterations 107
+  viscosity weighting, Woodbury, inner iterations: OK
+Vertex patch solver (1296 dofs): 1 applications
+  viscosity weighting, Woodbury, no cache: OK
+Vertex patch solver (1296 dofs): 3 applications
+Vertex patch solver (1296 dofs): 3 applications
+Vertex patch solver (1296 dofs): 3 applications, average of color steps 29
+Vertex patch solver (1296 dofs): 3 applications, average of max patch iterations 99.6667
+Vertex patch solver (1296 dofs): 3 applications
 dim = 2, Simplex, Cartesian: 32 cells, 384 DoFs
   gamma = 1, operator equal to matrix: OK
 Vertex patch solver (384 dofs): 1 applications
@@ -198,6 +264,72 @@ Vertex patch solver (2400 dofs): 1 applications, average of color steps 12, aver
 Vertex patch solver (2400 dofs): 60 applications, average of color steps 12
   gamma = 1000, Multiplicative Woodbury patches, solution: OK
   gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 2, Simplex, moved mesh:
+  operator: OK
+Vertex patch solver (384 dofs): 1 applications
+  Direct: OK
+Vertex patch solver (384 dofs): 1 applications
+  Woodbury: OK
+Vertex patch solver (384 dofs): 1 applications, average of color steps 9
+  Woodbury, multiplicative: OK
+Vertex patch solver (384 dofs): 1 applications, average of max patch iterations 46
+  Woodbury, inner iterations: OK
+Vertex patch solver (384 dofs): 1 applications
+  Woodbury, no cache: OK
+Vertex patch solver (384 dofs): 3 applications
+Vertex patch solver (384 dofs): 3 applications
+Vertex patch solver (384 dofs): 3 applications, average of color steps 9
+Vertex patch solver (384 dofs): 3 applications, average of max patch iterations 46.6667
+Vertex patch solver (384 dofs): 3 applications
+  viscosity weighting, operator: OK
+Vertex patch solver (384 dofs): 1 applications
+  viscosity weighting, Direct: OK
+Vertex patch solver (384 dofs): 1 applications
+  viscosity weighting, Woodbury: OK
+Vertex patch solver (384 dofs): 1 applications, average of color steps 9
+  viscosity weighting, Woodbury, multiplicative: OK
+Vertex patch solver (384 dofs): 1 applications, average of max patch iterations 46
+  viscosity weighting, Woodbury, inner iterations: OK
+Vertex patch solver (384 dofs): 1 applications
+  viscosity weighting, Woodbury, no cache: OK
+Vertex patch solver (384 dofs): 3 applications
+Vertex patch solver (384 dofs): 3 applications
+Vertex patch solver (384 dofs): 3 applications, average of color steps 9
+Vertex patch solver (384 dofs): 3 applications, average of max patch iterations 46.6667
+Vertex patch solver (384 dofs): 3 applications
+dim = 3, Simplex, moved mesh:
+  operator: OK
+Vertex patch solver (2400 dofs): 1 applications
+  Direct: OK
+Vertex patch solver (2400 dofs): 1 applications
+  Woodbury: OK
+Vertex patch solver (2400 dofs): 1 applications, average of color steps 12
+  Woodbury, multiplicative: OK
+Vertex patch solver (2400 dofs): 1 applications, average of max patch iterations 135
+  Woodbury, inner iterations: OK
+Vertex patch solver (2400 dofs): 1 applications
+  Woodbury, no cache: OK
+Vertex patch solver (2400 dofs): 3 applications
+Vertex patch solver (2400 dofs): 3 applications
+Vertex patch solver (2400 dofs): 3 applications, average of color steps 12
+Vertex patch solver (2400 dofs): 3 applications, average of max patch iterations 123.667
+Vertex patch solver (2400 dofs): 3 applications
+  viscosity weighting, operator: OK
+Vertex patch solver (2400 dofs): 1 applications
+  viscosity weighting, Direct: OK
+Vertex patch solver (2400 dofs): 1 applications
+  viscosity weighting, Woodbury: OK
+Vertex patch solver (2400 dofs): 1 applications, average of color steps 12
+  viscosity weighting, Woodbury, multiplicative: OK
+Vertex patch solver (2400 dofs): 1 applications, average of max patch iterations 135
+  viscosity weighting, Woodbury, inner iterations: OK
+Vertex patch solver (2400 dofs): 1 applications
+  viscosity weighting, Woodbury, no cache: OK
+Vertex patch solver (2400 dofs): 3 applications
+Vertex patch solver (2400 dofs): 3 applications
+Vertex patch solver (2400 dofs): 3 applications, average of color steps 12
+Vertex patch solver (2400 dofs): 3 applications, average of max patch iterations 123.667
+Vertex patch solver (2400 dofs): 3 applications
 dim = 2, Mixed, Cartesian: 24 cells, 336 DoFs
   gamma = 1, operator equal to matrix: OK
 Vertex patch solver (336 dofs): 1 applications
@@ -298,3 +430,69 @@ Vertex patch solver (2916 dofs): 1 applications, average of color steps 21, aver
 Vertex patch solver (2916 dofs): 79 applications, average of color steps 21
   gamma = 1000, Multiplicative Woodbury patches, solution: OK
   gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 2, Mixed, moved mesh:
+  operator: OK
+Vertex patch solver (336 dofs): 1 applications
+  Direct: OK
+Vertex patch solver (336 dofs): 1 applications
+  Woodbury: OK
+Vertex patch solver (336 dofs): 1 applications, average of color steps 10
+  Woodbury, multiplicative: OK
+Vertex patch solver (336 dofs): 1 applications, average of max patch iterations 55
+  Woodbury, inner iterations: OK
+Vertex patch solver (336 dofs): 1 applications
+  Woodbury, no cache: OK
+Vertex patch solver (336 dofs): 3 applications
+Vertex patch solver (336 dofs): 3 applications
+Vertex patch solver (336 dofs): 3 applications, average of color steps 10
+Vertex patch solver (336 dofs): 3 applications, average of max patch iterations 55
+Vertex patch solver (336 dofs): 3 applications
+  viscosity weighting, operator: OK
+Vertex patch solver (336 dofs): 1 applications
+  viscosity weighting, Direct: OK
+Vertex patch solver (336 dofs): 1 applications
+  viscosity weighting, Woodbury: OK
+Vertex patch solver (336 dofs): 1 applications, average of color steps 10
+  viscosity weighting, Woodbury, multiplicative: OK
+Vertex patch solver (336 dofs): 1 applications, average of max patch iterations 55
+  viscosity weighting, Woodbury, inner iterations: OK
+Vertex patch solver (336 dofs): 1 applications
+  viscosity weighting, Woodbury, no cache: OK
+Vertex patch solver (336 dofs): 3 applications
+Vertex patch solver (336 dofs): 3 applications
+Vertex patch solver (336 dofs): 3 applications, average of color steps 10
+Vertex patch solver (336 dofs): 3 applications, average of max patch iterations 55
+Vertex patch solver (336 dofs): 3 applications
+dim = 3, Mixed, moved mesh:
+  operator: OK
+Vertex patch solver (2916 dofs): 1 applications
+  Direct: OK
+Vertex patch solver (2916 dofs): 1 applications
+  Woodbury: OK
+Vertex patch solver (2916 dofs): 1 applications, average of color steps 21
+  Woodbury, multiplicative: OK
+Vertex patch solver (2916 dofs): 1 applications, average of max patch iterations 149
+  Woodbury, inner iterations: OK
+Vertex patch solver (2916 dofs): 1 applications
+  Woodbury, no cache: OK
+Vertex patch solver (2916 dofs): 3 applications
+Vertex patch solver (2916 dofs): 3 applications
+Vertex patch solver (2916 dofs): 3 applications, average of color steps 21
+Vertex patch solver (2916 dofs): 3 applications, average of max patch iterations 141.667
+Vertex patch solver (2916 dofs): 3 applications
+  viscosity weighting, operator: OK
+Vertex patch solver (2916 dofs): 1 applications
+  viscosity weighting, Direct: OK
+Vertex patch solver (2916 dofs): 1 applications
+  viscosity weighting, Woodbury: OK
+Vertex patch solver (2916 dofs): 1 applications, average of color steps 21
+  viscosity weighting, Woodbury, multiplicative: OK
+Vertex patch solver (2916 dofs): 1 applications, average of max patch iterations 149
+  viscosity weighting, Woodbury, inner iterations: OK
+Vertex patch solver (2916 dofs): 1 applications
+  viscosity weighting, Woodbury, no cache: OK
+Vertex patch solver (2916 dofs): 3 applications
+Vertex patch solver (2916 dofs): 3 applications
+Vertex patch solver (2916 dofs): 3 applications, average of color steps 21
+Vertex patch solver (2916 dofs): 3 applications, average of max patch iterations 141.667
+Vertex patch solver (2916 dofs): 3 applications

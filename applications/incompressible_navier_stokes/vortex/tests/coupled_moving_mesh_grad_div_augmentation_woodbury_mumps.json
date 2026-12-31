@@ -1,0 +1,30 @@
+{
+    "General": {
+        "Precision": "double",
+        "Dim": "2",
+        "IsTest": "true"
+    },
+    "SpatialResolution": {
+        "DegreeMin": "3",
+        "DegreeMax": "3",
+        "RefineSpaceMin": "2",
+        "RefineSpaceMax": "2"
+    },
+    "TemporalResolution": {
+        "RefineTimeMin": "5",
+        "RefineTimeMax": "5"
+    },
+    "Application": {
+        "FormulationViscousTerm": "DivergenceFormulation",
+        "TreatmentOfConvectiveTerm": "Implicit",
+        "TemporalDiscretization": "BDFCoupledSolution",
+        "ALE": "true",
+        "GradDivCoefficient": "100.0",
+        "GradDivFormulation": "AugmentationExactPreconditioner"
+    },
+    "Output": {
+        "OutputDirectory": "results/vortex/",
+        "OutputName": "sol",
+        "WriteOutput": "false"
+    }
+}

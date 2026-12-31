@@ -51,9 +51,9 @@ namespace Portable
  * the cells c with a common face, e.g. B is the divergence operator and M the mass matrix of the
  * pressure.
  *
- * The blocks B_Qc are computed on the CPU and only once. They are small, e.g. 4 x 30 entries for
- * tetrahedra with quadratic velocities, and are also needed by the patches of
- * VertexPatchSolver::Woodbury, see create_patch_preconditioner().
+ * The blocks B_Qc are computed on the CPU, and again only if the mesh is moved. They are small,
+ * e.g. 4 x 30 entries for tetrahedra with quadratic velocities, and are also needed by the patches
+ * of VertexPatchSolver::Woodbury, see create_patch_preconditioner().
  */
 template<int dim, typename Number>
 class AugmentedOperator : public OperatorBase<Number>
@@ -90,19 +90,31 @@ public:
   };
 
   /**
+   * Returns the blocks B_Qc for all locally owned cells Q.
+   */
+  typedef std::function<std::vector<Block>()> BlocksFunction;
+
+  /**
+   * Returns a number that changes if the mesh is moved.
+   */
+  typedef std::function<unsigned int()> GeometryVersionFunction;
+
+  /**
    * Returns the blocks of M^{-1} for the locally owned cells.
    */
   typedef std::function<std::map<CellIndex, dealii::FullMatrix<double>>()> InverseMassFunction;
 
   /**
-   * `blocks` contains the blocks B_Qc for all locally owned cells Q. The function
-   * `get_inverse_mass` is called in every update if `inverse_mass_is_variable`.
+   * The functions `compute_blocks` and `get_inverse_mass` are called again if the number returned by
+   * `get_geometry_version` has changed, and `get_inverse_mass` also in every update if
+   * `inverse_mass_is_variable`.
    */
   AugmentedOperator(std::shared_ptr<OperatorBase<Number>> base_operator,
                     dealii::DoFHandler<dim> const &       dof_handler,
                     double const                          gamma,
-                    std::vector<Block>                    blocks,
+                    BlocksFunction const &                compute_blocks,
                     InverseMassFunction const &           get_inverse_mass,
+                    GeometryVersionFunction const &       get_geometry_version,
                     bool const                            inverse_mass_is_variable);
 
   GroupPartitioner const &
@@ -202,9 +214,20 @@ private:
   setup_blocks_of_columns(dealii::DoFHandler<dim> const & dof_handler,
                           std::vector<Block> const &      blocks);
 
+  /**
+   * Allocates the blocks, and the matrices M^{-1}, on the device.
+   */
   void
-  copy_blocks_to_device(dealii::DoFHandler<dim> const & dof_handler,
-                        std::vector<Block> const &      blocks);
+  allocate_blocks(dealii::DoFHandler<dim> const & dof_handler, std::vector<Block> const & blocks);
+
+  /**
+   * Sorts the blocks by the cells Q and c.
+   */
+  static void
+  sort_blocks(std::vector<Block> & blocks);
+
+  void
+  copy_blocks_to_device(std::vector<Block> const & blocks);
 
   /**
    * Sizes of a matrix on the device
@@ -226,7 +249,7 @@ private:
                     DenseMatrices<Number> &         matrices);
 
   void
-  update_inverse_mass();
+  update_inverse_mass(bool const geometry_has_changed);
 
 public:
   // public since lambda functions executed on the device can not be part of private functions
@@ -245,9 +268,13 @@ private:
 
   double const gamma;
 
-  InverseMassFunction const get_inverse_mass;
-  bool const                inverse_mass_is_variable;
-  bool                      inverse_mass_is_initialized = false;
+  BlocksFunction const          compute_blocks;
+  InverseMassFunction const     get_inverse_mass;
+  GeometryVersionFunction const get_geometry_version;
+  unsigned int                  geometry_version;
+
+  bool const inverse_mass_is_variable;
+  bool       inverse_mass_is_initialized = false;
 
   MPI_Comm const mpi_comm;
 
@@ -258,6 +285,9 @@ private:
   std::vector<std::uint64_t>                   first_block_of_rank;
   std::map<CellIndex, std::vector<BlockIndex>> blocks_of_columns;
 
+  // global numbers of the blocks that are sent to other ranks and received from them
+  std::map<unsigned int, std::vector<std::uint64_t>> blocks_to_send, blocks_to_receive;
+
   // number of locally owned cells Q, and the ones used by other ranks
   unsigned int                                   n_owned_rows = 0;
   std::map<unsigned int, std::vector<CellIndex>> rows_to_send;
@@ -267,8 +297,8 @@ private:
 
   DenseMatrices<Number> blocks_device, inverse_mass_matrices;
 
-  // first entry of every matrix of inverse_mass_matrices
-  std::vector<std::size_t> first_entries_mass;
+  // first entry of every matrix of blocks_device and inverse_mass_matrices
+  std::vector<std::size_t> first_entries_blocks, first_entries_mass;
 
   // blocks of every locally owned cell Q, and first degree of freedom of the cell c of every block
   Indices block_offsets, first_dofs;

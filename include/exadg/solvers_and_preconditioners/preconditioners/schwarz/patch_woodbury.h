@@ -183,8 +183,6 @@ public:
     if(system.cache_unweighted_traces)
     {
       op.setup_woodbury_patch_data(layout, system, inner_iterations > 0);
-      src_extended.reinit(system.partitioner);
-      dst_extended.reinit(system.partitioner);
       cell_A_lu.resize(system.cells.size());
       S_lu.resize(system.patches.size());
     }
@@ -201,11 +199,15 @@ public:
        (system.n_setups == 0 or system.refresh_b_hat_on_update))
     {
       op.setup_woodbury_patch_data(layout, system, inner_iterations > 0);
+    }
+
+    op.update_woodbury_patch_data(layout, system, inner_iterations > 0);
+
+    if(src_extended.get_partitioner() != system.partitioner)
+    {
       src_extended.reinit(system.partitioner);
       dst_extended.reinit(system.partitioner);
     }
-
-    op.update_woodbury_patch_data(system, inner_iterations > 0);
 
     unsigned int max_n_u = 0;
     for(auto const & cell : system.cells)

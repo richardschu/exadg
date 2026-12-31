@@ -280,6 +280,9 @@ private:
   setup_preconditioners_and_solvers() final;
 
 public:
+  void
+  update_after_grid_motion(bool const update_matrix_free) final;
+
   /*
    *  Update divergence penalty operator by recalculating the penalty parameter
    *  which depends on the current velocity field

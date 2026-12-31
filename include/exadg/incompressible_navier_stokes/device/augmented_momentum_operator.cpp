@@ -48,11 +48,15 @@ create_augmented_momentum_operator_device(
   if(data.gamma == 0.0)
     return base_operator;
 
-  std::vector<typename Operator::Block> blocks;
-  augmented_operator.for_each_divergence_block(
-    [&](CellIterator const & Q, CellIterator const & c, dealii::FullMatrix<double> const & block) {
+  auto const compute_blocks = [&augmented_operator]() {
+    std::vector<typename Operator::Block> blocks;
+    augmented_operator.for_each_divergence_block([&](CellIterator const &               Q,
+                                                     CellIterator const &               c,
+                                                     dealii::FullMatrix<double> const & block) {
       blocks.push_back({Q->global_active_cell_index(), c, block});
     });
+    return blocks;
+  };
 
   auto const get_inverse_mass = [&augmented_operator]() {
     Matrices matrices;
@@ -63,13 +67,14 @@ create_augmented_momentum_operator_device(
     return matrices;
   };
 
-  return std::make_shared<Operator>(base_operator,
-                                    augmented_operator.get_matrix_free().get_dof_handler(
-                                      augmented_operator.get_dof_index()),
-                                    data.gamma,
-                                    std::move(blocks),
-                                    get_inverse_mass,
-                                    data.use_variable_viscosity_weighting);
+  return std::make_shared<Operator>(
+    base_operator,
+    augmented_operator.get_matrix_free().get_dof_handler(augmented_operator.get_dof_index()),
+    data.gamma,
+    compute_blocks,
+    get_inverse_mass,
+    [&augmented_operator]() { return augmented_operator.get_geometry_version(); },
+    data.use_variable_viscosity_weighting);
 }
 
 template std::shared_ptr<Portable::OperatorBase<float>>

@@ -140,8 +140,9 @@ public:
                             bool const need_off_diagonal_faces) const = 0;
 
   virtual void
-  update_woodbury_patch_data(Schwarz::WoodburyPatchSystem<dim> & system,
-                             bool const                          need_off_diagonal_faces) const = 0;
+  update_woodbury_patch_data(Schwarz::PatchLayout<dim, Number> const & layout,
+                             Schwarz::WoodburyPatchSystem<dim> &       system,
+                             bool const need_off_diagonal_faces) const = 0;
 
   virtual void
   compute_hdiv_condensed_data(Schwarz::HDivCondensedOperatorData<dim> & data) const = 0;

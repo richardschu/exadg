@@ -799,9 +799,6 @@ MultigridPreconditioner<dim, Number>::initialize_operator_device(unsigned int co
 {
   if(augmentation_data.is_active)
   {
-    AssertThrow(not(mesh_is_moving),
-                dealii::ExcMessage("The augmented momentum operator is not implemented on the GPU "
-                                   "for moving meshes."));
     auto const augmented_operator =
       std::dynamic_pointer_cast<AugmentedMomentumOperator<dim, MultigridNumber>>(
         get_operator(level));

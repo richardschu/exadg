@@ -44,7 +44,8 @@ test_patches(std::string const &          name,
              Configuration                config,
              VertexPatchLUPrecision const lu_precision,
              double const                 tolerance,
-             dealii::ConditionalOStream & pcout)
+             dealii::ConditionalOStream & pcout,
+             bool const                   move_mesh = false)
 {
   typedef dealii::LinearAlgebra::distributed::Vector<Number> VectorType;
 
@@ -68,6 +69,11 @@ test_patches(std::string const &          name,
                                                   MPI_COMM_WORLD);
     pde_operator->setup();
   }
+
+  std::shared_ptr<dealii::Mapping<dim>> mapping_undeformed;
+  GridUtilities::create_mapping(mapping_undeformed,
+                                config.element_type,
+                                application->get_parameters().mapping_degree);
 
   // the blocks of the augmentation need the faces of all neighbors
   MatrixFreeData<dim, Number> matrix_free_data;
@@ -130,13 +136,31 @@ test_patches(std::string const &          name,
   device->initialize_dof_vector(dst_device);
   device->get_group_partitioner().copy_to_device(src_device, src);
 
-  double const tolerance_operator = std::is_same_v<Number, double> ? 1.0e-12 : 1.0e-4;
+  auto const compare_operators = [&](std::string const & description) {
+    device->update_if_needed();
+    device->vmult(dst_device, src_device);
+    device->get_group_partitioner().copy_to_host(result, dst_device);
+    host.vmult(dst, src);
+    print_result(name + description,
+                 relative_difference(dst, result),
+                 std::is_same_v<Number, double> ? 1.0e-12 : 1.0e-4,
+                 pcout);
+  };
+  compare_operators(", operator");
 
-  device->update_if_needed();
-  device->vmult(dst_device, src_device);
-  device->get_group_partitioner().copy_to_host(result, dst_device);
-  host.vmult(dst, src);
-  print_result(name + ", operator", relative_difference(dst, result), tolerance_operator, pcout);
+  // the mappings have to exist as long as they are used by matrix_free
+  std::vector<std::shared_ptr<DeformedMappingFunction<dim, Number>>> moved_mappings;
+
+  auto const move = [&]() {
+    moved_mappings.push_back(std::make_shared<DeformedMappingFunction<dim, Number>>(
+      mapping_undeformed,
+      application->get_parameters().mapping_degree,
+      *grid->triangulation,
+      std::make_shared<Displacement<dim>>(),
+      0.05 * (moved_mappings.size() + 1)));
+    matrix_free.update_mapping(*moved_mappings.back()->get_mapping());
+    host.update_after_grid_motion();
+  };
 
   for(auto const & [combination, name_combination] :
       {std::make_pair(VertexPatchCombination::Additive, "additive"),
@@ -162,8 +186,12 @@ test_patches(std::string const &          name,
     };
 
     compute_difference();
+    if(move_mesh)
+      move();
     update(150.0);
-    device->set_update_needed(false /* geometry_has_changed */);
+    device->set_update_needed(move_mesh);
+    if(move_mesh)
+      compare_operators(", operator after moving the mesh");
     device->update_if_needed();
     patches_host.update();
     patches_device->update();
@@ -200,6 +228,24 @@ test(dealii::ConditionalOStream & pcout)
   config.element_type = ElementType::Mixed;
   test_all_patches("mixed mesh, variable viscosity");
 
+  // moving mesh
+  config.variable_viscosity = false;
+  config.element_type       = ElementType::Hypercube;
+  test_patches<dim, double>(name_dim + "moving mesh, hypercubes",
+                            config,
+                            VertexPatchLUPrecision::Auto,
+                            1.0e-9,
+                            pcout,
+                            true /* move_mesh */);
+  config.variable_viscosity = true;
+  config.element_type       = ElementType::Mixed;
+  test_patches<dim, double>(name_dim + "moving mesh, mixed mesh, variable viscosity",
+                            config,
+                            VertexPatchLUPrecision::Auto,
+                            1.0e-9,
+                            pcout,
+                            true /* move_mesh */);
+
   // solver
   config.temporal_discretization      = TemporalDiscretization::BDFCoupledSolution;
   config.treatment_of_convective_term = TreatmentOfConvectiveTerm::Implicit;
@@ -223,6 +269,9 @@ test(dealii::ConditionalOStream & pcout)
     test_solve<dim>(
       name_dim + "coupled solver, hypercubes", config, config, Device::GPU, pcout, 1.0e-8);
   }
+  config.moving_mesh = true;
+  test_solve<dim>(
+    name_dim + "coupled solver, moving mesh", config, config, Device::GPU, pcout, 1.0e-8);
 }
 
 } // namespace

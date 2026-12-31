@@ -512,9 +512,11 @@ public:
   }
 
   virtual void
-  update_woodbury_patch_data(Schwarz::WoodburyPatchSystem<dim> & system,
-                             bool const                          need_off_diagonal_faces) const
+  update_woodbury_patch_data(Schwarz::PatchLayout<dim, Number> const & layout,
+                             Schwarz::WoodburyPatchSystem<dim> &       system,
+                             bool const need_off_diagonal_faces) const
   {
+    (void)layout;
     (void)system;
     (void)need_off_diagonal_faces;
     AssertThrow(false,

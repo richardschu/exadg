@@ -112,7 +112,8 @@ public:
                             bool const need_off_diagonal_faces) const final;
 
   void
-  update_woodbury_patch_data(Schwarz::WoodburyPatchSystem<dim> & system,
+  update_woodbury_patch_data(Schwarz::PatchLayout<dim, Number> const & layout,
+                             Schwarz::WoodburyPatchSystem<dim> &       system,
                              bool const need_off_diagonal_faces) const final;
 
   /*
@@ -122,6 +123,15 @@ public:
   get_augmentation_data() const
   {
     return augmentation_data;
+  }
+
+  /*
+   * Number of mesh movements, to detect that the blocks of B have changed
+   */
+  unsigned int
+  get_geometry_version() const
+  {
+    return geometry_version;
   }
 
   /*
@@ -273,6 +283,8 @@ private:
 #endif
 
   AugmentedMomentumOperatorData<dim> augmentation_data;
+
+  unsigned int geometry_version = 0;
 
   DivergenceOperator<dim, Number>             divergence_operator;
   GradientOperator<dim, Number>               gradient_operator;

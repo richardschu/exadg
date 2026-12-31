@@ -604,6 +604,7 @@ AugmentedMomentumOperator<dim, Number>::update_after_grid_motion()
 {
   Base::update_after_grid_motion();
   inverse_mass_pressure.update();
+  ++geometry_version;
 #ifdef DEAL_II_WITH_TRILINOS
   augmented_matrix_initialized = false;
 #endif
@@ -1387,6 +1388,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   system.time_solve_local         = prev_t_solve_loc;
   system.time_solve_communication = prev_t_solve_comm;
   system.gamma                    = augmentation_data.gamma;
+  system.geometry_version         = geometry_version;
   system.has_face_schedule        = need_off_diagonal_faces;
   system.refresh_b_hat_on_update  = augmentation_data.use_variable_viscosity_weighting;
   system.n_setups                 = prev_n_setups + 1;
@@ -2202,9 +2204,14 @@ AugmentedMomentumOperator<dim, Number>::refresh_woodbury_b_hat_from_cache(
 template<int dim, typename Number>
 void
 AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
-  Schwarz::WoodburyPatchSystem<dim> & system,
-  bool const                          need_off_diagonal_faces) const
+  Schwarz::PatchLayout<dim, Number> const & layout,
+  Schwarz::WoodburyPatchSystem<dim> &       system,
+  bool const                                need_off_diagonal_faces) const
 {
+  // The divergence blocks and the rank of their traces depend on the geometry.
+  if(system.geometry_version != geometry_version)
+    setup_woodbury_patch_data(layout, system, need_off_diagonal_faces);
+
   AssertThrow(not need_off_diagonal_faces or system.has_face_schedule,
               dealii::ExcMessage("Woodbury face schedule was not initialized."));
 

@@ -184,6 +184,16 @@ OperatorCoupled<dim, Number>::setup_preconditioners_and_solvers()
 
 template<int dim, typename Number>
 void
+OperatorCoupled<dim, Number>::update_after_grid_motion(bool const update_matrix_free)
+{
+  Base::update_after_grid_motion(update_matrix_free);
+
+  if(this->param.grad_div_augmentation())
+    inverse_mass_augmentation.update();
+}
+
+template<int dim, typename Number>
+void
 OperatorCoupled<dim, Number>::setup_solver_coupled()
 {
   linear_operator.initialize(*this);

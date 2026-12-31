@@ -491,11 +491,6 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                                    "solver (TemporalDiscretization::BDFCoupledSolution)."));
     AssertThrow(grad_div_penalty_factor > 0.0,
                 dealii::ExcMessage("The grad-div penalty factor must be positive."));
-    AssertThrow(not(grad_div_formulation != GradDivFormulation::Penalty and ale_formulation),
-                dealii::ExcMessage("GradDivFormulation::Augmentation, "
-                                   "AugmentationPenaltyPreconditioner, and "
-                                   "AugmentationExactPreconditioner are not implemented "
-                                   "for the ALE formulation."));
     AssertThrow(grad_div_formulation != GradDivFormulation::AugmentationPenaltyPreconditioner or
                   preconditioner_velocity_block == MomentumPreconditioner::Multigrid,
                 dealii::ExcMessage("GradDivFormulation::AugmentationPenaltyPreconditioner "

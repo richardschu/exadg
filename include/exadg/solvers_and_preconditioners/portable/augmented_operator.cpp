@@ -57,25 +57,27 @@ AugmentedOperator<dim, Number>::AugmentedOperator(
   std::shared_ptr<OperatorBase<Number>> base_operator,
   dealii::DoFHandler<dim> const &       dof_handler,
   double const                          gamma,
-  std::vector<Block>                    blocks,
+  BlocksFunction const &                compute_blocks,
   InverseMassFunction const &           get_inverse_mass,
+  GeometryVersionFunction const &       get_geometry_version,
   bool const                            inverse_mass_is_variable)
   : base_operator(base_operator),
     gamma(gamma),
+    compute_blocks(compute_blocks),
     get_inverse_mass(get_inverse_mass),
+    get_geometry_version(get_geometry_version),
+    geometry_version(get_geometry_version()),
     inverse_mass_is_variable(inverse_mass_is_variable),
     mpi_comm(dof_handler.get_mpi_communicator())
 {
   AssertThrow(gamma > 0.0, dealii::ExcMessage("The coefficient has to be positive."));
 
+  std::vector<Block> blocks = compute_blocks();
+  sort_blocks(blocks);
+
   for(Block const & block : blocks)
     max_n_rows = std::max<unsigned int>(max_n_rows, block.matrix.m());
   max_n_rows = dealii::Utilities::MPI::max(max_n_rows, mpi_comm);
-
-  std::sort(blocks.begin(), blocks.end(), [](Block const & a, Block const & b) {
-    return std::make_pair(a.row_cell, a.column_cell->global_active_cell_index()) <
-           std::make_pair(b.row_cell, b.column_cell->global_active_cell_index());
-  });
 
   dof_partitioner = std::make_shared<GroupPartitioner>(dof_handler);
   if(dof_partitioner->has_ghosts_on_any_rank())
@@ -85,7 +87,18 @@ AugmentedOperator<dim, Number>::AugmentedOperator(
   }
 
   setup_blocks_of_columns(dof_handler, blocks);
-  copy_blocks_to_device(dof_handler, blocks);
+  allocate_blocks(dof_handler, blocks);
+  copy_blocks_to_device(blocks);
+}
+
+template<int dim, typename Number>
+void
+AugmentedOperator<dim, Number>::sort_blocks(std::vector<Block> & blocks)
+{
+  std::sort(blocks.begin(), blocks.end(), [](Block const & a, Block const & b) {
+    return std::make_pair(a.row_cell, a.column_cell->global_active_cell_index()) <
+           std::make_pair(b.row_cell, b.column_cell->global_active_cell_index());
+  });
 }
 
 template<int dim, typename Number>
@@ -180,8 +193,8 @@ AugmentedOperator<dim, Number>::setup_blocks_of_columns(dealii::DoFHandler<dim> 
 
 template<int dim, typename Number>
 void
-AugmentedOperator<dim, Number>::copy_blocks_to_device(dealii::DoFHandler<dim> const & dof_handler,
-                                                      std::vector<Block> const &      blocks)
+AugmentedOperator<dim, Number>::allocate_blocks(dealii::DoFHandler<dim> const & dof_handler,
+                                                std::vector<Block> const &      blocks)
 {
   RankGroup const & group = block_partitioner->get_group();
 
@@ -219,12 +232,11 @@ AugmentedOperator<dim, Number>::copy_blocks_to_device(dealii::DoFHandler<dim> co
   std::uint64_t const first_block =
     first_block_of_rank[dealii::Utilities::MPI::this_mpi_process(mpi_comm)];
 
-  struct GhostBlock
-  {
-    std::uint64_t index;
-    unsigned int  n_rows, n_columns;
-  };
-  std::map<unsigned int, std::vector<GhostBlock>> ghost_blocks;
+  std::vector<MatrixSize> sizes;
+  for(unsigned int b = 0; b < blocks.size(); ++b)
+    sizes.push_back({block_partitioner->get_index(first_block + b),
+                     static_cast<unsigned int>(blocks[b].matrix.m()),
+                     static_cast<unsigned int>(blocks[b].matrix.n())});
   {
     std::map<CellIndex, unsigned int> n_dofs_of_cell;
     for(auto const & cell : dof_handler.active_cell_iterators())
@@ -238,57 +250,14 @@ AugmentedOperator<dim, Number>::copy_blocks_to_device(dealii::DoFHandler<dim> co
         {
           auto const it =
             std::upper_bound(first_block_of_rank.begin(), first_block_of_rank.end(), index);
-          ghost_blocks[it - first_block_of_rank.begin() - 1].push_back(
-            {index, n_rows, n_dofs_of_cell.at(c)});
+          blocks_to_receive[it - first_block_of_rank.begin() - 1].push_back(index);
+          sizes.push_back({block_partitioner->get_index(index), n_rows, n_dofs_of_cell.at(c)});
         }
   }
+  blocks_to_send = dealii::Utilities::MPI::some_to_some(mpi_comm, blocks_to_receive);
 
-  std::vector<MatrixSize> sizes;
-  for(unsigned int b = 0; b < blocks.size(); ++b)
-    sizes.push_back({block_partitioner->get_index(first_block + b),
-                     static_cast<unsigned int>(blocks[b].matrix.m()),
-                     static_cast<unsigned int>(blocks[b].matrix.n())});
-  for(auto const & [rank, list] : ghost_blocks)
-    for(GhostBlock const & block : list)
-      sizes.push_back({block_partitioner->get_index(block.index), block.n_rows, block.n_columns});
-
-  std::vector<std::size_t> const first_entries =
+  first_entries_blocks =
     allocate_matrices(group, "blocks", block_partitioner->size(), sizes, blocks_device);
-
-  auto const values =
-    create_shared_view(group, blocks_device.values, "blocks", first_entries.back());
-  for(unsigned int b = 0; b < blocks.size(); ++b)
-    copy_entries(blocks[b].matrix,
-                 &values(first_entries[block_partitioner->get_index(first_block + b)]));
-
-  {
-    std::map<unsigned int, std::vector<std::uint64_t>> requests;
-    for(auto const & [rank, list] : ghost_blocks)
-      for(GhostBlock const & block : list)
-        requests[rank].push_back(block.index);
-
-    std::map<unsigned int, std::vector<Number>> answers;
-    for(auto const & [rank, indices] : dealii::Utilities::MPI::some_to_some(mpi_comm, requests))
-      for(std::uint64_t const index : indices)
-      {
-        dealii::FullMatrix<double> const & matrix  = blocks[index - first_block].matrix;
-        std::vector<Number> &              entries = answers[rank];
-        entries.resize(entries.size() + matrix.n_elements());
-        copy_entries(matrix, entries.data() + entries.size() - matrix.n_elements());
-      }
-
-    for(auto const & [rank, entries] : dealii::Utilities::MPI::some_to_some(mpi_comm, answers))
-    {
-      Number const * ptr = entries.data();
-      for(GhostBlock const & block : ghost_blocks.at(rank))
-      {
-        std::size_t const n = std::size_t(block.n_rows) * block.n_columns;
-        std::copy_n(ptr, n, &values(first_entries[block_partitioner->get_index(block.index)]));
-        ptr += n;
-      }
-    }
-  }
-  values.copy_to_device(blocks_device.values);
 
   // sizes of the inverse mass matrices
   std::vector<MatrixSize> sizes_mass;
@@ -300,6 +269,46 @@ AugmentedOperator<dim, Number>::copy_blocks_to_device(dealii::DoFHandler<dim> co
                                          row_partitioner->size(),
                                          sizes_mass,
                                          inverse_mass_matrices);
+}
+
+template<int dim, typename Number>
+void
+AugmentedOperator<dim, Number>::copy_blocks_to_device(std::vector<Block> const & blocks)
+{
+  std::uint64_t const first_block =
+    first_block_of_rank[dealii::Utilities::MPI::this_mpi_process(mpi_comm)];
+
+  auto const values = create_shared_view(block_partitioner->get_group(),
+                                         blocks_device.values,
+                                         "blocks",
+                                         first_entries_blocks.back());
+
+  for(unsigned int b = 0; b < blocks.size(); ++b)
+    copy_entries(blocks[b].matrix,
+                 &values(first_entries_blocks[block_partitioner->get_index(first_block + b)]));
+
+  std::map<unsigned int, std::vector<Number>> send;
+  for(auto const & [rank, indices] : blocks_to_send)
+    for(std::uint64_t const index : indices)
+    {
+      dealii::FullMatrix<double> const & matrix  = blocks[index - first_block].matrix;
+      std::vector<Number> &              entries = send[rank];
+      entries.resize(entries.size() + matrix.n_elements());
+      copy_entries(matrix, entries.data() + entries.size() - matrix.n_elements());
+    }
+  for(auto const & [rank, entries] : dealii::Utilities::MPI::some_to_some(mpi_comm, send))
+  {
+    Number const * ptr = entries.data();
+    for(std::uint64_t const index : blocks_to_receive.at(rank))
+    {
+      unsigned int const block = block_partitioner->get_index(index);
+      std::size_t const  n     = first_entries_blocks[block + 1] - first_entries_blocks[block];
+      std::copy_n(ptr, n, &values(first_entries_blocks[block]));
+      ptr += n;
+    }
+  }
+
+  values.copy_to_device(blocks_device.values);
 }
 
 template<int dim, typename Number>
@@ -333,9 +342,9 @@ AugmentedOperator<dim, Number>::allocate_matrices(RankGroup const &             
 
 template<int dim, typename Number>
 void
-AugmentedOperator<dim, Number>::update_inverse_mass()
+AugmentedOperator<dim, Number>::update_inverse_mass(bool const geometry_has_changed)
 {
-  if(inverse_mass_is_initialized and not(inverse_mass_is_variable))
+  if(inverse_mass_is_initialized and not(inverse_mass_is_variable or geometry_has_changed))
     return;
   inverse_mass_is_initialized = true;
 
@@ -376,7 +385,19 @@ void
 AugmentedOperator<dim, Number>::update()
 {
   base_operator->update();
-  update_inverse_mass();
+
+  bool const geometry_has_changed = geometry_version != get_geometry_version();
+  if(geometry_has_changed)
+  {
+    ProfilerScope const scope("Update divergence blocks");
+
+    geometry_version = get_geometry_version();
+
+    std::vector<Block> blocks = compute_blocks();
+    sort_blocks(blocks);
+    copy_blocks_to_device(blocks);
+  }
+  update_inverse_mass(geometry_has_changed);
 }
 
 template<int dim, typename Number>
@@ -384,7 +405,7 @@ void
 AugmentedOperator<dim, Number>::update_coefficients()
 {
   base_operator->update_coefficients();
-  update_inverse_mass();
+  update_inverse_mass(false /* geometry_has_changed */);
 }
 
 template<int dim, typename Number>

@@ -156,6 +156,10 @@ struct WoodburyPatchSystem
 
   double gamma = 0.0;
 
+  // Mesh movement for which the constraints have been computed, see
+  // AugmentedMomentumOperator::get_geometry_version().
+  unsigned int geometry_version = 0;
+
   // Partitioner covering all velocity DoFs of all locally owned patches.
   std::shared_ptr<dealii::Utilities::MPI::Partitioner const> partitioner;
 
