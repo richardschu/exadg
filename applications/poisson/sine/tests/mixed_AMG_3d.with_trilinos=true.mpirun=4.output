@@ -91,7 +91,7 @@ Calculate error for all fields for initial data:
   Relative error (L2-norm): 1.00000e+00
 
 Calculate error for all fields for solution data:
-  Relative error (L2-norm): 5.50478e-01
+  Relative error (L2-norm): 5.50476e-01
 
 
 
@@ -185,4 +185,4 @@ Calculate error for all fields for initial data:
   Relative error (L2-norm): 1.00000e+00
 
 Calculate error for all fields for solution data:
-  Relative error (L2-norm): 2.41454e-01
+  Relative error (L2-norm): 2.41453e-01

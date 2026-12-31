@@ -29,6 +29,7 @@
 #include <deal.II/fe/mapping.h>
 #include <deal.II/hp/fe_collection.h>
 #include <deal.II/hp/q_collection.h>
+#include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/matrix_free/fe_evaluation.h>
 #include <deal.II/matrix_free/matrix_free.h>
 
@@ -90,6 +91,11 @@ get_penalty_factor(unsigned int const degree, ElementType element_type, Number c
 /*
  *  This function calculates the penalty parameter of the interior
  *  penalty method for each cell.
+ *
+ *  The values of ghost cells are obtained from their owner, since faces of
+ *  ghost cells without a locally stored neighbor can not be distinguished from
+ *  faces at the boundary (fully distributed triangulations). Hence, this
+ *  function has to be called by all processes, also if they have no cells.
  */
 template<int dim, typename Number>
 void
@@ -100,9 +106,6 @@ calculate_penalty_parameter(
 {
   unsigned int n_cells = matrix_free.n_cell_batches() + matrix_free.n_ghost_cell_batches();
   array_penalty_parameter.resize(n_cells);
-
-  if(n_cells == 0)
-    return;
 
   dealii::Mapping<dim> const &          mapping = *matrix_free.get_mapping_info().mapping;
   dealii::hp::FECollection<dim> const & fe_collection =
@@ -143,7 +146,20 @@ calculate_penalty_parameter(
       fe_collection.size() > 1 ? get_penalty_factor<dim, Number>(fe.degree, reference_cell) : 1.0);
   }
 
-  for(unsigned int i = 0; i < n_cells; ++i)
+  dealii::Triangulation<dim> const & tria =
+    matrix_free.get_dof_handler(dof_index).get_triangulation();
+  unsigned int const level    = matrix_free.get_mg_level();
+  bool const         on_level = (level != dealii::numbers::invalid_unsigned_int);
+
+  dealii::LinearAlgebra::distributed::Vector<Number> cell_values(
+    on_level ? tria.global_level_cell_index_partitioner(level).lock() :
+               tria.global_active_cell_index_partitioner().lock());
+
+  auto const get_cell_index = [&](auto const & cell) {
+    return on_level ? cell->global_level_cell_index() : cell->global_active_cell_index();
+  };
+
+  for(unsigned int i = 0; i < matrix_free.n_cell_batches(); ++i)
   {
     for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(i); ++v)
     {
@@ -177,9 +193,16 @@ calculate_penalty_parameter(
         }
       }
 
-      array_penalty_parameter[i][v] = surface_area / volume * cell_factors[fe_index];
+      cell_values(get_cell_index(cell)) = surface_area / volume * cell_factors[fe_index];
     }
   }
+
+  cell_values.update_ghost_values();
+
+  for(unsigned int i = 0; i < n_cells; ++i)
+    for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(i); ++v)
+      array_penalty_parameter[i][v] =
+        cell_values(get_cell_index(matrix_free.get_cell_iterator(i, v, dof_index)));
 }
 
 } // namespace IP
