@@ -472,8 +472,15 @@ MultigridPreconditioner<dim, Number>::fill_matrix_free_data(
     matrix_free_data.append_mapping_flags(
       Operators::ImmersedObstacleKernel<dim, Number>::get_mapping_flags());
   if(data.grad_div_problem)
-    matrix_free_data.append_mapping_flags(
-      Operators::GradDivKernel<dim, Number>::get_mapping_flags());
+  {
+    MappingFlags flags_grad_div = Operators::GradDivKernel<dim, Number>::get_mapping_flags();
+    if(not this->level_info[level].is_dg())
+    {
+      flags_grad_div.inner_faces    = dealii::update_default;
+      flags_grad_div.boundary_faces = dealii::update_default;
+    }
+    matrix_free_data.append_mapping_flags(flags_grad_div);
+  }
   if(data.divergence_penalty_problem)
     matrix_free_data.append_mapping_flags(
       Operators::DivergencePenaltyKernel<dim, Number>::get_mapping_flags());
