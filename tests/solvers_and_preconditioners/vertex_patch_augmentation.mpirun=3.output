@@ -1,0 +1,300 @@
+dim = 2, Hypercube, Cartesian: 16 cells, 288 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (288 dofs): 1 applications
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 46
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (288 dofs): 104 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (288 dofs): 1 applications, average of color steps 14
+Vertex patch solver (288 dofs): 1 applications, average of color steps 14, average of max patch iterations 34.1429
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (288 dofs): 41 applications, average of color steps 14
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (288 dofs): 1 applications
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 40
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (288 dofs): 115 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (288 dofs): 1 applications, average of color steps 14
+Vertex patch solver (288 dofs): 1 applications, average of color steps 14, average of max patch iterations 27.5
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (288 dofs): 43 applications, average of color steps 14
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 3, Hypercube, Cartesian: 16 cells, 1296 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (1296 dofs): 1 applications
+Vertex patch solver (1296 dofs): 1 applications, average of max patch iterations 104
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (1296 dofs): 100 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (1296 dofs): 1 applications, average of color steps 29
+Vertex patch solver (1296 dofs): 1 applications, average of color steps 29, average of max patch iterations 56.9655
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (1296 dofs): 28 applications, average of color steps 29
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (1296 dofs): 1 applications
+Vertex patch solver (1296 dofs): 1 applications, average of max patch iterations 93
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (1296 dofs): 111 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (1296 dofs): 1 applications, average of color steps 29
+Vertex patch solver (1296 dofs): 1 applications, average of color steps 29, average of max patch iterations 44.2414
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (1296 dofs): 30 applications, average of color steps 29
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 2, Hypercube, deformed: 16 cells, 288 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (288 dofs): 1 applications
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 46
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (288 dofs): 110 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (288 dofs): 1 applications, average of color steps 14
+Vertex patch solver (288 dofs): 1 applications, average of color steps 14, average of max patch iterations 34.7857
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (288 dofs): 42 applications, average of color steps 14
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (288 dofs): 1 applications
+Vertex patch solver (288 dofs): 1 applications, average of max patch iterations 41
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (288 dofs): 122 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (288 dofs): 1 applications, average of color steps 14
+Vertex patch solver (288 dofs): 1 applications, average of color steps 14, average of max patch iterations 27.8571
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (288 dofs): 45 applications, average of color steps 14
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 3, Hypercube, deformed: 16 cells, 1296 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (1296 dofs): 1 applications
+Vertex patch solver (1296 dofs): 1 applications, average of max patch iterations 118
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (1296 dofs): 109 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (1296 dofs): 1 applications, average of color steps 29
+Vertex patch solver (1296 dofs): 1 applications, average of color steps 29, average of max patch iterations 59.2414
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (1296 dofs): 29 applications, average of color steps 29
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (1296 dofs): 1 applications
+Vertex patch solver (1296 dofs): 1 applications, average of max patch iterations 103
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (1296 dofs): 126 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (1296 dofs): 1 applications, average of color steps 29
+Vertex patch solver (1296 dofs): 1 applications, average of color steps 29, average of max patch iterations 45.4138
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (1296 dofs): 31 applications, average of color steps 29
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 2, Simplex, Cartesian: 32 cells, 384 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (384 dofs): 1 applications
+Vertex patch solver (384 dofs): 1 applications, average of max patch iterations 59
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (384 dofs): 136 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (384 dofs): 1 applications, average of color steps 9
+Vertex patch solver (384 dofs): 1 applications, average of color steps 9, average of max patch iterations 51.3333
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (384 dofs): 63 applications, average of color steps 9
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (384 dofs): 1 applications
+Vertex patch solver (384 dofs): 1 applications, average of max patch iterations 37
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (384 dofs): 132 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (384 dofs): 1 applications, average of color steps 9
+Vertex patch solver (384 dofs): 1 applications, average of color steps 9, average of max patch iterations 32.7778
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (384 dofs): 59 applications, average of color steps 9
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 3, Simplex, Cartesian: 80 cells, 2400 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (2400 dofs): 1 applications
+Vertex patch solver (2400 dofs): 1 applications, average of max patch iterations 143
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (2400 dofs): 152 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (2400 dofs): 1 applications, average of color steps 12
+Vertex patch solver (2400 dofs): 1 applications, average of color steps 12, average of max patch iterations 89.5833
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (2400 dofs): 58 applications, average of color steps 12
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (2400 dofs): 1 applications
+Vertex patch solver (2400 dofs): 1 applications, average of max patch iterations 108
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (2400 dofs): 124 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (2400 dofs): 1 applications, average of color steps 12
+Vertex patch solver (2400 dofs): 1 applications, average of color steps 12, average of max patch iterations 62.1667
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (2400 dofs): 59 applications, average of color steps 12
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 2, Simplex, deformed: 32 cells, 384 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (384 dofs): 1 applications
+Vertex patch solver (384 dofs): 1 applications, average of max patch iterations 58
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (384 dofs): 137 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (384 dofs): 1 applications, average of color steps 9
+Vertex patch solver (384 dofs): 1 applications, average of color steps 9, average of max patch iterations 51.5556
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (384 dofs): 65 applications, average of color steps 9
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (384 dofs): 1 applications
+Vertex patch solver (384 dofs): 1 applications, average of max patch iterations 37
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (384 dofs): 134 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (384 dofs): 1 applications, average of color steps 9
+Vertex patch solver (384 dofs): 1 applications, average of color steps 9, average of max patch iterations 33
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (384 dofs): 60 applications, average of color steps 9
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 3, Simplex, deformed: 80 cells, 2400 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (2400 dofs): 1 applications
+Vertex patch solver (2400 dofs): 1 applications, average of max patch iterations 160
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (2400 dofs): 160 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (2400 dofs): 1 applications, average of color steps 12
+Vertex patch solver (2400 dofs): 1 applications, average of color steps 12, average of max patch iterations 91.9167
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (2400 dofs): 61 applications, average of color steps 12
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (2400 dofs): 1 applications
+Vertex patch solver (2400 dofs): 1 applications, average of max patch iterations 118
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (2400 dofs): 143 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (2400 dofs): 1 applications, average of color steps 12
+Vertex patch solver (2400 dofs): 1 applications, average of color steps 12, average of max patch iterations 63.5
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (2400 dofs): 60 applications, average of color steps 12
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 2, Mixed, Cartesian: 24 cells, 336 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (336 dofs): 1 applications
+Vertex patch solver (336 dofs): 1 applications, average of max patch iterations 65
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (336 dofs): 125 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (336 dofs): 1 applications, average of color steps 10
+Vertex patch solver (336 dofs): 1 applications, average of color steps 10, average of max patch iterations 49
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (336 dofs): 52 applications, average of color steps 10
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (336 dofs): 1 applications
+Vertex patch solver (336 dofs): 1 applications, average of max patch iterations 45
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (336 dofs): 130 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (336 dofs): 1 applications, average of color steps 10
+Vertex patch solver (336 dofs): 1 applications, average of color steps 10, average of max patch iterations 33.4
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (336 dofs): 52 applications, average of color steps 10
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 3, Mixed, Cartesian: 68 cells, 2916 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (2916 dofs): 1 applications
+Vertex patch solver (2916 dofs): 1 applications, average of max patch iterations 156
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (2916 dofs): 226 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (2916 dofs): 1 applications, average of color steps 21
+Vertex patch solver (2916 dofs): 1 applications, average of color steps 21, average of max patch iterations 98.6667
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (2916 dofs): 68 applications, average of color steps 21
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (2916 dofs): 1 applications
+Vertex patch solver (2916 dofs): 1 applications, average of max patch iterations 129
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (2916 dofs): 238 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (2916 dofs): 1 applications, average of color steps 21
+Vertex patch solver (2916 dofs): 1 applications, average of color steps 21, average of max patch iterations 69.619
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (2916 dofs): 78 applications, average of color steps 21
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 2, Mixed, deformed: 24 cells, 336 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (336 dofs): 1 applications
+Vertex patch solver (336 dofs): 1 applications, average of max patch iterations 65
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (336 dofs): 126 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (336 dofs): 1 applications, average of color steps 10
+Vertex patch solver (336 dofs): 1 applications, average of color steps 10, average of max patch iterations 49.1
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (336 dofs): 53 applications, average of color steps 10
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (336 dofs): 1 applications
+Vertex patch solver (336 dofs): 1 applications, average of max patch iterations 45
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (336 dofs): 132 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (336 dofs): 1 applications, average of color steps 10
+Vertex patch solver (336 dofs): 1 applications, average of color steps 10, average of max patch iterations 33.9
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (336 dofs): 53 applications, average of color steps 10
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK
+dim = 3, Mixed, deformed: 68 cells, 2916 DoFs
+  gamma = 1, operator equal to matrix: OK
+Vertex patch solver (2916 dofs): 1 applications
+Vertex patch solver (2916 dofs): 1 applications, average of max patch iterations 171
+  gamma = 1, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (2916 dofs): 233 applications
+  gamma = 1, Additive Woodbury patches, solution: OK
+Vertex patch solver (2916 dofs): 1 applications, average of color steps 21
+Vertex patch solver (2916 dofs): 1 applications, average of color steps 21, average of max patch iterations 100.571
+  gamma = 1, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (2916 dofs): 70 applications, average of color steps 21
+  gamma = 1, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, operator equal to matrix: OK
+Vertex patch solver (2916 dofs): 1 applications
+Vertex patch solver (2916 dofs): 1 applications, average of max patch iterations 139
+  gamma = 1000, Additive Woodbury patches equal to LU: OK
+Vertex patch solver (2916 dofs): 247 applications
+  gamma = 1000, Additive Woodbury patches, solution: OK
+  gamma = 1000, Additive Woodbury patches, increase of iterations: OK
+Vertex patch solver (2916 dofs): 1 applications, average of color steps 21
+Vertex patch solver (2916 dofs): 1 applications, average of color steps 21, average of max patch iterations 71.0952
+  gamma = 1000, Multiplicative Woodbury patches equal to LU: OK
+Vertex patch solver (2916 dofs): 79 applications, average of color steps 21
+  gamma = 1000, Multiplicative Woodbury patches, solution: OK
+  gamma = 1000, Multiplicative Woodbury patches, increase of iterations: OK

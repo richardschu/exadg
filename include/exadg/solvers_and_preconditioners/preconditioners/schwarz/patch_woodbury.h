@@ -207,7 +207,9 @@ public:
 
     op.update_woodbury_patch_data(system, inner_iterations > 0);
 
-    unsigned int const n_u_cell = system.n_u_cell;
+    unsigned int max_n_u = 0;
+    for(auto const & cell : system.cells)
+      max_n_u = std::max(max_n_u, cell.n_u());
 
     // 1) Factor cell diagonal blocks A_c (shared once per cell, or per
     //    patch-cell incidence in unshared ablation mode).
@@ -237,7 +239,7 @@ public:
     timer.restart();
     S_lu.resize(system.patches.size());
     dealii::FullMatrix<double> S_mat;
-    std::vector<double>        y_col(n_u_cell);
+    std::vector<double>        y_col(max_n_u);
 
     if(system.gamma > 0.0)
     {
@@ -256,8 +258,9 @@ public:
 
         for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
         {
-          auto const &       pc = patch.cells[lc];
-          unsigned int const m  = pc.row_indices.size();
+          auto const &       pc       = patch.cells[lc];
+          unsigned int const n_u_cell = system.cells[pc.cell_index].n_u();
+          unsigned int const m        = pc.row_indices.size();
           if(m == 0)
             continue;
 
@@ -296,11 +299,11 @@ public:
     patch_q_bufs.resize(n_patches);
     patch_b_hat_flat.resize(n_patches);
 
-    unsigned int max_patch_cells = 0;
+    unsigned int max_patch_size = 0;
     for(unsigned int p = 0; p < n_patches; ++p)
     {
       auto const & patch = system.patches[p];
-      max_patch_cells    = std::max<unsigned int>(max_patch_cells, patch.cells.size());
+      max_patch_size     = std::max(max_patch_size, patch.n_u);
       patch_q_bufs[p].reinit(patch.r_eff);
       patch_b_hat_flat[p].resize(patch.cells.size());
 
@@ -309,8 +312,9 @@ public:
         auto const & pc = patch.cells[lc];
         ++cell_all_patch_count[pc.cell_index];
 
-        unsigned int const m    = pc.row_indices.size();
-        auto &             flat = patch_b_hat_flat[p][lc];
+        unsigned int const n_u_cell = system.cells[pc.cell_index].n_u();
+        unsigned int const m        = pc.row_indices.size();
+        auto &             flat     = patch_b_hat_flat[p][lc];
         flat.resize(m * n_u_cell);
         for(unsigned int i = 0; i < m; ++i)
           for(unsigned int j = 0; j < n_u_cell; ++j)
@@ -323,13 +327,11 @@ public:
     cell_t.resize(n_sys_cells);
     for(unsigned int c = 0; c < n_sys_cells; ++c)
     {
-      cell_z[c].reinit(n_u_cell);
-      cell_t[c].reinit(n_u_cell);
+      cell_z[c].reinit(system.cells[c].n_u());
+      cell_t[c].reinit(system.cells[c].n_u());
     }
-    z_c_buf.reinit(n_u_cell);
-    v_c_buf.reinit(n_u_cell);
-    y_c_buf.reinit(n_u_cell);
-    b_patch_buf.resize(max_patch_cells * n_u_cell);
+    z_c_buf.reinit(max_n_u);
+    b_patch_buf.resize(max_patch_size);
 
     system.time_total_update += total_timer.wall_time();
   }
@@ -462,10 +464,9 @@ private:
                  dealii::Vector<double> &       dst,
                  dealii::Vector<double> const & src) const
   {
-    auto const &       patch    = system.patches[p];
-    unsigned int const n_u_cell = system.n_u_cell;
-    unsigned int const n_cells  = patch.cells.size();
-    unsigned int const r_eff    = patch.r_eff;
+    auto const &       patch   = system.patches[p];
+    unsigned int const n_cells = patch.cells.size();
+    unsigned int const r_eff   = patch.r_eff;
 
     // 1) z_c = A_c^{-1} b_c  and  q = sum_c B_hat_c z_c
     bool const use_schur      = (system.gamma > 0.0 and r_eff > 0);
@@ -478,8 +479,9 @@ private:
     double * __restrict z_ptr = z_c_buf.begin();
     for(unsigned int lc = 0; lc < n_cells; ++lc)
     {
-      auto const &       pc     = patch.cells[lc];
-      unsigned int const offset = lc * n_u_cell;
+      auto const &       pc       = patch.cells[lc];
+      unsigned int const offset   = pc.offset;
+      unsigned int const n_u_cell = system.cells[pc.cell_index].n_u();
 
       for(unsigned int j = 0; j < n_u_cell; ++j)
         z_ptr[j] = src[offset + j];
@@ -521,7 +523,8 @@ private:
       if(m == 0)
         continue;
 
-      unsigned int const offset             = lc * n_u_cell;
+      unsigned int const offset             = pc.offset;
+      unsigned int const n_u_cell           = system.cells[pc.cell_index].n_u();
       double const * __restrict b_ptr       = b_flats[lc].data();
       unsigned int const * __restrict r_idx = pc.row_indices.data();
       std::fill_n(z_ptr, n_u_cell, 0.0);
@@ -542,15 +545,33 @@ private:
     }
   }
 
+  /*
+   * dst(offset_dst, ...) += matrix * src(offset_src, ...)
+   */
+  void
+  add_block(dealii::Vector<double> &           dst,
+            unsigned int const                 offset_dst,
+            dealii::FullMatrix<double> const & matrix,
+            dealii::Vector<double> const &     src,
+            unsigned int const                 offset_src) const
+  {
+    v_c_buf.reinit(matrix.n(), true);
+    y_c_buf.reinit(matrix.m(), true);
+    for(unsigned int j = 0; j < matrix.n(); ++j)
+      v_c_buf[j] = src[offset_src + j];
+    matrix.vmult(y_c_buf, v_c_buf);
+    for(unsigned int i = 0; i < matrix.m(); ++i)
+      dst[offset_dst + i] += y_c_buf[i];
+  }
+
   void
   apply_patch_K(unsigned int const             p,
                 dealii::Vector<double> &       dst,
                 dealii::Vector<double> const & src) const
   {
-    auto const &       patch    = system.patches[p];
-    unsigned int const n_u_cell = system.n_u_cell;
-    unsigned int const n_cells  = patch.cells.size();
-    unsigned int const r_eff    = patch.r_eff;
+    auto const &       patch   = system.patches[p];
+    unsigned int const n_cells = patch.cells.size();
+    unsigned int const r_eff   = patch.r_eff;
 
     // 1) Cell-diagonal A_c v_c and augmented q = B_hat_P v
     bool const use_aug        = (system.gamma > 0.0 and r_eff > 0);
@@ -559,15 +580,18 @@ private:
     if(use_aug)
       std::fill_n(q_ptr, r_eff, 0.0);
 
-    auto const & b_flats      = patch_b_hat_flat[p];
-    double * __restrict v_ptr = v_c_buf.begin();
-    double * __restrict y_ptr = y_c_buf.begin();
+    auto const & b_flats = patch_b_hat_flat[p];
 
     for(unsigned int lc = 0; lc < n_cells; ++lc)
     {
-      auto const &       pc     = patch.cells[lc];
-      unsigned int const offset = lc * n_u_cell;
+      auto const &       pc       = patch.cells[lc];
+      unsigned int const offset   = pc.offset;
+      unsigned int const n_u_cell = system.cells[pc.cell_index].n_u();
 
+      v_c_buf.reinit(n_u_cell, true);
+      y_c_buf.reinit(n_u_cell, true);
+      double * __restrict v_ptr = v_c_buf.begin();
+      double * __restrict y_ptr = y_c_buf.begin();
       for(unsigned int j = 0; j < n_u_cell; ++j)
         v_ptr[j] = src[offset + j];
 
@@ -595,27 +619,17 @@ private:
     // 2) Off-diagonal interior faces of patch P
     for(auto const & face : patch.interior_faces)
     {
-      unsigned int const off_a = face.lc_a * n_u_cell;
-      unsigned int const off_b = face.lc_b * n_u_cell;
+      auto const & cell_a = patch.cells[face.lc_a];
+      auto const & cell_b = patch.cells[face.lc_b];
 
       auto const & A_ab =
         face.forward ? system.face_A_ab[face.face_index] : system.face_A_ba[face.face_index];
       auto const & A_ba =
         face.forward ? system.face_A_ba[face.face_index] : system.face_A_ab[face.face_index];
 
-      // dst_a += A_ab * src_b
-      for(unsigned int j = 0; j < n_u_cell; ++j)
-        v_ptr[j] = src[off_b + j];
-      A_ab.vmult(y_c_buf, v_c_buf);
-      for(unsigned int j = 0; j < n_u_cell; ++j)
-        dst[off_a + j] += y_ptr[j];
-
-      // dst_b += A_ba * src_a
-      for(unsigned int j = 0; j < n_u_cell; ++j)
-        v_ptr[j] = src[off_a + j];
-      A_ba.vmult(y_c_buf, v_c_buf);
-      for(unsigned int j = 0; j < n_u_cell; ++j)
-        dst[off_b + j] += y_ptr[j];
+      // dst_a += A_ab * src_b, dst_b += A_ba * src_a
+      add_block(dst, cell_a.offset, A_ab, src, cell_b.offset);
+      add_block(dst, cell_b.offset, A_ba, src, cell_a.offset);
     }
 
     // 3) Augmented term: dst_c += gamma * B_hat_c^T q_c
@@ -629,7 +643,8 @@ private:
         if(m == 0)
           continue;
 
-        unsigned int const offset             = lc * n_u_cell;
+        unsigned int const offset             = pc.offset;
+        unsigned int const n_u_cell           = system.cells[pc.cell_index].n_u();
         double const * __restrict b_ptr       = b_flats[lc].data();
         unsigned int const * __restrict r_idx = pc.row_indices.data();
         for(unsigned int i = 0; i < m; ++i)
@@ -756,8 +771,7 @@ private:
     timer.restart();
     dst_extended = 0.0;
 
-    unsigned int const n_u_cell = system.n_u_cell;
-    unsigned int       max_it   = 0;
+    unsigned int max_it = 0;
 
     if(inner_iterations == 0 and system.share_cell_factors)
     {
@@ -781,8 +795,9 @@ private:
       {
         if(counts[c] == 0)
           continue;
-        auto const & dofs         = system.cells[c].dof_local_indices;
-        double * __restrict z_ptr = cell_z[c].begin();
+        auto const &       dofs     = system.cells[c].dof_local_indices;
+        unsigned int const n_u_cell = dofs.size();
+        double * __restrict z_ptr   = cell_z[c].begin();
         for(unsigned int j = 0; j < n_u_cell; ++j)
           z_ptr[j] = double(src_extended.local_element(dofs[j]));
         cell_A_lu[c].solve(z_ptr);
@@ -817,6 +832,7 @@ private:
             double const * __restrict z_ptr       = cell_z[pc.cell_index].begin();
             double const * __restrict b_ptr       = b_flats[lc].data();
             unsigned int const * __restrict r_idx = pc.row_indices.data();
+            unsigned int const n_u_cell           = system.cells[pc.cell_index].n_u();
             for(unsigned int i = 0; i < m; ++i)
             {
               double sum                    = 0.0;
@@ -838,6 +854,7 @@ private:
             double * __restrict t_ptr             = cell_t[pc.cell_index].begin();
             double const * __restrict b_ptr       = b_flats[lc].data();
             unsigned int const * __restrict r_idx = pc.row_indices.data();
+            unsigned int const n_u_cell           = system.cells[pc.cell_index].n_u();
             for(unsigned int i = 0; i < m; ++i)
             {
               double const qi               = q_ptr[r_idx[i]];
@@ -854,7 +871,8 @@ private:
         unsigned int const mult = counts[c];
         if(mult == 0)
           continue;
-        auto const & dofs               = system.cells[c].dof_local_indices;
+        auto const &       dofs         = system.cells[c].dof_local_indices;
+        unsigned int const n_u_cell     = dofs.size();
         double const * __restrict z_ptr = cell_z[c].begin();
         if(system.gamma > 0.0)
         {
@@ -889,15 +907,15 @@ private:
             continue;
 
         auto const &       patch = system.patches[p];
-        unsigned int const n_P   = patch.cells.size() * n_u_cell;
+        unsigned int const n_P   = patch.n_u;
         b_patch.reinit(n_P);
         x_patch.reinit(n_P);
 
         for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
         {
           auto const &       dofs   = system.cells[patch.cells[lc].cell_index].dof_local_indices;
-          unsigned int const offset = lc * n_u_cell;
-          for(unsigned int j = 0; j < n_u_cell; ++j)
+          unsigned int const offset = patch.cells[lc].offset;
+          for(unsigned int j = 0; j < dofs.size(); ++j)
             b_patch[offset + j] = double(src_extended.local_element(dofs[j]));
         }
 
@@ -906,8 +924,8 @@ private:
         for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
         {
           auto const &       dofs   = system.cells[patch.cells[lc].cell_index].dof_local_indices;
-          unsigned int const offset = lc * n_u_cell;
-          for(unsigned int j = 0; j < n_u_cell; ++j)
+          unsigned int const offset = patch.cells[lc].offset;
+          for(unsigned int j = 0; j < dofs.size(); ++j)
             dst_accum[dofs[j]] += x_patch[offset + j];
         }
       }
@@ -927,15 +945,15 @@ private:
           continue;
 
         auto const &       patch = system.patches[p];
-        unsigned int const n_P   = patch.cells.size() * n_u_cell;
+        unsigned int const n_P   = patch.n_u;
         b_patch.reinit(n_P);
         x_patch.reinit(n_P);
 
         for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
         {
           auto const &       dofs   = system.cells[patch.cells[lc].cell_index].dof_local_indices;
-          unsigned int const offset = lc * n_u_cell;
-          for(unsigned int j = 0; j < n_u_cell; ++j)
+          unsigned int const offset = patch.cells[lc].offset;
+          for(unsigned int j = 0; j < dofs.size(); ++j)
             b_patch[offset + j] = double(src_extended.local_element(dofs[j]));
         }
 
@@ -944,8 +962,8 @@ private:
         for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
         {
           auto const &       dofs   = system.cells[patch.cells[lc].cell_index].dof_local_indices;
-          unsigned int const offset = lc * n_u_cell;
-          for(unsigned int j = 0; j < n_u_cell; ++j)
+          unsigned int const offset = patch.cells[lc].offset;
+          for(unsigned int j = 0; j < dofs.size(); ++j)
             dst_extended.local_element(dofs[j]) += Number(x_patch[offset + j]);
         }
       }

@@ -73,8 +73,8 @@ public:
     for(unsigned int color = 0; color < this->n_patch_colors; ++color)
       sets.push_back(create_set(this->patches.select(color)));
 
-    solution_values = Values("woodbury_solution", block_numbers.extent(0) * block_size);
-    rhs_values      = Values("woodbury_rhs", block_numbers.extent(0) * block_size);
+    solution_values = Values("woodbury_solution", n_values);
+    rhs_values      = Values("woodbury_rhs", n_values);
   }
 
   void
@@ -118,8 +118,8 @@ private:
     // in the patch for every block of the cell.
     Indices position_offsets, positions;
 
-    // cells Q of every patch
-    Indices row_offsets, rows;
+    // cells Q of every patch, and their first unknown in the patch
+    Indices row_offsets, rows, row_positions;
 
     // number of patches that contain a cell
     Indices multiplicities;
@@ -137,8 +137,6 @@ private:
   initialize_blocks(dealii::DoFHandler<dim> const & dof_handler)
   {
     RankGroup const & group = this->partitioner->get_group();
-
-    block_size = augmented_operator->get_block_size().first;
 
     // Several ranks of the group may have the same ghost cells, and write the same numbers.
     unsigned int const n_cells = this->cell_partitioner->size();
@@ -172,6 +170,25 @@ private:
         numbers(offsets[cell] + b) = augmented_operator->get_block_number(blocks[b]);
     });
     numbers.copy_to_device(block_numbers);
+
+    // maximum number of rows of the blocks of every cell, and the first row of every cell
+    auto const rows = create_shared_view(group, block_rows, "block_rows", n_cells);
+    for_each_cell([&](unsigned int const cell, auto const & blocks) {
+      unsigned int max = 0;
+      for(auto const & block : blocks)
+        max = std::max(max, block.n_rows);
+      rows(cell) = max;
+    });
+    rows.copy_to_device(block_rows);
+
+    auto const values = create_shared_view(group, value_offsets, "value_offsets", n_cells);
+    for(unsigned int cell = 0; cell < n_cells; ++cell)
+    {
+      if(group.is_owner())
+        values(cell) = n_values;
+      n_values += (offsets[cell + 1] - offsets[cell]) * rows(cell);
+    }
+    values.copy_to_device(value_offsets);
   }
 
   PatchSet
@@ -179,27 +196,33 @@ private:
   {
     typedef std::vector<unsigned int> List;
 
-    List n_cells, cells, n_positions, positions, n_rows, rows, sizes;
+    List n_cells, cells, n_positions, positions, n_rows, rows, row_positions, sizes;
     for(unsigned int const p : selected)
     {
+      // first unknown of every cell Q
       std::map<dealii::types::global_cell_index, unsigned int> row_of_cell;
+      unsigned int                                             size = 0;
       for(CellIterator const & cell : this->patches.cells[p])
       {
         auto const & blocks =
           augmented_operator->get_blocks_of_column(cell->global_active_cell_index());
         for(auto const & block : blocks)
         {
-          auto const [it, is_new] = row_of_cell.insert({block.row_cell, row_of_cell.size()});
+          auto const [it, is_new] = row_of_cell.insert({block.row_cell, size});
           if(is_new)
+          {
             rows.push_back(augmented_operator->get_row_number(block.row_cell));
-          positions.push_back(it->second * block_size);
+            row_positions.push_back(size);
+            size += block.n_rows;
+          }
+          positions.push_back(it->second);
         }
         cells.push_back(this->get_cell_index(cell));
         n_positions.push_back(blocks.size());
       }
       n_cells.push_back(this->patches.cells[p].size());
       n_rows.push_back(row_of_cell.size());
-      sizes.push_back(row_of_cell.size() * block_size);
+      sizes.push_back(size);
     }
 
     RankGroup const & group = this->partitioner->get_group();
@@ -211,6 +234,7 @@ private:
     set.positions        = gather(group, "positions", positions);
     set.row_offsets      = gather_offsets(group, n_rows);
     set.rows             = gather(group, "patch_rows", rows);
+    set.row_positions    = gather(group, "row_positions", row_positions);
 
     Indices const patch_sizes = gather(group, "patch_sizes", sizes);
     set.schur_complements.reinit("schur_complements", patch_sizes, patch_sizes);
@@ -242,20 +266,16 @@ public:
   void
   compute_mass_matrices()
   {
-    auto const inverse = augmented_operator->get_inverse_mass_values();
+    auto const inverse = augmented_operator->get_inverse_mass_matrices();
 
-    unsigned int const n = inverse.extent(0) / (std::size_t(block_size) * block_size);
-    Indices const      sizes("mass_sizes", n);
-    Kokkos::deep_copy(sizes, block_size);
-
-    if(mass_matrices.size() != n)
-      mass_matrices.reinit("mass_matrices", sizes, sizes);
+    if(mass_matrices.size() != inverse.size())
+      mass_matrices.reinit("mass_matrices", inverse.n_rows, inverse.n_columns);
 
     auto const values = mass_matrices.values;
     Kokkos::parallel_for(
       "ExaDG::Portable::WoodburyPatchPreconditioner::copy_inverse_mass",
       Kokkos::RangePolicy<ExecutionSpace>(0, values.extent(0)),
-      KOKKOS_LAMBDA(int const i) { values(i) = inverse(i); });
+      KOKKOS_LAMBDA(int const i) { values(i) = inverse.values(i); });
     Kokkos::fence();
     invert_matrices(mass_matrices);
   }
@@ -267,12 +287,12 @@ public:
   compute_cell_matrices() const
   {
     unsigned int const n_cells = this->cell_sizes.extent(0);
-    unsigned int const n_p     = block_size;
-    unsigned int const n_u     = augmented_operator->get_block_size().second;
+    unsigned int const max_n_u = this->max_cell_size;
 
     auto const offsets = block_offsets;
     auto const numbers = block_numbers;
-    auto const blocks  = augmented_operator->get_block_values();
+    auto const rows    = block_rows;
+    auto const blocks  = augmented_operator->get_blocks();
     auto const inverse = this->cell_blocks;
 
     Indices const sizes("cell_matrix_sizes", n_cells);
@@ -281,7 +301,7 @@ public:
       "ExaDG::Portable::WoodburyPatchPreconditioner::sizes",
       Kokkos::RangePolicy<ExecutionSpace>(0, n_cells),
       KOKKOS_LAMBDA(int const c, unsigned int & max) {
-        sizes(c) = (offsets(c + 1) - offsets(c)) * n_p;
+        sizes(c) = (offsets(c + 1) - offsets(c)) * rows(c);
         max      = max > sizes(c) ? max : sizes(c);
       },
       Kokkos::Max<unsigned int>(max_size));
@@ -296,7 +316,7 @@ public:
       ScratchValues;
 
     auto policy = create_batched_policy(n_cells);
-    policy.set_scratch_size(1, Kokkos::PerTeam(ScratchValues::shmem_size(max_size * n_u)));
+    policy.set_scratch_size(1, Kokkos::PerTeam(ScratchValues::shmem_size(max_size * max_n_u)));
     typedef typename decltype(policy)::member_type Member;
 
     Kokkos::parallel_for(
@@ -305,21 +325,29 @@ public:
       KOKKOS_LAMBDA(Member const & member) {
         unsigned int const c      = member.league_rank();
         unsigned int const n      = sizes(c);
+        unsigned int const n_p    = rows(c);
+        unsigned int const n_u    = inverse.n_rows(c);
         NumberPatch *      result = products.get(c);
 
+        // The rows that do not exist in a block are zero.
+        auto const has_row = [&](unsigned int const i) {
+          return i % n_p < blocks.n_rows(numbers(offsets(c) + i / n_p));
+        };
         auto const get_row = [&](unsigned int const i) {
-          return blocks.data() + (std::size_t(numbers(offsets(c) + i / n_p)) * n_p + i % n_p) * n_u;
+          return blocks.get(numbers(offsets(c) + i / n_p)) + (i % n_p) * n_u;
         };
 
         // B_c D_c^{-1}
         ScratchValues const left(member.team_scratch(1), n * n_u);
         NumberPatch const * D = inverse.get(c);
         Kokkos::parallel_for(Kokkos::TeamThreadRange(member, n), [&](unsigned int const i) {
-          Number const * const row = get_row(i);
+          bool const           is_zero = not(has_row(i));
+          Number const * const row     = get_row(i);
           Kokkos::parallel_for(Kokkos::ThreadVectorRange(member, n_u), [&](unsigned int const j) {
             NumberPatch sum = 0.0;
-            for(unsigned int k = 0; k < n_u; ++k)
-              sum += NumberPatch(row[k]) * D[k * n_u + j];
+            if(not(is_zero))
+              for(unsigned int k = 0; k < n_u; ++k)
+                sum += NumberPatch(row[k]) * D[k * n_u + j];
             left(i * n_u + j) = sum;
           });
         });
@@ -329,8 +357,9 @@ public:
           Kokkos::parallel_for(Kokkos::ThreadVectorRange(member, n), [&](unsigned int const j) {
             Number const * const row = get_row(j);
             NumberPatch          sum = 0.0;
-            for(unsigned int k = 0; k < n_u; ++k)
-              sum += left(i * n_u + k) * NumberPatch(row[k]);
+            if(has_row(j))
+              for(unsigned int k = 0; k < n_u; ++k)
+                sum += left(i * n_u + k) * NumberPatch(row[k]);
             result[i * n + j] = sum;
           });
         });
@@ -353,9 +382,12 @@ public:
 
     Kokkos::deep_copy(set.schur_complements.values, NumberPatch(0.0));
 
-    unsigned int const n_p           = block_size;
-    NumberPatch const  inverse_gamma = 1.0 / augmented_operator->get_gamma();
-    auto const         mass          = mass_matrices;
+    NumberPatch const inverse_gamma = 1.0 / augmented_operator->get_gamma();
+    auto const        mass          = mass_matrices;
+    auto const        offsets       = block_offsets;
+    auto const        numbers       = block_numbers;
+    auto const        rows          = block_rows;
+    auto const        blocks        = augmented_operator->get_blocks();
 
     auto const policy = create_batched_policy(set.schur_complements.size());
     typedef typename std::remove_const_t<decltype(policy)>::member_type Member;
@@ -369,14 +401,19 @@ public:
         NumberPatch * const matrix = set.schur_complements.get(patch);
 
         unsigned int const first_row = set.row_offsets(patch);
-        Kokkos::parallel_for(Kokkos::TeamThreadRange(member, n), [&](unsigned int const i) {
-          unsigned int const        block = i / n_p;
-          NumberPatch const * const row =
-            mass.get(set.rows(first_row + block)) + std::size_t(i % n_p) * n_p;
-          Kokkos::parallel_for(Kokkos::ThreadVectorRange(member, n_p), [&](unsigned int const j) {
-            matrix[std::size_t(i) * n + block * n_p + j] = inverse_gamma * row[j];
+        Kokkos::parallel_for(
+          Kokkos::TeamThreadRange(member, set.row_offsets(patch + 1) - first_row),
+          [&](unsigned int const block) {
+            unsigned int const        row      = set.rows(first_row + block);
+            unsigned int const        position = set.row_positions(first_row + block);
+            unsigned int const        n_p      = mass.n_rows(row);
+            NumberPatch const * const values   = mass.get(row);
+            Kokkos::parallel_for(
+              Kokkos::ThreadVectorRange(member, n_p * n_p), [&](unsigned int const k) {
+                matrix[std::size_t(position + k / n_p) * n + position + k % n_p] =
+                  inverse_gamma * values[k];
+              });
           });
-        });
         member.team_barrier();
 
         for(unsigned int k = set.cell_offsets(patch); k < set.cell_offsets(patch + 1); ++k)
@@ -385,12 +422,20 @@ public:
           unsigned int const         n_cell    = cell_matrices.n_rows(cell);
           NumberPatch const * const  values    = cell_matrices.get(cell);
           unsigned int const * const positions = set.positions.data() + set.position_offsets(k);
+          unsigned int const         n_p       = rows(cell);
+
+          auto const has_row = [&](unsigned int const i) {
+            return i % n_p < blocks.n_rows(numbers(offsets(cell) + i / n_p));
+          };
 
           Kokkos::parallel_for(Kokkos::TeamThreadRange(member, n_cell), [&](unsigned int const i) {
+            if(not(has_row(i)))
+              return;
             NumberPatch * const row = matrix + std::size_t(positions[i / n_p] + i % n_p) * n;
             Kokkos::parallel_for(Kokkos::ThreadVectorRange(member, n_cell),
                                  [&](unsigned int const j) {
-                                   row[positions[j / n_p] + j % n_p] += values[i * n_cell + j];
+                                   if(has_row(j))
+                                     row[positions[j / n_p] + j % n_p] += values[i * n_cell + j];
                                  });
           });
           member.team_barrier();
@@ -409,12 +454,11 @@ public:
     if(n_cells == 0)
       return;
 
-    unsigned int const n_p = block_size;
-    unsigned int const n_u = augmented_operator->get_block_size().second;
-
     auto const offsets    = block_offsets;
     auto const numbers    = block_numbers;
-    auto const blocks     = augmented_operator->get_block_values();
+    auto const rows       = block_rows;
+    auto const positions  = value_offsets;
+    auto const blocks     = augmented_operator->get_blocks();
     auto const inverse    = this->cell_blocks;
     auto const first_dofs = this->first_dof_of_cell;
     auto const rhs        = rhs_values;
@@ -424,7 +468,7 @@ public:
       ScratchValues;
 
     auto policy = create_batched_policy(n_cells);
-    policy.set_scratch_size(0, Kokkos::PerTeam(ScratchValues::shmem_size(n_u)));
+    policy.set_scratch_size(0, Kokkos::PerTeam(ScratchValues::shmem_size(this->max_cell_size)));
     typedef typename decltype(policy)::member_type Member;
 
     Kokkos::parallel_for(
@@ -435,6 +479,7 @@ public:
         if(set.multiplicities(c) == 0)
           return;
 
+        unsigned int const  n_u = inverse.n_rows(c);
         ScratchValues const x(member.team_scratch(0), n_u);
         multiply_matrix_vector<false>(
           member, inverse.get(c), n_u, n_u, NumberPatch(1.0), src + first_dofs(c), x.data());
@@ -442,12 +487,12 @@ public:
 
         for(unsigned int b = offsets(c); b < offsets(c + 1); ++b)
           multiply_matrix_vector<false>(member,
-                                        blocks.data() + std::size_t(numbers(b)) * n_p * n_u,
-                                        n_p,
+                                        blocks.get(numbers(b)),
+                                        blocks.n_rows(numbers(b)),
                                         n_u,
                                         NumberPatch(1.0),
                                         x.data(),
-                                        rhs.data() + std::size_t(b) * n_p);
+                                        rhs.data() + positions(c) + (b - offsets(c)) * rows(c));
       });
   }
 
@@ -461,10 +506,13 @@ public:
     if(set.max_size == 0 or set.schur_complements.size() == 0)
       return;
 
-    unsigned int const n_p     = block_size;
-    auto const         offsets = block_offsets;
-    auto const         rhs     = rhs_values;
-    auto const         sums    = solution_values;
+    auto const offsets      = block_offsets;
+    auto const numbers      = block_numbers;
+    auto const rows         = block_rows;
+    auto const first_values = value_offsets;
+    auto const blocks       = augmented_operator->get_blocks();
+    auto const rhs          = rhs_values;
+    auto const sums         = solution_values;
     Kokkos::parallel_for(
       "ExaDG::Portable::WoodburyPatchPreconditioner::reset_solution",
       Kokkos::RangePolicy<ExecutionSpace>(0, sums.extent(0)),
@@ -497,11 +545,12 @@ public:
             unsigned int const         cell      = set.cells(k);
             unsigned int const         first     = offsets(cell);
             unsigned int const         n_blocks  = offsets(cell + 1) - first;
+            unsigned int const         n_p       = rows(cell);
             unsigned int const * const positions = set.positions.data() + set.position_offsets(k);
             Kokkos::parallel_for(Kokkos::TeamVectorRange(member, n_blocks * n_p),
                                  [&](unsigned int const i) {
-                                   function(positions[i / n_p] + i % n_p,
-                                            std::size_t(first) * n_p + i);
+                                   if(i % n_p < blocks.n_rows(numbers(first + i / n_p)))
+                                     function(positions[i / n_p] + i % n_p, first_values(cell) + i);
                                  });
             member.team_barrier();
           }
@@ -510,14 +559,14 @@ public:
         Kokkos::parallel_for(Kokkos::TeamVectorRange(member, n),
                              [&](unsigned int const i) { b(i) = 0.0; });
         member.team_barrier();
-        for_each_entry([&](unsigned int const i, std::size_t const j) { b(i) += rhs(j); });
+        for_each_entry([&](unsigned int const i, unsigned int const j) { b(i) += rhs(j); });
 
         multiply_matrix_vector<false>(
           member, set.schur_complements.get(patch), n, n, NumberPatch(1.0), b.data(), x.data());
         member.team_barrier();
 
         for_each_entry(
-          [&](unsigned int const i, std::size_t const j) { Kokkos::atomic_add(&sums(j), x(i)); });
+          [&](unsigned int const i, unsigned int const j) { Kokkos::atomic_add(&sums(j), x(i)); });
       });
   }
 
@@ -531,12 +580,11 @@ public:
     if(n_cells == 0)
       return;
 
-    unsigned int const n_p = block_size;
-    unsigned int const n_u = augmented_operator->get_block_size().second;
-
     auto const offsets    = block_offsets;
     auto const numbers    = block_numbers;
-    auto const blocks     = augmented_operator->get_block_values();
+    auto const rows       = block_rows;
+    auto const positions  = value_offsets;
+    auto const blocks     = augmented_operator->get_blocks();
     auto const inverse    = this->cell_blocks;
     auto const first_dofs = this->first_dof_of_cell;
     auto const solution   = solution_values;
@@ -546,7 +594,7 @@ public:
       ScratchValues;
 
     auto policy = create_batched_policy(n_cells);
-    policy.set_scratch_size(0, Kokkos::PerTeam(ScratchValues::shmem_size(n_u)));
+    policy.set_scratch_size(0, Kokkos::PerTeam(ScratchValues::shmem_size(this->max_cell_size)));
     typedef typename decltype(policy)::member_type Member;
 
     Kokkos::parallel_for(
@@ -557,6 +605,7 @@ public:
         if(set.multiplicities(c) == 0)
           return;
 
+        unsigned int const   n_u          = inverse.n_rows(c);
         NumberPatch const    multiplicity = set.multiplicities(c);
         Number const * const b            = src + first_dofs(c);
 
@@ -565,10 +614,11 @@ public:
           NumberPatch sum = multiplicity * NumberPatch(b[j]);
           for(unsigned int block = offsets(c); block < offsets(c + 1); ++block)
           {
-            Number const * const values =
-              blocks.data() + std::size_t(numbers(block)) * n_p * n_u + j;
+            unsigned int const   n_p    = blocks.n_rows(numbers(block));
+            Number const * const values = blocks.get(numbers(block)) + j;
+            unsigned int const   first  = positions(c) + (block - offsets(c)) * rows(c);
             for(unsigned int i = 0; i < n_p; ++i)
-              sum -= NumberPatch(values[i * n_u]) * solution(std::size_t(block) * n_p + i);
+              sum -= NumberPatch(values[i * n_u]) * solution(first + i);
           }
           rhs(j) = sum;
         });
@@ -598,11 +648,13 @@ private:
 
   std::shared_ptr<AugmentedOperator<dim, Number>> augmented_operator;
 
-  // number of rows of the blocks B_Qc
-  unsigned int block_size = 0;
-
   // blocks B_Qc for every locally owned or ghost cell c
   Indices block_offsets, block_numbers;
+
+  // Maximum number of rows of the blocks of every cell c. The values of a cell in `rhs_values` and
+  // `solution_values` start at `value_offsets`, with the same number of values for all its blocks.
+  Indices      block_rows, value_offsets;
+  unsigned int n_values = 0;
 
   DenseMatrices<NumberPatch> mass_matrices;
 

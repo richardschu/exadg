@@ -205,7 +205,7 @@ implemented on the GPU:
 - vertex patches: iterative solvers (`VertexPatchSolver::CG`, `GMRES`, `Multigrid`), inner iterations of
   `VertexPatchSolver::Woodbury`, and `VertexPatchOrdering::Downwind`,
 - momentum equation with `GradDivFormulation::AugmentationExactPreconditioner`: smoothers other than
-  `VertexPatchSolver::Woodbury`, `GradDivTransferCorrection`, moving and mixed meshes,
+  `VertexPatchSolver::Woodbury`, `GradDivTransferCorrection`, and moving meshes,
 - momentum equation: multigrid with H(div)-conforming elements.
 
 Vertex patches of degree 2 in 3D, additive, single precision, on a laptop GPU (GeForce RTX 5070 Ti) with 1 rank and

@@ -43,6 +43,22 @@
     patches on the CPU (384 dofs): 2 applications
   2D, simplices, variable viscosity, float only, multiplicative patches: OK
     patches on the CPU (384 dofs): 2 applications, average of color steps 1.0000e+01
+  2D, mixed mesh, variable viscosity, operator: OK
+  2D, mixed mesh, variable viscosity, additive patches: OK
+    patches on the CPU (336 dofs): 2 applications
+  2D, mixed mesh, variable viscosity, multiplicative patches: OK
+    patches on the CPU (336 dofs): 2 applications, average of color steps 1.0000e+01
+  2D, mixed mesh, variable viscosity, float, operator: OK
+  2D, mixed mesh, variable viscosity, float, additive patches: OK
+    patches on the CPU (336 dofs): 2 applications
+  2D, mixed mesh, variable viscosity, float, multiplicative patches: OK
+    patches on the CPU (336 dofs): 2 applications, average of color steps 1.0000e+01
+  2D, mixed mesh, variable viscosity, float only, operator: OK
+  2D, mixed mesh, variable viscosity, float only, additive patches: OK
+    patches on the CPU (336 dofs): 2 applications
+  2D, mixed mesh, variable viscosity, float only, multiplicative patches: OK
+    patches on the CPU (336 dofs): 2 applications, average of color steps 1.0000e+01
+  2D, coupled solver, mixed mesh: OK
   2D, coupled solver, simplices: OK
   3D, hypercubes, operator: OK
   3D, hypercubes, additive patches: OK
@@ -89,4 +105,20 @@
     patches on the CPU (9600 dofs): 2 applications
   3D, simplices, variable viscosity, float only, multiplicative patches: OK
     patches on the CPU (9600 dofs): 2 applications, average of color steps 1.7000e+01
+  3D, mixed mesh, variable viscosity, operator: OK
+  3D, mixed mesh, variable viscosity, additive patches: OK
+    patches on the CPU (11664 dofs): 2 applications
+  3D, mixed mesh, variable viscosity, multiplicative patches: OK
+    patches on the CPU (11664 dofs): 2 applications, average of color steps 2.9000e+01
+  3D, mixed mesh, variable viscosity, float, operator: OK
+  3D, mixed mesh, variable viscosity, float, additive patches: OK
+    patches on the CPU (11664 dofs): 2 applications
+  3D, mixed mesh, variable viscosity, float, multiplicative patches: OK
+    patches on the CPU (11664 dofs): 2 applications, average of color steps 2.9000e+01
+  3D, mixed mesh, variable viscosity, float only, operator: OK
+  3D, mixed mesh, variable viscosity, float only, additive patches: OK
+    patches on the CPU (11664 dofs): 2 applications
+  3D, mixed mesh, variable viscosity, float only, multiplicative patches: OK
+    patches on the CPU (11664 dofs): 2 applications, average of color steps 2.9000e+01
+  3D, coupled solver, mixed mesh: OK
   3D, coupled solver, hypercubes: OK

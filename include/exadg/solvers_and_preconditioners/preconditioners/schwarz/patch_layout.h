@@ -36,12 +36,12 @@
 #include <deal.II/base/partitioner.h>
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/dofs/dof_tools.h>
-#include <deal.II/fe/fe_dgq.h>
-#include <deal.II/fe/fe_q.h>
-#include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/la_parallel_vector.h>
 #include <deal.II/matrix_free/matrix_free.h>
+
+// ExaDG
+#include <exadg/operators/finite_element.h>
 
 namespace ExaDG
 {
@@ -60,10 +60,9 @@ get_dof_indices(dealii::DoFHandler<dim> const &                dof_handler,
                 int const                                      tria_index,
                 std::vector<dealii::types::global_dof_index> & dof_indices)
 {
-  dof_indices.resize(dof_handler.get_fe().n_dofs_per_cell());
-
   if(on_level)
   {
+    dof_indices.resize(dof_handler.get_fe().n_dofs_per_cell());
     typename dealii::DoFHandler<dim>::level_cell_iterator cell(&dof_handler.get_triangulation(),
                                                                tria_level,
                                                                tria_index,
@@ -76,6 +75,7 @@ get_dof_indices(dealii::DoFHandler<dim> const &                dof_handler,
                                                          tria_level,
                                                          tria_index,
                                                          &dof_handler);
+    dof_indices.resize(cell->get_fe().n_dofs_per_cell());
     cell->get_dof_indices(dof_indices);
   }
 }
@@ -226,10 +226,11 @@ struct PatchCell
  * consistent between processes:
  * - PatchType::Cell: constant discontinuous element, one patch per cell,
  * - PatchType::Vertex: linear continuous element, one patch per vertex,
- * of the reference cell of the mesh (hypercubes or simplices, no mixed
- * meshes). A cell belongs to the patches of the degrees of freedom of the
- * patch element on the cell, i.e., n_copies = dofs per cell of the patch
- * element (vertex patches: 2^dim for hypercubes, dim + 1 for simplices).
+ * of the reference cell of the mesh. A cell belongs to the patches of the
+ * degrees of freedom of the patch element on the cell, i.e., n_copies = dofs
+ * per cell of the patch element (vertex patches: number of vertices). On mixed
+ * meshes, n_copies is the maximum over the types of cells, and mixed meshes
+ * are only supported on active meshes and without the copies below.
  *
  * The layout provides
  * - the cells of the locally owned patches, see compute_patch_cells(), for
@@ -260,11 +261,6 @@ public:
     dealii::DoFHandler<dim> const & dof_handler = matrix_free->get_dof_handler(dof_index);
     auto const &                    tria        = dof_handler.get_triangulation();
 
-    bool const is_simplex = tria.all_reference_cells_are_simplex();
-    AssertThrow(tria.all_reference_cells_are_hyper_cube() or is_simplex,
-                dealii::ExcMessage("Patches require meshes with a single type of cells, "
-                                   "hypercubes or simplices."));
-
     is_dg =
       dof_handler.get_fe().n_dofs_per_vertex() == 0 and dof_handler.get_fe().n_dofs_per_face() == 0;
     with_copies = is_dg and setup_copies;
@@ -274,25 +270,29 @@ public:
 
     dofs_per_cell = dof_handler.get_fe().n_dofs_per_cell();
 
-    if(type == PatchType::Vertex)
-    {
-      if(is_simplex)
-        fe_patch = std::make_unique<dealii::FE_SimplexP<dim>>(1);
-      else
-        fe_patch = std::make_unique<dealii::FE_Q<dim>>(1);
-    }
-    else
-    {
-      if(is_simplex)
-        fe_patch = std::make_unique<dealii::FE_SimplexDGP<dim>>(0);
-      else
-        fe_patch = std::make_unique<dealii::FE_DGQ<dim>>(0);
-    }
+    bool const is_mixed = tria.is_mixed_mesh();
+    AssertThrow(not is_mixed or not on_level,
+                dealii::ExcMessage("Patches on the levels of a triangulation are not "
+                                   "implemented for mixed meshes."));
+    AssertThrow(not is_mixed or not with_copies,
+                dealii::ExcMessage("The matrix-free vertex patch solvers (VertexPatchSolver::CG, "
+                                   "VertexPatchSolver::GMRES, VertexPatchSolver::Multigrid) do "
+                                   "not support mixed meshes."));
 
-    n_copies = fe_patch->n_dofs_per_cell();
+    ElementType const element_type = is_mixed ? ElementType::Mixed :
+                                     tria.all_reference_cells_are_simplex() ?
+                                                ElementType::Simplex :
+                                                ElementType::Hypercube;
+
+    fe_patch = create_finite_element<dim>(element_type,
+                                          type == PatchType::Cell /* is_dg */,
+                                          1 /* n_components */,
+                                          type == PatchType::Cell ? 0 : 1 /* degree */);
+
+    n_copies = fe_patch->max_dofs_per_cell();
 
     dof_handler_patches.reinit(tria);
-    dof_handler_patches.distribute_dofs(*fe_patch);
+    distribute_dofs(dof_handler_patches, *fe_patch);
     if(on_level)
       dof_handler_patches.distribute_mg_dofs();
 
@@ -325,7 +325,7 @@ public:
 
         get_dof_indices(
           dof_handler_patches, on_level, cell_it->level(), cell_it->index(), patch_indices);
-        for(unsigned int i = 0; i < n_copies; ++i)
+        for(unsigned int i = 0; i < patch_indices.size(); ++i)
           cell_patch_dofs[cell * n_copies + i] = patch_indices[i];
       }
     }
@@ -408,15 +408,16 @@ public:
 
     std::vector<std::vector<PatchCell>> patch_cells(owned_patches.n_elements());
 
-    std::vector<dealii::types::global_dof_index> patch_indices(n_copies);
+    std::vector<dealii::types::global_dof_index> patch_indices;
 
     auto const add_cell = [&](auto const & cell) {
+      patch_indices.resize(on_level ? n_copies : cell->get_fe().n_dofs_per_cell());
       if(on_level)
         cell->get_mg_dof_indices(patch_indices);
       else
         cell->get_dof_indices(patch_indices);
 
-      for(unsigned int i = 0; i < n_copies; ++i)
+      for(unsigned int i = 0; i < patch_indices.size(); ++i)
         if(owned_patches.is_element(patch_indices[i]))
           patch_cells[owned_patches.index_within_set(patch_indices[i])].push_back(
             {cell->level(), cell->index(), i});
@@ -515,8 +516,8 @@ public:
   bool         on_level = false;
 
   // patch element and its global numbering of the patches
-  std::unique_ptr<dealii::FiniteElement<dim>> fe_patch;
-  dealii::DoFHandler<dim>                     dof_handler_patches;
+  std::shared_ptr<dealii::hp::FECollection<dim>> fe_patch;
+  dealii::DoFHandler<dim>                        dof_handler_patches;
 
   std::shared_ptr<dealii::Utilities::MPI::Partitioner const> patch_partitioner;
 

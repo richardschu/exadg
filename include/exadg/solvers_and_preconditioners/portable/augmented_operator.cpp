@@ -26,7 +26,6 @@
 // ExaDG
 #include <exadg/matrix_free/portable/rank_group.h>
 #include <exadg/solvers_and_preconditioners/portable/augmented_operator.h>
-#include <exadg/solvers_and_preconditioners/portable/batched_linear_algebra.h>
 #include <exadg/utilities/profiler.h>
 
 // C/C++
@@ -40,6 +39,19 @@ namespace ExaDG
 {
 namespace Portable
 {
+namespace
+{
+// row by row
+template<typename Number>
+void
+copy_entries(dealii::FullMatrix<double> const & matrix, Number * const values)
+{
+  for(unsigned int i = 0; i < matrix.m(); ++i)
+    for(unsigned int j = 0; j < matrix.n(); ++j)
+      values[i * matrix.n() + j] = matrix(i, j);
+}
+} // namespace
+
 template<int dim, typename Number>
 AugmentedOperator<dim, Number>::AugmentedOperator(
   std::shared_ptr<OperatorBase<Number>> base_operator,
@@ -57,16 +69,8 @@ AugmentedOperator<dim, Number>::AugmentedOperator(
   AssertThrow(gamma > 0.0, dealii::ExcMessage("The coefficient has to be positive."));
 
   for(Block const & block : blocks)
-  {
-    n_rows    = std::max<unsigned int>(n_rows, block.matrix.m());
-    n_columns = std::max<unsigned int>(n_columns, block.matrix.n());
-  }
-  n_rows    = dealii::Utilities::MPI::max(n_rows, mpi_comm);
-  n_columns = dealii::Utilities::MPI::max(n_columns, mpi_comm);
-  for(Block const & block : blocks)
-    AssertThrow(block.matrix.m() == n_rows and block.matrix.n() == n_columns,
-                dealii::ExcMessage("The augmented operator is only implemented on the device for "
-                                   "meshes with one type of cells."));
+    max_n_rows = std::max<unsigned int>(max_n_rows, block.matrix.m());
+  max_n_rows = dealii::Utilities::MPI::max(max_n_rows, mpi_comm);
 
   std::sort(blocks.begin(), blocks.end(), [](Block const & a, Block const & b) {
     return std::make_pair(a.row_cell, a.column_cell->global_active_cell_index()) <
@@ -81,7 +85,7 @@ AugmentedOperator<dim, Number>::AugmentedOperator(
   }
 
   setup_blocks_of_columns(dof_handler, blocks);
-  copy_blocks_to_device(blocks);
+  copy_blocks_to_device(dof_handler, blocks);
 }
 
 template<int dim, typename Number>
@@ -100,20 +104,21 @@ AugmentedOperator<dim, Number>::setup_blocks_of_columns(dealii::DoFHandler<dim> 
   std::uint64_t const first_block = first_block_of_rank[this_rank];
 
   // The owner of the cell c gets the blocks from the owners of the cells Q.
-  typedef std::tuple<CellIndex, CellIndex, std::uint64_t> Entry; // c, Q, index
-  std::map<unsigned int, std::vector<Entry>>              to_owners;
+  typedef std::tuple<CellIndex, CellIndex, std::uint64_t, unsigned int> Entry; // c, BlockIndex
+  std::map<unsigned int, std::vector<Entry>>                            to_owners;
   for(unsigned int b = 0; b < blocks.size(); ++b)
   {
     auto const & c = blocks[b].column_cell;
     to_owners[c->subdomain_id()].emplace_back(c->global_active_cell_index(),
                                               blocks[b].row_cell,
-                                              first_block + b);
+                                              first_block + b,
+                                              blocks[b].matrix.m());
   }
 
   auto const add_blocks = [&](std::map<unsigned int, std::vector<Entry>> const & entries) {
     for(auto const & [rank, list] : entries)
-      for(auto const & [c, Q, index] : list)
-        blocks_of_columns[c].push_back({Q, index});
+      for(auto const & [c, Q, index, n_rows] : list)
+        blocks_of_columns[c].push_back({Q, index, n_rows});
   };
   add_blocks(dealii::Utilities::MPI::some_to_some(mpi_comm, to_owners));
 
@@ -128,7 +133,7 @@ AugmentedOperator<dim, Number>::setup_blocks_of_columns(dealii::DoFHandler<dim> 
     for(auto const & [rank, cells] : dealii::Utilities::MPI::some_to_some(mpi_comm, requests))
       for(CellIndex const c : cells)
         for(BlockIndex const & block : blocks_of_columns.at(c))
-          answers[rank].emplace_back(c, block.row_cell, block.index);
+          answers[rank].emplace_back(c, block.row_cell, block.index, block.n_rows);
     add_blocks(dealii::Utilities::MPI::some_to_some(mpi_comm, answers));
   }
 
@@ -145,7 +150,7 @@ AugmentedOperator<dim, Number>::setup_blocks_of_columns(dealii::DoFHandler<dim> 
 
   dealii::IndexSet ghost_blocks(owned_blocks.size()), ghost_rows(owned_cells.size());
   for(auto const & [c, list] : blocks_of_columns)
-    for(auto const & [Q, index] : list)
+    for(auto const & [Q, index, n_rows] : list)
       if(not(owned_cells.is_element(Q)))
       {
         ghost_blocks.add_index(index);
@@ -160,7 +165,7 @@ AugmentedOperator<dim, Number>::setup_blocks_of_columns(dealii::DoFHandler<dim> 
   {
     std::set<std::pair<unsigned int, CellIndex>> rows;
     for(auto const & [c, list] : blocks_of_columns)
-      for(auto const & [Q, index] : list)
+      for(auto const & [Q, index, n_rows] : list)
         if(not(owned_cells.is_element(Q)))
         {
           auto const it =
@@ -175,21 +180,23 @@ AugmentedOperator<dim, Number>::setup_blocks_of_columns(dealii::DoFHandler<dim> 
 
 template<int dim, typename Number>
 void
-AugmentedOperator<dim, Number>::copy_blocks_to_device(std::vector<Block> const & blocks)
+AugmentedOperator<dim, Number>::copy_blocks_to_device(dealii::DoFHandler<dim> const & dof_handler,
+                                                      std::vector<Block> const &      blocks)
 {
   RankGroup const & group = block_partitioner->get_group();
 
   // blocks, and their columns, of the locally owned cells Q
   std::vector<unsigned int>                    n_blocks, columns;
-  std::vector<dealii::types::global_dof_index> dof_indices(n_columns);
+  std::vector<dealii::types::global_dof_index> dof_indices;
   for(unsigned int b = 0; b < blocks.size(); ++b)
   {
     if(b == 0 or blocks[b - 1].row_cell != blocks[b].row_cell)
       n_blocks.push_back(0);
     ++n_blocks.back();
 
+    dof_indices.resize(blocks[b].matrix.n());
     blocks[b].column_cell->get_dof_indices(dof_indices);
-    for(unsigned int i = 1; i < n_columns; ++i)
+    for(unsigned int i = 1; i < dof_indices.size(); ++i)
       AssertThrow(dof_indices[i] == dof_indices[0] + i,
                   dealii::ExcMessage("Degrees of freedom of a cell are not contiguous."));
     columns.push_back(dof_partitioner->get_index(dof_indices[0]));
@@ -208,51 +215,120 @@ AugmentedOperator<dim, Number>::copy_blocks_to_device(std::vector<Block> const &
     offsets.push_back(offset);
   gather_values_on_device(group, block_offsets, "block_offsets", offsets);
 
-  // values of the blocks including the ones of other ranks
-  std::size_t const n_entries = std::size_t(n_rows) * n_columns;
-  auto const        values =
-    create_shared_view(group, block_values, "block_values", block_partitioner->size() * n_entries);
-
+  // blocks including the ones of other ranks
   std::uint64_t const first_block =
     first_block_of_rank[dealii::Utilities::MPI::this_mpi_process(mpi_comm)];
 
-  for(unsigned int b = 0; b < blocks.size(); ++b)
+  struct GhostBlock
   {
-    std::size_t const first = block_partitioner->get_index(first_block + b) * n_entries;
-    for(unsigned int i = 0; i < n_rows; ++i)
-      for(unsigned int j = 0; j < n_columns; ++j)
-        values(first + i * n_columns + j) = blocks[b].matrix(i, j);
-  }
+    std::uint64_t index;
+    unsigned int  n_rows, n_columns;
+  };
+  std::map<unsigned int, std::vector<GhostBlock>> ghost_blocks;
+  {
+    std::map<CellIndex, unsigned int> n_dofs_of_cell;
+    for(auto const & cell : dof_handler.active_cell_iterators())
+      if(not(cell->is_artificial()))
+        n_dofs_of_cell[cell->global_active_cell_index()] = cell->get_fe().n_dofs_per_cell();
 
-  {
-    dealii::IndexSet const &                           ghosts = block_partitioner->get_ghosts();
-    std::map<unsigned int, std::vector<std::uint64_t>> requests;
+    dealii::IndexSet const & ghosts = block_partitioner->get_ghosts();
     for(auto const & [c, list] : blocks_of_columns)
-      for(auto const & [Q, index] : list)
+      for(auto const & [Q, index, n_rows] : list)
         if(ghosts.is_element(index))
         {
           auto const it =
             std::upper_bound(first_block_of_rank.begin(), first_block_of_rank.end(), index);
-          requests[it - first_block_of_rank.begin() - 1].push_back(index);
+          ghost_blocks[it - first_block_of_rank.begin() - 1].push_back(
+            {index, n_rows, n_dofs_of_cell.at(c)});
         }
+  }
+
+  std::vector<MatrixSize> sizes;
+  for(unsigned int b = 0; b < blocks.size(); ++b)
+    sizes.push_back({block_partitioner->get_index(first_block + b),
+                     static_cast<unsigned int>(blocks[b].matrix.m()),
+                     static_cast<unsigned int>(blocks[b].matrix.n())});
+  for(auto const & [rank, list] : ghost_blocks)
+    for(GhostBlock const & block : list)
+      sizes.push_back({block_partitioner->get_index(block.index), block.n_rows, block.n_columns});
+
+  std::vector<std::size_t> const first_entries =
+    allocate_matrices(group, "blocks", block_partitioner->size(), sizes, blocks_device);
+
+  auto const values =
+    create_shared_view(group, blocks_device.values, "blocks", first_entries.back());
+  for(unsigned int b = 0; b < blocks.size(); ++b)
+    copy_entries(blocks[b].matrix,
+                 &values(first_entries[block_partitioner->get_index(first_block + b)]));
+
+  {
+    std::map<unsigned int, std::vector<std::uint64_t>> requests;
+    for(auto const & [rank, list] : ghost_blocks)
+      for(GhostBlock const & block : list)
+        requests[rank].push_back(block.index);
 
     std::map<unsigned int, std::vector<Number>> answers;
     for(auto const & [rank, indices] : dealii::Utilities::MPI::some_to_some(mpi_comm, requests))
       for(std::uint64_t const index : indices)
       {
-        dealii::FullMatrix<double> const & matrix = blocks[index - first_block].matrix;
-        for(unsigned int i = 0; i < n_rows; ++i)
-          for(unsigned int j = 0; j < n_columns; ++j)
-            answers[rank].push_back(matrix(i, j));
+        dealii::FullMatrix<double> const & matrix  = blocks[index - first_block].matrix;
+        std::vector<Number> &              entries = answers[rank];
+        entries.resize(entries.size() + matrix.n_elements());
+        copy_entries(matrix, entries.data() + entries.size() - matrix.n_elements());
       }
 
     for(auto const & [rank, entries] : dealii::Utilities::MPI::some_to_some(mpi_comm, answers))
-      for(unsigned int b = 0; b < requests[rank].size(); ++b)
-        std::copy_n(entries.begin() + b * n_entries,
-                    n_entries,
-                    &values(block_partitioner->get_index(requests[rank][b]) * n_entries));
+    {
+      Number const * ptr = entries.data();
+      for(GhostBlock const & block : ghost_blocks.at(rank))
+      {
+        std::size_t const n = std::size_t(block.n_rows) * block.n_columns;
+        std::copy_n(ptr, n, &values(first_entries[block_partitioner->get_index(block.index)]));
+        ptr += n;
+      }
+    }
   }
-  values.copy_to_device(block_values);
+  values.copy_to_device(blocks_device.values);
+
+  // sizes of the inverse mass matrices
+  std::vector<MatrixSize> sizes_mass;
+  for(auto const & [c, list] : blocks_of_columns)
+    for(auto const & [Q, index, n_rows] : list)
+      sizes_mass.push_back({row_partitioner->get_index(Q), n_rows, n_rows});
+  first_entries_mass = allocate_matrices(row_partitioner->get_group(),
+                                         "inverse_mass_matrices",
+                                         row_partitioner->size(),
+                                         sizes_mass,
+                                         inverse_mass_matrices);
+}
+
+template<int dim, typename Number>
+std::vector<std::size_t>
+AugmentedOperator<dim, Number>::allocate_matrices(RankGroup const &               group,
+                                                  std::string const &             name,
+                                                  unsigned int const              n_matrices,
+                                                  std::vector<MatrixSize> const & sizes,
+                                                  DenseMatrices<Number> &         matrices)
+{
+  // Several ranks of the group may write the same numbers.
+  auto const rows    = create_shared_view(group, matrices.n_rows, name + "_rows", n_matrices);
+  auto const columns = create_shared_view(group, matrices.n_columns, name + "_columns", n_matrices);
+  for(MatrixSize const & size : sizes)
+  {
+    rows(size.index)    = size.n_rows;
+    columns(size.index) = size.n_columns;
+  }
+  rows.copy_to_device(matrices.n_rows);
+  columns.copy_to_device(matrices.n_columns);
+
+  std::vector<std::size_t> first_entries(1, 0);
+  for(unsigned int m = 0; m < n_matrices; ++m)
+    first_entries.push_back(first_entries.back() + std::size_t(rows(m)) * columns(m));
+
+  if(group.is_owner())
+    matrices.reinit(name, matrices.n_rows, matrices.n_columns);
+
+  return first_entries;
 }
 
 template<int dim, typename Number>
@@ -265,21 +341,15 @@ AugmentedOperator<dim, Number>::update_inverse_mass()
 
   ProfilerScope const scope("Update inverse mass");
 
-  auto const        inverse_mass = get_inverse_mass();
-  std::size_t const n_entries    = std::size_t(n_rows) * n_rows;
+  auto const inverse_mass = get_inverse_mass();
 
   auto const values = create_shared_view(row_partitioner->get_group(),
-                                         inverse_mass_values,
-                                         "inverse_mass_values",
-                                         row_partitioner->size() * n_entries);
+                                         inverse_mass_matrices.values,
+                                         "inverse_mass_matrices",
+                                         first_entries_mass.back());
 
   for(auto const & [Q, matrix] : inverse_mass)
-  {
-    std::size_t const first = row_partitioner->get_index(Q) * n_entries;
-    for(unsigned int i = 0; i < n_rows; ++i)
-      for(unsigned int j = 0; j < n_rows; ++j)
-        values(first + i * n_rows + j) = matrix(i, j);
-  }
+    copy_entries(matrix, &values(first_entries_mass[row_partitioner->get_index(Q)]));
 
   typedef std::vector<std::pair<CellIndex, std::vector<Number>>> Matrices;
   std::map<unsigned int, Matrices>                               send;
@@ -288,17 +358,17 @@ AugmentedOperator<dim, Number>::update_inverse_mass()
     {
       dealii::FullMatrix<double> const & matrix = inverse_mass.at(Q);
 
-      std::vector<Number> entries;
-      for(unsigned int i = 0; i < n_rows; ++i)
-        for(unsigned int j = 0; j < n_rows; ++j)
-          entries.push_back(matrix(i, j));
+      std::vector<Number> entries(matrix.n_elements());
+      copy_entries(matrix, entries.data());
       send[rank].emplace_back(Q, entries);
     }
   for(auto const & [rank, matrices] : dealii::Utilities::MPI::some_to_some(mpi_comm, send))
     for(auto const & [Q, entries] : matrices)
-      std::copy(entries.begin(), entries.end(), &values(row_partitioner->get_index(Q) * n_entries));
+      std::copy(entries.begin(),
+                entries.end(),
+                &values(first_entries_mass[row_partitioner->get_index(Q)]));
 
-  values.copy_to_device(inverse_mass_values);
+  values.copy_to_device(inverse_mass_matrices.values);
 }
 
 template<int dim, typename Number>
@@ -371,17 +441,15 @@ AugmentedOperator<dim, Number>::apply_augmentation(Number * const       dst,
     ScratchValues;
 
   auto policy = create_batched_policy(block_offsets.extent(0) - 1);
-  policy.set_scratch_size(0, Kokkos::PerTeam(2 * ScratchValues::shmem_size(n_rows)));
+  policy.set_scratch_size(0, Kokkos::PerTeam(2 * ScratchValues::shmem_size(max_n_rows)));
   typedef typename decltype(policy)::member_type Member;
 
   auto const offsets = block_offsets;
   auto const columns = first_dofs;
-  auto const blocks  = block_values;
-  auto const inverse = inverse_mass_values;
+  auto const blocks  = blocks_device;
+  auto const inverse = inverse_mass_matrices;
 
-  unsigned int const n_p    = n_rows;
-  unsigned int const n_u    = n_columns;
-  Number const       factor = gamma;
+  Number const factor = gamma;
 
   // The locally owned cells and their blocks are the first ones on the device.
   Kokkos::parallel_for(
@@ -390,7 +458,13 @@ AugmentedOperator<dim, Number>::apply_augmentation(Number * const       dst,
     KOKKOS_LAMBDA(Member const & member) {
       unsigned int const  Q     = member.league_rank();
       unsigned int const  begin = offsets(Q), end = offsets(Q + 1);
+      unsigned int const  n_p = inverse.n_rows(Q);
       ScratchValues const b(member.team_scratch(0), n_p), p(member.team_scratch(0), n_p);
+
+      // The loops over the entries of all blocks use the same number of columns for all blocks.
+      unsigned int n_u = 0;
+      for(unsigned int block = begin; block < end; ++block)
+        n_u = Kokkos::max(n_u, blocks.n_columns(block));
 
       Kokkos::parallel_for(Kokkos::TeamThreadRange(member, n_p), [&](unsigned int const i) {
         Number sum = 0.0;
@@ -399,25 +473,30 @@ AugmentedOperator<dim, Number>::apply_augmentation(Number * const       dst,
           [&](unsigned int const k, Number & value) {
             unsigned int const block = begin + k / n_u;
             unsigned int const j     = k % n_u;
-            value += blocks((std::size_t(block) * n_p + i) * n_u + j) * src[columns(block) + j];
+            unsigned int const n     = blocks.n_columns(block);
+            if(j < n)
+              value += blocks.get(block)[i * n + j] * src[columns(block) + j];
           },
           sum);
         Kokkos::single(Kokkos::PerThread(member), [&]() { b(i) = sum; });
       });
       member.team_barrier();
 
-      multiply_matrix_vector<false>(
-        member, inverse.data() + std::size_t(Q) * n_p * n_p, n_p, n_p, factor, b.data(), p.data());
+      multiply_matrix_vector<false>(member, inverse.get(Q), n_p, n_p, factor, b.data(), p.data());
       member.team_barrier();
 
       Kokkos::parallel_for(Kokkos::TeamVectorRange(member, (end - begin) * n_u),
                            [&](unsigned int const k) {
                              unsigned int const block = begin + k / n_u;
                              unsigned int const j     = k % n_u;
+                             unsigned int const n     = blocks.n_columns(block);
+                             if(j >= n)
+                               return;
 
-                             Number sum = 0.0;
+                             Number const * const values = blocks.get(block);
+                             Number               sum    = 0.0;
                              for(unsigned int i = 0; i < n_p; ++i)
-                               sum += blocks((std::size_t(block) * n_p + i) * n_u + j) * p(i);
+                               sum += values[i * n + j] * p(i);
                              Kokkos::atomic_add(&dst[columns(block) + j], sum);
                            });
     });

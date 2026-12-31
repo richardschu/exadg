@@ -30,6 +30,7 @@
 #include <exadg/matrix_free/portable/group_partitioner.h>
 #include <exadg/matrix_free/portable/operator_base.h>
 #include <exadg/matrix_free/portable/vector.h>
+#include <exadg/solvers_and_preconditioners/portable/batched_linear_algebra.h>
 
 // C/C++
 #include <cstdint>
@@ -44,7 +45,7 @@ namespace ExaDG
 namespace Portable
 {
 /**
- * Operator A + gamma B^T M^{-1} B on the device for discontinuous elements and one type of cells.
+ * Operator A + gamma B^T M^{-1} B on the device for discontinuous elements.
  * The operator A is another operator on the device with face integrals. M consists of one block per
  * cell, and the rows of B that belong to a cell Q only depend on the degrees of freedom of Q and
  * the cells c with a common face, e.g. B is the divergence operator and M the mass matrix of the
@@ -78,12 +79,14 @@ public:
   };
 
   /**
-   * Position of a block, where `index` is the global number of the block.
+   * Position of a block, where `index` is the global number of the block and `n_rows` its number
+   * of rows.
    */
   struct BlockIndex
   {
     CellIndex     row_cell;
     std::uint64_t index;
+    unsigned int  n_rows;
   };
 
   /**
@@ -147,15 +150,6 @@ public:
   }
 
   /**
-   * Number of rows and columns of the blocks B_Qc
-   */
-  std::pair<unsigned int, unsigned int>
-  get_block_size() const
-  {
-    return {n_rows, n_columns};
-  }
-
-  /**
    * Returns the blocks of the column that belongs to a locally owned or ghost cell c, sorted by
    * the cells Q. This includes cells Q that do not belong to the ghost cells of this rank.
    */
@@ -184,22 +178,21 @@ public:
   }
 
   /**
-   * Entry (i, j) of the block with number b is `values(n_columns * (b * n_rows + i) + j)`.
+   * Blocks B_Qc, see get_block_number()
    */
-  Kokkos::View<Number *, MemorySpace>
-  get_block_values() const
+  DenseMatrices<Number> const &
+  get_blocks() const
   {
-    return block_values;
+    return blocks_device;
   }
 
   /**
-   * Entry (i, j) of the inverse mass matrix of row number q is `values(n_rows * (q * n_rows + i) +
-   * j)`.
+   * Blocks of M^{-1}, see get_row_number()
    */
-  Kokkos::View<Number *, MemorySpace>
-  get_inverse_mass_values() const
+  DenseMatrices<Number> const &
+  get_inverse_mass_matrices() const
   {
-    return inverse_mass_values;
+    return inverse_mass_matrices;
   }
 
 private:
@@ -210,7 +203,27 @@ private:
                           std::vector<Block> const &      blocks);
 
   void
-  copy_blocks_to_device(std::vector<Block> const & blocks);
+  copy_blocks_to_device(dealii::DoFHandler<dim> const & dof_handler,
+                        std::vector<Block> const &      blocks);
+
+  /**
+   * Sizes of a matrix on the device
+   */
+  struct MatrixSize
+  {
+    unsigned int index, n_rows, n_columns;
+  };
+
+  /**
+   * Allocates matrices on the device. `sizes` contains the matrices known by this rank. Returns the
+   * position of the first entry of all matrices.
+   */
+  static std::vector<std::size_t>
+  allocate_matrices(RankGroup const &               group,
+                    std::string const &             name,
+                    unsigned int const              n_matrices,
+                    std::vector<MatrixSize> const & sizes,
+                    DenseMatrices<Number> &         matrices);
 
   void
   update_inverse_mass();
@@ -238,7 +251,8 @@ private:
 
   MPI_Comm const mpi_comm;
 
-  unsigned int n_rows = 0, n_columns = 0;
+  // maximum number of rows of the blocks
+  unsigned int max_n_rows = 0;
 
   // first global number of the blocks of all ranks
   std::vector<std::uint64_t>                   first_block_of_rank;
@@ -251,7 +265,10 @@ private:
   // numbering of the blocks and of the cells Q, and of the degrees of freedom of the columns
   std::shared_ptr<GroupPartitioner> block_partitioner, row_partitioner, dof_partitioner;
 
-  Kokkos::View<Number *, MemorySpace> block_values, inverse_mass_values;
+  DenseMatrices<Number> blocks_device, inverse_mass_matrices;
+
+  // first entry of every matrix of inverse_mass_matrices
+  std::vector<std::size_t> first_entries_mass;
 
   // blocks of every locally owned cell Q, and first degree of freedom of the cell c of every block
   Indices block_offsets, first_dofs;

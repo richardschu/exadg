@@ -66,6 +66,12 @@ struct WoodburyPatchSystem
 
     // Local indices into `partitioner` in FEEvaluation lexicographic order.
     std::vector<unsigned int> dof_local_indices;
+
+    unsigned int
+    n_u() const
+    {
+      return dof_local_indices.size();
+    }
   };
 
   struct PatchCellConstraint
@@ -73,11 +79,14 @@ struct WoodburyPatchSystem
     // Index into `WoodburyPatchSystem::cells`.
     unsigned int cell_index = 0;
 
+    // First velocity unknown of this cell within the patch.
+    unsigned int offset = 0;
+
     // Row indices in [0, r_eff) of this patch's compressed Schur space that
     // have nonzero coupling to this cell.
     std::vector<unsigned int> row_indices;
 
-    // Compact block B_hat_{P, row_indices, cell} of size (row_indices.size() x n_u_cell).
+    // Compact block B_hat_{P, row_indices, cell} of size (row_indices.size() x n_u).
     dealii::LAPACKFullMatrix<double> B_hat;
   };
 
@@ -99,6 +108,7 @@ struct WoodburyPatchSystem
   {
     unsigned int                     r_eff          = 0;
     unsigned int                     r_uncompressed = 0;
+    unsigned int                     n_u            = 0; // number of velocity unknowns
     std::vector<PatchCellConstraint> cells;
     std::vector<PatchInteriorFace>   interior_faces;
   };
@@ -144,8 +154,7 @@ struct WoodburyPatchSystem
     unsigned int target_index = 0;
   };
 
-  unsigned int n_u_cell = 0;
-  double       gamma    = 0.0;
+  double gamma = 0.0;
 
   // Partitioner covering all velocity DoFs of all locally owned patches.
   std::shared_ptr<dealii::Utilities::MPI::Partitioner const> partitioner;
@@ -180,8 +189,11 @@ struct WoodburyPatchSystem
   std::map<unsigned int, std::vector<unsigned int>>   face_recv_indices;
   std::vector<std::pair<FaceSendEntry, unsigned int>> local_face_targets;
 
+  // Number of velocity unknowns of the cells (a, b) of each face.
+  std::vector<std::pair<unsigned int, unsigned int>> face_sizes;
+
   // Updated on every operator update():
-  // Unfactored cell diagonal blocks A_c (n_u_cell x n_u_cell) for each entry in `cells`.
+  // Unfactored cell diagonal blocks A_c (n_u x n_u) for each entry in `cells`.
   std::vector<dealii::FullMatrix<double>> cell_A;
 
   // Optional off-diagonal interior face blocks (only filled when inner_iterations > 0):

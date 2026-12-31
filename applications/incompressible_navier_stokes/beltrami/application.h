@@ -24,6 +24,7 @@
 
 // ExaDG
 #include <exadg/grid/deformed_cube_manifold.h>
+#include <exadg/grid/hyper_rectangle.h>
 
 namespace ExaDG
 {
@@ -263,7 +264,7 @@ public:
                         "Start steady nonlinear Newton solve from zero velocity/pressure.");
       prm.add_parameter("ElementType",
                         element_type,
-                        "Element type of the grid (Hypercube or Simplex).");
+                        "Element type of the grid (Hypercube, Simplex, or Mixed).");
       prm.add_parameter("SimplexSubdivisions",
                         simplex_subdivisions,
                         "Base cube subdivisions per axis for ElementType = Simplex.");
@@ -414,10 +415,12 @@ private:
 
     // SPATIAL DISCRETIZATION
     this->param.grid.element_type = element_type;
-    if(element_type == ElementType::Simplex)
+    AssertThrow(element_type != ElementType::Mixed or mesh_type == MeshType::Cartesian,
+                dealii::ExcMessage("Only Cartesian meshes are available for ElementType::Mixed."));
+    if(element_type != ElementType::Hypercube)
     {
       this->param.grid.triangulation_type           = TriangulationType::FullyDistributed;
-      this->param.grid.create_coarse_triangulations = true;
+      this->param.grid.create_coarse_triangulations = (element_type == ElementType::Simplex);
       this->param.mapping_degree = (mesh_type == MeshType::Curved) ? this->param.degree_u : 1;
       this->param.mapping_degree_coarse_grids                     = 1;
       this->param.inverse_mass_operator.implementation_type       = InverseMassType::BlockMatrices;
@@ -563,7 +566,27 @@ private:
         double const       left = -1.0, right = 1.0;
         unsigned int const frequency = 2;
 
-        if(element_type == ElementType::Simplex)
+        if(element_type == ElementType::Mixed)
+        {
+          // wedges and pyramids can not be refined
+          std::vector<unsigned int> const repetitions(dim, 1 << global_refinements);
+          dealii::Point<dim>              p1, p2;
+          for(unsigned int d = 0; d < dim; ++d)
+          {
+            p1[d] = left;
+            p2[d] = right;
+          }
+          create_subdivided_hyper_rectangle(tria, repetitions, p1, p2, element_type);
+
+          if(boundary_condition == BoundaryConditionType::Mixed)
+          {
+            for(auto cell : tria.active_cell_iterators())
+              for(auto const & f : cell->face_indices())
+                if(cell->at_boundary(f) and std::fabs(cell->face(f)->center()(0) - right) < 1e-12)
+                  cell->face(f)->set_boundary_id(1);
+          }
+        }
+        else if(element_type == ElementType::Simplex)
         {
           // Create and refine on the undeformed cube so FullyDistributed
           // avoids shortest-diagonal re-cutting (F6); deformation and manifold

@@ -434,6 +434,43 @@ decompose_rows_unweighted(dealii::FullMatrix<double> const & B,
     }
 }
 
+/*
+ * Entries of the columns [begin, end) of a matrix, row by row
+ */
+std::vector<double>
+flatten(dealii::FullMatrix<double> const & matrix, unsigned int const begin, unsigned int const end)
+{
+  std::vector<double> values;
+  values.reserve(std::size_t(matrix.m()) * (end - begin));
+  for(unsigned int i = 0; i < matrix.m(); ++i)
+    for(unsigned int j = begin; j < end; ++j)
+      values.push_back(matrix(i, j));
+  return values;
+}
+
+/*
+ * Exchange of matrices whose sizes are known to the receiver
+ */
+void
+append_matrix(std::vector<double> & buffer, dealii::FullMatrix<double> const & matrix)
+{
+  std::vector<double> const values = flatten(matrix, 0, matrix.n());
+  buffer.insert(buffer.end(), values.begin(), values.end());
+}
+
+void
+extract_matrix(dealii::FullMatrix<double> & matrix,
+               unsigned int const           m,
+               unsigned int const           n,
+               std::vector<double> const &  buffer,
+               std::size_t &                position)
+{
+  AssertIndexRange(position + std::size_t(m) * n, buffer.size() + 1);
+  matrix.reinit(m, n);
+  matrix.fill(buffer.data() + position);
+  position += std::size_t(m) * n;
+}
+
 void
 pack_upper_cholesky_transpose(dealii::FullMatrix<double> const & L, std::vector<double> & packed)
 {
@@ -447,11 +484,12 @@ pack_upper_cholesky_transpose(dealii::FullMatrix<double> const & L, std::vector<
 
 struct CompressedRowRecord
 {
-  dealii::types::global_dof_index global_patch_id = 0;
-  dealii::CellId::binary_type     Q_id            = {};
-  unsigned int                    n_rows          = 0;
+  dealii::types::global_dof_index global_patch_id     = 0;
+  dealii::CellId::binary_type     Q_id                = {};
+  unsigned int                    n_rows              = 0;
+  unsigned int                    n_rows_uncompressed = 0;
 
-  // Pairs of (velocity cell CellId binary, flattened row-major matrix n_rows x n_u_cell).
+  // Pairs of (velocity cell CellId binary, flattened row-major matrix n_rows x n_u).
   std::vector<std::pair<dealii::CellId::binary_type, std::vector<double>>> cell_blocks;
 
   template<class Archive>
@@ -461,6 +499,7 @@ struct CompressedRowRecord
     ar & global_patch_id;
     ar & Q_id;
     ar & n_rows;
+    ar & n_rows_uncompressed;
     ar & cell_blocks;
   }
 };
@@ -1309,18 +1348,16 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   MPI_Comm const                  mpi_comm      = dof_handler_u.get_mpi_communicator();
   unsigned int const              this_rank = dealii::Utilities::MPI::this_mpi_process(mpi_comm);
 
-  AssertThrow(dof_handler_u.get_fe_collection().size() == 1,
-              dealii::ExcMessage("Vertex patches are not available for mixed meshes."));
-
-  unsigned int const n_u_cell = dof_handler_u.get_fe().n_dofs_per_cell();
-  unsigned int const n_p_cell = matrix_free.get_dof_handler(dof_index_p).get_fe().n_dofs_per_cell();
-
-  std::vector<unsigned int> const & lex_u_mom =
-    matrix_free.get_shape_info(dof_index_u, quad_mom).lexicographic_numbering;
-  std::vector<unsigned int> const & lex_u_div =
-    matrix_free.get_shape_info(dof_index_u, quad_div).lexicographic_numbering;
-  Assert(lex_u_mom == lex_u_div, dealii::ExcInternalError());
-  (void)lex_u_div;
+  // numbering of the degrees of freedom of the integrators for every type of cell
+  std::vector<std::vector<unsigned int>> lex_u;
+  for(unsigned int i = 0; i < dof_handler_u.get_fe_collection().size(); ++i)
+  {
+    lex_u.push_back(
+      matrix_free.get_shape_info(dof_index_u, quad_mom, 0, i, i).lexicographic_numbering);
+    Assert(lex_u.back() ==
+             matrix_free.get_shape_info(dof_index_u, quad_div, 0, i, i).lexicographic_numbering,
+           dealii::ExcInternalError());
+  }
 
   // Preserve ablation flags and cumulative timers across full rebuilds.
   bool const         keep_compress     = system.compress_traces;
@@ -1349,7 +1386,6 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   system.time_total_update        = prev_t_total_upd;
   system.time_solve_local         = prev_t_solve_loc;
   system.time_solve_communication = prev_t_solve_comm;
-  system.n_u_cell                 = n_u_cell;
   system.gamma                    = augmentation_data.gamma;
   system.has_face_schedule        = need_off_diagonal_faces;
   system.refresh_b_hat_on_update  = augmentation_data.use_variable_viscosity_weighting;
@@ -1403,11 +1439,9 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   }
 
   unsigned int const                                        n_sys_cells = system.cells.size();
-  std::vector<std::vector<dealii::types::global_dof_index>> cell_global_dofs(
-    n_sys_cells, std::vector<dealii::types::global_dof_index>(n_u_cell));
-  std::vector<dealii::types::global_dof_index> raw_dofs(n_u_cell);
-  std::vector<dealii::types::global_dof_index> relevant_dofs;
-  relevant_dofs.reserve(n_sys_cells * n_u_cell);
+  std::vector<std::vector<dealii::types::global_dof_index>> cell_global_dofs(n_sys_cells);
+  std::vector<dealii::types::global_dof_index>              raw_dofs;
+  std::vector<dealii::types::global_dof_index>              relevant_dofs;
 
   for(unsigned int c = 0; c < n_sys_cells; ++c)
   {
@@ -1415,12 +1449,12 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
                                                             system.cells[c].tria_level,
                                                             system.cells[c].tria_index,
                                                             &dof_handler_u);
+    raw_dofs.resize(cell_it->get_fe().n_dofs_per_cell());
     cell_it->get_dof_indices(raw_dofs);
-    for(unsigned int j = 0; j < n_u_cell; ++j)
+    for(unsigned int const j : lex_u[cell_it->active_fe_index()])
     {
-      dealii::types::global_dof_index const gdof = raw_dofs[lex_u_mom[j]];
-      cell_global_dofs[c][j]                     = gdof;
-      relevant_dofs.push_back(gdof);
+      cell_global_dofs[c].push_back(raw_dofs[j]);
+      relevant_dofs.push_back(raw_dofs[j]);
     }
   }
 
@@ -1436,12 +1470,8 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
     std::make_shared<dealii::Utilities::MPI::Partitioner>(locally_owned_dofs, ghost_dofs, mpi_comm);
 
   for(unsigned int c = 0; c < n_sys_cells; ++c)
-  {
-    system.cells[c].dof_local_indices.resize(n_u_cell);
-    for(unsigned int j = 0; j < n_u_cell; ++j)
-      system.cells[c].dof_local_indices[j] =
-        system.partitioner->global_to_local(cell_global_dofs[c][j]);
-  }
+    for(auto const i : cell_global_dofs[c])
+      system.cells[c].dof_local_indices.push_back(system.partitioner->global_to_local(i));
 
   // ---------------------------------------------------------------------------
   // 2) Static MPI communication schedule for cell diagonal blocks A_c.
@@ -1491,7 +1521,11 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
   {
     system.patches[p].cells.resize(patch_cell_indices[p].size());
     for(unsigned int lc = 0; lc < patch_cell_indices[p].size(); ++lc)
+    {
       system.patches[p].cells[lc].cell_index = patch_cell_indices[p][lc];
+      system.patches[p].cells[lc].offset     = system.patches[p].n_u;
+      system.patches[p].n_u += system.cells[patch_cell_indices[p][lc]].n_u();
+    }
   }
 
   if(need_off_diagonal_faces)
@@ -1543,6 +1577,8 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
           {
             f_idx            = next_face_idx++;
             face_to_idx[key] = f_idx;
+            system.face_sizes.emplace_back(it_min->get_fe().n_dofs_per_cell(),
+                                           it_max->get_fe().n_dofs_per_cell());
 
             unsigned int const owner = it_min->subdomain_id();
             if(owner == this_rank)
@@ -1714,7 +1750,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
     };
 
   timer.restart();
-  dealii::FullMatrix<double> L_Q(n_p_cell, n_p_cell);
+  dealii::FullMatrix<double> L_Q;
   dealii::FullMatrix<double> W_hat;
   dealii::FullMatrix<double> U_basis;
   dealii::FullMatrix<double> R_unw;
@@ -1725,6 +1761,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
       continue;
 
     unsigned int const                      n_blocks = B_Q[Q].size();
+    unsigned int const                      n_p_cell = B_Q[Q][0].second.m();
     std::vector<dealii::FullMatrix<double>> W_blocks;
     if(not use_cached_metric_schedule)
     {
@@ -1732,7 +1769,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
       W_blocks.resize(n_blocks);
       for(unsigned int b = 0; b < n_blocks; ++b)
       {
-        W_blocks[b].reinit(n_p_cell, n_u_cell);
+        W_blocks[b].reinit(n_p_cell, B_Q[Q][b].second.n());
         L_Q.Tmmult(W_blocks[b], B_Q[Q][b].second);
       }
     }
@@ -1744,9 +1781,10 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
     for(auto const gp : P_Q)
     {
       CompressedRowRecord rec;
-      rec.global_patch_id = gp;
-      rec.Q_id            = Q_id;
-      rec.n_rows          = n_p_cell;
+      rec.global_patch_id     = gp;
+      rec.Q_id                = Q_id;
+      rec.n_rows              = n_p_cell;
+      rec.n_rows_uncompressed = n_p_cell;
 
       for(unsigned int b = 0; b < n_blocks; ++b)
       {
@@ -1755,13 +1793,8 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         if(std::find(P_c.begin(), P_c.end(), gp) == P_c.end())
           continue;
 
-        auto const &        src_mat = use_cached_metric_schedule ? B_Q[Q][b].second : W_blocks[b];
-        std::vector<double> flat(n_p_cell * n_u_cell);
-        for(unsigned int i = 0; i < n_p_cell; ++i)
-          for(unsigned int j = 0; j < n_u_cell; ++j)
-            flat[i * n_u_cell + j] = src_mat(i, j);
-
-        rec.cell_blocks.emplace_back(slot_cellid.at(u_slot), std::move(flat));
+        auto const & src_mat = use_cached_metric_schedule ? B_Q[Q][b].second : W_blocks[b];
+        rec.cell_blocks.emplace_back(slot_cellid.at(u_slot), flatten(src_mat, 0, src_mat.n()));
       }
 
       if(not rec.cell_blocks.empty())
@@ -1795,18 +1828,16 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
       if(not system.compress_traces)
       {
         CompressedRowRecord rec;
-        rec.global_patch_id = gp;
-        rec.Q_id            = Q_id;
-        rec.n_rows          = n_p_cell;
+        rec.global_patch_id     = gp;
+        rec.Q_id                = Q_id;
+        rec.n_rows              = n_p_cell;
+        rec.n_rows_uncompressed = n_p_cell;
         rec.cell_blocks.reserve(block_indices.size());
         for(unsigned int const b : block_indices)
         {
-          auto const &        src_mat = use_cached_metric_schedule ? B_Q[Q][b].second : W_blocks[b];
-          std::vector<double> flat(n_p_cell * n_u_cell);
-          for(unsigned int i = 0; i < n_p_cell; ++i)
-            for(unsigned int j = 0; j < n_u_cell; ++j)
-              flat[i * n_u_cell + j] = src_mat(i, j);
-          rec.cell_blocks.emplace_back(slot_cellid.at(B_Q[Q][b].first), std::move(flat));
+          auto const & src_mat = use_cached_metric_schedule ? B_Q[Q][b].second : W_blocks[b];
+          rec.cell_blocks.emplace_back(slot_cellid.at(B_Q[Q][b].first),
+                                       flatten(src_mat, 0, src_mat.n()));
         }
         dispatch_record(std::move(rec), Q, dealii::numbers::invalid_unsigned_int);
       }
@@ -1824,19 +1855,13 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
               single_basis_idx[b] = system.owned_trace_bases.size();
               system.owned_trace_bases.push_back(U_basis);
             }
-            single_flat[b].resize(single_r[b] * n_u_cell);
-            for(unsigned int i = 0; i < single_r[b]; ++i)
-              for(unsigned int j = 0; j < n_u_cell; ++j)
-                single_flat[b][i * n_u_cell + j] = R_unw(i, j);
+            single_flat[b] = flatten(R_unw, 0, R_unw.n());
           }
           else
           {
             compress_rows_exact(W_blocks[b], W_hat);
-            single_r[b] = W_hat.m();
-            single_flat[b].resize(single_r[b] * n_u_cell);
-            for(unsigned int i = 0; i < single_r[b]; ++i)
-              for(unsigned int j = 0; j < n_u_cell; ++j)
-                single_flat[b][i * n_u_cell + j] = W_hat(i, j);
+            single_r[b]    = W_hat.m();
+            single_flat[b] = flatten(W_hat, 0, W_hat.n());
           }
           single_compressed[b] = true;
         }
@@ -1844,9 +1869,10 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
           continue;
 
         CompressedRowRecord rec;
-        rec.global_patch_id = gp;
-        rec.Q_id            = Q_id;
-        rec.n_rows          = single_r[b];
+        rec.global_patch_id     = gp;
+        rec.Q_id                = Q_id;
+        rec.n_rows              = single_r[b];
+        rec.n_rows_uncompressed = n_p_cell;
         rec.cell_blocks.emplace_back(slot_cellid.at(B_Q[Q][b].first), single_flat[b]);
         dispatch_record(std::move(rec), Q, single_basis_idx[b]);
       }
@@ -1857,15 +1883,20 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         unsigned int                       b_idx   = dealii::numbers::invalid_unsigned_int;
         dealii::FullMatrix<double> const * out_mat = nullptr;
 
+        // first column of every block
+        std::vector<unsigned int> offsets(1, 0);
+        for(unsigned int const b : block_indices)
+          offsets.push_back(offsets.back() + B_Q[Q][b].second.n());
+
         if(use_cached_metric_schedule)
         {
-          dealii::FullMatrix<double> B_concat(n_p_cell, m_blk * n_u_cell);
+          dealii::FullMatrix<double> B_concat(n_p_cell, offsets.back());
           for(unsigned int bi = 0; bi < m_blk; ++bi)
           {
             auto const & Bb = B_Q[Q][block_indices[bi]].second;
             for(unsigned int i = 0; i < n_p_cell; ++i)
-              for(unsigned int j = 0; j < n_u_cell; ++j)
-                B_concat(i, bi * n_u_cell + j) = Bb(i, j);
+              for(unsigned int j = 0; j < Bb.n(); ++j)
+                B_concat(i, offsets[bi] + j) = Bb(i, j);
           }
           decompose_rows_unweighted(B_concat, U_basis, R_unw);
           r = R_unw.m();
@@ -1878,13 +1909,13 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
         }
         else
         {
-          dealii::FullMatrix<double> W_concat(n_p_cell, m_blk * n_u_cell);
+          dealii::FullMatrix<double> W_concat(n_p_cell, offsets.back());
           for(unsigned int bi = 0; bi < m_blk; ++bi)
           {
             auto const & Wb = W_blocks[block_indices[bi]];
             for(unsigned int i = 0; i < n_p_cell; ++i)
-              for(unsigned int j = 0; j < n_u_cell; ++j)
-                W_concat(i, bi * n_u_cell + j) = Wb(i, j);
+              for(unsigned int j = 0; j < Wb.n(); ++j)
+                W_concat(i, offsets[bi] + j) = Wb(i, j);
           }
           compress_rows_exact(W_concat, W_hat);
           r       = W_hat.m();
@@ -1895,19 +1926,14 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
           continue;
 
         CompressedRowRecord rec;
-        rec.global_patch_id = gp;
-        rec.Q_id            = Q_id;
-        rec.n_rows          = r;
+        rec.global_patch_id     = gp;
+        rec.Q_id                = Q_id;
+        rec.n_rows              = r;
+        rec.n_rows_uncompressed = n_p_cell;
         rec.cell_blocks.reserve(m_blk);
         for(unsigned int bi = 0; bi < m_blk; ++bi)
-        {
-          std::vector<double> flat(r * n_u_cell);
-          for(unsigned int i = 0; i < r; ++i)
-            for(unsigned int j = 0; j < n_u_cell; ++j)
-              flat[i * n_u_cell + j] = (*out_mat)(i, bi * n_u_cell + j);
           rec.cell_blocks.emplace_back(slot_cellid.at(B_Q[Q][block_indices[bi]].first),
-                                       std::move(flat));
-        }
+                                       flatten(*out_mat, offsets[bi], offsets[bi + 1]));
         dispatch_record(std::move(rec), Q, b_idx);
       }
     }
@@ -1970,6 +1996,7 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
     for(auto const * rec : recs)
     {
       r_eff += rec->n_rows;
+      patch.r_uncompressed += rec->n_rows_uncompressed;
       for(auto const & cb : rec->cell_blocks)
       {
         unsigned int const sys_c = cellid_to_idx.at(cb.first);
@@ -1978,13 +2005,13 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
       }
     }
 
-    patch.r_eff          = r_eff;
-    patch.r_uncompressed = static_cast<unsigned int>(recs.size()) * n_p_cell;
+    patch.r_eff = r_eff;
     for(unsigned int lc = 0; lc < patch.cells.size(); ++lc)
     {
       patch.cells[lc].row_indices.clear();
       patch.cells[lc].row_indices.reserve(cell_row_counts[lc]);
-      patch.cells[lc].B_hat.reinit(cell_row_counts[lc], n_u_cell);
+      patch.cells[lc].B_hat.reinit(cell_row_counts[lc],
+                                   system.cells[patch.cells[lc].cell_index].n_u());
     }
 
     std::vector<unsigned int> cell_row_cursor(patch.cells.size(), 0);
@@ -2004,10 +2031,11 @@ AugmentedMomentumOperator<dim, Number>::setup_woodbury_patch_data(
 
       for(auto const & cb : rec->cell_blocks)
       {
-        unsigned int const sys_c = cellid_to_idx.at(cb.first);
-        unsigned int const lc    = sys_cell_to_lc.at(sys_c);
-        auto &             pc    = patch.cells[lc];
-        unsigned int &     cur   = cell_row_cursor[lc];
+        unsigned int const sys_c    = cellid_to_idx.at(cb.first);
+        unsigned int const lc       = sys_cell_to_lc.at(sys_c);
+        auto &             pc       = patch.cells[lc];
+        unsigned int &     cur      = cell_row_cursor[lc];
+        unsigned int const n_u_cell = system.cells[sys_c].n_u();
 
         for(unsigned int i = 0; i < rec->n_rows; ++i)
           pc.row_indices.push_back(row_offset + i);
@@ -2046,10 +2074,7 @@ AugmentedMomentumOperator<dim, Number>::refresh_woodbury_b_hat_from_cache(
 {
   dealii::MatrixFree<dim, Number> const & matrix_free = this->get_matrix_free();
   unsigned int const                      dof_index_u = this->get_dof_index();
-  unsigned int const                      dof_index_p = augmentation_data.dof_index_pressure;
   MPI_Comm const     mpi_comm = matrix_free.get_dof_handler(dof_index_u).get_mpi_communicator();
-  unsigned int const n_p_cell = matrix_free.get_dof_handler(dof_index_p).get_fe().n_dofs_per_cell();
-  unsigned int const n_u_cell = system.n_u_cell;
   unsigned int const n_cells  = cell_valid.size();
 
   dealii::Timer timer;
@@ -2061,7 +2086,7 @@ AugmentedMomentumOperator<dim, Number>::refresh_woodbury_b_hat_from_cache(
   std::vector<bool>                basis_ready(n_bases, false);
   std::vector<std::vector<double>> basis_packed(n_bases);
 
-  dealii::FullMatrix<double> L_full(n_p_cell, n_p_cell);
+  dealii::FullMatrix<double> L_full;
   dealii::FullMatrix<double> MU;
   dealii::FullMatrix<double> G_sub;
   dealii::FullMatrix<double> L_sub;
@@ -2086,7 +2111,7 @@ AugmentedMomentumOperator<dim, Number>::refresh_woodbury_b_hat_from_cache(
       {
         auto const &       U = system.owned_trace_bases[basis_idx];
         unsigned int const r = U.n();
-        MU.reinit(n_p_cell, r);
+        MU.reinit(U.m(), r);
         M_inv[q_slot].mmult(MU, U);
         G_sub.reinit(r, r);
         U.Tmmult(G_sub, MU);
@@ -2118,7 +2143,7 @@ AugmentedMomentumOperator<dim, Number>::refresh_woodbury_b_hat_from_cache(
         {
           unsigned int const row_idx  = ct.row_cursor + a;
           unsigned int const base_idx = a * r - (a * (a - 1)) / 2;
-          for(unsigned int j = 0; j < n_u_cell; ++j)
+          for(unsigned int j = 0; j < ct.R_unweighted.n(); ++j)
           {
             double s = 0.0;
             for(unsigned int b = a; b < r; ++b)
@@ -2201,15 +2226,15 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
 
   dealii::Timer timer_asm;
 
-  dealii::MatrixFree<dim, Number> const & matrix_free = this->get_matrix_free();
-  unsigned int const                      dof_index_u = this->get_dof_index();
-  unsigned int const                      quad_mom    = this->get_quad_index();
-  MPI_Comm const mpi_comm = matrix_free.get_dof_handler(dof_index_u).get_mpi_communicator();
+  dealii::MatrixFree<dim, Number> const & matrix_free   = this->get_matrix_free();
+  unsigned int const                      dof_index_u   = this->get_dof_index();
+  unsigned int const                      quad_mom      = this->get_quad_index();
+  dealii::DoFHandler<dim> const &         dof_handler_u = matrix_free.get_dof_handler(dof_index_u);
+  MPI_Comm const                          mpi_comm      = dof_handler_u.get_mpi_communicator();
 
   constexpr unsigned int n_lanes   = dealii::VectorizedArray<Number>::size();
   unsigned int const     n_batches = matrix_free.n_cell_batches();
   unsigned int const     n_cells   = n_batches * n_lanes;
-  unsigned int const     n_u_cell  = system.n_u_cell;
 
   // 1) Compute cell diagonal blocks A_c on all locally owned cells (and
   //    optionally off-diagonal face blocks A_{a,b}, A_{b,a} on requested faces).
@@ -2223,8 +2248,8 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
       unsigned int const c       = batch * n_lanes + v;
       auto const         cell_it = matrix_free.get_cell_iterator(batch, v, dof_index_u);
       owned_tria_to_slot[{cell_it->level(), cell_it->index()}] = c;
-      owned_A[c].reinit(n_u_cell, n_u_cell);
-      owned_A[c] = 0.0;
+      unsigned int const n_u = cell_it->get_fe().n_dofs_per_cell();
+      owned_A[c].reinit(n_u, n_u);
     }
   }
 
@@ -2242,11 +2267,17 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
       auto              it = owned_faces.find(key);
       if(it == owned_faces.end())
       {
+        auto const get_n_u = [&](int const level, int const index) {
+          typename dealii::DoFHandler<dim>::cell_iterator const cell(
+            &dof_handler_u.get_triangulation(), level, index, &dof_handler_u);
+          return cell->get_fe().n_dofs_per_cell();
+        };
+        unsigned int const n_a = get_n_u(e.tria_level_a, e.tria_index_a);
+        unsigned int const n_b = get_n_u(e.tria_level_b, e.tria_index_b);
+
         auto & pair = owned_faces[key];
-        pair.first.reinit(n_u_cell, n_u_cell);
-        pair.second.reinit(n_u_cell, n_u_cell);
-        pair.first  = 0.0;
-        pair.second = 0.0;
+        pair.first.reinit(n_a, n_b);
+        pair.second.reinit(n_b, n_a);
       }
     };
 
@@ -2265,15 +2296,18 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
 
   // 1a) Volume integrals of MomentumOperator on locally owned cells.
   {
-    CellIntegrator<dim, dim, Number> integrator(matrix_free, dof_index_u, quad_mom);
+    CellIntegratorMixed<dim, dim, Number> integrator_mixed(matrix_free, dof_index_u, quad_mom);
     for(unsigned int batch = 0; batch < n_batches; ++batch)
     {
       unsigned int const n_filled = matrix_free.n_active_entries_per_cell_batch(batch);
+      integrator_mixed.reinit(batch);
+      CellIntegrator<dim, dim, Number> & integrator = integrator_mixed.get();
       this->reinit_cell(integrator, batch);
 
-      for(unsigned int j = 0; j < n_u_cell; ++j)
+      unsigned int const n_u = integrator.dofs_per_cell;
+      for(unsigned int j = 0; j < n_u; ++j)
       {
-        for(unsigned int i = 0; i < n_u_cell; ++i)
+        for(unsigned int i = 0; i < n_u; ++i)
           integrator.begin_dof_values()[i] = (i == j) ? dealii::make_vectorized_array<Number>(1.0) :
                                                         dealii::make_vectorized_array<Number>(0.0);
 
@@ -2284,7 +2318,7 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
         for(unsigned int v = 0; v < n_filled; ++v)
         {
           unsigned int const c = batch * n_lanes + v;
-          for(unsigned int i = 0; i < n_u_cell; ++i)
+          for(unsigned int i = 0; i < n_u; ++i)
             owned_A[c](i, j) += double(integrator.begin_dof_values()[i][v]);
         }
       }
@@ -2298,8 +2332,21 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
     unsigned int const n_boundary    = matrix_free.n_boundary_face_batches();
     unsigned int const n_ghost_inner = matrix_free.n_ghost_inner_face_batches();
 
-    FaceIntegrator<dim, dim, Number> integrator_m(matrix_free, true, dof_index_u, quad_mom);
-    FaceIntegrator<dim, dim, Number> integrator_p(matrix_free, false, dof_index_u, quad_mom);
+    FaceIntegratorMixed<dim, dim, Number> integrator_m_mixed(matrix_free,
+                                                             true,
+                                                             dof_index_u,
+                                                             quad_mom);
+    FaceIntegratorMixed<dim, dim, Number> integrator_p_mixed(matrix_free,
+                                                             false,
+                                                             dof_index_u,
+                                                             quad_mom);
+
+    auto const set_unit_vector = [](FaceIntegrator<dim, dim, Number> & integrator,
+                                    unsigned int const                 j) {
+      for(unsigned int i = 0; i < integrator.dofs_per_cell; ++i)
+        integrator.begin_dof_values()[i] = (i == j) ? dealii::make_vectorized_array<Number>(1.0) :
+                                                      dealii::make_vectorized_array<Number>(0.0);
+    };
 
     auto process_face_range = [&](unsigned int const begin_face, unsigned int const end_face) {
       for(unsigned int face = begin_face; face < end_face; ++face)
@@ -2307,7 +2354,14 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
         unsigned int const n_filled  = matrix_free.n_active_entries_per_face_batch(face);
         auto const &       face_info = matrix_free.get_face_info(face);
 
+        integrator_m_mixed.reinit(face);
+        integrator_p_mixed.reinit(face);
+        FaceIntegrator<dim, dim, Number> & integrator_m = integrator_m_mixed.get();
+        FaceIntegrator<dim, dim, Number> & integrator_p = integrator_p_mixed.get();
         this->reinit_face(integrator_m, integrator_p, face);
+
+        unsigned int const n_u_m = integrator_m.dofs_per_cell;
+        unsigned int const n_u_p = integrator_p.dofs_per_cell;
 
         // Pre-resolve optional off-diagonal face pointers for active lanes
         std::array<dealii::FullMatrix<double> *, n_lanes> off_pm = {};
@@ -2346,15 +2400,10 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
         }
 
         // Probe unit vectors on interior cell c_m (with c_p = 0)
-        for(unsigned int j = 0; j < n_u_cell; ++j)
+        for(unsigned int j = 0; j < n_u_m; ++j)
         {
-          for(unsigned int i = 0; i < n_u_cell; ++i)
-          {
-            integrator_m.begin_dof_values()[i] = (i == j) ?
-                                                   dealii::make_vectorized_array<Number>(1.0) :
-                                                   dealii::make_vectorized_array<Number>(0.0);
-            integrator_p.begin_dof_values()[i] = dealii::make_vectorized_array<Number>(0.0);
-          }
+          set_unit_vector(integrator_m, j);
+          set_unit_vector(integrator_p, dealii::numbers::invalid_unsigned_int);
 
           integrator_m.evaluate(this->integrator_flags.face_evaluate);
           integrator_p.evaluate(this->integrator_flags.face_evaluate);
@@ -2368,25 +2417,20 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
           {
             unsigned int const c_m = face_info.cells_interior[v];
             if(c_m < n_cells)
-              for(unsigned int i = 0; i < n_u_cell; ++i)
+              for(unsigned int i = 0; i < n_u_m; ++i)
                 owned_A[c_m](i, j) += double(integrator_m.begin_dof_values()[i][v]);
 
             if(off_pm[v] != nullptr)
-              for(unsigned int i = 0; i < n_u_cell; ++i)
+              for(unsigned int i = 0; i < n_u_p; ++i)
                 (*off_pm[v])(i, j) += double(integrator_p.begin_dof_values()[i][v]);
           }
         }
 
         // Probe unit vectors on exterior cell c_p (with c_m = 0)
-        for(unsigned int j = 0; j < n_u_cell; ++j)
+        for(unsigned int j = 0; j < n_u_p; ++j)
         {
-          for(unsigned int i = 0; i < n_u_cell; ++i)
-          {
-            integrator_m.begin_dof_values()[i] = dealii::make_vectorized_array<Number>(0.0);
-            integrator_p.begin_dof_values()[i] = (i == j) ?
-                                                   dealii::make_vectorized_array<Number>(1.0) :
-                                                   dealii::make_vectorized_array<Number>(0.0);
-          }
+          set_unit_vector(integrator_m, dealii::numbers::invalid_unsigned_int);
+          set_unit_vector(integrator_p, j);
 
           integrator_m.evaluate(this->integrator_flags.face_evaluate);
           integrator_p.evaluate(this->integrator_flags.face_evaluate);
@@ -2400,11 +2444,11 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
           {
             unsigned int const c_p = face_info.cells_exterior[v];
             if(c_p < n_cells)
-              for(unsigned int i = 0; i < n_u_cell; ++i)
+              for(unsigned int i = 0; i < n_u_p; ++i)
                 owned_A[c_p](i, j) += double(integrator_p.begin_dof_values()[i][v]);
 
             if(off_mp[v] != nullptr)
-              for(unsigned int i = 0; i < n_u_cell; ++i)
+              for(unsigned int i = 0; i < n_u_m; ++i)
                 (*off_mp[v])(i, j) += double(integrator_m.begin_dof_values()[i][v]);
           }
         }
@@ -2421,14 +2465,14 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
       auto const &       face_info = matrix_free.get_face_info(face);
       auto const         bid       = matrix_free.get_boundary_id(face);
 
+      integrator_m_mixed.reinit(face);
+      FaceIntegrator<dim, dim, Number> & integrator_m = integrator_m_mixed.get();
       this->reinit_boundary_face(integrator_m, face);
 
-      for(unsigned int j = 0; j < n_u_cell; ++j)
+      unsigned int const n_u_m = integrator_m.dofs_per_cell;
+      for(unsigned int j = 0; j < n_u_m; ++j)
       {
-        for(unsigned int i = 0; i < n_u_cell; ++i)
-          integrator_m.begin_dof_values()[i] = (i == j) ?
-                                                 dealii::make_vectorized_array<Number>(1.0) :
-                                                 dealii::make_vectorized_array<Number>(0.0);
+        set_unit_vector(integrator_m, j);
 
         integrator_m.evaluate(this->integrator_flags.face_evaluate);
         this->do_boundary_integral(integrator_m, OperatorType::homogeneous, bid);
@@ -2438,7 +2482,7 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
         {
           unsigned int const c_m = face_info.cells_interior[v];
           if(c_m < n_cells)
-            for(unsigned int i = 0; i < n_u_cell; ++i)
+            for(unsigned int i = 0; i < n_u_m; ++i)
               owned_A[c_m](i, j) += double(integrator_m.begin_dof_values()[i][v]);
         }
       }
@@ -2452,19 +2496,9 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
 
   {
     std::map<unsigned int, std::vector<double>> send_buf;
-    unsigned int const                          n_entries = n_u_cell * n_u_cell;
     for(auto const & [dest_rank, cell_keys] : system.cell_send_list)
-    {
-      auto & buf = send_buf[dest_rank];
-      buf.resize(cell_keys.size() * n_entries);
-      for(unsigned int k = 0; k < cell_keys.size(); ++k)
-      {
-        auto const & mat = owned_A[owned_tria_to_slot.at(cell_keys[k])];
-        for(unsigned int i = 0; i < n_u_cell; ++i)
-          for(unsigned int j = 0; j < n_u_cell; ++j)
-            buf[k * n_entries + i * n_u_cell + j] = mat(i, j);
-      }
-    }
+      for(auto const & cell_key : cell_keys)
+        append_matrix(send_buf[dest_rank], owned_A[owned_tria_to_slot.at(cell_key)]);
     system.time_cell_assembly += timer_asm.wall_time();
 
     dealii::Timer timer_comm;
@@ -2474,16 +2508,12 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
     timer_asm.restart();
     for(auto const & [src_rank, buf] : recv_buf)
     {
-      auto const & targets = system.cell_recv_indices.at(src_rank);
-      AssertDimension(buf.size(), targets.size() * n_entries);
-      for(unsigned int k = 0; k < targets.size(); ++k)
-      {
-        auto & mat = system.cell_A[targets[k]];
-        mat.reinit(n_u_cell, n_u_cell);
-        for(unsigned int i = 0; i < n_u_cell; ++i)
-          for(unsigned int j = 0; j < n_u_cell; ++j)
-            mat(i, j) = buf[k * n_entries + i * n_u_cell + j];
-      }
+      auto const & targets  = system.cell_recv_indices.at(src_rank);
+      std::size_t  position = 0;
+      for(unsigned int const c : targets)
+        extract_matrix(
+          system.cell_A[c], system.cells[c].n_u(), system.cells[c].n_u(), buf, position);
+      AssertDimension(buf.size(), position);
     }
     system.time_cell_assembly += timer_asm.wall_time();
   }
@@ -2505,23 +2535,15 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
     }
 
     std::map<unsigned int, std::vector<double>> send_buf;
-    unsigned int const                          n_entries = n_u_cell * n_u_cell;
     for(auto const & [dest_rank, entries] : system.face_send_list)
     {
-      auto & buf = send_buf[dest_rank];
-      buf.resize(entries.size() * 2 * n_entries);
-      for(unsigned int k = 0; k < entries.size(); ++k)
+      for(auto const & entry : entries)
       {
-        FaceTriaKey const  key({entries[k].tria_level_a, entries[k].tria_index_a},
-                              {entries[k].tria_level_b, entries[k].tria_index_b});
-        auto const &       pair = owned_faces.at(key);
-        unsigned int const base = k * 2 * n_entries;
-        for(unsigned int i = 0; i < n_u_cell; ++i)
-          for(unsigned int j = 0; j < n_u_cell; ++j)
-          {
-            buf[base + i * n_u_cell + j]             = pair.first(i, j);
-            buf[base + n_entries + i * n_u_cell + j] = pair.second(i, j);
-          }
+        FaceTriaKey const key({entry.tria_level_a, entry.tria_index_a},
+                              {entry.tria_level_b, entry.tria_index_b});
+        auto const &      pair = owned_faces.at(key);
+        append_matrix(send_buf[dest_rank], pair.first);
+        append_matrix(send_buf[dest_rank], pair.second);
       }
     }
     system.time_cell_assembly += timer_asm.wall_time();
@@ -2533,21 +2555,15 @@ AugmentedMomentumOperator<dim, Number>::update_woodbury_patch_data(
     timer_asm.restart();
     for(auto const & [src_rank, buf] : recv_buf)
     {
-      auto const & targets = system.face_recv_indices.at(src_rank);
-      AssertDimension(buf.size(), targets.size() * 2 * n_entries);
-      for(unsigned int k = 0; k < targets.size(); ++k)
+      auto const & targets  = system.face_recv_indices.at(src_rank);
+      std::size_t  position = 0;
+      for(unsigned int const f : targets)
       {
-        unsigned int const f_idx = targets[k];
-        unsigned int const base  = k * 2 * n_entries;
-        system.face_A_ab[f_idx].reinit(n_u_cell, n_u_cell);
-        system.face_A_ba[f_idx].reinit(n_u_cell, n_u_cell);
-        for(unsigned int i = 0; i < n_u_cell; ++i)
-          for(unsigned int j = 0; j < n_u_cell; ++j)
-          {
-            system.face_A_ab[f_idx](i, j) = buf[base + i * n_u_cell + j];
-            system.face_A_ba[f_idx](i, j) = buf[base + n_entries + i * n_u_cell + j];
-          }
+        auto const [n_a, n_b] = system.face_sizes[f];
+        extract_matrix(system.face_A_ab[f], n_a, n_b, buf, position);
+        extract_matrix(system.face_A_ba[f], n_b, n_a, buf, position);
       }
+      AssertDimension(buf.size(), position);
     }
     system.time_cell_assembly += timer_asm.wall_time();
   }

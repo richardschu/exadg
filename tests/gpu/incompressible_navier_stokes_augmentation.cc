@@ -197,6 +197,8 @@ test(dealii::ConditionalOStream & pcout)
   test_all_patches("simplices");
   config.variable_viscosity = true;
   test_all_patches("simplices, variable viscosity");
+  config.element_type = ElementType::Mixed;
+  test_all_patches("mixed mesh, variable viscosity");
 
   // solver
   config.temporal_discretization      = TemporalDiscretization::BDFCoupledSolution;
@@ -206,8 +208,11 @@ test(dealii::ConditionalOStream & pcout)
   config.smoother_momentum            = MultigridSmoother::GMRES;
   config.preconditioner_smoother      = PreconditionerSmoother::VertexPatch;
   config.grad_div_coefficient         = 1.0;
+  test_solve<dim>(
+    name_dim + "coupled solver, mixed mesh", config, config, Device::GPU, pcout, 1.0e-8);
   if(dim == 2)
   {
+    config.element_type = ElementType::Simplex;
     test_solve<dim>(
       name_dim + "coupled solver, simplices", config, config, Device::GPU, pcout, 1.0e-8);
   }

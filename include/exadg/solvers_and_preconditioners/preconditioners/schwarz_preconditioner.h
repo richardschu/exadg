@@ -55,7 +55,9 @@ namespace ExaDG
  * W = diag(1 / sqrt(m_i)) with the number m_i of patches containing degree of
  * freedom i (symmetric weighting). For discontinuous elements, m_i is the
  * number of patches containing a cell, see Schwarz::PatchLayout::n_copies.
- * For H(div) conforming elements, W = (max_i m_i)^{-1/2} I.
+ * For H(div) conforming elements and discontinuous elements on mixed meshes,
+ * W = (max_i m_i)^{-1/2} I, since weights that differ between the cells would
+ * destroy the zero divergence of the patch solutions.
  *
  * VertexPatchCombination::Multiplicative starts from x = 0 and computes
  *
@@ -336,7 +338,7 @@ private:
     std::vector<double> sums(layout.reduction.n_local_patches() * n_values, 0.0);
     for(unsigned int i = 0; i < layout.cell_patch.size(); ++i)
     {
-      if(layout.is_cell_valid(i / layout.n_copies))
+      if(layout.cell_patch[i] != dealii::numbers::invalid_unsigned_int)
       {
         for(unsigned int d = 0; d < dim; ++d)
           sums[layout.cell_patch[i] * n_values + d] += cell_velocity[i][d];
