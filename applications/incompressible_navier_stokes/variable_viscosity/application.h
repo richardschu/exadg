@@ -1031,29 +1031,29 @@ private:
         attach_sphere_manifolds(tria);
         if(element_type == ElementType::Simplex)
         {
-          std::vector<bool> vertex_touched(tria.n_vertices(), false);
-          for(auto const & cell : tria.cell_iterators())
-            for(unsigned int const f : cell->face_indices())
-            {
-              auto const mid = cell->face(f)->manifold_id();
-              if(mid >= 1 and mid <= spheres.size())
-              {
-                auto const & center = spheres[mid - 1].first;
-                double const radius = spheres[mid - 1].second;
-                for(unsigned int const v : cell->face(f)->vertex_indices())
+          // The mesh has been refined flat. Compute the vertices again level by level
+          // from the moved vertices of the parent cells: the correction of new
+          // vertices on the sphere decreases faster than the cell size. Moving only
+          // the vertices on the sphere at the end inverts cells for ref >= 3.
+          // The manifold IDs of lines are also known on ghost cells.
+          for(unsigned int level = 0; level + 1 < tria.n_levels(); ++level)
+            for(auto const & cell : tria.cell_iterators_on_level(level))
+              if(cell->has_children())
+                for(unsigned int const l : cell->line_indices())
                 {
-                  unsigned int const vid = cell->face(f)->vertex_index(v);
-                  if(not vertex_touched[vid])
+                  auto const         line = cell->line(l);
+                  dealii::Point<dim> midpoint =
+                    line->vertex(0) + 0.5 * (line->vertex(1) - line->vertex(0));
+
+                  auto const mid = line->manifold_id();
+                  if(mid >= 1 and mid <= spheres.size())
                   {
-                    auto const   dir = cell->face(f)->vertex(v) - center;
-                    double const len = dir.norm();
-                    if(len > 1.e-14)
-                      cell->face(f)->vertex(v) = center + (radius / len) * dir;
-                    vertex_touched[vid] = true;
+                    auto const & center = spheres[mid - 1].first;
+                    auto const   dir    = midpoint - center;
+                    midpoint            = center + (spheres[mid - 1].second / dir.norm()) * dir;
                   }
+                  line->child(0)->vertex(1) = midpoint;
                 }
-              }
-            }
         }
       };
       project_and_attach(*grid.triangulation);
