@@ -28,7 +28,7 @@
  * hanging nodes, and periodic boundaries, on simplices, and on mixed meshes, and for H(div)
  * elements.
  *   1. test_operators(): Operators of the momentum equation and the projection step, their
- *      diagonals, and the inverse mass preconditioner.
+ *      diagonals, the inverse mass preconditioner, and vertex patches for H(div) elements.
  *   2. test_solve(): Solution after a few time steps.
  */
 
@@ -57,6 +57,8 @@
 #include <exadg/incompressible_navier_stokes/spatial_discretization/operator_dual_splitting.h>
 #include <exadg/incompressible_navier_stokes/user_interface/application_base.h>
 #include <exadg/matrix_free/portable/mass_operator.h>
+#include <exadg/solvers_and_preconditioners/portable/patch_preconditioner.h>
+#include <exadg/solvers_and_preconditioners/preconditioners/schwarz_preconditioner.h>
 
 namespace ExaDG
 {
@@ -274,6 +276,8 @@ struct Configuration
   // for hypercubes, meshes with other elements have no periodic boundaries
   bool periodic      = true;
   bool hanging_nodes = true;
+  // also compare the vertex patches for H(div) elements in test_operators()
+  bool compare_vertex_patches = false;
   // simplices or several types of cells (with p-multigrid only)
   ElementType element_type = ElementType::Hypercube;
 
@@ -774,7 +778,8 @@ public:
   OperatorComparison(std::string const &          name,
                      Configuration const &        config,
                      dealii::ConditionalOStream & pcout)
-    : name(name + ", degree " + std::to_string(config.degree) +
+    : config(config),
+      name(name + ", degree " + std::to_string(config.degree) +
            (std::is_same_v<Number, double> ? "" : ", float")),
       pcout(pcout)
   {
@@ -836,6 +841,9 @@ public:
       auto const mass_device =
         Portable::create_mass_operator<dim, dim, Number>(pde_operator->mass_operator);
       compare("mass operator", pde_operator->mass_operator, *mass_device);
+
+      if(config.compare_vertex_patches)
+        compare_vertex_patches(momentum, momentum_device);
       return;
     }
 
@@ -956,8 +964,65 @@ private:
     print_result(name + ", " + operator_name, difference, tolerance, pcout);
   }
 
+  void
+  compare_vertex_patches(
+    MomentumOperator<dim, Number> const &                   momentum,
+    std::shared_ptr<Portable::OperatorBase<Number>> const & momentum_device) const
+  {
+    VectorType src, dst, result;
+    momentum.initialize_dof_vector(src);
+    momentum.initialize_dof_vector(dst);
+    momentum.initialize_dof_vector(result);
+    fill_random(src);
+
+    Portable::VectorDevice<Number> src_device, dst_device;
+    momentum_device->initialize_dof_vector(src_device);
+    momentum_device->initialize_dof_vector(dst_device);
+    momentum_device->get_group_partitioner().copy_to_device(src_device, src);
+
+    for(auto const combination :
+        {VertexPatchCombination::Additive, VertexPatchCombination::Multiplicative})
+    {
+      // The coloring of the patches is not implemented for periodic meshes.
+      if(combination == VertexPatchCombination::Multiplicative and config.periodic)
+        continue;
+
+      VertexPatchData data;
+      data.combination = combination;
+
+      {
+        Silence const silence;
+
+        SchwarzPreconditioner<MomentumOperator<dim, Number>> const preconditioner(
+          momentum, true /* initialize */, Schwarz::PatchType::Vertex, data, "");
+        preconditioner.vmult(dst, src);
+      }
+
+      auto const preconditioner_device =
+        Portable::create_patch_preconditioner<dim, Number>(momentum_device,
+                                                           momentum.get_matrix_free(),
+                                                           momentum.get_dof_index(),
+                                                           PreconditionerSmoother::VertexPatch,
+                                                           data);
+      // The second call replaces the matrices.
+      preconditioner_device->update();
+      preconditioner_device->update();
+      preconditioner_device->vmult(dst_device, src_device);
+      momentum_device->get_group_partitioner().copy_to_host(result, dst_device);
+
+      print_result(name + ", vertex patches, " +
+                     (combination == VertexPatchCombination::Additive ? "additive" :
+                                                                        "multiplicative"),
+                   relative_difference(dst, result),
+                   100.0 * tolerance,
+                   pcout);
+    }
+  }
+
   double const tolerance        = std::is_same_v<Number, double> ? 1.0e-12 : 1.0e-4;
   double const tolerance_single = 1.0e-4;
+
+  Configuration const config;
 
   std::string const            name;
   dealii::ConditionalOStream & pcout;

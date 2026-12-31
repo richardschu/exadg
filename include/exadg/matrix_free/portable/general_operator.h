@@ -28,6 +28,7 @@
 #include <exadg/utilities/profiler.h>
 
 // C/C++
+#include <array>
 #include <memory>
 #include <type_traits>
 #include <utility>
@@ -85,8 +86,9 @@ template<typename OperatorHost,
 class GeneralOperator : public OperatorBase<Number>
 {
 public:
-  typedef typename OperatorBase<Number>::VectorType   VectorType;
-  typedef typename OperatorBase<Number>::DiagonalType DiagonalType;
+  typedef OperatorBase<Number>        Base;
+  typedef typename Base::VectorType   VectorType;
+  typedef typename Base::DiagonalType DiagonalType;
 
   typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
   typedef typename MemorySpace::execution_space      ExecutionSpace;
@@ -210,6 +212,65 @@ public:
       Kokkos::RangePolicy<ExecutionSpace>(0, diagonal.locally_owned_size()),
       KOKKOS_LAMBDA(int const i) { values[i] = Number(1.0) / values[i]; });
     Kokkos::fence();
+  }
+
+  LocalMatrixLayout
+  get_local_matrix_layout() const final
+  {
+    if constexpr(is_vector_valued)
+    {
+      typedef LocalMatrixLayout::CellIndex CellIndex;
+
+      auto const &       matrix_free = operator_host.get_matrix_free();
+      unsigned int const dof_index   = operator_host.get_dof_index();
+
+      auto const get_index = [&](unsigned int const cell) {
+        unsigned int const n_lanes =
+          std::decay_t<decltype(matrix_free)>::vectorized_value_type::size();
+        return matrix_free.get_cell_iterator(cell / n_lanes, cell % n_lanes, dof_index)
+          ->global_active_cell_index();
+      };
+
+      LocalMatrixLayout layout;
+      for(unsigned int batch = 0; batch < matrix_free.n_cell_batches(); ++batch)
+        for(unsigned int v = 0; v < matrix_free.n_active_entries_per_cell_batch(batch); ++v)
+          layout.cells.emplace_back(
+            matrix_free_device.get_cell_index(batch, v),
+            matrix_free.get_cell_iterator(batch, v, dof_index)->global_active_cell_index());
+
+      if(has_faces)
+        for(unsigned int batch = 0;
+            batch < matrix_free.n_inner_face_batches() + matrix_free.n_boundary_face_batches();
+            ++batch)
+        {
+          bool const   is_inner = batch < matrix_free.n_inner_face_batches();
+          auto const & info     = matrix_free.get_face_info(batch);
+          for(unsigned int v = 0; v < matrix_free.n_active_entries_per_face_batch(batch); ++v)
+            layout.faces.emplace_back(matrix_free_device.get_face_index(batch, v),
+                                      std::array<CellIndex, 2>{
+                                        {get_index(info.cells_interior[v]),
+                                         is_inner ? get_index(info.cells_exterior[v]) :
+                                                    dealii::numbers::invalid_coarse_cell_id}});
+        }
+
+      RankGroup const & group = matrix_free_device.get_group();
+      layout.n_cells          = group.get_offset_and_sum(layout.cells.size()).second;
+      layout.n_faces          = group.get_offset_and_sum(layout.faces.size()).second;
+      layout.dof_numbering = matrix_free.get_shape_info(dof_index, operator_host.get_quad_index())
+                               .lexicographic_numbering;
+      return layout;
+    }
+    else
+      return Base::get_local_matrix_layout();
+  }
+
+  void
+  add_local_matrices(PatchMatrixReceiver<Number> const & receiver) const final
+  {
+    if constexpr(is_vector_valued)
+      matrix_free_device.compute_local_matrices(kernel, receiver);
+    else
+      Base::add_local_matrices(receiver);
   }
 
   // public since lambda functions executed on the device can not be part of private functions

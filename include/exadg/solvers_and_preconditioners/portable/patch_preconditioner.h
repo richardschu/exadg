@@ -91,6 +91,10 @@ public:
  * All steps except the solution for y are done once per cell for all patches, and the matrix of a
  * patch is the sum of the matrices B_c D_c^{-1} B_c^T of its cells c.
  *
+ * For H(div) elements, only vertex patches with VertexPatchSolver::Direct are available. The cells
+ * share degrees of freedom, and the inverse of the whole matrix is stored for every patch, see
+ * LocalMatrixPatchPreconditioner.
+ *
  * `matrix_free` and `dof_index` are the ones of the operator on the CPU.
  */
 template<int dim, typename Number>

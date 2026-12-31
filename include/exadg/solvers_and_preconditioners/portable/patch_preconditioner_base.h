@@ -260,21 +260,20 @@ gather(RankGroup const & group, std::string const & name, std::vector<unsigned i
 }
 
 /**
- * Common parts of the Schwarz preconditioners on the device, see create_patch_preconditioner():
- * creates the patches, computes blocks of the matrix, and combines the solutions of the patches,
- * which are computed by the derived class. The dense matrices and the solutions of the patches use
- * NumberPatch.
+ * Combines the solutions of patches, which are computed by the derived class, i.e. the additive and
+ * the multiplicative Schwarz methods.
  */
-template<int dim, typename Number, typename NumberPatch>
-class PatchPreconditionerBase : public SmootherPreconditionerBase<Number>
+template<typename Number>
+class PatchCombination : public SmootherPreconditionerBase<Number>
 {
 public:
   typedef typename SmootherPreconditionerBase<Number>::VectorType VectorType;
 
-  typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
-  typedef typename MemorySpace::execution_space      ExecutionSpace;
-
-  typedef Kokkos::View<NumberPatch *, MemorySpace> Values;
+  PatchCombination(std::shared_ptr<OperatorBase<Number>> underlying_operator,
+                   VertexPatchCombination const          combination)
+    : underlying_operator(underlying_operator), combination(combination)
+  {
+  }
 
   void
   vmult(VectorType & dst, VectorType const & src) const final
@@ -305,6 +304,114 @@ public:
   }
 
 protected:
+  /**
+   * dst = sum_P R_P^T A_P^{-1} R_P src for all patches P of a color
+   */
+  virtual void
+  solve_patches(VectorType & dst, VectorType const & src, unsigned int const color) const = 0;
+
+  /**
+   * Has to be called for the multiplicative methods.
+   */
+  void
+  initialize_colors(unsigned int const n_colors)
+  {
+    n_patch_colors = n_colors;
+    underlying_operator->initialize_dof_vector(residual);
+    underlying_operator->initialize_dof_vector(correction);
+  }
+
+  /**
+   * `partitioner_in` contains the degrees of freedom of all patches.
+   */
+  void
+  initialize_partitioner(std::shared_ptr<GroupPartitioner> partitioner_in)
+  {
+    partitioner = partitioner_in;
+    if(partitioner->has_ghosts_on_any_rank())
+    {
+      src_extended.reinit(partitioner->get_partitioner());
+      dst_extended.reinit(partitioner->get_partitioner());
+    }
+  }
+
+  /**
+   * Returns the values of a vector including the ones of all patches.
+   */
+  Number const *
+  get_extended(VectorType const & vector) const
+  {
+    if(not(partitioner->has_ghosts_on_any_rank()))
+      return vector.get_values();
+
+    src_extended.zero_out_ghost_values();
+    copy_on_device(src_extended, vector);
+    Kokkos::fence();
+    src_extended.update_ghost_values();
+    return src_extended.get_values();
+  }
+
+  /**
+   * Vector for the sum of the solutions of the patches, including the ghost entries.
+   */
+  VectorType &
+  begin_solution(VectorType & dst) const
+  {
+    VectorType & solution = partitioner->has_ghosts_on_any_rank() ? dst_extended : dst;
+    solution              = Number(0.0);
+    return solution;
+  }
+
+  /**
+   * Has to be called after the solutions of all patches have been added to begin_solution().
+   */
+  void
+  finish_solution(VectorType & dst) const
+  {
+    if(partitioner->has_ghosts_on_any_rank())
+    {
+      compress_add(dst_extended);
+      copy_on_device(dst, dst_extended);
+      Kokkos::fence();
+    }
+  }
+
+  std::shared_ptr<OperatorBase<Number>> underlying_operator;
+
+  // degrees of freedom of the patches
+  std::shared_ptr<GroupPartitioner> partitioner;
+
+  unsigned int n_patch_colors = 1;
+
+  Number scaling_factor = 1.0;
+
+private:
+  VertexPatchCombination const combination;
+
+  mutable VectorType src_extended, dst_extended;
+  mutable VectorType residual, correction;
+};
+
+/**
+ * Common parts of the Schwarz preconditioners on the device for discontinuous elements, see
+ * create_patch_preconditioner(): creates the patches and computes blocks of the matrix. The dense
+ * matrices and the solutions of the patches use NumberPatch.
+ */
+template<int dim, typename Number, typename NumberPatch>
+class PatchPreconditionerBase : public PatchCombination<Number>
+{
+public:
+  typedef PatchCombination<Number>  Base;
+  typedef typename Base::VectorType VectorType;
+
+  typedef dealii::MemorySpace::Default::kokkos_space MemorySpace;
+  typedef typename MemorySpace::execution_space      ExecutionSpace;
+
+  typedef Kokkos::View<NumberPatch *, MemorySpace> Values;
+
+protected:
+  using Base::partitioner;
+
   typedef typename dealii::DoFHandler<dim>::active_cell_iterator CellIterator;
 
   struct Patches
@@ -337,9 +444,9 @@ protected:
                           PreconditionerSmoother const            type,
                           VertexPatchData const &                 data,
                           unsigned int const                      conflict_hops)
-    : underlying_operator(underlying_operator),
-      combination(type == PreconditionerSmoother::VertexPatch ? data.combination :
-                                                                VertexPatchCombination::Additive)
+    : Base(underlying_operator,
+           type == PreconditionerSmoother::VertexPatch ? data.combination :
+                                                         VertexPatchCombination::Additive)
   {
     dealii::DoFHandler<dim> const & dof_handler = matrix_free.get_dof_handler(dof_index);
     for(auto const & fe : dof_handler.get_fe_collection())
@@ -364,21 +471,18 @@ protected:
                                             &dof_handler);
       }
 
-      if(combination == VertexPatchCombination::Additive)
+      if(data.combination == VertexPatchCombination::Additive)
       {
         // symmetric weighting, see SchwarzPreconditioner
-        scaling_factor = 1.0 / layout.n_copies;
+        this->scaling_factor = 1.0 / layout.n_copies;
       }
       else
       {
         Schwarz::PatchColoring<dim> coloring;
         coloring.reinit(layout, conflict_hops);
         coloring.compute_colors();
-        n_patch_colors = coloring.get_n_colors();
         patches.colors = coloring.get_colors();
-
-        underlying_operator->initialize_dof_vector(residual);
-        underlying_operator->initialize_dof_vector(correction);
+        this->initialize_colors(coloring.get_n_colors());
       }
     }
     else
@@ -390,12 +494,6 @@ protected:
 
     initialize_cells(dof_handler);
   }
-
-  /**
-   * dst = sum_P R_P^T A_P^{-1} R_P src for all patches P of a color
-   */
-  virtual void
-  solve_patches(VectorType & dst, VectorType const & src, unsigned int const color) const = 0;
 
   /**
    * Index of a locally owned or ghost cell on the device.
@@ -467,11 +565,7 @@ private:
     max_cell_size = dealii::Utilities::MPI::max(max_cell_size, comm);
     cell_blocks.reinit("cell_blocks", cell_sizes, cell_sizes);
 
-    if(partitioner->has_ghosts_on_any_rank())
-    {
-      src_extended.reinit(partitioner->get_partitioner());
-      dst_extended.reinit(partitioner->get_partitioner());
-    }
+    this->initialize_partitioner(partitioner);
   }
 
 protected:
@@ -544,7 +638,7 @@ public:
         }
         set_entries(0.0);
 
-        Number const * const ptr = get_extended(result);
+        Number const * const ptr = this->get_extended(result);
 
         copy_columns(cell_blocks, diagonal_blocks_of_color[color], Indices(), i, ptr);
         copy_additional_columns(color, i, ptr);
@@ -587,53 +681,7 @@ public:
   }
 
 protected:
-  /**
-   * Returns the values of a vector including the ones of all ghost cells.
-   */
-  Number const *
-  get_extended(VectorType const & vector) const
-  {
-    if(not(partitioner->has_ghosts_on_any_rank()))
-      return vector.get_values();
-
-    src_extended.zero_out_ghost_values();
-    copy_on_device(src_extended, vector);
-    Kokkos::fence();
-    src_extended.update_ghost_values();
-    return src_extended.get_values();
-  }
-
-  /**
-   * Vector for the sum of the solutions of the patches, including the entries of ghost cells.
-   */
-  VectorType &
-  begin_solution(VectorType & dst) const
-  {
-    VectorType & solution = partitioner->has_ghosts_on_any_rank() ? dst_extended : dst;
-    solution              = Number(0.0);
-    return solution;
-  }
-
-  /**
-   * Has to be called after the solutions of all patches have been added to begin_solution().
-   */
-  void
-  finish_solution(VectorType & dst) const
-  {
-    if(partitioner->has_ghosts_on_any_rank())
-    {
-      compress_add(dst_extended);
-      copy_on_device(dst, dst_extended);
-      Kokkos::fence();
-    }
-  }
-
-  std::shared_ptr<OperatorBase<Number>> underlying_operator;
-
   Patches patches;
-
-  // degrees of freedom of the locally owned and ghost cells
-  std::shared_ptr<GroupPartitioner> partitioner;
 
   std::shared_ptr<GroupPartitioner> cell_partitioner;
   bool                              has_ghost_cells = false;
@@ -644,18 +692,9 @@ protected:
   // block of the matrix, or its inverse, for every cell
   DenseMatrices<NumberPatch> cell_blocks;
 
-  unsigned int n_patch_colors = 1;
-
 private:
-  VertexPatchCombination const combination;
-
-  Number scaling_factor = 1.0;
-
   // locally owned cells of every color, and the same cells including ghost cells
   std::vector<Indices> cells_of_color, diagonal_blocks_of_color;
-
-  mutable VectorType src_extended, dst_extended;
-  mutable VectorType residual, correction;
 };
 
 } // namespace Portable

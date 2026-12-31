@@ -105,8 +105,8 @@ public:
   typedef std::function<std::map<CellIndex, dealii::FullMatrix<double>>()> InverseMassFunction;
 
   /**
-   * The functions `compute_blocks` and `get_inverse_mass` are called again if the number returned by
-   * `get_geometry_version` has changed, and `get_inverse_mass` also in every update if
+   * The functions `compute_blocks` and `get_inverse_mass` are called again if the number returned
+   * by `get_geometry_version` has changed, and `get_inverse_mass` also in every update if
    * `inverse_mass_is_variable`.
    */
   AugmentedOperator(std::shared_ptr<OperatorBase<Number>> base_operator,

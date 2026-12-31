@@ -446,6 +446,20 @@ public:
     compress_add(diagonal);
   }
 
+  /**
+   * Calls `receiver` for all entries of the matrices of the cells and faces.
+   */
+  template<typename Kernel, typename Receiver>
+  void
+  compute_local_matrices(Kernel const & kernel_in, Receiver const & receiver) const
+  {
+    GeneralKernel<Kernel> const kernel{kernel_in};
+
+    Base::compute_cell_matrices(kernel, receiver);
+    if constexpr(GeneralKernel<Kernel>::has_faces)
+      Base::compute_face_matrices(kernel, receiver);
+  }
+
 private:
   std::shared_ptr<GroupPartitioner const> partitioner;
 

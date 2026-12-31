@@ -55,6 +55,18 @@ run()
   config.use_divergence_penalty   = true;
   test_operators<dim>("H(div), variable viscosity", config, pcout);
   test_operators<dim, float>("H(div), variable viscosity", config, pcout);
+
+  // matrices of vertex patches
+  config.compare_vertex_patches = true;
+  config.hanging_nodes          = false;
+  test_operators<dim>("H(div), periodic", config, pcout);
+  config.periodic = false;
+  test_operators<dim>("H(div)", config, pcout);
+  test_operators<dim, float>("H(div)", config, pcout);
+  config.periodic               = true;
+  config.hanging_nodes          = true;
+  config.compare_vertex_patches = false;
+
   config.use_divergence_penalty   = false;
   config.formulation_viscous_term = FormulationViscousTerm::LaplaceFormulation;
   config.variable_viscosity       = false;
@@ -101,6 +113,14 @@ run()
   test_solve<dim>("H(div), coupled solver", config, pcout);
   config.preconditioners_on_cpu = {"Momentum"};
   test_solve<dim>("H(div), coupled solver, momentum multigrid on the CPU", config, pcout);
+  config.preconditioners_on_cpu = {};
+
+  // vertex patches, the solutions are only equal up to the tolerance of the nonlinear solver
+  config.hanging_nodes           = false;
+  config.smoother_momentum       = MultigridSmoother::GMRES;
+  config.preconditioner_smoother = PreconditionerSmoother::VertexPatch;
+  test_solve<dim>(
+    "H(div), coupled solver, vertex patches", config, config, Device::GPU, pcout, 1.0e-6);
 }
 
 } // namespace

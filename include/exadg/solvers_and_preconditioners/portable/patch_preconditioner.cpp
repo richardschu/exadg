@@ -21,6 +21,7 @@
 
 // ExaDG
 #include <exadg/solvers_and_preconditioners/portable/batched_linear_algebra.h>
+#include <exadg/solvers_and_preconditioners/portable/local_matrix_patch_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/portable/patch_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/portable/patch_preconditioner_base.h>
 #include <exadg/solvers_and_preconditioners/portable/woodbury_patch_preconditioner.h>
@@ -919,15 +920,25 @@ create_patch_preconditioner(std::shared_ptr<OperatorBase<Number>>   underlying_o
                                  "for the grad-div augmentation, which couples neighbors of "
                                  "neighbors. Use VertexPatchSolver::Woodbury."));
 
+  bool const is_hdiv = matrix_free.get_dof_handler(dof_index).get_fe().conforming_space ==
+                       dealii::FiniteElementData<dim>::Hdiv;
+
+  auto const create = [&]<typename NumberPatch>(
+                        NumberPatch const) -> std::shared_ptr<SmootherPreconditionerBase<Number>> {
+    if(is_hdiv and type == PreconditionerSmoother::VertexPatch)
+      return std::make_shared<LocalMatrixPatchPreconditioner<dim, Number, NumberPatch>>(
+        underlying_operator, matrix_free, dof_index, data);
+    else
+      return std::make_shared<PatchPreconditioner<dim, Number, NumberPatch>>(
+        underlying_operator, matrix_free, dof_index, type, data);
+  };
+
   if(data.lu_precision == VertexPatchLUPrecision::Double)
-    return std::make_shared<PatchPreconditioner<dim, Number, double>>(
-      underlying_operator, matrix_free, dof_index, type, data);
+    return create(double());
   else if(data.lu_precision == VertexPatchLUPrecision::Float)
-    return std::make_shared<PatchPreconditioner<dim, Number, float>>(
-      underlying_operator, matrix_free, dof_index, type, data);
+    return create(float());
   else
-    return std::make_shared<PatchPreconditioner<dim, Number, Number>>(
-      underlying_operator, matrix_free, dof_index, type, data);
+    return create(Number());
 }
 
 #define EXADG_INSTANTIATE_PATCH_PRECONDITIONER(dim, Number)                                 \

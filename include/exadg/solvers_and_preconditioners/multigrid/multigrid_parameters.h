@@ -561,13 +561,15 @@ struct MultigridData
   /*
    * Aborts if these settings are not implemented on the GPU, see
    * Portable::Multigrid. `is_dg` states whether the elements of the operator
-   * are discontinuous, and `parameter` is the name of the parameter that moves
-   * the multigrid method to the CPU.
+   * are discontinuous, `is_hdiv` whether they are H(div) elements, and
+   * `parameter` is the name of the parameter that moves the multigrid method to
+   * the CPU.
    */
   void
   check_device(bool const          is_dg,
                bool const          create_coarse_triangulations,
-               std::string const & parameter) const;
+               std::string const & parameter,
+               bool const          is_hdiv = false) const;
 
   // Multigrid type: p-MG vs. h-MG
   MultigridType type;

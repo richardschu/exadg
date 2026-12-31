@@ -28,6 +28,7 @@
 
 // ExaDG
 #include <exadg/matrix_free/portable/group_partitioner.h>
+#include <exadg/matrix_free/portable/local_matrices.h>
 #include <exadg/matrix_free/portable/vector.h>
 #include <exadg/utilities/profiler.h>
 
@@ -189,6 +190,26 @@ public:
     AssertThrow(inverse_diagonal != nullptr,
                 dealii::ExcMessage("The inverse diagonal has not been calculated."));
     return inverse_diagonal;
+  }
+
+  /**
+   * Cells and faces of add_local_matrices().
+   */
+  virtual LocalMatrixLayout
+  get_local_matrix_layout() const
+  {
+    AssertThrow(false, dealii::ExcMessage("Local matrices are not implemented."));
+    return LocalMatrixLayout();
+  }
+
+  /**
+   * Computes the matrices of the integrals over all cells and faces for the shape functions of the
+   * cells, and adds them to the matrices of patches.
+   */
+  virtual void
+  add_local_matrices(PatchMatrixReceiver<Number> const &) const
+  {
+    AssertThrow(false, dealii::ExcMessage("Local matrices are not implemented."));
   }
 
 protected:

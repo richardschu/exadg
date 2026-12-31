@@ -782,11 +782,11 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                                    std::to_string(max_degree) + " for this type of elements, " +
                                    "and for a degree of the pressure of at least 1."));
     auto const check_multigrid_device =
-      [&](MultigridData const & data, std::string const & name, bool const is_dg = true) {
-        data.check_device(is_dg, grid.create_coarse_triangulations, name);
+      [&](MultigridData const & data, std::string const & name, bool const is_hdiv = false) {
+        data.check_device(not(is_hdiv), grid.create_coarse_triangulations, name, is_hdiv);
       };
     // H(div) elements share degrees of freedom between the cells
-    bool const velocity_is_dg = spatial_discretization == SpatialDiscretization::L2;
+    bool const velocity_is_hdiv = spatial_discretization == SpatialDiscretization::HDIV;
 
     bool const coupled = is_coupled_solver();
 
@@ -795,7 +795,7 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
     {
       check_multigrid_device(multigrid_data_velocity_block,
                              "PreconditionerDeviceMomentum",
-                             velocity_is_dg);
+                             velocity_is_hdiv);
       SmootherData const & smoother = multigrid_data_velocity_block.smoother_data;
       bool const uses_woodbury = smoother.preconditioner == PreconditionerSmoother::VertexPatch and
                                  smoother.vertex_patch.solver == VertexPatchSolver::Woodbury;
@@ -839,7 +839,7 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
       if(preconditioner_momentum == MomentumPreconditioner::Multigrid)
         check_multigrid_device(multigrid_data_momentum,
                                "PreconditionerDeviceMomentum",
-                               velocity_is_dg);
+                               velocity_is_hdiv);
     }
   }
 
