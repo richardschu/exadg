@@ -81,7 +81,8 @@ run()
     // and periodic boundaries, also on the CPU.
     config.periodic                = false;
     config.preconditioner_momentum = MomentumPreconditioner::Multigrid;
-    config.preconditioners_on_cpu  = {"Momentum"};
+    test_solve<dim>(name + ", momentum multigrid", config, pcout);
+    config.preconditioners_on_cpu = {"Momentum"};
     test_solve<dim>(name + ", momentum multigrid on the CPU", config, pcout);
     config.preconditioners_on_cpu = {};
     config.periodic               = true;
@@ -97,8 +98,9 @@ run()
   config.periodic                = false;
   config.temporal_discretization = TemporalDiscretization::BDFCoupledSolution;
   config.preconditioner_momentum = MomentumPreconditioner::Multigrid;
-  config.preconditioners_on_cpu  = {"Momentum"};
   test_solve<dim>("H(div), coupled solver", config, pcout);
+  config.preconditioners_on_cpu = {"Momentum"};
+  test_solve<dim>("H(div), coupled solver, momentum multigrid on the CPU", config, pcout);
 }
 
 } // namespace

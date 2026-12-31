@@ -781,24 +781,21 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                 dealii::ExcMessage("Device = GPU is only implemented up to degree " +
                                    std::to_string(max_degree) + " for this type of elements, " +
                                    "and for a degree of the pressure of at least 1."));
-    auto const check_multigrid_device = [&](MultigridData const & data, std::string const & name) {
-      data.check_device(true /* is_dg */, grid.create_coarse_triangulations, name);
-    };
+    auto const check_multigrid_device =
+      [&](MultigridData const & data, std::string const & name, bool const is_dg = true) {
+        data.check_device(is_dg, grid.create_coarse_triangulations, name);
+      };
+    // H(div) elements share degrees of freedom between the cells
+    bool const velocity_is_dg = spatial_discretization == SpatialDiscretization::L2;
 
     bool const coupled = is_coupled_solver();
-
-    AssertThrow(spatial_discretization == SpatialDiscretization::L2 or
-                  preconditioner_device_momentum == Device::CPU or
-                  (coupled ? preconditioner_velocity_block : preconditioner_momentum) !=
-                    MomentumPreconditioner::Multigrid,
-                dealii::ExcMessage("Multigrid for the velocity is not implemented on the GPU for "
-                                   "SpatialDiscretization::HDIV. Use "
-                                   "PreconditionerDeviceMomentum = CPU."));
 
     if(coupled and preconditioner_device_momentum == Device::GPU and
        preconditioner_velocity_block == MomentumPreconditioner::Multigrid)
     {
-      check_multigrid_device(multigrid_data_velocity_block, "PreconditionerDeviceMomentum");
+      check_multigrid_device(multigrid_data_velocity_block,
+                             "PreconditionerDeviceMomentum",
+                             velocity_is_dg);
       SmootherData const & smoother = multigrid_data_velocity_block.smoother_data;
       bool const uses_woodbury = smoother.preconditioner == PreconditionerSmoother::VertexPatch and
                                  smoother.vertex_patch.solver == VertexPatchSolver::Woodbury;
@@ -840,7 +837,9 @@ Parameters::check(dealii::ConditionalOStream const & pcout) const
                   dealii::ExcMessage("BlockJacobi is not implemented on the GPU. Use "
                                      "PreconditionerDeviceMomentum = CPU."));
       if(preconditioner_momentum == MomentumPreconditioner::Multigrid)
-        check_multigrid_device(multigrid_data_momentum, "PreconditionerDeviceMomentum");
+        check_multigrid_device(multigrid_data_momentum,
+                               "PreconditionerDeviceMomentum",
+                               velocity_is_dg);
     }
   }
 

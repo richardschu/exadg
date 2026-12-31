@@ -23,8 +23,11 @@
 #include <deal.II/base/exceptions.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe.h>
+#include <deal.II/fe/fe_tools.h>
+#include <deal.II/lac/full_matrix.h>
 
 // ExaDG
+#include <exadg/matrix_free/portable/general_operator.h>
 #include <exadg/matrix_free/portable/vector.h>
 #include <exadg/solvers_and_preconditioners/portable/polynomial_transfer.h>
 
@@ -48,7 +51,10 @@ PolynomialTransfer<dim, Number>::reinit(
   AssertThrow(&dof_handler_fine.get_triangulation() == &dof_handler_coarse.get_triangulation(),
               dealii::ExcMessage("The transfer needs the same mesh on both levels."));
 
-  n_components = dof_handler_fine.get_fe_collection().n_components();
+  // The components of H(div) elements are coupled, i.e. all unknowns of a cell are treated as one
+  // component.
+  bool const is_vector_valued = has_vector_valued_shape_functions(dof_handler_fine.get_fe(0));
+  n_components = is_vector_valued ? 1 : dof_handler_fine.get_fe_collection().n_components();
 
   RankGroup const & ranks = partitioner_fine.get_group();
 
@@ -105,12 +111,23 @@ PolynomialTransfer<dim, Number>::reinit(
 
     auto const matrix =
       create_shared_view(ranks, group.matrix, "matrix", group.n_dofs_fine, group.n_dofs_coarse);
-    for(unsigned int i = 0; i < group.n_dofs_fine; ++i)
-      for(unsigned int j = 0; j < group.n_dofs_coarse; ++j)
-        matrix(i, j) = fe_coarse.shape_value_component(fe_coarse.component_to_system_index(0, j),
-                                                       fe_fine.unit_support_point(
-                                                         fe_fine.component_to_system_index(0, i)),
-                                                       0);
+    if(is_vector_valued)
+    {
+      dealii::FullMatrix<double> projection(group.n_dofs_fine, group.n_dofs_coarse);
+      dealii::FETools::get_projection_matrix(fe_coarse, fe_fine, projection);
+      for(unsigned int i = 0; i < group.n_dofs_fine; ++i)
+        for(unsigned int j = 0; j < group.n_dofs_coarse; ++j)
+          matrix(i, j) = projection(i, j);
+    }
+    else
+    {
+      for(unsigned int i = 0; i < group.n_dofs_fine; ++i)
+        for(unsigned int j = 0; j < group.n_dofs_coarse; ++j)
+          matrix(i, j) = fe_coarse.shape_value_component(fe_coarse.component_to_system_index(0, j),
+                                                         fe_fine.unit_support_point(
+                                                           fe_fine.component_to_system_index(0, i)),
+                                                         0);
+    }
     matrix.copy_to_device(group.matrix);
 
     auto const dof_indices_fine = create_shared_view(
@@ -120,6 +137,13 @@ PolynomialTransfer<dim, Number>::reinit(
 
     indices_fine.resize(fe_fine.n_dofs_per_cell());
     indices_coarse.resize(fe_coarse.n_dofs_per_cell());
+
+    // number of a shape function in the cell
+    auto const get_index = [&](dealii::FiniteElement<dim> const & fe,
+                               unsigned int const                 component,
+                               unsigned int const                 i) {
+      return is_vector_valued ? i : fe.component_to_system_index(component, i);
+    };
 
     std::size_t c = first_cell;
     for(auto const & cell : group_cells)
@@ -131,7 +155,7 @@ PolynomialTransfer<dim, Number>::reinit(
       {
         for(unsigned int i = 0; i < group.n_dofs_fine; ++i)
         {
-          auto const         index = indices_fine[fe_fine.component_to_system_index(d, i)];
+          auto const         index = indices_fine[get_index(fe_fine, d, i)];
           unsigned int const entry = d * group.n_dofs_fine + i;
           if(constraints_fine.is_constrained(index))
             dof_indices_fine(entry, c) = dealii::numbers::invalid_unsigned_int;
@@ -142,13 +166,36 @@ PolynomialTransfer<dim, Number>::reinit(
           }
         }
         for(unsigned int i = 0; i < group.n_dofs_coarse; ++i)
-          dof_indices_coarse(d * group.n_dofs_coarse + i, c) = coarse_dofs_builder.get_index(
-            indices_coarse[fe_coarse.component_to_system_index(d, i)]);
+          dof_indices_coarse(d * group.n_dofs_coarse + i, c) =
+            coarse_dofs_builder.get_index(indices_coarse[get_index(fe_coarse, d, i)]);
       }
       ++c;
     }
     dof_indices_fine.copy_to_device(group.dof_indices_fine);
     dof_indices_coarse.copy_to_device(group.dof_indices_coarse);
+
+    if(is_vector_valued)
+    {
+      auto const copy_signs = [&](dealii::FiniteElement<dim> const &     fe,
+                                  Kokkos::View<Number **, MemorySpace> & signs_device) {
+        auto const signs =
+          create_shared_view(ranks, signs_device, "signs", fe.n_dofs_per_cell(), n_cells);
+
+        std::vector<double> signs_cell;
+        std::size_t         cell_index = first_cell;
+        for(auto const & cell : group_cells)
+        {
+          dealii::FETools::get_dof_sign_changes(
+            fe, typename dealii::Triangulation<dim>::cell_iterator(cell), signs_cell);
+          for(unsigned int i = 0; i < signs_cell.size(); ++i)
+            signs(i, cell_index) = signs_cell[i];
+          ++cell_index;
+        }
+        signs.copy_to_device(signs_device);
+      };
+      copy_signs(fe_fine, group.signs_fine);
+      copy_signs(fe_coarse, group.signs_coarse);
+    }
 
     groups.push_back(group);
   }
@@ -190,6 +237,9 @@ PolynomialTransfer<dim, Number>::loop(VectorType & dst, VectorType const & src) 
     auto const         matrix             = group.matrix;
     auto const         dof_indices_fine   = group.dof_indices_fine;
     auto const         dof_indices_coarse = group.dof_indices_coarse;
+    auto const         signs_src          = prolongate ? group.signs_coarse : group.signs_fine;
+    auto const         signs_dst          = prolongate ? group.signs_fine : group.signs_coarse;
+    bool const         has_signs          = group.signs_fine.size() > 0;
 
     unsigned int const n_src = (prolongate ? n_coarse : n_fine) * n_components;
     unsigned int const n_dst = (prolongate ? n_fine : n_coarse) * n_components;
@@ -218,7 +268,7 @@ PolynomialTransfer<dim, Number>::loop(VectorType & dst, VectorType const & src) 
             if(index != dealii::numbers::invalid_unsigned_int)
               value = src_ptr[index] * weights[index];
           }
-          local(i) = value;
+          local(i) = has_signs ? value * signs_src(i, cell) : value;
         });
         team_member.team_barrier();
 
@@ -234,6 +284,8 @@ PolynomialTransfer<dim, Number>::loop(VectorType & dst, VectorType const & src) 
               Number sum = 0.0;
               for(unsigned int j = 0; j < n_coarse; ++j)
                 sum += matrix(row, j) * local(begin + j);
+              if(has_signs)
+                sum *= signs_dst(i, cell);
               Kokkos::atomic_add(&dst_ptr[index], sum * weights[index]);
             }
           }
@@ -245,6 +297,8 @@ PolynomialTransfer<dim, Number>::loop(VectorType & dst, VectorType const & src) 
             Number sum = 0.0;
             for(unsigned int j = 0; j < n_fine; ++j)
               sum += matrix(j, column) * local(begin + j);
+            if(has_signs)
+              sum *= signs_dst(i, cell);
             coarse_dofs.add(dst_ptr, dof_indices_coarse(i, cell), sum);
           }
         });

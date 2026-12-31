@@ -38,11 +38,14 @@ namespace ExaDG
 namespace Portable
 {
 /**
- * Multigrid transfer on the device between two continuous finite element spaces of different
- * polynomial degree on the active cells of the same mesh.
+ * Multigrid transfer on the device between two finite element spaces of different polynomial degree
+ * on the active cells of the same mesh, e.g. from continuous to discontinuous elements, or between
+ * H(div) elements.
  *
  * The interpolation matrix from the coarse to the fine element is applied as a dense matrix to
- * every cell. This is not restricted to tensor-product elements, and the coarse space is small.
+ * every cell. This is not restricted to tensor-product elements, and the coarse space is small. For
+ * H(div) elements, it is the same for all cells, since the Piola transformation of both elements is
+ * the same, except for the signs of the shape functions.
  *
  * The vectors have to be initialized with the partitioners passed to `reinit()`.
  */
@@ -85,6 +88,10 @@ private:
     // the fine level are marked by an invalid index, see ConstrainedDoFs for the coarse level.
     Kokkos::View<unsigned int **, MemorySpace> dof_indices_fine;
     Kokkos::View<unsigned int **, MemorySpace> dof_indices_coarse;
+
+    // factors +1 or -1 of the shape functions for H(div) elements, or empty
+    Kokkos::View<Number **, MemorySpace> signs_fine;
+    Kokkos::View<Number **, MemorySpace> signs_coarse;
   };
 
   template<bool prolongate>
