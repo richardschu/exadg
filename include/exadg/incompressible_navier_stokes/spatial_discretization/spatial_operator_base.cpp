@@ -145,25 +145,23 @@ SpatialOperatorBase<dim, Number>::initialize_dof_handler_and_constraints()
           dealii::VectorTools::project_boundary_values_div_conforming(
             dof_handler_u, 0, *(bc.second), bc.first, constraint_u, *get_mapping());
       }
-      else
-      {
-        // All DoFs on a boundary face describe the normal component, which is
-        // set to zero. Ghost cells are included since face integrals read
-        // their DoFs.
-        std::vector<dealii::types::global_dof_index> face_dof_indices(
-          dof_handler_u.get_fe().n_dofs_per_face());
-        for(auto const & cell : dof_handler_u.active_cell_iterators())
-          if(not(cell->is_artificial()) and cell->at_boundary())
-            for(unsigned int const face : cell->face_indices())
-              if(cell->face(face)->at_boundary() and
-                 boundary_descriptor->velocity->symmetry_bc.count(cell->face(face)->boundary_id()))
-              {
-                cell->face(face)->get_dof_indices(face_dof_indices);
-                for(auto const dof : face_dof_indices)
-                  if(not constraint_u.is_constrained(dof))
-                    constraint_u.add_line(dof);
-              }
-      }
+
+      // All DoFs on a boundary face describe the normal component, which is
+      // set to zero. Ghost cells are included since face integrals read their
+      // DoFs. The function of deal.II only covers locally owned cells.
+      std::vector<dealii::types::global_dof_index> face_dof_indices(
+        dof_handler_u.get_fe().n_dofs_per_face());
+      for(auto const & cell : dof_handler_u.active_cell_iterators())
+        if(not(cell->is_artificial()) and cell->at_boundary())
+          for(unsigned int const face : cell->face_indices())
+            if(cell->face(face)->at_boundary() and
+               boundary_descriptor->velocity->symmetry_bc.count(cell->face(face)->boundary_id()))
+            {
+              cell->face(face)->get_dof_indices(face_dof_indices);
+              for(auto const dof : face_dof_indices)
+                if(not constraint_u.is_constrained(dof))
+                  constraint_u.add_line(dof);
+            }
     }
 
     // Dirichlet boundaries
