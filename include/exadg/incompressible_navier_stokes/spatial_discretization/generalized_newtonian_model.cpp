@@ -81,13 +81,11 @@ GeneralizedNewtonianModel<dim, Number>::add_viscosity(VectorType const & velocit
     bool const had_ghosts = velocity.has_ghost_elements();
     if(not had_ghosts)
       velocity.update_ghost_values();
-    if(n_ghost_inner > 0)
-    {
-      unsigned int const begin_ghost =
-        this->matrix_free->n_inner_face_batches() + this->matrix_free->n_boundary_face_batches();
-      unsigned int const end_ghost = begin_ghost + n_ghost_inner;
-      face_loop_set_coefficients(*this->matrix_free, dummy, velocity, {begin_ghost, end_ghost});
-    }
+    // The types of the adjacent cells may differ between the batches of faces.
+    unsigned int const begin_ghost =
+      this->matrix_free->n_inner_face_batches() + this->matrix_free->n_boundary_face_batches();
+    for(unsigned int face = begin_ghost; face < begin_ghost + n_ghost_inner; ++face)
+      face_loop_set_coefficients(*this->matrix_free, dummy, velocity, {face, face + 1});
     if(not had_ghosts)
       velocity.zero_out_ghost_values();
   }
