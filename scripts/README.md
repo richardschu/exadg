@@ -121,7 +121,7 @@ Use the CPU version if in doubt:
 | Compressible Navier-Stokes | complete explicit Runge-Kutta time integration | hypercubes 1-5 |
 | Incompressible Navier-Stokes, splitting schemes (dual splitting, pressure correction, consistent splitting) | linear solvers: pressure Poisson equation, projection step, momentum equation (viscous step, also with an implicit or linearly implicit convective term) | hypercubes with velocity degree 2-6, simplices and mixed meshes 2-3 |
 | the same with H(div) elements | pressure Poisson equation, momentum equation, global mass matrix | velocity degree 2-3, projection step on the CPU |
-| Incompressible Navier-Stokes, coupled solver | multigrid of the velocity block (not for H(div) elements) and of the pressure block, outer solver on the CPU | hypercubes with velocity degree 2-6, simplices and mixed meshes 2-3 |
+| Incompressible Navier-Stokes, coupled solver | multigrid of the velocity block and of the pressure block, outer solver on the CPU | hypercubes with velocity degree 2-6, simplices and mixed meshes 2-3 |
 | Fluid-structure interaction | linear solvers of the fluid, the structure, and the mesh motion | see the solvers above |
 
 The setup, right-hand sides, boundary conditions, Newton's method, coarse grid solvers of multigrid (except
@@ -130,10 +130,9 @@ boundaries, moving meshes, and variable viscosity are possible. All operators ar
 that are matrices run on the CPU (except for the coarse matrix of algebraic multigrid).
 
 Not on the GPU (stops with an error message if `Device` is `GPU`): all other modules, fluid-structure interaction
-with preCICE, algebraic multigrid with BoomerAMG as preconditioner on the finest level, block Jacobi, multigrid
-smoothers other than Chebyshev and Jacobi with point Jacobi, multigrid for the velocity with H(div) elements or with
-grad-div or penalty terms, Poisson problems without a Dirichlet boundary (for each component of a vector-valued
-problem), and continuous elements on meshes with a different refinement on the two sides of a periodic boundary.
+with preCICE, algebraic multigrid with BoomerAMG as preconditioner on the finest level, the smoothers listed below,
+Poisson problems without a Dirichlet boundary (for each component of a vector-valued problem), and continuous elements
+on meshes with a different refinement on the two sides of a periodic boundary.
 Every preconditioner that is not implemented on the GPU can be applied on the CPU, see `PreconditionerDevice`.
 
 All Krylov solvers can be used on the GPU: CG, GMRES, FGMRES, and BiCGStab.
@@ -198,15 +197,17 @@ one evaluation takes 11 ms on 16 cores, and 18 ms on the GPU including the copie
 ### Block Jacobi and vertex patch smoothers on the GPU
 
 The smoothers GMRES and CG, and the preconditioners block Jacobi and vertex patches run on the GPU for discontinuous
-elements. The blocks are computed by applying the matrix-free operator, i.e. no sparse matrix is assembled. All
-matrices are inverted on the GPU in batches, see
+elements. The blocks are computed by applying the matrix-free operator, i.e. no sparse matrix is assembled. For H(div)
+elements, the vertex patches are sums of the matrices of cells and faces, which are computed on the GPU
+(`local_matrix_patch_preconditioner.h`). All matrices are inverted on the GPU in batches, see
 `include/exadg/solvers_and_preconditioners/portable/patch_preconditioner.h`. The results agree with the CPU. Not
 implemented on the GPU:
 - vertex patches: iterative solvers (`VertexPatchSolver::CG`, `GMRES`, `Multigrid`), inner iterations of
   `VertexPatchSolver::Woodbury`, and `VertexPatchOrdering::Downwind`,
 - momentum equation with `GradDivFormulation::AugmentationExactPreconditioner`: smoothers other than
-  `VertexPatchSolver::Woodbury`, `GradDivTransferCorrection`, and moving meshes,
-- momentum equation: multigrid with H(div)-conforming elements.
+  `VertexPatchSolver::Woodbury`,
+- H(div) elements: block Jacobi, vertex patches other than `VertexPatchSolver::Direct`, and vertex patches on meshes
+  with hanging nodes.
 
 Vertex patches of degree 2 in 3D, additive, single precision, on a laptop GPU (GeForce RTX 5070 Ti) with 1 rank and
 12 cores of the CPU with OpenBLAS (ExaDG and deal.II in Release mode for both):
@@ -243,6 +244,47 @@ linear solver (`MUMPSFloat` for the first two rows, `PETScMUMPS` for the last on
 
 `Penalty` changes the discrete solution, and the errors increase for large coefficients. It is a good choice for small
 coefficients. Use `AugmentationExactPreconditioner` for large ones, e.g. for large differences of the viscosity.
+
+The coefficient has the unit of the kinematic viscosity, i.e. it has to be chosen relative to velocity * cell size. The
+residual of `AugmentationExactPreconditioner` contains the divergence multiplied by the coefficient. Reduce the relative
+tolerance of the linear solver if the coefficient is large, otherwise the velocity is less accurate (e.g. partitioned
+fluid-structure interaction needs many more iterations).
+
+Compare coefficients only at the same accuracy, i.e. with different tolerances. `AugmentationExactPreconditioner` on the
+CPU, linear iterations and time per time step for the largest tolerance with the same solution (all printed digits):
+
+| | without | with |
+|---|---|---|
+| vascular flow with shear thinning, tetrahedra (`vascular_cfd`) | 59 / 0.118 s | **14-17 / 0.049-0.055 s** |
+| vortex in 2D, constant viscosity, moving mesh | **27 / 0.023 s** | 13 / 0.052 s |
+
+Number of iterations for different types of cells (same flow and settings, coefficient 1 / 1000). The errors do not
+depend on the coefficient:
+
+| | hexahedra | tetrahedra | mixed mesh |
+|---|---|---|---|
+| degree 2 | 27 / 24 | 27 / 22 | 39 / 34 |
+| degree 3 | 32 / 44 | 47 / 45 | 64 / 85 |
+
+The operators on the GPU are slow on mixed meshes with few cells of one type (degree 3, 2176 cells: 9 ms).
+
+`GradDivTransferCorrection` removes the divergence that the transfer between the multigrid levels adds. For this flow
+it saves up to 5 of 44 iterations, but the time increases by 0-24 % (`Prolongation`) and 12-67 % (both transfers). It
+can pay off for large differences of the viscosity, and is off by default.
+
+H(div) elements, Stokes flow with inclusions of 1e4 times the viscosity (`stokes_random_sinkers_hdiv_condensed`),
+iterations / time of the solver with setup of the preconditioner (12 ranks, 1 GPU, Release mode, OpenBLAS):
+
+| | | point Jacobi | patches, additive | patches, multiplicative | condensed patches |
+|---|---|---|---|---|---|
+| 2D, degree 3, 65 thousand cells | GPU | 102 / 9.1 s | **58 / 5.2 s** | 33 / 8.3 s | - |
+| | CPU | 103 / 8.3 s | 58 / 11.4 s | 34 / 12.6 s | 36 / 11.7 s |
+| 3D, degree 2, 4096 cells | GPU | 160 / 3.2 s | **58 / 1.8 s** | 24 / 4.6 s | - |
+| | CPU | **160 / 1.8 s** | 58 / 3.2 s | 24 / 3.5 s | 25 / 2.2 s |
+| 3D, degree 3, 4096 cells | GPU | 169 / 18.1 s | 58 / 11.4 s | - | - |
+| | CPU | **169 / 5.4 s** | 58 / 29.4 s | - | 26 / 7.7 s |
+
+Multiplicative patches apply the operator once per color (about 12 in 2D, 30 in 3D), which does not pay off on the GPU.
 
 ### Algebraic multigrid on the GPU
 
