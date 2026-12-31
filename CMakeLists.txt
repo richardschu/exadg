@@ -129,6 +129,7 @@ SET(TARGET_SRC
      include/exadg/solvers_and_preconditioners/multigrid/multigrid_preconditioner_base.cpp
      include/exadg/solvers_and_preconditioners/multigrid/multigrid_parameters.cpp
      include/exadg/solvers_and_preconditioners/solvers/solver_data.cpp
+     include/exadg/solvers_and_preconditioners/solvers/sparse_direct_mumps_float.cpp
      include/exadg/solvers_and_preconditioners/multigrid/transfer.cpp
      include/exadg/solvers_and_preconditioners/nonlinear_solvers/fixed_point_solver.cpp
      include/exadg/postprocessor/time_control.cpp
@@ -386,6 +387,25 @@ ADD_CUSTOM_TARGET(release
 DEAL_II_INITIALIZE_CACHED_VARIABLES()
 
 DEAL_II_SETUP_TARGET(exadg)
+
+# Single precision version of the sparse direct solver MUMPS
+# This library is part of a PETSc installation with MUMPS, see config_petsc.sh.
+IF(DEAL_II_WITH_PETSC)
+  IF(TARGET dealii::interface_petsc)
+    GET_TARGET_PROPERTY(PETSC_INCLUDE_DIRS dealii::interface_petsc INTERFACE_INCLUDE_DIRECTORIES)
+  ENDIF()
+  FIND_PATH(SMUMPS_INCLUDE_DIR smumps_c.h
+    HINTS ${PETSC_INCLUDE_DIRS} ${PETSC_DIR} PATH_SUFFIXES include)
+  FIND_LIBRARY(SMUMPS_LIBRARY smumps
+    HINTS ${SMUMPS_INCLUDE_DIR}/../lib ${PETSC_DIR} PATH_SUFFIXES lib)
+  MARK_AS_ADVANCED(SMUMPS_INCLUDE_DIR SMUMPS_LIBRARY)
+  IF(SMUMPS_INCLUDE_DIR AND SMUMPS_LIBRARY)
+    TARGET_COMPILE_DEFINITIONS(exadg PRIVATE EXADG_WITH_SMUMPS)
+    TARGET_INCLUDE_DIRECTORIES(exadg PRIVATE ${SMUMPS_INCLUDE_DIR})
+    TARGET_LINK_LIBRARIES(exadg ${SMUMPS_LIBRARY})
+    MESSAGE(STATUS "Found MUMPS in single precision at ${SMUMPS_LIBRARY}")
+  ENDIF()
+ENDIF()
 
 # GPU
 # Solvers on the GPU and their tests require that deal.II, i.e. Kokkos, is compiled for a GPU.

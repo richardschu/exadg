@@ -50,6 +50,7 @@
 #include <exadg/solvers_and_preconditioners/preconditioners/vertex_patch_preconditioner.h>
 #include <exadg/solvers_and_preconditioners/solvers/iterative_solvers_dealii_wrapper.h>
 #include <exadg/solvers_and_preconditioners/solvers/solver_data.h>
+#include <exadg/solvers_and_preconditioners/solvers/sparse_direct_mumps_float.h>
 #include <exadg/solvers_and_preconditioners/utilities/linear_algebra_utilities.h>
 
 namespace ExaDG
@@ -531,6 +532,13 @@ public:
         false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::PETScMUMPS requires PETSc!"));
 #endif
     }
+    else if(direct_solver == MultigridCoarseGridDirectSolver::MUMPSFloat)
+    {
+      solver_mumps_float = std::make_unique<SparseDirectMUMPSFloat>();
+#ifdef DEAL_II_WITH_PETSC
+      pde_operator.init_system_matrix(petsc_system_matrix, mpi_comm);
+#endif
+    }
     else
     {
       AssertThrow(false, dealii::ExcMessage("Unknown coarse-grid direct solver backend."));
@@ -654,6 +662,14 @@ public:
         false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::PETScMUMPS requires PETSc!"));
 #endif
     }
+    else if(direct_solver == MultigridCoarseGridDirectSolver::MUMPSFloat)
+    {
+#ifdef DEAL_II_WITH_PETSC
+      petsc_system_matrix = 0.0;
+      pde_operator.calculate_system_matrix(petsc_system_matrix);
+      solver_mumps_float->factorize(petsc_system_matrix);
+#endif
+    }
   }
 
   void
@@ -725,6 +741,10 @@ public:
         false, dealii::ExcMessage("MultigridCoarseGridDirectSolver::PETScMUMPS requires PETSc!"));
 #endif
     }
+    else if(direct_solver == MultigridCoarseGridDirectSolver::MUMPSFloat)
+    {
+      solver_mumps_float->solve(dst, src);
+    }
     ++this->coarse_solve_calls;
     ++this->coarse_solver_iterations;
   }
@@ -732,6 +752,8 @@ public:
 private:
   Operator const &                      pde_operator;
   MultigridCoarseGridDirectSolver const direct_solver;
+
+  std::unique_ptr<SparseDirectMUMPSFloat> solver_mumps_float;
 
 #ifdef DEAL_II_WITH_TRILINOS
   dealii::TrilinosWrappers::SparseMatrix                  system_matrix;

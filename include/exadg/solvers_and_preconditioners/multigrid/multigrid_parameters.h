@@ -95,11 +95,20 @@ enum class MultigridCoarseGridSolver
   Direct
 };
 
+/*
+ * Sparse direct solver of the coarse problem (MultigridCoarseGridSolver::Direct):
+ * - AmesosKLU: KLU of Trilinos, all processes send the matrix to one process,
+ * - PETScMUMPS: parallel solver MUMPS through PETSc,
+ * - PETScMUMPSBLR: as PETScMUMPS with block low-rank compression (1e-4),
+ * - MUMPSFloat: as PETScMUMPS with a factorization in single precision, i.e.
+ *   half the memory.
+ */
 enum class MultigridCoarseGridDirectSolver
 {
   AmesosKLU,
   PETScMUMPS,
-  PETScMUMPSBLR
+  PETScMUMPSBLR,
+  MUMPSFloat
 };
 
 enum class MultigridCoarseGridPreconditioner

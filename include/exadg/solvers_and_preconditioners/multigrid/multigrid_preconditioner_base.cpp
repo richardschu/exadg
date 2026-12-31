@@ -1358,6 +1358,8 @@ MultigridPreconditionerBase<dim, Number, MultigridNumber>::get_multigrid_diagnos
         info.coarse_solver = "Direct(AmesosKLU)";
       else if(data.coarse_problem.direct_solver == MultigridCoarseGridDirectSolver::PETScMUMPS)
         info.coarse_solver = "Direct(PETScMUMPS)";
+      else if(data.coarse_problem.direct_solver == MultigridCoarseGridDirectSolver::MUMPSFloat)
+        info.coarse_solver = "Direct(MUMPSFloat)";
       else
         info.coarse_solver = "Direct(PETScMUMPSBLR)";
       break;
