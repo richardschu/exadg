@@ -447,8 +447,11 @@ run(Configuration const & config, MPI_Comm const & mpi_comm)
     // one iteration per linear system, or 2 % for hundreds of iterations
     int const n_linear_systems = std::max(1u, iterations_cpu.newton);
     int const n_iterations     = iterations_cpu.linear;
-    int const tolerance        = config.uses_amg() ? 2 * n_linear_systems + n_iterations / 4 :
-                                                     std::max(n_linear_systems, n_iterations / 50);
+    // The iterations with ILU as smoother strongly depend on roundoff, i.e. also on the BLAS
+    // library.
+    int const divisor_amg = config.smoother_amg == "ILU" ? 2 : 4;
+    int const tolerance   = config.uses_amg() ? 2 * n_linear_systems + n_iterations / divisor_amg :
+                                                std::max(n_linear_systems, n_iterations / 50);
     iterations_equal =
       iterations_equal and iterations_cpu.newton == iterations_gpu.newton and
       std::abs(int(iterations_cpu.linear) - int(iterations_gpu.linear)) <= tolerance;
